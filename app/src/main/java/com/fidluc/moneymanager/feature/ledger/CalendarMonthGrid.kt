@@ -1,0 +1,382 @@
+package com.fidluc.moneymanager.feature.ledger
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class CalendarDay(
+    val dayOfMonth: Int,
+    val dateKey: String,
+    val isCurrentMonth: Boolean,
+    val year: Int,
+    val monthIndex: Int
+)
+
+/**
+ * 7-column calendar month grid (Mon → Sun) with month cash flow aggregates,
+ * today indicator, compact daily income/expense amounts, and selected day outline.
+ */
+@Composable
+fun CalendarMonthGrid(
+    selectedMonthLabel: String,
+    selectedDateKey: String,
+    dailyCashFlow: Map<String, DailyCashFlowTuple>,
+    monthTotalIncome: Double,
+    monthTotalExpense: Double,
+    monthNetFlow: Double,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onCurrentMonth: () -> Unit,
+    onSelectDate: (dateKey: String) -> Unit,
+    onSelectDateAndNavigate: (year: Int, monthIndex: Int, day: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+
+    // Parse month label to reconstruct Calendar
+    val cal = remember(selectedMonthLabel) {
+        val c = Calendar.getInstance()
+        try {
+            val sdf = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+            sdf.parse(selectedMonthLabel)?.let { c.time = it }
+        } catch (_: Exception) {}
+        c
+    }
+
+    val daysGrid = remember(selectedMonthLabel) {
+        buildCalendarGrid(cal)
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Month Navigation Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onPreviousMonth, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous Month",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = selectedMonthLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onCurrentMonth,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(26.dp)
+                    ) {
+                        Text("Today", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                IconButton(onClick = onNextMonth, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next Month",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Monthly Aggregates Summary Bar
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Income", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "+" + formatter.format(monthTotalIncome),
+                            style = MaterialTheme.financialTypography.caption,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Expense", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "-" + formatter.format(monthTotalExpense),
+                            style = MaterialTheme.financialTypography.caption,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.rose
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Net Flow", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = (if (monthNetFlow >= 0) "+" else "") + formatter.format(monthNetFlow),
+                            style = MaterialTheme.financialTypography.caption,
+                            fontWeight = FontWeight.Bold,
+                            color = if (monthNetFlow >= 0) finColors.income else finColors.rose
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Weekday Headers (Mon - Sun)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { dayName ->
+                    Text(
+                        text = dayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 7-Column Day Rows
+            daysGrid.chunked(7).forEach { week ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    week.forEach { day ->
+                        DayCell(
+                            day = day,
+                            isToday = day.dateKey == todayKey,
+                            isSelected = day.dateKey == selectedDateKey,
+                            cashFlow = dailyCashFlow[day.dateKey],
+                            onClick = {
+                                if (day.isCurrentMonth) {
+                                    onSelectDate(day.dateKey)
+                                } else {
+                                    onSelectDateAndNavigate(day.year, day.monthIndex, day.dayOfMonth)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(
+    day: CalendarDay,
+    isToday: Boolean,
+    isSelected: Boolean,
+    cashFlow: DailyCashFlowTuple?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val finColors = MaterialTheme.financialColors
+    val hasIncome = (cashFlow?.incomeAmount ?: 0.0) > 0.0
+    val hasExpense = (cashFlow?.expenseAmount ?: 0.0) > 0.0
+
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .then(
+                if (isSelected) {
+                    Modifier.border(1.5.dp, finColors.income, RoundedCornerShape(8.dp))
+                } else if (isToday) {
+                    Modifier.background(finColors.income.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(top = 3.dp)
+        ) {
+            // Day Number
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = if (isToday) {
+                    Modifier
+                        .size(18.dp)
+                        .background(finColors.income, CircleShape)
+                } else {
+                    Modifier.size(18.dp)
+                }
+            ) {
+                Text(
+                    text = day.dayOfMonth.toString(),
+                    fontSize = 11.sp,
+                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isToday -> Color.White
+                        !day.isCurrentMonth -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        isSelected -> finColors.income
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Income / Expense mini totals
+            if (day.isCurrentMonth) {
+                if (hasIncome) {
+                    Text(
+                        text = "+${formatCompact(cashFlow!!.incomeAmount)}",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.income,
+                        maxLines = 1
+                    )
+                }
+                if (hasExpense) {
+                    Text(
+                        text = "-${formatCompact(cashFlow!!.expenseAmount)}",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.rose,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatCompact(amount: Double): String {
+    return when {
+        amount >= 100_000 -> String.format(Locale.US, "%.0fL", amount / 100_000)
+        amount >= 1_000 -> String.format(Locale.US, "%.0fk", amount / 1_000)
+        else -> amount.toLong().toString()
+    }
+}
+
+private fun buildCalendarGrid(cal: Calendar): List<CalendarDay> {
+    val year = cal.get(Calendar.YEAR)
+    val month = cal.get(Calendar.MONTH)
+
+    val firstDayCal = (cal.clone() as Calendar).apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+    }
+    // Monday = 0, Tuesday = 1, ..., Sunday = 6
+    val firstDayOfWeek = (firstDayCal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+
+    val prevMonthCal = (cal.clone() as Calendar).apply {
+        add(Calendar.MONTH, -1)
+    }
+    val daysInPrevMonth = prevMonthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val prevMonthIndex = prevMonthCal.get(Calendar.MONTH)
+    val prevYear = prevMonthCal.get(Calendar.YEAR)
+
+    val nextMonthCal = (cal.clone() as Calendar).apply {
+        add(Calendar.MONTH, 1)
+    }
+    val nextMonthIndex = nextMonthCal.get(Calendar.MONTH)
+    val nextYear = nextMonthCal.get(Calendar.YEAR)
+
+    val list = mutableListOf<CalendarDay>()
+
+    // Leading padding days from previous month
+    for (i in (firstDayOfWeek - 1) downTo 0) {
+        val d = daysInPrevMonth - i
+        val key = String.format(Locale.US, "%04d-%02d-%02d", prevYear, prevMonthIndex + 1, d)
+        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = prevYear, monthIndex = prevMonthIndex))
+    }
+
+    // Days in current month
+    for (d in 1..daysInMonth) {
+        val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, d)
+        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = true, year = year, monthIndex = month))
+    }
+
+    // Trailing padding days to fill 7 columns
+    val trailingCount = (7 - (list.size % 7)) % 7
+    for (d in 1..trailingCount) {
+        val key = String.format(Locale.US, "%04d-%02d-%02d", nextYear, nextMonthIndex + 1, d)
+        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = nextYear, monthIndex = nextMonthIndex))
+    }
+
+    return list
+}

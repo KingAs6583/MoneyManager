@@ -1,0 +1,184 @@
+package com.fidluc.moneymanager.core.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
+import com.fidluc.moneymanager.core.ui.icons.PrivacyEyeOff
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
+
+/**
+ * Ultra-clean, compact Net Worth summary card with 2-state Eye privacy toggle
+ * and side-by-side Assets and Liabilities pills.
+ */
+@Composable
+fun NetWorthSummaryCard(
+    netWorth: Double,
+    totalAssets: Double,
+    totalLiabilities: Double,
+    privacyMode: PrivacyScalerMode,
+    onToggleMask: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+    val isMasked = privacyMode != PrivacyScalerMode.NORMAL
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    )
+                ),
+                shape = RoundedCornerShape(18.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "NET WORTH",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 1.1.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                // 2-State Direct Toggle (Normal ↔ Masked)
+                Surface(
+                    onClick = onToggleMask,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .padding(5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (!isMasked) Icons.Filled.PrivacyEye else Icons.Filled.PrivacyEyeOff,
+                            contentDescription = if (isMasked) "Show Balances" else "Hide Balances",
+                            tint = if (isMasked) MaterialTheme.colorScheme.onSurfaceVariant else finColors.income,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = formatter.format(netWorth),
+                style = MaterialTheme.financialTypography.hero.copy(fontSize = 24.sp),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Side-by-side Assets & Liabilities Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Assets Pill
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = finColors.income.copy(alpha = 0.1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, finColors.income.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Assets",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.format(totalAssets),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income
+                        )
+                    }
+                }
+
+                // Liabilities Pill
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = finColors.expense.copy(alpha = 0.1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, finColors.expense.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Liabilities",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.format(totalLiabilities),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.expense
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

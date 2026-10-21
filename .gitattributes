@@ -1,0 +1,16 @@
+# Standardize all text files to Linux LF line endings across all platforms (Windows, Linux, macOS)
+* text=auto eol=lf
+
+# Windows batch wrapper requires CRLF to execute properly on native Windows command prompt
+gradlew.bat text eol=crlf
+
+# Binary assets and keystores (Do not touch line endings)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.keystore binary
+*.jks binary
+*.pdf binary
+*.zip binary

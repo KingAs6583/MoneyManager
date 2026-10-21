@@ -1,0 +1,432 @@
+package com.fidluc.moneymanager.core.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import com.fidluc.moneymanager.core.ui.icons.Backspace
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.ui.theme.financialTypography
+
+/**
+ * Docked financial calculator keypad for fast 1-tap arithmetic expense/income entry.
+ * Evaluates expressions like `100+50*2` live, supports GST shortcut slabs (0%, 3%, 5%, 12%, 18%, 28%),
+ * and provides clear tactile feedback without triggering keyboard popups.
+ */
+private val LocalKeypadButtonHeight = androidx.compose.runtime.compositionLocalOf { 50.dp }
+
+@Composable
+fun FinancialCalculatorKeypad(
+    expression: String,
+    onExpressionChange: (String) -> Unit,
+    onSaveTransaction: () -> Unit,
+    actionButtonColor: Color,
+    modifier: Modifier = Modifier,
+    showPreviewDisplay: Boolean = true,
+    actionButtonText: String? = null,
+    buttonHeight: androidx.compose.ui.unit.Dp = 50.dp,
+    onEqualsEvaluated: ((expression: String, result: Double) -> Unit)? = null
+) {
+    val evaluatedAmount = remember(expression) {
+        MathExpressionEvaluator.evaluate(expression)
+    }
+
+    val unclosedBrackets = remember(expression) {
+        MathExpressionEvaluator.getUnclosedBracketCount(expression)
+    }
+
+    val isEvaluatedValid = evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalKeypadButtonHeight provides buttonHeight) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                    RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+        // Amount Live Preview Display Bar (if enabled)
+        if (showPreviewDisplay) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (expression.isBlank()) "0" else expression,
+                            style = MaterialTheme.financialTypography.medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (unclosedBrackets > 0) {
+                            Text(
+                                text = "($unclosedBrackets unclosed bracket${if (unclosedBrackets > 1) "s" else ""})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else if (evaluatedAmount != null && expression.any { it in "+-×*÷/%" }) {
+                            Text(
+                                text = "= ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Keypad Grid Handlers
+        val handleDigit: (String) -> Unit = { digit ->
+            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+            if (lastSegment == "0") {
+                onExpressionChange(expression.dropLast(1) + digit)
+            } else if (expression.isNotEmpty() && expression.last() == ')') {
+                onExpressionChange(expression + "×" + digit)
+            } else {
+                onExpressionChange(expression + digit)
+            }
+        }
+
+        val handleZero: () -> Unit = {
+            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+            if (lastSegment != "0") {
+                onExpressionChange(expression + "0")
+            }
+        }
+
+        val handleDoubleZero: () -> Unit = {
+            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+            if (lastSegment.isNotEmpty() && lastSegment != "0") {
+                onExpressionChange(expression + "00")
+            } else if (lastSegment.isEmpty()) {
+                onExpressionChange(expression + "0")
+            }
+        }
+
+        val handleDot: () -> Unit = {
+            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+            if (!lastSegment.contains(".")) {
+                if (expression.isEmpty() || expression.last().toString().matches(Regex("[+×÷\\-(]"))) {
+                    onExpressionChange(expression + "0.")
+                } else {
+                    onExpressionChange(expression + ".")
+                }
+            }
+        }
+
+        val handleOpenBracket: () -> Unit = {
+            if (expression.isEmpty() || expression.last().toString().matches(Regex("[+×÷\\-(]"))) {
+                onExpressionChange(expression + "(")
+            } else {
+                onExpressionChange(expression + "×(")
+            }
+        }
+
+        val handleCloseBracket: () -> Unit = {
+            val unclosed = MathExpressionEvaluator.getUnclosedBracketCount(expression)
+            if (unclosed > 0 && expression.isNotEmpty() && expression.last().toString().matches(Regex("[0-9%)]"))) {
+                onExpressionChange(expression + ")")
+            }
+        }
+
+        val handlePercent: () -> Unit = {
+            if (expression.isNotEmpty() && expression.last().toString().matches(Regex("[0-9)]"))) {
+                onExpressionChange(expression + "%")
+            }
+        }
+
+        val handleOperator: (String) -> Unit = { op ->
+            if (expression.isEmpty()) {
+                if (op == "-") onExpressionChange("-")
+            } else {
+                val lastChar = expression.last().toString()
+                if (lastChar == "(" && op == "-") {
+                    onExpressionChange(expression + "-")
+                } else if (lastChar.matches(Regex("[+×÷\\-]"))) {
+                    onExpressionChange(expression.dropLast(1) + op)
+                } else if (lastChar != "(") {
+                    onExpressionChange(expression + op)
+                }
+            }
+        }
+
+        val handleBackspace: () -> Unit = {
+            if (expression.isNotEmpty()) {
+                onExpressionChange(expression.dropLast(1))
+            }
+        }
+
+        val handleClear: () -> Unit = {
+            onExpressionChange("")
+        }
+
+        val handleEquals: () -> Unit = {
+            if (unclosedBrackets == 0 && evaluatedAmount != null) {
+                val currentExp = expression
+                val result = evaluatedAmount
+                val formatted = if (result % 1.0 == 0.0) {
+                    result.toLong().toString()
+                } else {
+                    String.format(java.util.Locale.US, "%.2f", result)
+                }
+                onEqualsEvaluated?.invoke(currentExp, result)
+                onExpressionChange(formatted)
+            }
+        }
+
+        // Row 1 (Function Row): C, (, ), %, ⌫
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeypadButton(
+                text = "C",
+                onClick = { handleClear() },
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f)
+            )
+            KeypadButton(
+                text = "(",
+                onClick = { handleOpenBracket() },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            KeypadButton(
+                text = ")",
+                onClick = { handleCloseBracket() },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            KeypadButton(
+                text = "%",
+                onClick = { handlePercent() },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            KeypadButton(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Backspace,
+                        contentDescription = "Backspace",
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = { handleBackspace() },
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 2: 7, 8, 9, ÷
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeypadButton(text = "7", onClick = { handleDigit("7") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "8", onClick = { handleDigit("8") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "9", onClick = { handleDigit("9") }, modifier = Modifier.weight(1f))
+            KeypadButton(
+                text = "÷",
+                onClick = { handleOperator("÷") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 3: 4, 5, 6, ×
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeypadButton(text = "4", onClick = { handleDigit("4") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "5", onClick = { handleDigit("5") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "6", onClick = { handleDigit("6") }, modifier = Modifier.weight(1f))
+            KeypadButton(
+                text = "×",
+                onClick = { handleOperator("×") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 4: 1, 2, 3, -
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeypadButton(text = "1", onClick = { handleDigit("1") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "2", onClick = { handleDigit("2") }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "3", onClick = { handleDigit("3") }, modifier = Modifier.weight(1f))
+            KeypadButton(
+                text = "-",
+                onClick = { handleOperator("-") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 5: 00, 0, ., +
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeypadButton(text = "00", onClick = { handleDoubleZero() }, modifier = Modifier.weight(1f))
+            KeypadButton(text = "0", onClick = { handleZero() }, modifier = Modifier.weight(1f))
+            KeypadButton(text = ".", onClick = { handleDot() }, modifier = Modifier.weight(1f))
+            KeypadButton(
+                text = "+",
+                onClick = { handleOperator("+") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Row 6: '=', 'Use / Save' Action Button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            KeypadButton(
+                text = "=",
+                onClick = { handleEquals() },
+                containerColor = actionButtonColor.copy(alpha = 0.2f),
+                contentColor = actionButtonColor,
+                modifier = Modifier.weight(1f)
+            )
+
+            Surface(
+                onClick = {
+                    if (isEvaluatedValid) onSaveTransaction()
+                },
+                enabled = isEvaluatedValid,
+                shape = RoundedCornerShape(14.dp),
+                color = if (isEvaluatedValid) actionButtonColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                modifier = Modifier
+                    .weight(3f)
+                    .height(buttonHeight)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Confirm",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val defaultText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
+                        "Use ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}"
+                    } else if (unclosedBrackets > 0) {
+                        "Close Brackets"
+                    } else {
+                        "Use Amount"
+                    }
+                    Text(
+                        text = actionButtonText ?: defaultText,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+    }
+}
+}
+
+@Composable
+private fun KeypadButton(
+    modifier: Modifier = Modifier,
+    text: String? = null,
+    icon: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val height = LocalKeypadButtonHeight.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = modifier
+            .height(height)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (text != null) {
+                Text(
+                    text = text,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor
+                )
+            } else if (icon != null) {
+                icon()
+            }
+        }
+    }
+}

@@ -1,0 +1,102 @@
+package com.fidluc.moneymanager.database
+
+import com.fidluc.moneymanager.database.entity.AccountEntity
+import com.fidluc.moneymanager.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.database.model.AccountSubType
+import com.fidluc.moneymanager.database.model.AccountType
+import com.fidluc.moneymanager.database.model.DebtStatus
+import com.fidluc.moneymanager.database.model.DebtType
+import com.fidluc.moneymanager.database.model.EntryType
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Tests for DebtLoanDao covering friend loans, dedicated counterparty sub-accounts,
+ * partial repayments, native ledger settlements, and status updates.
+ */
+class DebtLoanDaoTest : BaseDatabaseTest() {
+
+    @Test
+    fun friendLendingAndPartialRepayment_tracksOutstandingBalanceAccurately() = runTest {
+        val bankAccountId = accountDao.insertAccount(AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
+        val equityId = accountDao.insertAccount(AccountEntity(name = "Capital", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
+
+        // Initial Bank Funding ₹20,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1000L, description = "Funding"),
+            listOf(
+                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 20000.0, entryType = EntryType.DEBIT),
+                LedgerEntryEntity(journalId = 0, accountId = equityId, amount = 20000.0, entryType = EntryType.CREDIT)
+            )
+        )
+
+        // 1. Dedicated Sub-Account for friend Rahul under ACCOUNTS_RECEIVABLE per grill-me decision
+        val rahulAccountId = accountDao.insertAccount(
+            AccountEntity(name = "Receivable: Rahul", type = AccountType.ASSET, subType = AccountSubType.RECEIVABLE)
+        )
+
+        val debtId = debtLoanDao.insertDebtLoan(
+            DebtLoanEntity(
+                accountId = rahulAccountId,
+                counterpartyName = "Rahul",
+                debtType = DebtType.LENT_TO_OTHER,
+                principalAmount = 5000.0,
+                startDate = 2000L
+            )
+        )
+        assertTrue(debtId > 0)
+
+        // Lend ₹5,000 to Rahul: Debit Receivable: Rahul ₹5,000, Credit Bank ₹5,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "Loan to Rahul"),
+            listOf(
+                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 5000.0, entryType = EntryType.DEBIT),
+                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 5000.0, entryType = EntryType.CREDIT)
+            )
+        )
+
+        var outstanding = debtLoanDao.observeOutstandingBalance(rahulAccountId).first()
+        assertEquals(5000.0, outstanding, 0.001)
+
+        var bankBal = accountDao.observeAccountBalanceById(bankAccountId).first()
+        assertEquals(15000.0, bankBal!!.currentBalance, 0.001)
+
+        // 2. Rahul partially repays ₹2,000: Debit Bank ₹2,000, Credit Receivable: Rahul ₹2,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 3000L, description = "Partial repayment from Rahul"),
+            listOf(
+                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 2000.0, entryType = EntryType.DEBIT),
+                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 2000.0, entryType = EntryType.CREDIT)
+            )
+        )
+
+        outstanding = debtLoanDao.observeOutstandingBalance(rahulAccountId).first()
+        assertEquals(3000.0, outstanding, 0.001)
+
+        bankBal = accountDao.observeAccountBalanceById(bankAccountId).first()
+        assertEquals(17000.0, bankBal!!.currentBalance, 0.001)
+
+        // 3. Rahul settles remaining ₹3,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 4000L, description = "Final settlement from Rahul"),
+            listOf(
+                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 3000.0, entryType = EntryType.DEBIT),
+                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 3000.0, entryType = EntryType.CREDIT)
+            )
+        )
+
+        outstanding = debtLoanDao.observeOutstandingBalance(rahulAccountId).first()
+        assertEquals(0.0, outstanding, 0.001)
+
+        debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+        val settledDebt = debtLoanDao.getDebtLoanById(debtId)
+        assertNotNull(settledDebt)
+        assertEquals(DebtStatus.SETTLED, settledDebt!!.status)
+    }
+}

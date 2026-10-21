@@ -1,0 +1,321 @@
+package com.fidluc.moneymanager.feature.calculator
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.FinancialCalculatorKeypad
+import com.fidluc.moneymanager.core.ui.components.MathExpressionEvaluator
+import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
+
+/**
+ * Single calculation tape record tracking previous formula steps in the session.
+ */
+data class CalculationTapeItem(
+    val id: Long = System.currentTimeMillis() + (0..999).random(),
+    val expression: String,
+    val result: Double
+)
+
+/**
+ * Dedicated full-screen Financial Calculator screen.
+ * Features an accounting paper tape stack, bracket depth syntax indicator,
+ * dynamically sized tactile keypad, and instant evaluation with GST shortcut slabs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalculatorScreen(
+    onConfirmResult: (amount: Double) -> Unit,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialExpression: String = ""
+) {
+    var expression by remember { mutableStateOf(initialExpression) }
+    val historyTape = remember { mutableStateListOf<CalculationTapeItem>() }
+    val finColors = MaterialTheme.financialColors
+
+    val evaluatedAmount = remember(expression) {
+        MathExpressionEvaluator.evaluate(expression)
+    }
+
+    val unclosedBrackets = remember(expression) {
+        MathExpressionEvaluator.getUnclosedBracketCount(expression)
+    }
+
+    val scrollState = rememberScrollState()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Financial Calculator",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                actions = {
+                    if (historyTape.isNotEmpty()) {
+                        IconButton(onClick = { historyTape.clear() }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Clear Tape",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+        ) {
+            // Upper Expansive Financial Display & Accounting Tape
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.Bottom,
+                horizontalAlignment = Alignment.End
+            ) {
+                // Interactive Accounting Calculation Tape
+                if (historyTape.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CALCULATION TAPE (${historyTape.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = "Tap item to reuse",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            fontSize = 10.sp
+                        )
+                    }
+
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp)
+                    ) {
+                        items(historyTape, key = { it.id }) { item ->
+                            Card(
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        expression = if (expression.isBlank() || expression == "0") {
+                                            if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString()
+                                        } else {
+                                            expression + (if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString())
+                                        }
+                                    }
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = item.expression,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", item.result)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = finColors.income
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bracket Depth & Syntax Status Pill
+                AnimatedVisibility(
+                    visible = unclosedBrackets != 0,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val bracketText = if (unclosedBrackets > 0) {
+                                "$unclosedBrackets unclosed bracket${if (unclosedBrackets > 1) "s" else ""}"
+                            } else {
+                                "Mismatched bracket syntax"
+                            }
+                            Text(
+                                text = bracketText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
+                // Active Expression Display
+                Text(
+                    text = if (expression.isBlank()) "0" else expression,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (expression.isBlank()) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Evaluated Live Result Display
+                if (evaluatedAmount != null && expression.isNotBlank()) {
+                    Text(
+                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", evaluatedAmount)}",
+                        style = MaterialTheme.financialTypography.large.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income,
+                            fontSize = 32.sp
+                        ),
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (unclosedBrackets > 0) {
+                    Text(
+                        text = "Waiting for closing bracket",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
+            }
+
+            // Embedded Financial Calculator Keypad (Dynamically expanded with 56dp height and Tape hook)
+            FinancialCalculatorKeypad(
+                expression = expression,
+                onExpressionChange = { expression = it },
+                onSaveTransaction = {
+                    val result = evaluatedAmount ?: expression.toDoubleOrNull() ?: 0.0
+                    if (result > 0.0 && unclosedBrackets == 0) {
+                        onConfirmResult(result)
+                    }
+                },
+                actionButtonColor = finColors.income,
+                showPreviewDisplay = false,
+                buttonHeight = 56.dp,
+                onEqualsEvaluated = { exp, res ->
+                    if (exp.isNotBlank() && res > 0.0) {
+                        historyTape.add(0, CalculationTapeItem(expression = exp, result = res))
+                    }
+                },
+                actionButtonText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
+                    "Use ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}"
+                } else if (unclosedBrackets > 0) {
+                    "Close Brackets"
+                } else {
+                    "Use Amount"
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}

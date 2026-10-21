@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Single source of truth for application theming is defined strictly in Kotlin (ui/theme/Theme.kt) -->
+    <style name="Theme.MoneyManager" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

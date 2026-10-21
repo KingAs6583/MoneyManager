@@ -1,0 +1,106 @@
+package com.fidluc.moneymanager.ui.navigation
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
+import com.fidluc.moneymanager.core.ui.icons.BarChart
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
+import com.fidluc.moneymanager.core.ui.icons.Timeline
+import com.fidluc.moneymanager.ui.theme.financialColors
+
+/**
+ * Top-level destination item data for the bottom navigation bar.
+ */
+data class TopLevelDestination(
+    val route: AppRoutes,
+    val label: String,
+    val icon: ImageVector
+)
+
+val TOP_LEVEL_DESTINATIONS = listOf(
+    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
+    TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart),
+    TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
+    TopLevelDestination(AppRoutes.InvestmentsRoute, "Assets", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
+)
+
+/**
+ * Memory-safe bottom navigation bar responding dynamically to Light/Dark mode.
+ */
+@Composable
+fun AppBottomNavBar(
+    navController: NavController,
+    modifier: Modifier = Modifier
+) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val finColors = MaterialTheme.financialColors
+
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        windowInsets = androidx.compose.material3.NavigationBarDefaults.windowInsets,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+    ) {
+        TOP_LEVEL_DESTINATIONS.forEach { destination ->
+            val isSelected = currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
+
+            NavigationBarItem(
+                selected = isSelected,
+                onClick = {
+                    navController.navigate(destination.route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                icon = {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label
+                    )
+                },
+                label = {
+                    Text(
+                        text = destination.label,
+                        fontSize = 11.sp
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = finColors.income,
+                    selectedTextColor = finColors.income,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    indicatorColor = finColors.income.copy(alpha = 0.15f)
+                )
+            )
+        }
+    }
+}

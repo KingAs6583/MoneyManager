@@ -1,0 +1,314 @@
+package com.fidluc.moneymanager.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+
+// ==============================================================================
+// APP ICON & COLOR THEORY HARMONIZED SURFACES
+// ==============================================================================
+// App Icon Background Reference: #06423B (Deep Emerald Forest)
+val IconForestBackground = Color(0xFF06423B)
+
+// Obsidian & Gold Dark Surfaces (Dark Theme)
+val ForestDarkBackground = Color(0xFF0A0D0C)        // Deep Obsidian Forest
+val ForestDarkSurface = Color(0xFF121B19)           // Rich Dark Emerald Surface
+val ForestDarkSurfaceVariant = Color(0xFF1A2623)    // Obsidian Card Container
+val ForestDarkSurfaceContainer = Color(0xFF15211E)  // Dark Container
+val ForestDarkOutline = Color(0xFF273D37)           // Muted Subtle Outline
+val ForestDarkOnSurface = Color(0xFFF2FAF7)         // Bright Mint White
+val ForestDarkOnSurfaceVariant = Color(0xFFA1B8B1)   // Soft Muted Mint Text
+
+// Crisp Pure White & Snow Surfaces (Light Theme - 100% Bright White)
+val ForestLightBackground = Color(0xFFFFFFFF)       // Crisp Pure White
+val ForestLightSurface = Color(0xFFF8FAFC)          // Clean Snow White Card
+val ForestLightSurfaceVariant = Color(0xFFF1F5F9)   // Soft Slate Container
+val ForestLightSurfaceContainer = Color(0xFFE2E8F0) // Subtle Container
+val ForestLightOutline = Color(0xFFCBD5E1)          // Slate Border Outline
+val ForestLightOnSurface = Color(0xFF0F172A)        // Deep Midnight Charcoal Text
+val ForestLightOnSurfaceVariant = Color(0xFF475569) // Muted Dark Slate Text
+
+// ==============================================================================
+// SEMANTIC COLOR PALETTE (Split-Complementary Color Theory)
+// ==============================================================================
+
+// ------------------------------------------------------------------------------
+// 1. EMERALD / MINT (Income, Net Worth Growth, Primary Brand)
+// ------------------------------------------------------------------------------
+val Emerald400 = Color(0xFF34D399)
+val Emerald500 = Color(0xFF10B981)
+val Emerald600 = Color(0xFF059669)
+val Emerald700 = Color(0xFF047857)
+val EmeraldDarkContainer = Color(0xFF064E3B)
+val EmeraldLightContainer = Color(0xFFD1FAE5)
+val EmeraldOnContainerDark = Color(0xFFA7F3D0)
+val EmeraldOnContainerLight = Color(0xFF065F46)
+
+val EmeraldGradientDark = Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF059669)))
+val EmeraldGradientLight = Brush.horizontalGradient(listOf(Color(0xFF059669), Color(0xFF047857)))
+
+// ------------------------------------------------------------------------------
+// 2. ROSE (Primary Outflows, Standard Expenses & Debits)
+// ------------------------------------------------------------------------------
+val Rose400 = Color(0xFFFB7185)
+val Rose500 = Color(0xFFF43F5E)
+val Rose600 = Color(0xFFE11D48)
+val Rose700 = Color(0xFFBE123C)
+val RoseDarkContainer = Color(0xFF4C0519)
+val RoseLightContainer = Color(0xFFFFE4E6)
+val RoseOnContainerDark = Color(0xFFFECDD3)
+val RoseOnContainerLight = Color(0xFF9F1239)
+
+val RoseGradientDark = Brush.horizontalGradient(listOf(Color(0xFFF43F5E), Color(0xFFE11D48)))
+val RoseGradientLight = Brush.horizontalGradient(listOf(Color(0xFFE11D48), Color(0xFFBE123C)))
+
+// ------------------------------------------------------------------------------
+// 3. CORAL (Deficits, Overspent Envelopes, Critical Alerts & Frictional Taxes)
+// ------------------------------------------------------------------------------
+val Coral400 = Color(0xFFFF8787)
+val Coral500 = Color(0xFFFF6B6B)
+val Coral600 = Color(0xFFFA5252)
+val Coral700 = Color(0xFFE03131)
+val CoralDarkContainer = Color(0xFF4A121A)
+val CoralLightContainer = Color(0xFFFFE3E3)
+val CoralOnContainerDark = Color(0xFFFFC9C9)
+val CoralOnContainerLight = Color(0xFFC92A2A)
+
+val CoralGradientDark = Brush.horizontalGradient(listOf(Color(0xFFFF6B6B), Color(0xFFFA5252)))
+val CoralGradientLight = Brush.horizontalGradient(listOf(Color(0xFFFA5252), Color(0xFFE03131)))
+
+// ------------------------------------------------------------------------------
+// 4. SAPPHIRE / WALLET BLUE (Bank Accounts, Liquidity, Wallet Containers)
+// ------------------------------------------------------------------------------
+val WalletBlue400 = Color(0xFF60A5FA)
+val WalletBlue500 = Color(0xFF2563EB)
+val WalletBlue600 = Color(0xFF1D4ED8)
+val WalletBlueDarkContainer = Color(0xFF1E3A8A)
+val WalletBlueLightContainer = Color(0xFFDBEAFE)
+val WalletBlueOnContainerDark = Color(0xFFBFDBFE)
+val WalletBlueOnContainerLight = Color(0xFF1E40AF)
+
+val WalletBlueGradientDark = Brush.horizontalGradient(listOf(Color(0xFF2563EB), Color(0xFF1D4ED8)))
+val WalletBlueGradientLight = Brush.horizontalGradient(listOf(Color(0xFF1D4ED8), Color(0xFF1E40AF)))
+
+// ------------------------------------------------------------------------------
+// 5. SATIN 24K GOLD & AMBER ("God Color" - Physical Assets, Gold Bullion, Capital)
+// ------------------------------------------------------------------------------
+val Amber400 = Color(0xFFFBBF24)
+val Amber500 = Color(0xFFF59E0B)
+val Amber600 = Color(0xFFD97706)
+val AmberDarkContainer = Color(0xFF3B2000)
+val AmberLightContainer = Color(0xFFFEF3C7)
+val AmberOnContainerDark = Color(0xFFFDE68A)
+val AmberOnContainerLight = Color(0xFF78350F)
+
+val GoldGradientDark = Brush.horizontalGradient(listOf(Color(0xFFFBBF24), Color(0xFFD97706)))
+val GoldGradientLight = Brush.horizontalGradient(listOf(Color(0xFFD97706), Color(0xFFB45309)))
+
+// ------------------------------------------------------------------------------
+// 6. TRANSFER & REBALANCE (Cyan / Sky)
+// ------------------------------------------------------------------------------
+val TransferDark = Color(0xFF38BDF8)
+val TransferLight = Color(0xFF0284C7)
+val TransferContainerDark = Color(0xFF0C4A6E)
+val TransferContainerLight = Color(0xFFE0F2FE)
+val TransferOnContainerDark = Color(0xFFBAE6FD)
+val TransferOnContainerLight = Color(0xFF0369A1)
+
+// ------------------------------------------------------------------------------
+// 7. LIABILITY & DEBT (Purple)
+// ------------------------------------------------------------------------------
+val LiabilityDark = Color(0xFFA855F7)
+val LiabilityLight = Color(0xFF9333EA)
+val LiabilityContainerDark = Color(0xFF3B0764)
+val LiabilityContainerLight = Color(0xFFF3E8FF)
+val LiabilityOnContainerDark = Color(0xFFE9D5FF)
+val LiabilityOnContainerLight = Color(0xFF6B21A8)
+
+// ------------------------------------------------------------------------------
+// 8. CHART NEON MINT (Trendlines & Sparklines)
+// ------------------------------------------------------------------------------
+val ChartNeonMint = Color(0xFF34D399)
+val ChartNeonGlow = Color(0xFF10B981)
+
+// ==============================================================================
+// FINANCIAL SEMANTIC COLOR SCHEME
+// ==============================================================================
+@Immutable
+data class FinancialColorScheme(
+    val income: Color,
+    val onIncome: Color,
+    val incomeContainer: Color,
+    val onIncomeContainer: Color,
+    val incomeGradient: Brush,
+
+    val expense: Color,
+    val onExpense: Color,
+    val expenseContainer: Color,
+    val onExpenseContainer: Color,
+    val expenseGradient: Brush,
+
+    val rose: Color,
+    val onRose: Color,
+    val roseContainer: Color,
+    val onRoseContainer: Color,
+    val roseGradient: Brush,
+
+    val coral: Color,
+    val onCoral: Color,
+    val coralContainer: Color,
+    val onCoralContainer: Color,
+    val coralGradient: Brush,
+
+    val gold: Color,
+    val onGold: Color,
+    val goldContainer: Color,
+    val onGoldContainer: Color,
+    val goldGradient: Brush,
+
+    val walletBlue: Color,
+    val onWalletBlue: Color,
+    val walletBlueContainer: Color,
+    val onWalletBlueContainer: Color,
+    val walletBlueGradient: Brush,
+
+    val transfer: Color,
+    val onTransfer: Color,
+    val transferContainer: Color,
+    val onTransferContainer: Color,
+
+    val liability: Color,
+    val onLiability: Color,
+    val liabilityContainer: Color,
+    val onLiabilityContainer: Color,
+
+    val chartLine: Color,
+    val chartGlow: Color,
+
+    val cardBorder: Color,
+    val cardBackground: Color
+)
+
+val DarkFinancialColors = FinancialColorScheme(
+    income = Emerald500,
+    onIncome = Color.Black,
+    incomeContainer = EmeraldDarkContainer,
+    onIncomeContainer = EmeraldOnContainerDark,
+    incomeGradient = EmeraldGradientDark,
+
+    expense = Rose500,
+    onExpense = Color.White,
+    expenseContainer = RoseDarkContainer,
+    onExpenseContainer = RoseOnContainerDark,
+    expenseGradient = RoseGradientDark,
+
+    rose = Rose500,
+    onRose = Color.White,
+    roseContainer = RoseDarkContainer,
+    onRoseContainer = RoseOnContainerDark,
+    roseGradient = RoseGradientDark,
+
+    coral = Coral500,
+    onCoral = Color.Black,
+    coralContainer = CoralDarkContainer,
+    onCoralContainer = CoralOnContainerDark,
+    coralGradient = CoralGradientDark,
+
+    gold = Amber500,
+    onGold = Color.Black,
+    goldContainer = AmberDarkContainer,
+    onGoldContainer = AmberOnContainerDark,
+    goldGradient = GoldGradientDark,
+
+    walletBlue = WalletBlue500,
+    onWalletBlue = Color.White,
+    walletBlueContainer = WalletBlueDarkContainer,
+    onWalletBlueContainer = WalletBlueOnContainerDark,
+    walletBlueGradient = WalletBlueGradientDark,
+
+    transfer = TransferDark,
+    onTransfer = Color.Black,
+    transferContainer = TransferContainerDark,
+    onTransferContainer = TransferOnContainerDark,
+
+    liability = LiabilityDark,
+    onLiability = Color.White,
+    liabilityContainer = LiabilityContainerDark,
+    onLiabilityContainer = LiabilityOnContainerDark,
+
+    chartLine = ChartNeonMint,
+    chartGlow = ChartNeonGlow,
+
+    cardBorder = ForestDarkOutline,
+    cardBackground = ForestDarkSurface
+)
+
+val LightFinancialColors = FinancialColorScheme(
+    income = Emerald600,
+    onIncome = Color.White,
+    incomeContainer = EmeraldLightContainer,
+    onIncomeContainer = EmeraldOnContainerLight,
+    incomeGradient = EmeraldGradientLight,
+
+    expense = Rose600,
+    onExpense = Color.White,
+    expenseContainer = RoseLightContainer,
+    onExpenseContainer = RoseOnContainerLight,
+    expenseGradient = RoseGradientLight,
+
+    rose = Rose600,
+    onRose = Color.White,
+    roseContainer = RoseLightContainer,
+    onRoseContainer = RoseOnContainerLight,
+    roseGradient = RoseGradientLight,
+
+    coral = Coral600,
+    onCoral = Color.White,
+    coralContainer = CoralLightContainer,
+    onCoralContainer = CoralOnContainerLight,
+    coralGradient = CoralGradientLight,
+
+    gold = Amber600,
+    onGold = Color.White,
+    goldContainer = AmberLightContainer,
+    onGoldContainer = AmberOnContainerLight,
+    goldGradient = GoldGradientLight,
+
+    walletBlue = WalletBlue600,
+    onWalletBlue = Color.White,
+    walletBlueContainer = WalletBlueLightContainer,
+    onWalletBlueContainer = WalletBlueOnContainerLight,
+    walletBlueGradient = WalletBlueGradientLight,
+
+    transfer = TransferLight,
+    onTransfer = Color.White,
+    transferContainer = TransferContainerLight,
+    onTransferContainer = TransferOnContainerLight,
+
+    liability = LiabilityLight,
+    onLiability = Color.White,
+    liabilityContainer = LiabilityContainerLight,
+    onLiabilityContainer = LiabilityOnContainerLight,
+
+    chartLine = Emerald600,
+    chartGlow = Emerald500,
+
+    cardBorder = ForestLightOutline,
+    cardBackground = ForestLightSurface
+)
+
+val LocalFinancialColors = staticCompositionLocalOf {
+    DarkFinancialColors
+}
+
+/**
+ * Extension property providing easy access to [FinancialColorScheme] via `MaterialTheme.financialColors`.
+ */
+val MaterialTheme.financialColors: FinancialColorScheme
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalFinancialColors.current

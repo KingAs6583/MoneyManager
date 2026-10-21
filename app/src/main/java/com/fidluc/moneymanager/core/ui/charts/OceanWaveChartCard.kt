@@ -1,0 +1,389 @@
+package com.fidluc.moneymanager.core.ui.charts
+
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class WavePoint(val label: String, val value: Float)
+
+private fun formatCompactChartNumber(number: Double): String {
+    val absNum = abs(number)
+    return when {
+        absNum >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", number / 1_000_000_000.0)
+        absNum >= 1_000_000 -> String.format(Locale.US, "%.1fM", number / 1_000_000.0)
+        absNum >= 1_000 -> String.format(Locale.US, "%.1fK", number / 1_000.0)
+        else -> String.format(Locale.US, "%.0f", number)
+    }.replace(".0K", "K").replace(".0M", "M").replace(".0B", "B")
+}
+
+/**
+ * Highly Configurable, Performance-Effective, Memory-Safe Ocean Wave Area Trend Chart.
+ * Upstream dependencies: Pure Jetpack Compose Canvas & Gestures (zero external overhead).
+ * Features:
+ * - Vertical Y-Axis line with left-aligned value labels (0, 5K, 10K)
+ * - Clear vertical gap between chart baseline and X-axis labels
+ * - Compact K/M/B number formatting on touch scrub badge & Y-axis
+ * - Smooth continuous bezier curve interpolation for a fluid moving dot during touch drag.
+ */
+@Composable
+fun OceanWaveChartCard(
+    modifier: Modifier = Modifier,
+    title: String = "Ocean Wave Trend",
+    subtitle: String = "Drag across wave to scrub live metrics",
+    points: List<WavePoint> = listOf(
+        WavePoint("Mon", 2400f),
+        WavePoint("Tue", 5800f),
+        WavePoint("Wed", 4200f),
+        WavePoint("Thu", 8800f),
+        WavePoint("Fri", 6500f),
+        WavePoint("Sat", 9500f),
+        WavePoint("Sun", 7800f),
+    ),
+    primaryWaveColor: Color = Color(0xFF10B981), // Neon Emerald
+    secondaryWaveColor: Color = Color(0xFF06B6D4), // Electric Cyan
+    backgroundColor: Color = Color(0xFF0F172A), // Midnight Slate
+    chartHeight: Dp = 180.dp,
+    unitSuffix: String = "₹",
+    showGridlines: Boolean = true,
+    initialSelectedIndex: Int? = points.lastIndex,
+    onPointSelected: ((WavePoint) -> Unit)? = null,
+) {
+    if (points.isEmpty()) return
+
+    val textMeasurer = rememberTextMeasurer()
+
+    // Normalized touch drag X position (0f .. 1f)
+    var dragProgress by remember(points) {
+        val defaultProgress = if (initialSelectedIndex != null && points.isNotEmpty()) {
+            (initialSelectedIndex.coerceIn(0, points.lastIndex) / (points.size - 1).coerceAtLeast(1).toFloat())
+        } else 1f
+        mutableFloatStateOf(defaultProgress)
+    }
+
+    // Nearest point index derived from touch drag position
+    val selectedIndex = remember(dragProgress, points) {
+        (dragProgress * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+    }
+
+    val activePoint = points.getOrNull(selectedIndex) ?: points.last()
+
+    // Trigger selection callback on change
+    LaunchedEffect(activePoint) {
+        onPointSelected?.invoke(activePoint)
+    }
+
+    // Pulse animation for active touch scrub moving dot
+    val infiniteTransition = rememberInfiniteTransition(label = "ScrubPulse")
+    val pulseRadius by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = 18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "PulseRadius",
+    )
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = backgroundColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+        ) {
+            // Header Row: Title & Active Metric Callout with K/M formatting
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                val formattedActiveValue = formatCompactChartNumber(activePoint.value.toDouble())
+                val displayCallout = if (unitSuffix == "₹") "₹$formattedActiveValue" else "$formattedActiveValue $unitSuffix".trim()
+
+                Surface(
+                    color = primaryWaveColor.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = "${activePoint.label}: $displayCallout",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryWaveColor,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Wave Canvas Renderer with Y-Axis Values & Fluid Moving Dot Drag Scrubbing
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight)
+                    .pointerInput(points) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                val leftOffset = 44.dp.toPx()
+                                val availW = (size.width - leftOffset).coerceAtLeast(1f)
+                                dragProgress = ((offset.x - leftOffset) / availW).coerceIn(0f, 1f)
+                            },
+                            onDrag = { change, _ ->
+                                val leftOffset = 44.dp.toPx()
+                                val availW = (size.width - leftOffset).coerceAtLeast(1f)
+                                dragProgress = ((change.position.x - leftOffset) / availW).coerceIn(0f, 1f)
+                            },
+                        )
+                    }
+                    .pointerInput(points) {
+                        detectTapGestures { offset ->
+                            val leftOffset = 44.dp.toPx()
+                            val availW = (size.width - leftOffset).coerceAtLeast(1f)
+                            dragProgress = ((offset.x - leftOffset) / availW).coerceIn(0f, 1f)
+                        }
+                    },
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val totalW = size.width
+                    val totalH = size.height
+                    val leftPadding = 44.dp.toPx()
+                    val chartW = totalW - leftPadding
+
+                    if (chartW <= 0f || totalH <= 0f || points.size < 2) return@Canvas
+
+                    val bottomMargin = 12.dp.toPx()
+                    val usableHeight = totalH - bottomMargin
+                    val maxVal = points.maxOf { it.value }.coerceAtLeast(1f)
+                    val stepX = chartW / (points.size - 1)
+
+                    // Compute Point Coordinates starting from leftPadding
+                    val coords = points.mapIndexed { i, pt ->
+                        val px = leftPadding + (i * stepX)
+                        val py = usableHeight - ((pt.value / maxVal) * (usableHeight * 0.75f))
+                        Offset(px, py)
+                    }
+
+                    // Build Smooth Cubic Bezier Path
+                    val strokePath = Path().apply {
+                        moveTo(coords[0].x, coords[0].y)
+                        for (i in 0 until coords.size - 1) {
+                            val p1 = coords[i]
+                            val p2 = coords[i + 1]
+                            val controlX1 = p1.x + (p2.x - p1.x) / 2f
+                            val controlY1 = p1.y
+                            val controlX2 = p1.x + (p2.x - p1.x) / 2f
+                            val controlY2 = p2.y
+                            cubicTo(controlX1, controlY1, controlX2, controlY2, p2.x, p2.y)
+                        }
+                    }
+
+                    // Build Gradient Area Fill Path
+                    val fillPath = Path().apply {
+                        addPath(strokePath)
+                        lineTo(totalW, usableHeight)
+                        lineTo(leftPadding, usableHeight)
+                        close()
+                    }
+
+                    // 1. Draw Vertical Y-Axis Line
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.15f),
+                        start = Offset(leftPadding, 0f),
+                        end = Offset(leftPadding, usableHeight),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+
+                    // 2. Draw Horizontal Gridlines & Left-Aligned Y-Axis Reference Values
+                    if (showGridlines) {
+                        val gridSteps = 3
+                        val yAxisLabelStyle = TextStyle(
+                            color = Color.White.copy(alpha = 0.5f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+
+                        for (i in 0..gridSteps) {
+                            val ratio = i / gridSteps.toFloat()
+                            val gy = usableHeight * (1f - ratio * 0.75f)
+                            val tickVal = (maxVal * ratio).toDouble()
+                            val formattedTick = formatCompactChartNumber(tickVal)
+
+                            // Horizontal Gridline
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.06f),
+                                start = Offset(leftPadding, gy),
+                                end = Offset(totalW, gy),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+
+                            // Left-aligned Y-Axis Value Label
+                            val textLayoutResult = textMeasurer.measure(
+                                text = if (unitSuffix == "₹") "₹$formattedTick" else formattedTick,
+                                style = yAxisLabelStyle
+                            )
+                            drawText(
+                                textLayoutResult = textLayoutResult,
+                                topLeft = Offset(2.dp.toPx(), gy - (textLayoutResult.size.height / 2f))
+                            )
+                        }
+                    }
+
+                    // 3. Draw Vertical Gradient Fill
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                primaryWaveColor.copy(alpha = 0.40f),
+                                secondaryWaveColor.copy(alpha = 0.15f),
+                                Color.Transparent,
+                            ),
+                            startY = 0f,
+                            endY = usableHeight,
+                        ),
+                    )
+
+                    // 4. Draw Wave Stroke
+                    drawPath(
+                        path = strokePath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(primaryWaveColor, secondaryWaveColor),
+                        ),
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+
+                    // 5. Calculate Smooth Moving Dot Position (X, Y) along the Cubic Bezier Curve
+                    val currentX = (leftPadding + (dragProgress * chartW)).coerceIn(leftPadding, totalW)
+                    val segIndex = ((currentX - leftPadding) / stepX).toInt().coerceIn(0, coords.size - 2)
+                    val segP1 = coords[segIndex]
+                    val segP2 = coords[segIndex + 1]
+                    val t = ((currentX - segP1.x) / stepX).coerceIn(0f, 1f)
+
+                    // Smooth Cubic Hermite / Bezier Y Interpolation matching control points
+                    val smoothY = (1f - t) * (1f - t) * (1f + 2f * t) * segP1.y + t * t * (3f - 2f * t) * segP2.y
+                    val movingDotCenter = Offset(currentX, smoothY)
+
+                    // Draw Vertical Guideline at moving dot X
+                    drawLine(
+                        color = primaryWaveColor.copy(alpha = 0.5f),
+                        start = Offset(currentX, 0f),
+                        end = Offset(currentX, usableHeight),
+                        strokeWidth = 1.5.dp.toPx(),
+                    )
+
+                    // Draw Pulse Outer Glow Ring around moving dot
+                    drawCircle(
+                        color = primaryWaveColor.copy(alpha = 0.25f),
+                        radius = pulseRadius.dp.toPx(),
+                        center = movingDotCenter,
+                    )
+
+                    // Draw Inner Solid Moving Dot
+                    drawCircle(
+                        color = Color.White,
+                        radius = 6.dp.toPx(),
+                        center = movingDotCenter,
+                    )
+                    drawCircle(
+                        color = primaryWaveColor,
+                        radius = 4.dp.toPx(),
+                        center = movingDotCenter,
+                    )
+                }
+            }
+
+            // Clear Gap before X-Axis Labels
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // X-Axis Labels Row (Aligned with Chart Left Padding)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 44.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                points.forEachIndexed { idx, pt ->
+                    val isSelected = selectedIndex == idx
+                    Text(
+                        text = pt.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) primaryWaveColor else Color.White.copy(alpha = 0.5f),
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
+}
