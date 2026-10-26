@@ -9,16 +9,19 @@ import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.RestoreMode
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
+import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,6 +30,7 @@ import java.util.Calendar
 /**
  * ViewModel managing report generation, full database backup/restore,
  * and 3-step statement CSV ingestion with duplicate protection.
+ * Sliced across tabs to optimize memory and lifecycle subscriptions.
  */
 class DataPortabilityViewModel(
     private val dataPortabilityRepository: DataPortabilityRepository,
@@ -35,78 +39,159 @@ class DataPortabilityViewModel(
     private val appSettingsDataStore: AppSettingsDataStore
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DataPortabilityUiState())
-    val uiState: StateFlow<DataPortabilityUiState> = _uiState.asStateFlow()
+    // Tab & Core Global State
+    private val _activeTab = MutableStateFlow(PortabilityTab.REPORTS)
+    val activeTab: StateFlow<PortabilityTab> = _activeTab.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            combine(
-                accountRepository.observeAllActiveAccounts(),
-                transactionRepository.observeTransactionCount(),
-                appSettingsDataStore.currencySymbolFlow,
-                appSettingsDataStore.fiscalYearStartMonthFlow
-            ) { accounts, txCount, currency, fyMonth ->
-                val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
-                val incomeCats = accounts.filter { it.type == AccountType.INCOME }
-                val assetAccounts = accounts.filter { it.type == AccountType.ASSET || it.type == AccountType.LIABILITY }
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-                _uiState.update { current ->
-                    current.copy(
-                        activeAccounts = assetAccounts,
-                        expenseCategories = expenseCats,
-                        incomeCategories = incomeCats,
-                        activeAccountCount = accounts.size,
-                        transactionCount = txCount,
-                        currencySymbol = currency,
-                        fiscalYearStartMonth = fyMonth,
-                        selectedTargetAccountId = current.selectedTargetAccountId ?: assetAccounts.firstOrNull()?.id,
-                        selectedFallbackCategoryId = current.selectedFallbackCategoryId ?: expenseCats.firstOrNull()?.id
-                    )
-                }
-            }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-        }
-    }
+    private val _userMessage = MutableStateFlow<String?>(null)
+    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    // --- Tab 1: Financial Reports Export State ---
+    private data class ReportsConfig(
+        val selectedReportType: ReportType = ReportType.PNL,
+        val selectedDatePreset: DatePreset = DatePreset.CURRENT_FY,
+        val customStartDate: Long = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000),
+        val customEndDate: Long = System.currentTimeMillis()
+    )
+
+    private val _reportsConfig = MutableStateFlow(ReportsConfig())
+
+    val reportsUiState: StateFlow<PortabilityReportsUiState> = combine(
+        _reportsConfig,
+        appSettingsDataStore.currencySymbolFlow,
+        appSettingsDataStore.fiscalYearStartMonthFlow
+    ) { config, currency, fyMonth ->
+        PortabilityReportsUiState(
+            selectedReportType = config.selectedReportType,
+            selectedDatePreset = config.selectedDatePreset,
+            customStartDate = config.customStartDate,
+            customEndDate = config.customEndDate,
+            fiscalYearStartMonth = fyMonth,
+            currencySymbol = currency
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PortabilityReportsUiState()
+    )
+
+    // --- Tab 2: Full Database Backup & Restore State ---
+    private data class BackupConfig(
+        val showRestoreDialog: Boolean = false,
+        val pendingRestoreMode: RestoreMode = RestoreMode.FULL_RESTORE
+    )
+
+    private val _backupConfig = MutableStateFlow(BackupConfig())
+
+    val backupUiState: StateFlow<PortabilityBackupUiState> = combine(
+        _backupConfig,
+        accountRepository.observeAllActiveAccounts(),
+        transactionRepository.observeTransactionCount()
+    ) { config, accounts, txCount ->
+        PortabilityBackupUiState(
+            showRestoreDialog = config.showRestoreDialog,
+            pendingRestoreMode = config.pendingRestoreMode,
+            activeAccountCount = accounts.size,
+            transactionCount = txCount
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PortabilityBackupUiState()
+    )
+
+    // --- Tab 3: Bank Statement Import & Ingestion Wizard State ---
+    private data class ImportWizardState(
+        val importStep: Int = 1,
+        val selectedTargetAccountId: Long? = null,
+        val selectedFallbackCategoryId: Long? = null,
+        val columnMapping: StatementColumnMapping = StatementColumnMapping(),
+        val sampleRows: List<List<String>> = emptyList(),
+        val importPreview: StatementImportPreview? = null
+    )
+
+    private val _importWizardState = MutableStateFlow(ImportWizardState())
+
+    val importUiState: StateFlow<PortabilityImportUiState> = combine(
+        _importWizardState,
+        accountRepository.observeAllActiveAccounts(),
+        appSettingsDataStore.currencySymbolFlow
+    ) { wizard, accounts, currency ->
+        val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
+        val incomeCats = accounts.filter { it.type == AccountType.INCOME }
+        val assetAccounts =
+            accounts.filter { it.type == AccountType.ASSET || it.type == AccountType.LIABILITY }
+
+        PortabilityImportUiState(
+            importStep = wizard.importStep,
+            selectedTargetAccountId = wizard.selectedTargetAccountId
+                ?: assetAccounts.firstOrNull()?.id,
+            selectedFallbackCategoryId = wizard.selectedFallbackCategoryId
+                ?: expenseCats.firstOrNull()?.id,
+            columnMapping = wizard.columnMapping,
+            sampleRows = wizard.sampleRows,
+            importPreview = wizard.importPreview,
+            activeAccounts = assetAccounts,
+            expenseCategories = expenseCats,
+            incomeCategories = incomeCats,
+            currencySymbol = currency
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PortabilityImportUiState()
+    )
+
 
     fun setActiveTab(tab: PortabilityTab) {
-        _uiState.update { it.copy(activeTab = tab) }
+        _activeTab.value = tab
     }
 
     fun setReportType(type: ReportType) {
-        _uiState.update { it.copy(selectedReportType = type) }
+        _reportsConfig.update { it.copy(selectedReportType = type) }
     }
 
     fun setDatePreset(preset: DatePreset) {
-        _uiState.update { it.copy(selectedDatePreset = preset) }
+        _reportsConfig.update { it.copy(selectedDatePreset = preset) }
     }
 
     fun setCustomDateRange(start: Long, end: Long) {
-        _uiState.update { it.copy(customStartDate = start, customEndDate = end, selectedDatePreset = DatePreset.CUSTOM) }
+        _reportsConfig.update {
+            it.copy(
+                customStartDate = start,
+                customEndDate = end,
+                selectedDatePreset = DatePreset.CUSTOM
+            )
+        }
     }
 
     fun setShowRestoreDialog(show: Boolean) {
-        _uiState.update { it.copy(showRestoreDialog = show) }
+        _backupConfig.update { it.copy(showRestoreDialog = show) }
     }
 
     fun setRestoreMode(mode: RestoreMode) {
-        _uiState.update { it.copy(pendingRestoreMode = mode) }
+        _backupConfig.update { it.copy(pendingRestoreMode = mode) }
     }
 
     fun clearUserMessage() {
-        _uiState.update { it.copy(userMessage = null) }
+        _userMessage.value = null
     }
 
     /**
      * Calculates the time boundary [startTime, endTime] based on date preset and fiscal year setting.
      */
     fun computeDateRange(): Pair<Long, Long> {
-        val state = _uiState.value
+        val rep = reportsUiState.value
         val cal = Calendar.getInstance()
 
-        return when (state.selectedDatePreset) {
+        return when (rep.selectedDatePreset) {
             DatePreset.CURRENT_FY -> {
                 val currentYear = cal.get(Calendar.YEAR)
                 val currentMonth = cal.get(Calendar.MONTH) // 0-indexed (Jan=0, Apr=3)
-                val isAprilFy = state.fiscalYearStartMonth.equals("APRIL", ignoreCase = true)
+                val isAprilFy = rep.fiscalYearStartMonth.equals("APRIL", ignoreCase = true)
 
                 if (isAprilFy) {
                     val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
@@ -174,7 +259,7 @@ class DataPortabilityViewModel(
                 Pair(start, end)
             }
             DatePreset.CUSTOM -> {
-                Pair(state.customStartDate, state.customEndDate)
+                Pair(rep.customStartDate, rep.customEndDate)
             }
         }
     }
@@ -183,13 +268,14 @@ class DataPortabilityViewModel(
      * Generates and writes the selected CSV report to the given SAF URI.
      */
     fun exportReportToUri(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
             try {
                 val (startTime, endTime) = computeDateRange()
-                val currency = _uiState.value.currencySymbol
+                val rep = reportsUiState.value
+                val currency = rep.currencySymbol
 
-                val csvContent = when (_uiState.value.selectedReportType) {
+                val csvContent = when (rep.selectedReportType) {
                     ReportType.PNL -> dataPortabilityRepository.generatePnlReport(startTime, endTime, currency)
                     ReportType.BALANCE_SHEET -> dataPortabilityRepository.generateBalanceSheetReport(endTime, currency)
                     ReportType.LEDGER_LOG -> dataPortabilityRepository.generateLedgerLogReport(startTime, endTime, currency)
@@ -199,19 +285,11 @@ class DataPortabilityViewModel(
                     out.bufferedWriter().use { it.write(csvContent) }
                 }
 
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "${it.selectedReportType.displayName} exported successfully."
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "${rep.selectedReportType.displayName} exported successfully."
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Export failed: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "Export failed: ${e.localizedMessage ?: "Unknown error"}"
             }
         }
     }
@@ -220,25 +298,17 @@ class DataPortabilityViewModel(
      * Generates a full loss-free JSON database backup and writes it to the selected SAF URI.
      */
     fun exportBackupToUri(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
             try {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     dataPortabilityRepository.exportDatabaseBackupJson(out)
                 }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Database backup saved successfully."
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "Database backup saved successfully."
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Backup failed: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "Backup failed: ${e.localizedMessage ?: "Unknown error"}"
             }
         }
     }
@@ -247,8 +317,9 @@ class DataPortabilityViewModel(
      * Restores database from a selected JSON backup file.
      */
     fun restoreBackupFromUri(context: Context, uri: Uri, mode: RestoreMode) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, showRestoreDialog = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
+            _backupConfig.update { it.copy(showRestoreDialog = false) }
             try {
                 val result = context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     dataPortabilityRepository.restoreDatabaseFromJson(context, inputStream, mode)
@@ -260,19 +331,12 @@ class DataPortabilityViewModel(
                     "Merge completed: ${result.first} imported, ${result.second} duplicates skipped."
                 }
 
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = message
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = message
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Restore failed: ${e.localizedMessage ?: "Invalid backup file"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value =
+                    "Restore failed: ${e.localizedMessage ?: "Invalid backup file"}"
             }
         }
     }
@@ -280,47 +344,44 @@ class DataPortabilityViewModel(
     // --- Statement Import Wizard Operations ---
 
     fun setSelectedTargetAccount(accountId: Long) {
-        _uiState.update { it.copy(selectedTargetAccountId = accountId) }
+        _importWizardState.update { it.copy(selectedTargetAccountId = accountId) }
     }
 
     fun setSelectedFallbackCategory(categoryId: Long) {
-        _uiState.update { it.copy(selectedFallbackCategoryId = categoryId) }
+        _importWizardState.update { it.copy(selectedFallbackCategoryId = categoryId) }
     }
 
     fun updateColumnMapping(mapping: StatementColumnMapping) {
-        _uiState.update { it.copy(columnMapping = mapping) }
+        _importWizardState.update { it.copy(columnMapping = mapping) }
     }
 
     fun setImportStep(step: Int) {
-        _uiState.update { it.copy(importStep = step) }
+        _importWizardState.update { it.copy(importStep = step) }
     }
 
     /**
      * Inspects the selected bank CSV file to auto-detect header columns and format.
      */
     fun onStatementFileSelected(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
             try {
                 val (mapping, sampleRows) = context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     BankStatementParser.detectHeaderMapping(inputStream)
                 } ?: Pair(StatementColumnMapping(), emptyList())
 
-                _uiState.update {
+                _isLoading.value = false
+                _importWizardState.update {
                     it.copy(
-                        isLoading = false,
                         sampleRows = sampleRows,
                         columnMapping = mapping,
                         importStep = 2
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value =
+                    "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
             }
         }
     }
@@ -329,35 +390,32 @@ class DataPortabilityViewModel(
      * Performs a dry-run parse on the statement file to compute preview metrics and identify duplicates.
      */
     fun generateImportPreview(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
             try {
-                val targetAccId = _uiState.value.selectedTargetAccountId ?: 1L
+                val imp = importUiState.value
+                val targetAccId = imp.selectedTargetAccountId ?: 1L
                 val existingFps = dataPortabilityRepository.getExistingFingerprints(targetAccId)
 
                 val preview = context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     BankStatementParser.parseStatementStream(
                         inputStream = inputStream,
-                        mapping = _uiState.value.columnMapping,
+                        mapping = imp.columnMapping,
                         targetAccountId = targetAccId,
                         existingFingerprints = existingFps
                     )
                 }
 
-                _uiState.update {
+                _isLoading.value = false
+                _importWizardState.update {
                     it.copy(
-                        isLoading = false,
                         importPreview = preview,
                         importStep = 3
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Parsing failed: ${e.localizedMessage ?: "Check format"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "Parsing failed: ${e.localizedMessage ?: "Check format"}"
             }
         }
     }
@@ -366,12 +424,13 @@ class DataPortabilityViewModel(
      * Atomically commits non-duplicate statement rows into the double-entry ledger.
      */
     fun commitImportedTransactions() {
-        val preview = _uiState.value.importPreview ?: return
-        val targetAccountId = _uiState.value.selectedTargetAccountId ?: return
-        val fallbackCategoryId = _uiState.value.selectedFallbackCategoryId ?: return
+        val imp = importUiState.value
+        val preview = imp.importPreview ?: return
+        val targetAccountId = imp.selectedTargetAccountId ?: return
+        val fallbackCategoryId = imp.selectedFallbackCategoryId ?: return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isLoading.value = true
             try {
                 val count = dataPortabilityRepository.importStatementTransactions(
                     targetAccountId = targetAccountId,
@@ -379,21 +438,17 @@ class DataPortabilityViewModel(
                     rows = preview.validRows
                 )
 
-                _uiState.update {
+                _isLoading.value = false
+                _importWizardState.update {
                     it.copy(
-                        isLoading = false,
                         importStep = 1,
-                        importPreview = null,
-                        userMessage = "Imported $count transactions into double-entry ledger."
+                        importPreview = null
                     )
                 }
+                _userMessage.value = "Imported $count transactions into double-entry ledger."
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Import failed: ${e.localizedMessage ?: "Database error"}"
-                    )
-                }
+                _isLoading.value = false
+                _userMessage.value = "Import failed: ${e.localizedMessage ?: "Database error"}"
             }
         }
     }

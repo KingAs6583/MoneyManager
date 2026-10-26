@@ -20,7 +20,6 @@ class AppSettingsDataStore(context: Context) {
         private val BIOMETRIC_LOCK_KEY = booleanPreferencesKey("biometric_lock_enabled")
         private val PRIVACY_MODE_KEY = stringPreferencesKey("privacy_scaler_mode")
         private val CURRENCY_SYMBOL_KEY = stringPreferencesKey("currency_symbol")
-        private val TIME_FORMAT_KEY = stringPreferencesKey("time_format")
         private val DATE_FORMAT_KEY = stringPreferencesKey("date_format")
         private val FISCAL_YEAR_START_MONTH_KEY = stringPreferencesKey("fiscal_year_start_month")
     }
@@ -45,10 +44,6 @@ class AppSettingsDataStore(context: Context) {
 
     val currencySymbolFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[CURRENCY_SYMBOL_KEY] ?: "₹"
-    }
-
-    val timeFormatFlow: Flow<String> = dataStore.data.map { prefs ->
-        prefs[TIME_FORMAT_KEY] ?: "12h"
     }
 
     val dateFormatFlow: Flow<String> = dataStore.data.map { prefs ->
@@ -86,12 +81,6 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setCurrencySymbol(symbol: String) {
         dataStore.edit { prefs ->
             prefs[CURRENCY_SYMBOL_KEY] = symbol
-        }
-    }
-
-    suspend fun setTimeFormat(format: String) {
-        dataStore.edit { prefs ->
-            prefs[TIME_FORMAT_KEY] = format
         }
     }
 

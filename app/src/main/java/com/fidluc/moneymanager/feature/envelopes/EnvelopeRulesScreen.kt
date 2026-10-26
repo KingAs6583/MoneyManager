@@ -1,0 +1,450 @@
+package com.fidluc.moneymanager.feature.envelopes
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.components.FinanceCard
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.ui.theme.financialColors
+
+/**
+ * Dedicated Full-Screen Screen for visualizing and managing Envelope Allocation Rules
+ * grouped by Income Category (Salary, Dividends, Trading, Freelance, etc.).
+ * Zero popup alerts, zero emojis, 100% full-screen navigation with clear Back Arrow.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EnvelopeRulesScreen(
+    viewModel: EnvelopeRulesViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToCreateRule: (categoryId: Long?, ruleId: Long?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val categoryRulesItems by viewModel.categoryRulesItems.collectAsStateWithLifecycle()
+    val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val finColors = MaterialTheme.financialColors
+    val expandedStates = remember { mutableStateMapOf<Long, Boolean>() }
+
+    LaunchedEffect(userMessage) {
+        userMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearUserMessage()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Envelope Allocation Rules",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onNavigateToCreateRule(null, null) }) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Rule",
+                            tint = finColors.walletBlue
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { onNavigateToCreateRule(null, null) },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("New Rule", fontWeight = FontWeight.Bold) },
+                containerColor = finColors.walletBlue,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp)
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Informational Overview Banner
+            item {
+                FinanceCard(contentPadding = 14.dp) {
+                    Column {
+                        Text(
+                            text = "AUTOMATED INCOME SPLITTING",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Rules execute automatically when recording an income transaction in that category. Fixed deductions occur first, followed by percentage splits. Unallocated funds remain in liquid cash.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+
+            if (categoryRulesItems.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        title = "No Income Categories Found",
+                        subtitle = "Create an Income Category first (e.g. Salary, Trading) to attach allocation rules.",
+                        modifier = Modifier.padding(vertical = 32.dp)
+                    )
+                }
+            } else {
+                items(categoryRulesItems, key = { it.category.id }) { item ->
+                    val isExpanded = expandedStates[item.category.id] ?: true
+                    IncomeCategoryRulesCard(
+                        categoryItem = item,
+                        envelopes = envelopes,
+                        isExpanded = isExpanded,
+                        onToggleExpand = { expandedStates[item.category.id] = !isExpanded },
+                        onAddRuleClick = { onNavigateToCreateRule(item.category.id, null) },
+                        onEditRuleClick = { rule ->
+                            onNavigateToCreateRule(
+                                item.category.id,
+                                rule.id
+                            )
+                        },
+                        onDeleteRuleClick = { rule -> viewModel.deleteRule(rule) },
+                        onToggleRuleActive = { rule -> viewModel.toggleRuleActive(rule) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(64.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun IncomeCategoryRulesCard(
+    categoryItem: IncomeCategoryRulesItem,
+    envelopes: List<EnvelopeEntity>,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onAddRuleClick: () -> Unit,
+    onEditRuleClick: (EnvelopeRuleEntity) -> Unit,
+    onDeleteRuleClick: (EnvelopeRuleEntity) -> Unit,
+    onToggleRuleActive: (EnvelopeRuleEntity) -> Unit
+) {
+    val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = categoryItem.category.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (categoryItem.rules.isNotEmpty()) finColors.walletBlue.copy(
+                                alpha = 0.12f
+                            ) else MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = "${categoryItem.rules.size} rules",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (categoryItem.rules.isNotEmpty()) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (categoryItem.totalPercentage > 0.0) {
+                            Text(
+                                text = "Total Split: ${categoryItem.totalPercentage}%",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (categoryItem.totalPercentage <= 100.0) finColors.income else finColors.expense
+                            )
+                        }
+                        if (categoryItem.totalFixed > 0.0) {
+                            Text(
+                                text = "Fixed Deductions: ${formatter.format(categoryItem.totalFixed)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (categoryItem.rules.isEmpty()) {
+                        Text(
+                            text = "No allocation rules configured for this category.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    } else {
+                        categoryItem.rules.forEach { rule ->
+                            val targetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                            val spilloverEnvelope =
+                                rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+
+                            RuleItemCard(
+                                rule = rule,
+                                targetEnvelope = targetEnvelope,
+                                spilloverEnvelope = spilloverEnvelope,
+                                onEditClick = { onEditRuleClick(rule) },
+                                onDeleteClick = { onDeleteRuleClick(rule) },
+                                onToggleActive = { onToggleRuleActive(rule) }
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onAddRuleClick,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .height(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Add Rule for ${categoryItem.category.name}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuleItemCard(
+    rule: EnvelopeRuleEntity,
+    targetEnvelope: EnvelopeEntity?,
+    spilloverEnvelope: EnvelopeEntity?,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onToggleActive: () -> Unit
+) {
+    val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (rule.isActive) 0.5f else 0.2f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = targetEnvelope?.name ?: "Envelope #${rule.envelopeId}",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (rule.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        Text(
+                            text = "Priority #${rule.priority}",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = when (rule.ruleType) {
+                        RuleType.FIXED_AMOUNT -> "Fixed: ${formatter.format(rule.allocationValue)}"
+                        RuleType.PERCENTAGE -> "${rule.allocationValue}% of Income"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (spilloverEnvelope != null) {
+                    Text(
+                        text = "Spillover to: ${spilloverEnvelope.name}",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onEditClick, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit Rule",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDeleteClick, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete Rule",
+                        modifier = Modifier.size(16.dp),
+                        tint = finColors.expense
+                    )
+                }
+                Switch(
+                    checked = rule.isActive,
+                    onCheckedChange = { onToggleActive() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = finColors.income,
+                        checkedTrackColor = finColors.income.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
+        }
+    }
+}

@@ -19,7 +19,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -92,24 +92,22 @@ fun CreateGoalScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
+            MoneyManagerTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Goal Name") },
-                placeholder = { Text("e.g. Emergency Reserve, MacBook Pro") },
+                label = "Goal Name",
+                placeholder = "e.g. Emergency Reserve, MacBook Pro",
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
+            MoneyManagerTextField(
                 value = targetText,
                 onValueChange = { targetText = it },
-                label = { Text("Target Savings Amount (₹)") },
-                placeholder = { Text("e.g. 50000") },
+                label = "Target Savings Amount (₹)",
+                placeholder = "e.g. 50000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 

@@ -1,7 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.RecurringTransactionDao
-import com.fidluc.moneymanager.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
+import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

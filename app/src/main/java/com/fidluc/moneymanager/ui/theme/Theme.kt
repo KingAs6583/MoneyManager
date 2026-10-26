@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.ui.theme
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -9,10 +10,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.LocalCurrencySymbol
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 
 private val DarkColorScheme = darkColorScheme(
@@ -90,10 +95,12 @@ fun MoneyManagerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     privacyFormatter: FinancialPrivacyFormatter = FinancialPrivacyFormatter(),
+    dateFormat: String = "EEE, dd MMM yyyy",
+    currencySymbol: String = privacyFormatter.currencySymbol,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
 
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -104,13 +111,11 @@ fun MoneyManagerTheme(
     }
 
     if (!view.isInEditMode) {
-        androidx.compose.runtime.SideEffect {
-            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
-            val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !darkTheme
             controller.isAppearanceLightNavigationBars = !darkTheme
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.surface.toArgb()
         }
     }
 
@@ -119,7 +124,9 @@ fun MoneyManagerTheme(
     CompositionLocalProvider(
         LocalFinancialColors provides financialColors,
         LocalFinancialTypography provides FinancialTypography(),
-        LocalFinancialPrivacyFormatter provides privacyFormatter
+        LocalFinancialPrivacyFormatter provides privacyFormatter,
+        LocalDateFormat provides dateFormat,
+        LocalCurrencySymbol provides currencySymbol
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

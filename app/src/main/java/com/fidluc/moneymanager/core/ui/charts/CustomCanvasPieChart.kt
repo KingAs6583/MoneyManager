@@ -82,12 +82,16 @@ fun CustomCanvasPieChart(
     explodedOffsetDp: Dp = 10.dp,
     showLeaderLines: Boolean = true,
     showLegend: Boolean = true,
+    selectedSliceIndex: Int? = null,
     onSliceSelected: ((CanvasPieSlice?, Int?) -> Unit)? = null
 ) {
     if (slices.isEmpty()) return
 
     val totalValue = remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedIndex by remember(selectedSliceIndex) { mutableStateOf(selectedSliceIndex) }
+    LaunchedEffect(selectedSliceIndex) {
+        selectedIndex = selectedSliceIndex
+    }
     val textMeasurer = rememberTextMeasurer()
 
     // Sweep reveal animation
@@ -138,7 +142,8 @@ fun CustomCanvasPieChart(
                             val innerRadius = if (isDonut) baseRadius * donutHoleRatio else 0f
 
                             if (distance in innerRadius..outerRadius) {
-                                var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                var angleDeg =
+                                    Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                                 if (angleDeg < 0) angleDeg += 360f
 
                                 var normalizedAngle = (angleDeg + 90f) % 360f
@@ -155,7 +160,8 @@ fun CustomCanvasPieChart(
                                     currentStart += sweep
                                 }
 
-                                selectedIndex = if (selectedIndex == clickedIdx) null else clickedIdx
+                                selectedIndex =
+                                    if (selectedIndex == clickedIdx) null else clickedIdx
                                 onSliceSelected?.invoke(
                                     selectedIndex?.let { slices.getOrNull(it) },
                                     selectedIndex

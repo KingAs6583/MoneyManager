@@ -15,21 +15,26 @@ import com.fidluc.moneymanager.core.data.portability.LedgerEntryBackupDto
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.RestoreMode
 import com.fidluc.moneymanager.core.data.portability.TransactionBookmarkBackupDto
-import com.fidluc.moneymanager.database.MoneyManagerDatabase
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.AssetHoldingEntity
-import com.fidluc.moneymanager.database.entity.DebtLoanEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DepreciationMethod
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -163,14 +168,14 @@ class DataPortabilityRepository(
                     sourceType = SourceType.CSV_IMPORT
                 )
                 val legs = listOf(
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
+                    LedgerEntryEntity(
                         journalId = 0,
                         accountId = fallbackCategoryId,
                         amount = row.debitAmount,
                         entryType = EntryType.DEBIT,
                         notes = "Imported statement debit"
                     ),
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
+                    LedgerEntryEntity(
                         journalId = 0,
                         accountId = targetAccountId,
                         amount = row.debitAmount,
@@ -189,14 +194,14 @@ class DataPortabilityRepository(
                     sourceType = SourceType.CSV_IMPORT
                 )
                 val legs = listOf(
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
+                    LedgerEntryEntity(
                         journalId = 0,
                         accountId = targetAccountId,
                         amount = row.creditAmount,
                         entryType = EntryType.DEBIT,
                         notes = "Imported statement credit"
                     ),
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
+                    LedgerEntryEntity(
                         journalId = 0,
                         accountId = fallbackCategoryId,
                         amount = row.creditAmount,
@@ -226,7 +231,9 @@ class DataPortabilityRepository(
                 isActive = it.isActive,
                 notes = it.notes,
                 creditLimit = it.creditLimit,
-                billingCycleDay = it.billingCycleDay
+                billingCycleDay = it.billingCycleDay,
+                includeInNetWorth = it.includeInNetWorth,
+                displayPercentage = it.displayPercentage
             )
         }
 
@@ -312,6 +319,7 @@ class DataPortabilityRepository(
                 purity = it.purity,
                 status = it.status.name,
                 reserveEnvelopeId = it.reserveEnvelopeId,
+                includeInNetWorth = it.includeInNetWorth,
                 notes = it.notes
             )
         }
@@ -392,7 +400,9 @@ class DataPortabilityRepository(
                     isActive = it.isActive,
                     notes = it.notes,
                     creditLimit = it.creditLimit,
-                    billingCycleDay = it.billingCycleDay
+                    billingCycleDay = it.billingCycleDay,
+                    includeInNetWorth = it.includeInNetWorth,
+                    displayPercentage = it.displayPercentage
                 )
             }
             database.accountDao().insertAccounts(accounts)
@@ -419,7 +429,7 @@ class DataPortabilityRepository(
                     EnvelopeRuleEntity(
                         id = r.id,
                         envelopeId = r.envelopeId,
-                        ruleType = com.fidluc.moneymanager.database.model.RuleType.valueOf(r.ruleType),
+                        ruleType = RuleType.valueOf(r.ruleType),
                         allocationValue = r.allocationValue,
                         priority = r.priority,
                         spilloverEnvelopeId = r.spilloverEnvelopeId,
@@ -435,7 +445,7 @@ class DataPortabilityRepository(
                         id = a.id,
                         accountId = a.accountId,
                         assetName = a.assetName,
-                        category = com.fidluc.moneymanager.database.model.AssetCategory.valueOf(a.category),
+                        category = AssetCategory.valueOf(a.category),
                         purchaseDate = a.purchaseDate,
                         purchaseCost = a.purchaseCost,
                         frictionalCost = a.frictionalCost,
@@ -447,8 +457,9 @@ class DataPortabilityRepository(
                         unitPrice = a.unitPrice,
                         currentMarketRate = a.currentMarketRate,
                         purity = a.purity,
-                        status = com.fidluc.moneymanager.database.model.AssetStatus.valueOf(a.status),
+                        status = AssetStatus.valueOf(a.status),
                         reserveEnvelopeId = a.reserveEnvelopeId,
+                        includeInNetWorth = a.includeInNetWorth,
                         notes = a.notes
                     )
                 )
@@ -461,7 +472,7 @@ class DataPortabilityRepository(
                         id = d.id,
                         accountId = d.accountId,
                         counterpartyName = d.counterpartyName,
-                        debtType = com.fidluc.moneymanager.database.model.DebtType.valueOf(d.debtType),
+                        debtType = DebtType.valueOf(d.debtType),
                         principalAmount = d.principalAmount,
                         interestRate = d.interestRate,
                         startDate = d.startDate,
@@ -507,7 +518,7 @@ class DataPortabilityRepository(
                 } ?: emptyList()
 
                 val envs = envTxsGrouped[j.id]?.map {
-                    com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity(
+                    EnvelopeTransactionEntity(
                         id = 0,
                         envelopeId = it.envelopeId,
                         journalEntryId = 0,

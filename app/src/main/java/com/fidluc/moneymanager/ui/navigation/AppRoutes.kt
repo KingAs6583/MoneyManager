@@ -29,7 +29,8 @@ sealed interface AppRoutes {
     data class AddTransactionRoute(
         val transactionType: String = "EXPENSE",
         val prefilledAssetId: Long? = null,
-        val prefilledTimestamp: Long? = null
+        val prefilledTimestamp: Long? = null,
+        val prefillJournalId: Long? = null
     ) : AppRoutes
 
     @Serializable
@@ -48,7 +49,19 @@ sealed interface AppRoutes {
     ) : AppRoutes
 
     @Serializable
-    data object CreateEnvelopeRoute : AppRoutes
+    data class CreateEnvelopeRoute(val envelopeId: Long? = null) : AppRoutes
+
+    @Serializable
+    data class EnvelopeDetailRoute(val envelopeId: Long) : AppRoutes
+
+    @Serializable
+    data object EnvelopeRulesRoute : AppRoutes
+
+    @Serializable
+    data class CreateEnvelopeRuleRoute(
+        val categoryId: Long? = null,
+        val ruleId: Long? = null
+    ) : AppRoutes
 
     @Serializable
     data object CreateGoalRoute : AppRoutes
@@ -86,4 +99,11 @@ sealed interface AppRoutes {
     // First-Run Multi-Step Onboarding Walkthrough
     @Serializable
     data object OnboardingRoute : AppRoutes
+
+    // Full-Screen Creation Routes: Investments
+    @Serializable
+    data object AddCapitalizedAssetRoute : AppRoutes
+
+    @Serializable
+    data object AddSecurityPositionRoute : AppRoutes
 }

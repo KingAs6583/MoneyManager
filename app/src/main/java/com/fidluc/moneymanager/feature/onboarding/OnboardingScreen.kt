@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +80,7 @@ fun OnboardingScreen(
             subtitle = "Dynamic Cash Split Overlay",
             description = "Divide your liquid money into virtual spending and savings envelopes without opening multiple physical bank accounts or cluttering your ledger.",
             badge = "Budget Overlay",
-            formulaHighlight = "Σ Envelopes + Unallocated Pool = Total Liquid Cash",
+            formulaHighlight = "Sum Envelopes + Unallocated Pool = Total Liquid Cash",
             icon = Icons.AutoMirrored.Filled.List,
             accentColor = finColors.transfer
         ),
@@ -94,10 +95,10 @@ fun OnboardingScreen(
         ),
         OnboardingStep(
             title = "100% Offline & Private",
-            subtitle = "Zero Telemetry • Bank-Grade Lock",
+            subtitle = "Zero Telemetry - Bank-Grade Lock",
             description = "Money Manager has zero network permissions. No cloud servers, no analytics, no tracking. Instant biometric authentication and public privacy masking protect your balances.",
             badge = "Bank-Grade Privacy",
-            formulaHighlight = "Zero Internet Permission • Encrypted Data • On-Device Only",
+            formulaHighlight = "Zero Internet Permission - Encrypted Data - On-Device Only",
             icon = Icons.Default.Check,
             accentColor = finColors.liability
         )
@@ -308,7 +309,7 @@ private fun OnboardingPageContent(
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = CardDefaults.outlinedCardBorder().copy(
-                brush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.outline)
+                brush = SolidColor(MaterialTheme.colorScheme.outline)
             )
         ) {
             Column(

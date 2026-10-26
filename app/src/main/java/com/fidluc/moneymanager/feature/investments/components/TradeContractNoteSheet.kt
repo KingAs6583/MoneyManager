@@ -1,0 +1,260 @@
+package com.fidluc.moneymanager.feature.investments.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeStatus
+import com.fidluc.moneymanager.ui.theme.financialColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Zerodha-style Contract Note BottomSheet detailing trade execution and itemized statutory fees.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TradeContractNoteSheet(
+    trade: InvestmentTradeEntity,
+    brokerName: String,
+    onDismiss: () -> Unit
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = trade.symbol,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = trade.companyName.ifBlank { trade.symbol },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (trade.intentTag == IntentTag.TRADING) finColors.gold.copy(alpha = 0.15f) else finColors.income.copy(
+                        alpha = 0.15f
+                    )
+                ) {
+                    Text(
+                        text = if (trade.intentTag == IntentTag.TRADING) "SWING TRADE" else "DELIVERY",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (trade.intentTag == IntentTag.TRADING) finColors.gold else finColors.income
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Sub-details
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Demat: $brokerName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = dateFormat.format(Date(trade.tradeTimestamp)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Pricing & Quantities
+            Text(
+                text = "EXECUTION DETAILS",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ContractNoteRow(label = "Order Type", value = trade.tradeType.name)
+            ContractNoteRow(label = "Executed Quantity", value = "${trade.quantity}")
+            ContractNoteRow(label = "Entry / Buy Price", value = formatter.format(trade.entryPrice))
+            if (trade.tradeStatus == TradeStatus.CLOSED && trade.exitPrice > 0.0) {
+                ContractNoteRow(
+                    label = "Exit / Sell Price",
+                    value = formatter.format(trade.exitPrice)
+                )
+                ContractNoteRow(
+                    label = "Gross Trade Profit",
+                    value = (if (trade.grossPnl >= 0.0) "+" else "") + formatter.format(trade.grossPnl),
+                    valueColor = if (trade.grossPnl >= 0.0) finColors.income else finColors.expense
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Statutory & Regulatory Charges
+            Text(
+                text = "STATUTORY & BROKERAGE CHARGES",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ContractNoteRow(
+                label = "Brokerage Commissions",
+                value = formatter.format(trade.brokerageFee)
+            )
+            ContractNoteRow(
+                label = "Securities Transaction Tax (STT)",
+                value = formatter.format(trade.stt)
+            )
+            ContractNoteRow(label = "Stamp Duty", value = formatter.format(trade.stampDuty))
+            ContractNoteRow(
+                label = "Exchange & SEBI Turnover Fee",
+                value = formatter.format(trade.exchangeTurnoverFee)
+            )
+            ContractNoteRow(label = "GST (18% on fees)", value = formatter.format(trade.gst))
+            if (trade.dpCharges > 0.0) {
+                ContractNoteRow(
+                    label = "DP Charges (CDSL/NSDL)",
+                    value = formatter.format(trade.dpCharges)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ContractNoteRow(
+                label = "Total Statutory Charges Deducted",
+                value = formatter.format(trade.totalCharges),
+                isBold = true,
+                valueColor = finColors.expense
+            )
+
+            if (trade.tradeStatus == TradeStatus.CLOSED && trade.exitPrice > 0.0) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (trade.netPnl >= 0.0) finColors.income.copy(alpha = 0.12f) else finColors.expense.copy(
+                        alpha = 0.12f
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "REAL IN-POCKET NET P&L",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (trade.netPnl >= 0.0) finColors.income else finColors.expense
+                            )
+                            Text(
+                                text = "Credited intact to $brokerName",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = (if (trade.netPnl >= 0.0) "+" else "") + formatter.format(trade.netPnl),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (trade.netPnl >= 0.0) finColors.income else finColors.expense
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun ContractNoteRow(
+    label: String,
+    value: String,
+    isBold: Boolean = false,
+    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal,
+            color = if (isBold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
+            color = valueColor
+        )
+    }
+}

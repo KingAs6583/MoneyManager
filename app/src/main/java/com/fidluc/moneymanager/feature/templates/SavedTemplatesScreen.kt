@@ -58,7 +58,7 @@ import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -75,13 +75,17 @@ fun SavedTemplatesScreen(
     onNavigateToEditTemplate: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val templatesUiState by viewModel.templatesUiState.collectAsStateWithLifecycle()
+    val accountsMap by viewModel.accountMapState.collectAsStateWithLifecycle()
+    val envelopesMap by viewModel.envelopeMapState.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let {
+    LaunchedEffect(userMessage) {
+        userMessage?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearUserMessage()
         }
@@ -121,7 +125,7 @@ fun SavedTemplatesScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        if (uiState.templates.isEmpty()) {
+        if (templatesUiState.templates.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -165,16 +169,18 @@ fun SavedTemplatesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(
-                    items = uiState.templates,
+                    items = templatesUiState.templates,
                     key = { _, item -> item.id }
                 ) { index, template ->
                     TemplateItemCard(
                         template = template,
                         index = index,
-                        totalCount = uiState.templates.size,
-                        fromAccountName = uiState.accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}",
-                        toAccountName = uiState.accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}",
-                        envelopeName = template.envelopeId?.let { uiState.envelopesMap[it] },
+                        totalCount = templatesUiState.templates.size,
+                        fromAccountName = accountsMap[template.fromAccountId]
+                            ?: "Account #${template.fromAccountId}",
+                        toAccountName = accountsMap[template.toAccountId]
+                            ?: "Account #${template.toAccountId}",
+                        envelopeName = template.envelopeId?.let { envelopesMap[it] },
                         onMoveUp = { viewModel.onMoveUp(index) },
                         onMoveDown = { viewModel.onMoveDown(index) },
                         onBookClicked = { viewModel.onBookTemplateClicked(template) },
@@ -187,10 +193,11 @@ fun SavedTemplatesScreen(
         }
 
         // 1-Tap Booking Double-Entry Confirmation Bottom Sheet
-        uiState.pendingBookingTemplate?.let { template ->
+        templatesUiState.pendingBookingTemplate?.let { template ->
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            val fromAccount = uiState.accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
-            val toAccount = uiState.accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"
+            val fromAccount =
+                accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
+            val toAccount = accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"
 
             ModalBottomSheet(
                 onDismissRequest = { viewModel.onDismissBookingSheet() },
@@ -220,7 +227,11 @@ fun SavedTemplatesScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                                RoundedCornerShape(8.dp)
+                            )
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -247,7 +258,7 @@ fun SavedTemplatesScreen(
 
                     // Editable amount
                     OutlinedTextField(
-                        value = uiState.bookingAmountInput,
+                        value = templatesUiState.bookingAmountInput,
                         onValueChange = { viewModel.onUpdateBookingAmount(it) },
                         label = { Text("Amount") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -258,7 +269,7 @@ fun SavedTemplatesScreen(
                     // Confirm Action Button
                     Button(
                         onClick = { viewModel.onConfirmBooking() },
-                        enabled = !uiState.isBooking,
+                        enabled = !templatesUiState.isBooking,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
@@ -266,7 +277,7 @@ fun SavedTemplatesScreen(
                             containerColor = MaterialTheme.colorScheme.primary
                         )
                     ) {
-                        if (uiState.isBooking) {
+                        if (templatesUiState.isBooking) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 color = MaterialTheme.colorScheme.onPrimary,

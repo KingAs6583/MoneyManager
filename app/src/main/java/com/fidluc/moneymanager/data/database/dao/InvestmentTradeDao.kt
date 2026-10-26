@@ -1,0 +1,92 @@
+package com.fidluc.moneymanager.data.database.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeStatus
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Data Access Object for investment trades, execution logs, and swing trading P&L tracking.
+ */
+@Dao
+interface InvestmentTradeDao {
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTrade(trade: InvestmentTradeEntity): Long
+
+    @Update
+    suspend fun updateTrade(trade: InvestmentTradeEntity)
+
+    @Delete
+    suspend fun deleteTrade(trade: InvestmentTradeEntity)
+
+    @Query("SELECT * FROM investment_trades WHERE id = :id LIMIT 1")
+    suspend fun getTradeById(id: Long): InvestmentTradeEntity?
+
+    @Query("SELECT * FROM investment_trades ORDER BY trade_timestamp DESC")
+    fun observeAllTrades(): Flow<List<InvestmentTradeEntity>>
+
+    @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY trade_timestamp DESC")
+    fun observeTradesByAccount(accountId: Long): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT * FROM investment_trades 
+        WHERE intent_tag = 'TRADING' 
+        AND (:tradeStatus IS NULL OR trade_status = :tradeStatus)
+        ORDER BY trade_timestamp DESC
+    """
+    )
+    fun observeSwingTrades(tradeStatus: TradeStatus? = null): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT * FROM investment_trades 
+        WHERE account_id = :accountId 
+        AND intent_tag = 'TRADING' 
+        AND (:tradeStatus IS NULL OR trade_status = :tradeStatus)
+        ORDER BY trade_timestamp DESC
+    """
+    )
+    fun observeSwingTradesByAccount(
+        accountId: Long,
+        tradeStatus: TradeStatus? = null
+    ): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(net_pnl), 0.0) FROM investment_trades 
+        WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED'
+    """
+    )
+    fun observeTotalRealizedNetPnl(): Flow<Double>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(net_pnl), 0.0) FROM investment_trades 
+        WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED'
+    """
+    )
+    fun observeTotalRealizedNetPnlByAccount(accountId: Long): Flow<Double>
+
+    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades")
+    fun observeTotalChargesPaid(): Flow<Double>
+
+    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId")
+    fun observeTotalChargesPaidByAccount(accountId: Long): Flow<Double>
+
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl > 0.0001")
+    fun observeWinningTradesCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl < -0.0001")
+    fun observeLosingTradesCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'OPEN'")
+    fun observeOpenSwingTradesCount(): Flow<Int>
+}

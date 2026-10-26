@@ -1,14 +1,14 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.DebtLoanEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DebtType
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

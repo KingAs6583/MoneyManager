@@ -39,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.RestoreMode
+import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.FileDownload
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
@@ -98,7 +100,9 @@ fun DataPortabilityScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
@@ -107,8 +111,8 @@ fun DataPortabilityScreen(
     var showRestoreModeSheet by remember { mutableStateOf(false) }
     var statementFileUri by remember { mutableStateOf<Uri?>(null) }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
+    LaunchedEffect(userMessage) {
+        userMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearUserMessage()
         }
@@ -186,67 +190,96 @@ fun DataPortabilityScreen(
         ) {
             // Segmented Tab Row
             SecondaryTabRow(
-                selectedTabIndex = uiState.activeTab.ordinal,
+                selectedTabIndex = activeTab.ordinal,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = finColors.income
             ) {
                 PortabilityTab.entries.forEach { tab ->
                     Tab(
-                        selected = uiState.activeTab == tab,
+                        selected = activeTab == tab,
                         onClick = { viewModel.setActiveTab(tab) },
                         text = {
                             Text(
                                 text = tab.title,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (uiState.activeTab == tab) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (activeTab == tab) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     )
                 }
             }
 
-            if (uiState.isLoading) {
+            if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = finColors.income)
                 }
             } else {
-                when (uiState.activeTab) {
-                    PortabilityTab.REPORTS -> ReportsExportTab(
-                        uiState = uiState,
-                        onReportTypeChange = { viewModel.setReportType(it) },
-                        onDatePresetChange = { viewModel.setDatePreset(it) },
-                        computeDateRange = { viewModel.computeDateRange() },
-                        onExportClick = {
-                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                            val defaultName = "${uiState.selectedReportType.filenamePrefix}_$timestamp.csv"
-                            exportReportLauncher.launch(defaultName)
-                        }
-                    )
-                    PortabilityTab.BACKUP -> BackupRestoreTab(
-                        uiState = uiState,
-                        onExportBackupClick = {
-                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                            val defaultName = "money_manager_backup_$timestamp.json"
-                            exportBackupLauncher.launch(defaultName)
-                        },
-                        onRestoreBackupClick = {
-                            restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                        }
-                    )
-                    PortabilityTab.IMPORT -> StatementIngestionTab(
-                        uiState = uiState,
-                        onSelectFileClick = {
-                            statementFileLauncher.launch(arrayOf("text/comma-separated-values", "text/csv", "*/*"))
-                        },
-                        onTargetAccountChange = { viewModel.setSelectedTargetAccount(it) },
-                        onFallbackCategoryChange = { viewModel.setSelectedFallbackCategory(it) },
-                        onMappingChange = { viewModel.updateColumnMapping(it) },
-                        onGeneratePreview = {
-                            statementFileUri?.let { viewModel.generateImportPreview(context, it) }
-                        },
-                        onCommitImport = { viewModel.commitImportedTransactions() },
-                        onCancelWizard = { viewModel.setImportStep(1) }
-                    )
+                when (activeTab) {
+                    PortabilityTab.REPORTS -> {
+                        val reportsState by viewModel.reportsUiState.collectAsStateWithLifecycle()
+                        ReportsExportTab(
+                            uiState = reportsState,
+                            onReportTypeChange = { viewModel.setReportType(it) },
+                            onDatePresetChange = { viewModel.setDatePreset(it) },
+                            computeDateRange = { viewModel.computeDateRange() },
+                            onExportClick = {
+                                val timestamp =
+                                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(
+                                        Date()
+                                    )
+                                val defaultName =
+                                    "${reportsState.selectedReportType.filenamePrefix}_$timestamp.csv"
+                                exportReportLauncher.launch(defaultName)
+                            }
+                        )
+                    }
+
+                    PortabilityTab.BACKUP -> {
+                        val backupState by viewModel.backupUiState.collectAsStateWithLifecycle()
+                        BackupRestoreTab(
+                            uiState = backupState,
+                            onExportBackupClick = {
+                                val timestamp =
+                                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(
+                                        Date()
+                                    )
+                                val defaultName = "money_manager_backup_$timestamp.json"
+                                exportBackupLauncher.launch(defaultName)
+                            },
+                            onRestoreBackupClick = {
+                                restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                            }
+                        )
+                    }
+
+                    PortabilityTab.IMPORT -> {
+                        val importState by viewModel.importUiState.collectAsStateWithLifecycle()
+                        StatementIngestionTab(
+                            uiState = importState,
+                            onSelectFileClick = {
+                                statementFileLauncher.launch(
+                                    arrayOf(
+                                        "text/comma-separated-values",
+                                        "text/csv",
+                                        "*/*"
+                                    )
+                                )
+                            },
+                            onTargetAccountChange = { viewModel.setSelectedTargetAccount(it) },
+                            onFallbackCategoryChange = { viewModel.setSelectedFallbackCategory(it) },
+                            onMappingChange = { viewModel.updateColumnMapping(it) },
+                            onGeneratePreview = {
+                                statementFileUri?.let {
+                                    viewModel.generateImportPreview(
+                                        context,
+                                        it
+                                    )
+                                }
+                            },
+                            onCommitImport = { viewModel.commitImportedTransactions() },
+                            onCancelWizard = { viewModel.setImportStep(1) }
+                        )
+                    }
                 }
             }
         }
@@ -277,7 +310,11 @@ fun DataPortabilityScreen(
                         .clickable {
                             showRestoreModeSheet = false
                             pendingRestoreUri?.let {
-                                viewModel.restoreBackupFromUri(context, it, RestoreMode.FULL_RESTORE)
+                                viewModel.restoreBackupFromUri(
+                                    context,
+                                    it,
+                                    RestoreMode.FULL_RESTORE
+                                )
                             }
                         },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
@@ -305,7 +342,11 @@ fun DataPortabilityScreen(
                         .clickable {
                             showRestoreModeSheet = false
                             pendingRestoreUri?.let {
-                                viewModel.restoreBackupFromUri(context, it, RestoreMode.MERGE_APPEND)
+                                viewModel.restoreBackupFromUri(
+                                    context,
+                                    it,
+                                    RestoreMode.MERGE_APPEND
+                                )
                             }
                         },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
@@ -337,7 +378,7 @@ fun DataPortabilityScreen(
 // -------------------------------------------------------------
 @Composable
 private fun ReportsExportTab(
-    uiState: DataPortabilityUiState,
+    uiState: PortabilityReportsUiState,
     onReportTypeChange: (ReportType) -> Unit,
     onDatePresetChange: (DatePreset) -> Unit,
     computeDateRange: () -> Pair<Long, Long>,
@@ -345,7 +386,7 @@ private fun ReportsExportTab(
 ) {
     val finColors = MaterialTheme.financialColors
     val (startTs, endTs) = computeDateRange()
-    val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
@@ -376,7 +417,9 @@ private fun ReportsExportTab(
                             .background(if (isSelected) finColors.income.copy(alpha = 0.12f) else Color.Transparent)
                             .border(
                                 width = 1.dp,
-                                color = if (isSelected) finColors.income else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                                color = if (isSelected) finColors.income else MaterialTheme.colorScheme.outline.copy(
+                                    alpha = 0.2f
+                                ),
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .clickable { onReportTypeChange(type) }
@@ -438,7 +481,7 @@ private fun ReportsExportTab(
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DatePreset.entries.toTypedArray()) { preset ->
+                    items(DatePreset.entries, key = { it.name }) { preset ->
                         val isSelected = uiState.selectedDatePreset == preset
                         FilterChip(
                             selected = isSelected,
@@ -456,7 +499,10 @@ private fun ReportsExportTab(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            RoundedCornerShape(8.dp)
+                        )
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -494,7 +540,7 @@ private fun ReportsExportTab(
 // -------------------------------------------------------------
 @Composable
 private fun BackupRestoreTab(
-    uiState: DataPortabilityUiState,
+    uiState: PortabilityBackupUiState,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit
 ) {
@@ -610,11 +656,11 @@ private fun BackupRestoreTab(
 @Suppress("DEPRECATION")
 @Composable
 private fun StatementIngestionTab(
-    uiState: DataPortabilityUiState,
+    uiState: PortabilityImportUiState,
     onSelectFileClick: () -> Unit,
     onTargetAccountChange: (Long) -> Unit,
     onFallbackCategoryChange: (Long) -> Unit,
-    onMappingChange: (com.fidluc.moneymanager.core.data.portability.StatementColumnMapping) -> Unit,
+    onMappingChange: (StatementColumnMapping) -> Unit,
     onGeneratePreview: () -> Unit,
     onCommitImport: () -> Unit,
     onCancelWizard: () -> Unit
@@ -699,7 +745,10 @@ private fun StatementIngestionTab(
                                 readOnly = true,
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                                 modifier = Modifier
-                                    .menuAnchor()
+                                    .menuAnchor(
+                                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                        enabled = true
+                                    )
                                     .fillMaxWidth()
                             )
                             ExposedDropdownMenu(
@@ -761,7 +810,10 @@ private fun StatementIngestionTab(
                                 readOnly = true,
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
                                 modifier = Modifier
-                                    .menuAnchor()
+                                    .menuAnchor(
+                                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                        enabled = true
+                                    )
                                     .fillMaxWidth()
                             )
                             ExposedDropdownMenu(
@@ -784,7 +836,10 @@ private fun StatementIngestionTab(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    RoundedCornerShape(8.dp)
+                                )
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -858,7 +913,10 @@ private fun StatementIngestionTab(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(finColors.gold.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                                        .background(
+                                            finColors.gold.copy(alpha = 0.15f),
+                                            RoundedCornerShape(8.dp)
+                                        )
                                         .padding(10.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * Lightweight Modal Bottom Sheet for focused text input (Description & Notes).
@@ -59,7 +60,7 @@ fun TextInputBottomSheet(
 
     LaunchedEffect(Unit) {
         // Small delay to ensure sheet is fully settled before requesting keyboard
-        kotlinx.coroutines.delay(100)
+        delay(100)
         focusRequester.requestFocus()
     }
 

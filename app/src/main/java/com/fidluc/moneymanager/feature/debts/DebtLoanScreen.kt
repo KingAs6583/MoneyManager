@@ -67,11 +67,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.DebtLoanSummaryTuple
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DebtType
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlinx.coroutines.launch
@@ -91,7 +93,8 @@ fun DebtLoanScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val kpiState by viewModel.kpiUiState.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -104,8 +107,8 @@ fun DebtLoanScreen(
     var selectedDebtForRepayment by remember { mutableStateOf<DebtLoanSummaryTuple?>(null) }
     var selectedDebtForHistory by remember { mutableStateOf<DebtLoanSummaryTuple?>(null) }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
+    LaunchedEffect(userMessage) {
+        userMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearMessage()
         }
@@ -161,7 +164,11 @@ fun DebtLoanScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        RoundedCornerShape(18.dp)
+                    )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -177,7 +184,7 @@ fun DebtLoanScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = formatter.format(uiState.totalLentAmount),
+                                text = formatter.format(kpiState.totalLentAmount),
                                 style = MaterialTheme.financialTypography.medium,
                                 color = finColors.income
                             )
@@ -192,7 +199,7 @@ fun DebtLoanScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = formatter.format(uiState.totalBorrowedAmount),
+                                text = formatter.format(kpiState.totalBorrowedAmount),
                                 style = MaterialTheme.financialTypography.medium,
                                 color = finColors.rose
                             )
@@ -219,10 +226,12 @@ fun DebtLoanScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = (if (uiState.netLentBalance >= 0) "+" else "") + formatter.format(uiState.netLentBalance),
+                            text = (if (kpiState.netLentBalance >= 0) "+" else "") + formatter.format(
+                                kpiState.netLentBalance
+                            ),
                             style = MaterialTheme.financialTypography.small,
                             fontWeight = FontWeight.Bold,
-                            color = if (uiState.netLentBalance >= 0) finColors.income else finColors.rose
+                            color = if (kpiState.netLentBalance >= 0) finColors.income else finColors.rose
                         )
                     }
                 }
@@ -263,34 +272,71 @@ fun DebtLoanScreen(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                val debts = if (page == 0) uiState.lentDebts else uiState.borrowedDebts
-                if (debts.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (page == 0) "No loans given to others." else "No borrowings from others.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(debts, key = { it.id }) { debt ->
-                            DebtCard(
-                                debt = debt,
-                                onRepayClick = { selectedDebtForRepayment = debt },
-                                onCardClick = { selectedDebtForHistory = debt }
-                            )
+                when (page) {
+                    0 -> {
+                        val lentState by viewModel.lentTabUiState.collectAsStateWithLifecycle()
+                        if (lentState.lentDebts.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No loans given to others.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(lentState.lentDebts, key = { it.id }) { debt ->
+                                    DebtCard(
+                                        debt = debt,
+                                        onRepayClick = { selectedDebtForRepayment = debt },
+                                        onCardClick = { selectedDebtForHistory = debt }
+                                    )
+                                }
+                                item { Spacer(modifier = Modifier.height(80.dp)) }
+                            }
                         }
-                        item { Spacer(modifier = Modifier.height(80.dp)) }
+                    }
+
+                    else -> {
+                        val borrowedState by viewModel.borrowedTabUiState.collectAsStateWithLifecycle()
+                        if (borrowedState.borrowedDebts.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No borrowings from others.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(borrowedState.borrowedDebts, key = { it.id }) { debt ->
+                                    DebtCard(
+                                        debt = debt,
+                                        onRepayClick = { selectedDebtForRepayment = debt },
+                                        onCardClick = { selectedDebtForHistory = debt }
+                                    )
+                                }
+                                item { Spacer(modifier = Modifier.height(80.dp)) }
+                            }
+                        }
                     }
                 }
             }
@@ -299,8 +345,9 @@ fun DebtLoanScreen(
 
     // Modal Bottom Sheet: Create Loan / Debt
     if (showCreateSheet) {
+        val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
         CreateDebtModalBottomSheet(
-            bankAccounts = uiState.bankAccounts,
+            bankAccounts = bankAccountsState.bankAccounts,
             onDismiss = { showCreateSheet = false },
             onConfirm = { name, type, amount, bankAccountId, dueDate, notes ->
                 viewModel.createLoan(name, type, amount, bankAccountId, dueDate, notes)
@@ -312,9 +359,10 @@ fun DebtLoanScreen(
     // Modal Bottom Sheet: Record Repayment
     val repayDebt = selectedDebtForRepayment
     if (repayDebt != null) {
+        val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
         RecordRepaymentModalBottomSheet(
             debt = repayDebt,
-            bankAccounts = uiState.bankAccounts,
+            bankAccounts = bankAccountsState.bankAccounts,
             onDismiss = { selectedDebtForRepayment = null },
             onConfirm = { amount, bankAccountId, notes ->
                 viewModel.recordRepayment(
@@ -364,7 +412,11 @@ private fun DebtCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCardClick() }
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(16.dp)
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -469,6 +521,7 @@ private fun CreateDebtModalBottomSheet(
     onConfirm: (name: String, type: DebtType, amount: Double, bankAccountId: Long, dueDate: Long?, notes: String) -> Unit
 ) {
     var debtType by remember { mutableStateOf(DebtType.LENT_TO_OTHER) }
+    var nameError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
@@ -504,7 +557,9 @@ private fun CreateDebtModalBottomSheet(
                         contentColor = if (debtType == DebtType.LENT_TO_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(36.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
                 ) {
                     Text("I Lent Money", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -516,7 +571,9 @@ private fun CreateDebtModalBottomSheet(
                         contentColor = if (debtType == DebtType.BORROWED_FROM_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(36.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
                 ) {
                     Text("I Borrowed Money", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -526,9 +583,18 @@ private fun CreateDebtModalBottomSheet(
 
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { name = it; nameError = null },
                 label = { Text("Person / Counterparty Name") },
                 singleLine = true,
+                isError = nameError != null,
+                supportingText = nameError?.let {
+                    {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -618,7 +684,11 @@ private fun CreateDebtModalBottomSheet(
             Button(
                 onClick = {
                     val amount = amountText.toDoubleOrNull() ?: return@Button
-                    if (name.isBlank() || amount <= 0.0 || selectedBankId == 0L) return@Button
+                    if (name.isBlank()) {
+                        nameError = "Name cannot be blank"
+                        return@Button
+                    }
+                    if (amount <= 0.0 || selectedBankId == 0L) return@Button
                     val dueDate = dueDaysOffset?.let { System.currentTimeMillis() + TimeUnit.DAYS.toMillis(it.toLong()) }
                     onConfirm(name, debtType, amount, selectedBankId, dueDate, notes)
                 },
@@ -751,7 +821,7 @@ private fun RecordRepaymentModalBottomSheet(
 @Composable
 private fun DebtHistoryModalBottomSheet(
     debt: DebtLoanSummaryTuple,
-    history: List<com.fidluc.moneymanager.database.model.JournalWithLegs>,
+    history: List<JournalWithLegs>,
     onDismiss: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -816,7 +886,7 @@ private fun DebtHistoryModalBottomSheet(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = com.fidluc.moneymanager.core.utils.DateUtils.formatDisplayDate(item.journal.timestamp),
+                                        text = DateUtils.formatDisplayDate(item.journal.timestamp),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -848,9 +918,6 @@ private fun formatDueDate(timestamp: Long?): String {
         diffDays == 0 -> "Due Today"
         diffDays == 1 -> "Due Tomorrow"
         diffDays <= 7 -> "Due in ${diffDays}d"
-        else -> {
-            val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-            "Due ${sdf.format(Date(timestamp))}"
-        }
+        else -> "Due ${DateUtils.formatDate(timestamp, "dd MMM yyyy")}"
     }
 }

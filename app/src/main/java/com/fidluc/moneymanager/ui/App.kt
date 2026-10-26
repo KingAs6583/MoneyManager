@@ -1,17 +1,23 @@
 package com.fidluc.moneymanager.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -22,19 +28,53 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.feature.dashboard.AccountCategoryHubScreen
-import com.fidluc.moneymanager.feature.dashboard.AccountCategoryHubViewModel
-import com.fidluc.moneymanager.feature.dashboard.CreateAccountScreen
-import com.fidluc.moneymanager.feature.dashboard.CreateCategoryScreen
-import com.fidluc.moneymanager.feature.dashboard.CreateEnvelopeScreen
-import com.fidluc.moneymanager.feature.dashboard.DashboardScreen
-import com.fidluc.moneymanager.feature.dashboard.DashboardViewModel
+import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubScreen
+import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
+import com.fidluc.moneymanager.feature.accounts.AccountDetailScreen
+import com.fidluc.moneymanager.feature.accounts.AccountDetailViewModel
+import com.fidluc.moneymanager.feature.accounts.CategoryDetailScreen
+import com.fidluc.moneymanager.feature.accounts.CategoryDetailViewModel
+import com.fidluc.moneymanager.feature.accounts.CreateAccountScreen
+import com.fidluc.moneymanager.feature.accounts.CreateCategoryScreen
+import com.fidluc.moneymanager.feature.analytics.DashboardScreen
+import com.fidluc.moneymanager.feature.analytics.StatsViewModel
+import com.fidluc.moneymanager.feature.calculator.CalculatorScreen
+import com.fidluc.moneymanager.feature.debts.DebtLoanScreen
+import com.fidluc.moneymanager.feature.debts.DebtLoanViewModel
+import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleScreen
+import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleViewModel
+import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeScreen
 import com.fidluc.moneymanager.feature.envelopes.CreateGoalScreen
+import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailScreen
+import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailViewModel
+import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesScreen
+import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesViewModel
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesScreen
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesViewModel
+import com.fidluc.moneymanager.feature.investments.AddCapitalizedAssetScreen
+import com.fidluc.moneymanager.feature.investments.AddSecurityPositionScreen
+import com.fidluc.moneymanager.feature.investments.InvestmentsScreen
+import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.feature.ledger.AddTransactionScreen
 import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
 import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionScreen
+import com.fidluc.moneymanager.feature.ledger.LedgerScreen
+import com.fidluc.moneymanager.feature.ledger.LedgerViewModel
+import com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen
+import com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailScreen
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailViewModel
+import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
+import com.fidluc.moneymanager.feature.portability.DataPortabilityScreen
+import com.fidluc.moneymanager.feature.portability.DataPortabilityViewModel
+import com.fidluc.moneymanager.feature.settings.SettingsScreen
+import com.fidluc.moneymanager.feature.settings.SettingsViewModel
+import com.fidluc.moneymanager.feature.templates.CreateTemplateScreen
+import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
+import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
+import com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel
 import com.fidluc.moneymanager.ui.navigation.AppBottomNavBar
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.security.BiometricLockOverlay
@@ -59,14 +99,37 @@ fun App(
     val isOnboardingCompleted by app.appConfigDataStore.isOnboardingCompletedFlow
         .collectAsStateWithLifecycle(initialValue = null)
 
-    val isDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme by app.appSettingsDataStore.darkThemeFlow
+        .collectAsStateWithLifecycle(initialValue = systemDark)
 
-    MoneyManagerTheme(darkTheme = isDarkTheme) {
+    val privacyMode by app.appSettingsDataStore.privacyModeFlow
+        .collectAsStateWithLifecycle(initialValue = PrivacyScalerMode.NORMAL)
+
+    val currencySymbol by app.appSettingsDataStore.currencySymbolFlow
+        .collectAsStateWithLifecycle(initialValue = "₹")
+
+    val dateFormat by app.appSettingsDataStore.dateFormatFlow
+        .collectAsStateWithLifecycle(initialValue = "EEE, dd MMM yyyy")
+
+    val privacyFormatter = remember(privacyMode, currencySymbol) {
+        FinancialPrivacyFormatter(
+            mode = privacyMode,
+            currencySymbol = currencySymbol
+        )
+    }
+
+    MoneyManagerTheme(
+        darkTheme = isDarkTheme,
+        privacyFormatter = privacyFormatter,
+        dateFormat = dateFormat,
+        currencySymbol = currencySymbol
+    ) {
         if (isOnboardingCompleted == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                    .background(MaterialTheme.colorScheme.background)
             )
             return@MoneyManagerTheme
         }
@@ -94,7 +157,10 @@ fun App(
                 !dest.hasRoute<AppRoutes.DebtLoanRoute>() &&
                 !dest.hasRoute<AppRoutes.SavedTemplatesRoute>() &&
                 !dest.hasRoute<AppRoutes.CreateTemplateRoute>() &&
-                !dest.hasRoute<AppRoutes.DataPortabilityRoute>()
+                    !dest.hasRoute<AppRoutes.DataPortabilityRoute>() &&
+                    !dest.hasRoute<AppRoutes.EnvelopeDetailRoute>() &&
+                    !dest.hasRoute<AppRoutes.EnvelopeRulesRoute>() &&
+                    !dest.hasRoute<AppRoutes.CreateEnvelopeRuleRoute>()
         } ?: false
 
         val startDestination: AppRoutes = if (isOnboardingCompleted == true) {
@@ -105,7 +171,7 @@ fun App(
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
                     if (isTopLevelRoute) {
                         AppBottomNavBar(navController = navController)
@@ -121,7 +187,7 @@ fun App(
                     // 0. Onboarding Walkthrough
                     composable<AppRoutes.OnboardingRoute> {
                         val scope = rememberCoroutineScope()
-                        com.fidluc.moneymanager.feature.onboarding.OnboardingScreen(
+                        OnboardingScreen(
                             onFinish = {
                                 scope.launch {
                                     app.appConfigDataStore.setOnboardingCompleted(true)
@@ -134,8 +200,8 @@ fun App(
                     }
                     // 1. Dashboard
                     composable<AppRoutes.DashboardRoute> {
-                        val dashboardViewModel: DashboardViewModel = viewModel(
-                            factory = DashboardViewModel.Factory(
+                        val dashboardViewModel: StatsViewModel = viewModel(
+                            factory = StatsViewModel.Factory(
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 envelopeRepository = app.envelopeRepository,
@@ -163,13 +229,13 @@ fun App(
 
                     // 2. Ledger (Transaction Journal)
                     composable<AppRoutes.LedgerRoute> {
-                        val ledgerViewModel: com.fidluc.moneymanager.feature.ledger.LedgerViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.ledger.LedgerViewModel.Factory(
+                        val ledgerViewModel: LedgerViewModel = viewModel(
+                            factory = LedgerViewModel.Factory(
                                 transactionRepository = app.transactionRepository,
                                 accountRepository = app.accountRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.ledger.LedgerScreen(
+                        LedgerScreen(
                             viewModel = ledgerViewModel,
                             onNavigateToAddTransaction = { timestamp ->
                                 navController.navigate(
@@ -191,31 +257,38 @@ fun App(
 
                     // 3. Virtual Envelopes
                     composable<AppRoutes.EnvelopesRoute> {
-                        val envelopesViewModel: com.fidluc.moneymanager.feature.envelopes.EnvelopesViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.envelopes.EnvelopesViewModel.Factory(
+                        val envelopesViewModel: EnvelopesViewModel = viewModel(
+                            factory = EnvelopesViewModel.Factory(
                                 envelopeRepository = app.envelopeRepository,
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 appSettingsDataStore = app.appSettingsDataStore
                             )
                         )
-                        com.fidluc.moneymanager.feature.envelopes.EnvelopesScreen(
+                        EnvelopesScreen(
                             viewModel = envelopesViewModel,
-                            contentPadding = innerPadding
+                            contentPadding = innerPadding,
+                            onNavigateToEnvelopeDetail = { envelopeId ->
+                                navController.navigate(AppRoutes.EnvelopeDetailRoute(envelopeId))
+                            },
+                            onNavigateToEnvelopeRules = {
+                                navController.navigate(AppRoutes.EnvelopeRulesRoute)
+                            }
                         )
                     }
 
                     // 4. Investments Portfolio
                     composable<AppRoutes.InvestmentsRoute> {
-                        val investmentsViewModel: com.fidluc.moneymanager.feature.investments.InvestmentsViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.investments.InvestmentsViewModel.Factory(
+                        val investmentsViewModel: InvestmentsViewModel = viewModel(
+                            factory = InvestmentsViewModel.Factory(
                                 investmentRepository = app.investmentRepository,
                                 assetRepository = app.assetRepository,
                                 accountRepository = app.accountRepository,
-                                transactionRepository = app.transactionRepository
+                                transactionRepository = app.transactionRepository,
+                                envelopeRepository = app.envelopeRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.investments.InvestmentsScreen(
+                        InvestmentsScreen(
                             viewModel = investmentsViewModel,
                             onNavigateToAddMaintenance = { assetId ->
                                 navController.navigate(
@@ -231,24 +304,33 @@ fun App(
                             onNavigateToAccountDetail = { accountId ->
                                 navController.navigate(AppRoutes.AccountDetailRoute(accountId))
                             },
+                            onNavigateToAddAsset = {
+                                navController.navigate(AppRoutes.AddCapitalizedAssetRoute)
+                            },
+                            onNavigateToAddSecurity = {
+                                navController.navigate(AppRoutes.AddSecurityPositionRoute)
+                            },
+                            onNavigateToDebtLoan = {
+                                navController.navigate(AppRoutes.DebtLoanRoute)
+                            },
                             contentPadding = innerPadding
                         )
                     }
 
                     // 5. Settings
                     composable<AppRoutes.SettingsRoute> {
-                        val settingsViewModel: com.fidluc.moneymanager.feature.settings.SettingsViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.settings.SettingsViewModel.Factory(
+                        val settingsViewModel: SettingsViewModel = viewModel(
+                            factory = SettingsViewModel.Factory(
                                 appSettingsDataStore = app.appSettingsDataStore,
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 database = app.database,
+                                envelopeRepository = app.envelopeRepository,
                                 biometricAuthManager = app.biometricAuthManager
                             )
                         )
-                        com.fidluc.moneymanager.feature.settings.SettingsScreen(
+                        SettingsScreen(
                             viewModel = settingsViewModel,
-                            contentPadding = innerPadding,
                             onNavigateToOnboarding = {
                                 navController.navigate(AppRoutes.OnboardingRoute)
                             },
@@ -263,6 +345,9 @@ fun App(
                             },
                             onNavigateToDebtLoans = {
                                 navController.navigate(AppRoutes.DebtLoanRoute)
+                            },
+                            onNavigateToEnvelopeRules = {
+                                navController.navigate(AppRoutes.EnvelopeRulesRoute)
                             }
                         )
                     }
@@ -284,6 +369,7 @@ fun App(
                             initialType = route.transactionType,
                             prefilledAssetId = route.prefilledAssetId,
                             prefilledTimestamp = route.prefilledTimestamp,
+                            prefillJournalId = route.prefillJournalId,
                             viewModel = addTxViewModel,
                             calculatorResult = calcResult,
                             onNavigateBack = { navController.popBackStack() },
@@ -306,6 +392,13 @@ fun App(
                         TransactionDetailScreen(
                             viewModel = detailViewModel,
                             onNavigateBack = { navController.popBackStack() },
+                            onEditClick = { journalId ->
+                                navController.navigate(
+                                    AppRoutes.AddTransactionRoute(
+                                        prefillJournalId = journalId
+                                    )
+                                )
+                            },
                             onSaveAsTemplate = { journalId ->
                                 navController.navigate(AppRoutes.CreateTemplateRoute(prefillJournalId = journalId))
                             }
@@ -341,13 +434,31 @@ fun App(
                                 navController.navigate(AppRoutes.CreateCategoryRoute(parentId = parentId))
                             },
                             onNavigateToCreateEnvelope = {
-                                navController.navigate(AppRoutes.CreateEnvelopeRoute)
+                                navController.navigate(AppRoutes.CreateEnvelopeRoute())
+                            },
+                            onNavigateToEditAccount = { accountId ->
+                                navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                            },
+                            onNavigateToEditCategory = { categoryId ->
+                                navController.navigate(AppRoutes.CreateCategoryRoute(categoryId = categoryId))
+                            },
+                            onNavigateToEditEnvelope = { envelopeId ->
+                                navController.navigate(AppRoutes.CreateEnvelopeRoute(envelopeId = envelopeId))
+                            },
+                            onNavigateToEnvelopeDetail = { envelopeId ->
+                                navController.navigate(AppRoutes.EnvelopeDetailRoute(envelopeId = envelopeId))
+                            },
+                            onNavigateToEnvelopeRules = {
+                                navController.navigate(AppRoutes.EnvelopeRulesRoute)
                             },
                             onNavigateToCreateGoal = {
                                 navController.navigate(AppRoutes.CreateGoalRoute)
                             },
                             onNavigateToDebtLoans = {
                                 navController.navigate(AppRoutes.DebtLoanRoute)
+                            },
+                            onNavigateToTransfer = {
+                                navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))
                             },
                             showBackButton = false,
                             contentPadding = innerPadding
@@ -368,7 +479,10 @@ fun App(
                         CreateAccountScreen(
                             accountId = route.accountId,
                             viewModel = hubViewModel,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToCreateAsset = {
+                                navController.navigate(AppRoutes.AddCapitalizedAssetRoute)
+                            }
                         )
                     }
 
@@ -380,18 +494,20 @@ fun App(
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 envelopeRepository = app.envelopeRepository,
-                                appSettingsDataStore =app.appSettingsDataStore
+                                appSettingsDataStore = app.appSettingsDataStore
                             )
                         )
                         CreateCategoryScreen(
                             parentId = route.parentId,
+                            categoryId = route.categoryId,
                             viewModel = hubViewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )
                     }
 
                     // Full-Screen Creation Route: Create Envelope
-                    composable<AppRoutes.CreateEnvelopeRoute> {
+                    composable<AppRoutes.CreateEnvelopeRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<AppRoutes.CreateEnvelopeRoute>()
                         val hubViewModel: AccountCategoryHubViewModel = viewModel(
                             factory = AccountCategoryHubViewModel.Factory(
                                 accountRepository = app.accountRepository,
@@ -401,7 +517,65 @@ fun App(
                             )
                         )
                         CreateEnvelopeScreen(
+                            envelopeId = route.envelopeId,
                             viewModel = hubViewModel,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    // Full-Screen Route: Envelope Detail / Drilldown Movement Ledger
+                    composable<AppRoutes.EnvelopeDetailRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<AppRoutes.EnvelopeDetailRoute>()
+                        val detailViewModel: EnvelopeDetailViewModel = viewModel(
+                            factory = EnvelopeDetailViewModel.Factory(
+                                envelopeId = route.envelopeId,
+                                envelopeRepository = app.envelopeRepository
+                            )
+                        )
+                        EnvelopeDetailScreen(
+                            viewModel = detailViewModel,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToEditEnvelope = { envId ->
+                                navController.navigate(AppRoutes.CreateEnvelopeRoute(envelopeId = envId))
+                            }
+                        )
+                    }
+
+                    // Full-Screen Route: Envelope Allocation Rules Management
+                    composable<AppRoutes.EnvelopeRulesRoute> {
+                        val rulesViewModel: EnvelopeRulesViewModel = viewModel(
+                            factory = EnvelopeRulesViewModel.Factory(
+                                envelopeRepository = app.envelopeRepository,
+                                accountRepository = app.accountRepository
+                            )
+                        )
+                        EnvelopeRulesScreen(
+                            viewModel = rulesViewModel,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToCreateRule = { categoryId, ruleId ->
+                                navController.navigate(
+                                    AppRoutes.CreateEnvelopeRuleRoute(
+                                        categoryId = categoryId,
+                                        ruleId = ruleId
+                                    )
+                                )
+                            }
+                        )
+                    }
+
+                    // Full-Screen Route: Create / Edit Envelope Allocation Rule
+                    composable<AppRoutes.CreateEnvelopeRuleRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<AppRoutes.CreateEnvelopeRuleRoute>()
+                        val createRuleViewModel: CreateEnvelopeRuleViewModel = viewModel(
+                            factory = CreateEnvelopeRuleViewModel.Factory(
+                                initialCategoryId = route.categoryId,
+                                initialRuleId = route.ruleId,
+                                envelopeRepository = app.envelopeRepository,
+                                accountRepository = app.accountRepository
+                            )
+                        )
+                        CreateEnvelopeRuleScreen(
+                            viewModel = createRuleViewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )
                     }
@@ -428,14 +602,14 @@ fun App(
 
                     // Full-Screen Route: Scheduled Rules List
                     composable<AppRoutes.ScheduledRulesRoute> {
-                        val scheduledViewModel: com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel.Factory(
+                        val scheduledViewModel: ScheduledRulesViewModel = viewModel(
+                            factory = ScheduledRulesViewModel.Factory(
                                 recurringRepo = app.recurringTransactionRepository,
                                 accountRepo = app.accountRepository,
                                 appSettingsDataStore = app.appSettingsDataStore
                             )
                         )
-                        com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen(
+                        ScheduledRulesScreen(
                             viewModel = scheduledViewModel,
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToCreateRule = { navController.navigate(AppRoutes.CreateRecurringTransactionRoute) }
@@ -445,7 +619,7 @@ fun App(
                     // Full-Screen Calculator Route
                     composable<AppRoutes.CalculatorRoute> { backStackEntry ->
                         val calcRoute = backStackEntry.toRoute<AppRoutes.CalculatorRoute>()
-                        com.fidluc.moneymanager.feature.calculator.CalculatorScreen(
+                        CalculatorScreen(
                             initialExpression = calcRoute.initialExpression,
                             onConfirmResult = { result ->
                                 navController.previousBackStackEntry
@@ -459,13 +633,13 @@ fun App(
 
                     // Full-Screen Route: Personal Lending & Debts Hub
                     composable<AppRoutes.DebtLoanRoute> {
-                        val debtViewModel: com.fidluc.moneymanager.feature.debts.DebtLoanViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.debts.DebtLoanViewModel.Factory(
+                        val debtViewModel: DebtLoanViewModel = viewModel(
+                            factory = DebtLoanViewModel.Factory(
                                 debtLoanRepository = app.debtLoanRepository,
                                 accountRepository = app.accountRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.debts.DebtLoanScreen(
+                        DebtLoanScreen(
                             viewModel = debtViewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )
@@ -473,14 +647,14 @@ fun App(
 
                     // Full-Screen Route: Saved Templates Management & 1-Tap Booking
                     composable<AppRoutes.SavedTemplatesRoute> {
-                        val templatesViewModel: com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel.provideFactory(
+                        val templatesViewModel: SavedTemplatesViewModel = viewModel(
+                            factory = SavedTemplatesViewModel.provideFactory(
                                 bookmarkRepository = app.transactionBookmarkRepository,
                                 accountRepository = app.accountRepository,
                                 envelopeRepository = app.envelopeRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen(
+                        SavedTemplatesScreen(
                             viewModel = templatesViewModel,
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToCreateTemplate = { navController.navigate(AppRoutes.CreateTemplateRoute()) },
@@ -491,8 +665,8 @@ fun App(
                     // Full-Screen Creation/Edit Route: Create or Edit Template
                     composable<AppRoutes.CreateTemplateRoute> { backStackEntry ->
                         val route = backStackEntry.toRoute<AppRoutes.CreateTemplateRoute>()
-                        val createTemplateViewModel: com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel.provideFactory(
+                        val createTemplateViewModel: CreateTemplateViewModel = viewModel(
+                            factory = CreateTemplateViewModel.provideFactory(
                                 templateId = route.templateId,
                                 prefillJournalId = route.prefillJournalId,
                                 bookmarkRepository = app.transactionBookmarkRepository,
@@ -501,7 +675,7 @@ fun App(
                                 ledgerDao = app.database.ledgerDao()
                             )
                         )
-                        com.fidluc.moneymanager.feature.templates.CreateTemplateScreen(
+                        CreateTemplateScreen(
                             viewModel = createTemplateViewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )
@@ -509,11 +683,11 @@ fun App(
 
                     // Full-Screen Route: Data Portability Hub
                     composable<AppRoutes.DataPortabilityRoute> {
-                        val portabilityViewModel: com.fidluc.moneymanager.feature.portability.DataPortabilityViewModel = viewModel(
-                            factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        val portabilityViewModel: DataPortabilityViewModel = viewModel(
+                            factory = object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
-                                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                                    return com.fidluc.moneymanager.feature.portability.DataPortabilityViewModel(
+                                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                                    return DataPortabilityViewModel(
                                         dataPortabilityRepository = app.dataPortabilityRepository,
                                         accountRepository = app.accountRepository,
                                         transactionRepository = app.transactionRepository,
@@ -522,7 +696,7 @@ fun App(
                                 }
                             }
                         )
-                        com.fidluc.moneymanager.feature.portability.DataPortabilityScreen(
+                        DataPortabilityScreen(
                             viewModel = portabilityViewModel,
                             onNavigateBack = { navController.popBackStack() }
                         )
@@ -531,19 +705,25 @@ fun App(
                     // Full-Screen Route: Account Detail
                     composable<AppRoutes.AccountDetailRoute> { backStackEntry ->
                         val route = backStackEntry.toRoute<AppRoutes.AccountDetailRoute>()
-                        val accountDetailViewModel: com.fidluc.moneymanager.feature.dashboard.AccountDetailViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.dashboard.AccountDetailViewModel.Factory(
+                        val accountDetailViewModel: AccountDetailViewModel = viewModel(
+                            factory = AccountDetailViewModel.Factory(
                                 accountId = route.accountId,
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 envelopeRepository = app.envelopeRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.dashboard.AccountDetailScreen(
+                        AccountDetailScreen(
                             viewModel = accountDetailViewModel,
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToTransactionDetail = { journalId ->
                                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+                            },
+                            onNavigateToEditAccount = { accountId ->
+                                navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                            },
+                            onNavigateToCreateAsset = {
+                                navController.navigate(AppRoutes.AddCapitalizedAssetRoute)
                             }
                         )
                     }
@@ -551,20 +731,109 @@ fun App(
                     // Full-Screen Route: Category Detail
                     composable<AppRoutes.CategoryDetailRoute> { backStackEntry ->
                         val route = backStackEntry.toRoute<AppRoutes.CategoryDetailRoute>()
-                        val categoryDetailViewModel: com.fidluc.moneymanager.feature.dashboard.CategoryDetailViewModel = viewModel(
-                            factory = com.fidluc.moneymanager.feature.dashboard.CategoryDetailViewModel.Factory(
+                        val categoryDetailViewModel: CategoryDetailViewModel = viewModel(
+                            factory = CategoryDetailViewModel.Factory(
                                 categoryId = route.categoryId,
                                 accountRepository = app.accountRepository,
                                 transactionRepository = app.transactionRepository,
                                 envelopeRepository = app.envelopeRepository
                             )
                         )
-                        com.fidluc.moneymanager.feature.dashboard.CategoryDetailScreen(
+                        CategoryDetailScreen(
                             viewModel = categoryDetailViewModel,
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToTransactionDetail = { journalId ->
                                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+                            },
+                            onNavigateToEditCategory = { categoryId ->
+                                navController.navigate(AppRoutes.CreateCategoryRoute(categoryId = categoryId))
+                            },
+                            onNavigateToCategoryDetail = { subId ->
+                                navController.navigate(AppRoutes.CategoryDetailRoute(subId))
+                            },
+                            onNavigateToCreateSubcategory = { parentId ->
+                                navController.navigate(AppRoutes.CreateCategoryRoute(parentId = parentId))
                             }
+                        )
+                    }
+
+                    // Full-Screen Creation Route: Capitalize Physical Asset
+                    composable<AppRoutes.AddCapitalizedAssetRoute> {
+                        val investmentsViewModel: InvestmentsViewModel = viewModel(
+                            factory = InvestmentsViewModel.Factory(
+                                investmentRepository = app.investmentRepository,
+                                assetRepository = app.assetRepository,
+                                accountRepository = app.accountRepository,
+                                transactionRepository = app.transactionRepository,
+                                envelopeRepository = app.envelopeRepository
+                            )
+                        )
+                        val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+                        AddCapitalizedAssetScreen(
+                            bankAccounts = auxState.bankAccounts,
+                            loanAccounts = auxState.loanAccounts,
+                            envelopes = auxState.envelopes,
+                            onConfirm = { name, category, baseCost, frictional, months, salvage, quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance, downPayment, downPaymentAccId, financed, loanAccId, loanName ->
+                                investmentsViewModel.registerCapitalizedAsset(
+                                    name = name,
+                                    category = category,
+                                    baseCost = baseCost,
+                                    frictionalCost = frictional,
+                                    usefulLifeMonths = months,
+                                    salvageValue = salvage,
+                                    quantity = quantity,
+                                    unit = unit,
+                                    purity = purity,
+                                    includeInNetWorth = includeInNetWorth,
+                                    reserveEnvelopeId = reserveEnvelopeId,
+                                    isOpeningBalance = isOpeningBalance,
+                                    downPaymentAmount = downPayment,
+                                    downPaymentAccountId = downPaymentAccId,
+                                    financedAmount = financed,
+                                    loanAccountId = loanAccId,
+                                    loanCounterpartyName = loanName
+                                )
+                                navController.popBackStack()
+                            },
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    // Full-Screen Creation Route: Add Security Position
+                    composable<AppRoutes.AddSecurityPositionRoute> {
+                        val investmentsViewModel: InvestmentsViewModel = viewModel(
+                            factory = InvestmentsViewModel.Factory(
+                                investmentRepository = app.investmentRepository,
+                                assetRepository = app.assetRepository,
+                                accountRepository = app.accountRepository,
+                                transactionRepository = app.transactionRepository,
+                                envelopeRepository = app.envelopeRepository
+                            )
+                        )
+                        val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+                        AddSecurityPositionScreen(
+                            brokerageAccounts = auxState.brokerageAccounts,
+                            onCreateBrokerageAccount = { name ->
+                                investmentsViewModel.createDefaultBrokerageAccount(name)
+                            },
+                            viewModel = investmentsViewModel,
+                            onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice, brokerAccId, fee, taxes, isOpeningBalance ->
+                                investmentsViewModel.addSecurityPosition(
+                                    symbol = symbol,
+                                    name = name,
+                                    assetType = type,
+                                    intentTag = intent,
+                                    quantity = qty,
+                                    buyPrice = buyPrice,
+                                    currentPrice = currPrice,
+                                    brokerageAccountId = brokerAccId,
+                                    brokerageFee = fee,
+                                    taxes = taxes,
+                                    isOpeningBalance = isOpeningBalance
+                                )
+                                navController.popBackStack()
+                            },
+                            onNavigateBack = { navController.popBackStack() }
                         )
                     }
                 }
@@ -586,12 +855,12 @@ fun PlaceholderScreen(title: String) {
         modifier = Modifier
             .fillMaxSize()
             .padding(24.dp),
-        contentAlignment = androidx.compose.ui.Alignment.Center
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = "$title Coming Soon",
-            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

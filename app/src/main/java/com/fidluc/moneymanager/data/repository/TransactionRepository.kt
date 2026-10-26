@@ -1,14 +1,14 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.LedgerDao
-import com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.CategorySpendingTuple
-import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.JournalWithLegs
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
+import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +29,14 @@ class TransactionRepository(
 
     fun observeTransactionsForAccount(accountId: Long, limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForAccount(accountId, limit, offset)
+
+    fun observeTransactionsForAccounts(
+        accountIds: List<Long>,
+        limit: Int = 100,
+        offset: Int = 0
+    ): Flow<List<JournalWithLegs>> =
+        if (accountIds.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+        else ledgerDao.observeTransactionsForAccounts(accountIds, limit, offset)
 
     fun observeTransactionsForAccountInRange(
         accountId: Long,
@@ -109,7 +117,14 @@ class TransactionRepository(
         )
 
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = categoryAccountId, amount = amount, entryType = EntryType.DEBIT, notes = notes),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = categoryAccountId,
+                envelopeId = envelopeId,
+                amount = amount,
+                entryType = EntryType.DEBIT,
+                notes = notes
+            ),
             LedgerEntryEntity(journalId = 0, accountId = fromAccountId, amount = amount, entryType = EntryType.CREDIT, notes = notes)
         )
 
@@ -158,6 +173,57 @@ class TransactionRepository(
         )
 
         ledgerDao.insertBalancedTransaction(journal, legs)
+    }
+
+    /**
+     * Atomically record income and virtual envelope allocations in a single database transaction.
+     */
+    suspend fun recordIncomeWithAllocations(
+        amount: Double,
+        toAccountId: Long,
+        categoryAccountId: Long,
+        description: String,
+        allocations: List<Pair<Long, Double>>,
+        notes: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        require(amount > 0.0) { "Income amount must be positive: $amount" }
+
+        val journal = JournalEntryEntity(
+            timestamp = timestamp,
+            description = description.trim(),
+            sourceType = SourceType.MANUAL
+        )
+
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = toAccountId,
+                amount = amount,
+                entryType = EntryType.DEBIT,
+                notes = notes
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = categoryAccountId,
+                amount = amount,
+                entryType = EntryType.CREDIT,
+                notes = notes
+            )
+        )
+
+        val envAllocations =
+            allocations.filter { it.second > 0.0 }.map { (envelopeId, allocatedAmt) ->
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = null,
+                    amount = allocatedAmt,
+                    timestamp = timestamp,
+                    notes = "Auto-allocation: ${description.ifBlank { "Income" }}"
+                )
+            }
+
+        ledgerDao.insertBalancedTransaction(journal, legs, envAllocations)
     }
 
     /**
@@ -230,5 +296,86 @@ class TransactionRepository(
      */
     suspend fun deleteTransaction(journalId: Long) = withContext(ioDispatcher) {
         ledgerDao.deleteTransaction(journalId)
+    }
+
+    /**
+     * Update an existing expense transaction by deleting the old entry and inserting updated balanced legs.
+     */
+    suspend fun updateExpense(
+        journalId: Long,
+        amount: Double,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long? = null,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        ledgerDao.deleteTransaction(journalId)
+        recordExpense(
+            amount = amount,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            referenceNo = referenceNo,
+            linkedAssetId = linkedAssetId,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            timestamp = timestamp
+        )
+    }
+
+    /**
+     * Update an existing income transaction by deleting the old entry and inserting updated balanced legs.
+     */
+    suspend fun updateIncome(
+        journalId: Long,
+        amount: Double,
+        toAccountId: Long,
+        categoryAccountId: Long,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        ledgerDao.deleteTransaction(journalId)
+        recordIncome(
+            amount = amount,
+            toAccountId = toAccountId,
+            categoryAccountId = categoryAccountId,
+            description = description,
+            notes = notes,
+            referenceNo = referenceNo,
+            timestamp = timestamp
+        )
+    }
+
+    /**
+     * Update an existing transfer transaction by deleting the old entry and inserting updated balanced legs.
+     */
+    suspend fun updateTransfer(
+        journalId: Long,
+        amount: Double,
+        fromAccountId: Long,
+        toAccountId: Long,
+        description: String = "Self Transfer",
+        notes: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        ledgerDao.deleteTransaction(journalId)
+        recordTransfer(
+            amount = amount,
+            fromAccountId = fromAccountId,
+            toAccountId = toAccountId,
+            description = description,
+            notes = notes,
+            timestamp = timestamp
+        )
     }
 }

@@ -33,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +91,7 @@ fun OceanWaveChartCard(
     primaryWaveColor: Color = Color(0xFF10B981), // Neon Emerald
     secondaryWaveColor: Color = Color(0xFF06B6D4), // Electric Cyan
     backgroundColor: Color = Color(0xFF0F172A), // Midnight Slate
-    chartHeight: Dp = 180.dp,
+    chartHeight: Dp = 200.dp,
     unitSuffix: String = "₹",
     showGridlines: Boolean = true,
     initialSelectedIndex: Int? = points.lastIndex,
@@ -154,7 +157,7 @@ fun OceanWaveChartCard(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -162,7 +165,7 @@ fun OceanWaveChartCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.7f),
                         maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -181,7 +184,7 @@ fun OceanWaveChartCard(
                         fontWeight = FontWeight.Bold,
                         color = primaryWaveColor,
                         maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -189,7 +192,7 @@ fun OceanWaveChartCard(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Wave Canvas Renderer with Y-Axis Values & Fluid Moving Dot Drag Scrubbing
+            // Wave Canvas Renderer with Y-Axis Values, Vico-Style Floating Marker Pill, & Fluid Scrubbing
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -197,21 +200,27 @@ fun OceanWaveChartCard(
                     .pointerInput(points) {
                         detectDragGestures(
                             onDragStart = { offset ->
-                                val leftOffset = 44.dp.toPx()
-                                val availW = (size.width - leftOffset).coerceAtLeast(1f)
+                                val leftOffset = 48.dp.toPx()
+                                val rightOffset = 20.dp.toPx()
+                                val availW =
+                                    (size.width - leftOffset - rightOffset).coerceAtLeast(1f)
                                 dragProgress = ((offset.x - leftOffset) / availW).coerceIn(0f, 1f)
                             },
                             onDrag = { change, _ ->
-                                val leftOffset = 44.dp.toPx()
-                                val availW = (size.width - leftOffset).coerceAtLeast(1f)
-                                dragProgress = ((change.position.x - leftOffset) / availW).coerceIn(0f, 1f)
+                                val leftOffset = 48.dp.toPx()
+                                val rightOffset = 20.dp.toPx()
+                                val availW =
+                                    (size.width - leftOffset - rightOffset).coerceAtLeast(1f)
+                                dragProgress =
+                                    ((change.position.x - leftOffset) / availW).coerceIn(0f, 1f)
                             },
                         )
                     }
                     .pointerInput(points) {
                         detectTapGestures { offset ->
-                            val leftOffset = 44.dp.toPx()
-                            val availW = (size.width - leftOffset).coerceAtLeast(1f)
+                            val leftOffset = 48.dp.toPx()
+                            val rightOffset = 20.dp.toPx()
+                            val availW = (size.width - leftOffset - rightOffset).coerceAtLeast(1f)
                             dragProgress = ((offset.x - leftOffset) / availW).coerceIn(0f, 1f)
                         }
                     },
@@ -219,20 +228,23 @@ fun OceanWaveChartCard(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val totalW = size.width
                     val totalH = size.height
-                    val leftPadding = 44.dp.toPx()
-                    val chartW = totalW - leftPadding
+                    val leftPadding = 48.dp.toPx()
+                    val rightPadding = 20.dp.toPx()
+                    val topPadding = 24.dp.toPx()
+                    val bottomPadding = 26.dp.toPx()
+                    val chartW = totalW - leftPadding - rightPadding
 
                     if (chartW <= 0f || totalH <= 0f || points.size < 2) return@Canvas
 
-                    val bottomMargin = 12.dp.toPx()
-                    val usableHeight = totalH - bottomMargin
+                    val usableHeight = totalH - bottomPadding
+                    val usableSpanY = (usableHeight - topPadding).coerceAtLeast(1f)
                     val maxVal = points.maxOf { it.value }.coerceAtLeast(1f)
                     val stepX = chartW / (points.size - 1)
 
-                    // Compute Point Coordinates starting from leftPadding
+                    // Compute Point Coordinates starting from leftPadding and ending safely before rightPadding
                     val coords = points.mapIndexed { i, pt ->
                         val px = leftPadding + (i * stepX)
-                        val py = usableHeight - ((pt.value / maxVal) * (usableHeight * 0.75f))
+                        val py = usableHeight - ((pt.value / maxVal) * (usableSpanY * 0.82f))
                         Offset(px, py)
                     }
 
@@ -250,19 +262,27 @@ fun OceanWaveChartCard(
                         }
                     }
 
-                    // Build Gradient Area Fill Path
+                    // Build Gradient Area Fill Path (Strictly bounded by points)
                     val fillPath = Path().apply {
                         addPath(strokePath)
-                        lineTo(totalW, usableHeight)
-                        lineTo(leftPadding, usableHeight)
+                        lineTo(coords.last().x, usableHeight)
+                        lineTo(coords.first().x, usableHeight)
                         close()
                     }
 
                     // 1. Draw Vertical Y-Axis Line
                     drawLine(
                         color = Color.White.copy(alpha = 0.15f),
-                        start = Offset(leftPadding, 0f),
+                        start = Offset(leftPadding, topPadding / 2f),
                         end = Offset(leftPadding, usableHeight),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+
+                    // Draw Horizontal Baseline (X-Axis)
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.15f),
+                        start = Offset(leftPadding, usableHeight),
+                        end = Offset(totalW - rightPadding, usableHeight),
                         strokeWidth = 1.dp.toPx(),
                     )
 
@@ -270,14 +290,14 @@ fun OceanWaveChartCard(
                     if (showGridlines) {
                         val gridSteps = 3
                         val yAxisLabelStyle = TextStyle(
-                            color = Color.White.copy(alpha = 0.5f),
+                            color = Color.White.copy(alpha = 0.45f),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Medium
                         )
 
                         for (i in 0..gridSteps) {
                             val ratio = i / gridSteps.toFloat()
-                            val gy = usableHeight * (1f - ratio * 0.75f)
+                            val gy = usableHeight - (ratio * (usableSpanY * 0.82f))
                             val tickVal = (maxVal * ratio).toDouble()
                             val formattedTick = formatCompactChartNumber(tickVal)
 
@@ -285,7 +305,7 @@ fun OceanWaveChartCard(
                             drawLine(
                                 color = Color.White.copy(alpha = 0.06f),
                                 start = Offset(leftPadding, gy),
-                                end = Offset(totalW, gy),
+                                end = Offset(totalW - rightPadding, gy),
                                 strokeWidth = 1.dp.toPx(),
                             )
 
@@ -296,7 +316,10 @@ fun OceanWaveChartCard(
                             )
                             drawText(
                                 textLayoutResult = textLayoutResult,
-                                topLeft = Offset(2.dp.toPx(), gy - (textLayoutResult.size.height / 2f))
+                                topLeft = Offset(
+                                    4.dp.toPx(),
+                                    gy - (textLayoutResult.size.height / 2f)
+                                )
                             )
                         }
                     }
@@ -306,11 +329,11 @@ fun OceanWaveChartCard(
                         path = fillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                primaryWaveColor.copy(alpha = 0.40f),
-                                secondaryWaveColor.copy(alpha = 0.15f),
+                                primaryWaveColor.copy(alpha = 0.35f),
+                                secondaryWaveColor.copy(alpha = 0.12f),
                                 Color.Transparent,
                             ),
-                            startY = 0f,
+                            startY = topPadding,
                             endY = usableHeight,
                         ),
                     )
@@ -324,8 +347,36 @@ fun OceanWaveChartCard(
                         style = Stroke(width = 3.dp.toPx()),
                     )
 
-                    // 5. Calculate Smooth Moving Dot Position (X, Y) along the Cubic Bezier Curve
-                    val currentX = (leftPadding + (dragProgress * chartW)).coerceIn(leftPadding, totalW)
+                    // 5. Draw Synchronized X-Axis Labels directly aligned with coords[i].x
+                    val xAxisLabelStyle = TextStyle(
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                    val activeXAxisLabelStyle = TextStyle(
+                        color = primaryWaveColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    points.forEachIndexed { idx, pt ->
+                        val isSelected = selectedIndex == idx
+                        val textLayout = textMeasurer.measure(
+                            text = pt.label,
+                            style = if (isSelected) activeXAxisLabelStyle else xAxisLabelStyle
+                        )
+                        val lx = coords[idx].x - (textLayout.size.width / 2f)
+                        val ly = usableHeight + 6.dp.toPx()
+                        drawText(
+                            textLayoutResult = textLayout,
+                            topLeft = Offset(lx, ly)
+                        )
+                    }
+
+                    // 6. Calculate Smooth Moving Dot Position (X, Y) along the Cubic Bezier Curve
+                    val currentX = (leftPadding + (dragProgress * chartW)).coerceIn(
+                        leftPadding,
+                        coords.last().x
+                    )
                     val segIndex = ((currentX - leftPadding) / stepX).toInt().coerceIn(0, coords.size - 2)
                     val segP1 = coords[segIndex]
                     val segP2 = coords[segIndex + 1]
@@ -337,15 +388,15 @@ fun OceanWaveChartCard(
 
                     // Draw Vertical Guideline at moving dot X
                     drawLine(
-                        color = primaryWaveColor.copy(alpha = 0.5f),
-                        start = Offset(currentX, 0f),
+                        color = primaryWaveColor.copy(alpha = 0.45f),
+                        start = Offset(currentX, topPadding / 2f),
                         end = Offset(currentX, usableHeight),
-                        strokeWidth = 1.5.dp.toPx(),
+                        strokeWidth = 1.dp.toPx(),
                     )
 
                     // Draw Pulse Outer Glow Ring around moving dot
                     drawCircle(
-                        color = primaryWaveColor.copy(alpha = 0.25f),
+                        color = primaryWaveColor.copy(alpha = 0.20f),
                         radius = pulseRadius.dp.toPx(),
                         center = movingDotCenter,
                     )
@@ -353,34 +404,64 @@ fun OceanWaveChartCard(
                     // Draw Inner Solid Moving Dot
                     drawCircle(
                         color = Color.White,
-                        radius = 6.dp.toPx(),
+                        radius = 5.dp.toPx(),
                         center = movingDotCenter,
                     )
                     drawCircle(
                         color = primaryWaveColor,
-                        radius = 4.dp.toPx(),
+                        radius = 3.5.dp.toPx(),
                         center = movingDotCenter,
                     )
-                }
-            }
 
-            // Clear Gap before X-Axis Labels
-            Spacer(modifier = Modifier.height(14.dp))
+                    // 7. Draw Vico-Style Floating Marker Pill Tooltip directly above the moving dot
+                    val activeValFormatted = formatCompactChartNumber(activePoint.value.toDouble())
+                    val displayCallout =
+                        if (unitSuffix == "₹") "₹$activeValFormatted" else "$activeValFormatted $unitSuffix".trim()
+                    val pillText = "${activePoint.label}: $displayCallout"
+                    val pillTextLayout = textMeasurer.measure(
+                        text = pillText,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    val pillPadH = 8.dp.toPx()
+                    val pillPadV = 4.dp.toPx()
+                    val pillW = pillTextLayout.size.width + pillPadH * 2f
+                    val pillH = pillTextLayout.size.height + pillPadV * 2f
 
-            // X-Axis Labels Row (Aligned with Chart Left Padding)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 44.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                points.forEachIndexed { idx, pt ->
-                    val isSelected = selectedIndex == idx
-                    Text(
-                        text = pt.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) primaryWaveColor else Color.White.copy(alpha = 0.5f),
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    val rawPillX = currentX - (pillW / 2f)
+                    val clampedPillX = rawPillX.coerceIn(
+                        leftPadding,
+                        (totalW - rightPadding - pillW).coerceAtLeast(leftPadding)
+                    )
+                    val pillY = (smoothY - pillH - 12.dp.toPx()).coerceAtLeast(2.dp.toPx())
+
+                    // Pill container background
+                    drawRoundRect(
+                        color = Color(0xFF1E293B),
+                        topLeft = Offset(clampedPillX, pillY),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    )
+                    // Pill container border
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                primaryWaveColor,
+                                secondaryWaveColor
+                            )
+                        ),
+                        topLeft = Offset(clampedPillX, pillY),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    // Pill text
+                    drawText(
+                        textLayoutResult = pillTextLayout,
+                        topLeft = Offset(clampedPillX + pillPadH, pillY + pillPadV)
                     )
                 }
             }

@@ -12,8 +12,14 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
+import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
+import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Dependency container contract decoupling ViewModel factories from direct Application class references.
@@ -28,12 +34,13 @@ interface AppContainer {
     val investmentRepository: InvestmentRepository
     val recurringTransactionRepository: RecurringTransactionRepository
     val goalRepository: GoalRepository
-    val transactionBookmarkRepository: com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-    val dataPortabilityRepository: com.fidluc.moneymanager.data.repository.DataPortabilityRepository
+    val transactionBookmarkRepository: TransactionBookmarkRepository
+    val dataPortabilityRepository: DataPortabilityRepository
     val appSettingsDataStore: AppSettingsDataStore
     val appConfigDataStore: AppConfigDataStore
     val biometricAuthManager: BiometricAuthManager
     val biometricSecurityManager: BiometricSecurityManager
+    val startupCatchUpEngine: StartupCatchUpEngine
 }
 
 /**
@@ -58,7 +65,12 @@ class MoneyManagerApplication : Application(), AppContainer {
     }
 
     override val assetRepository: AssetRepository by lazy {
-        AssetRepository(database.assetDao())
+        AssetRepository(
+            database.assetDao(),
+            database.ledgerDao(),
+            database.accountDao(),
+            database.debtLoanDao()
+        )
     }
 
     override val debtLoanRepository: DebtLoanRepository by lazy {
@@ -66,7 +78,12 @@ class MoneyManagerApplication : Application(), AppContainer {
     }
 
     override val investmentRepository: InvestmentRepository by lazy {
-        InvestmentRepository(database.investmentDao())
+        InvestmentRepository(
+            database.investmentDao(),
+            database.investmentTradeDao(),
+            database.ledgerDao(),
+            database.accountDao()
+        )
     }
 
     override val recurringTransactionRepository: RecurringTransactionRepository by lazy {
@@ -77,15 +94,15 @@ class MoneyManagerApplication : Application(), AppContainer {
         GoalRepository(database.goalDao())
     }
 
-    override val transactionBookmarkRepository: com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository by lazy {
-        com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository(
+    override val transactionBookmarkRepository: TransactionBookmarkRepository by lazy {
+        TransactionBookmarkRepository(
             database.transactionBookmarkDao(),
             database.ledgerDao()
         )
     }
 
-    override val dataPortabilityRepository: com.fidluc.moneymanager.data.repository.DataPortabilityRepository by lazy {
-        com.fidluc.moneymanager.data.repository.DataPortabilityRepository(database)
+    override val dataPortabilityRepository: DataPortabilityRepository by lazy {
+        DataPortabilityRepository(database)
     }
 
     override val appSettingsDataStore: AppSettingsDataStore by lazy {
@@ -102,5 +119,26 @@ class MoneyManagerApplication : Application(), AppContainer {
 
     override val biometricSecurityManager: BiometricSecurityManager by lazy {
         BiometricSecurityManager(appSettingsDataStore)
+    }
+
+    override val startupCatchUpEngine: StartupCatchUpEngine by lazy {
+        StartupCatchUpEngine(
+            appConfigDataStore = appConfigDataStore,
+            envelopeDao = database.envelopeDao(),
+            accountDao = database.accountDao(),
+            recurringTransactionDao = database.recurringTransactionDao(),
+            transactionRepository = transactionRepository
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (android.os.Build.FINGERPRINT != "robolectric") {
+            CoroutineScope(Dispatchers.Default).launch {
+                runCatching {
+                    startupCatchUpEngine.catchUpIfNecessary()
+                }
+            }
+        }
     }
 }

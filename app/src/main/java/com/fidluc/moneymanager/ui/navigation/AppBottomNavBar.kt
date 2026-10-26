@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -39,10 +40,10 @@ data class TopLevelDestination(
 )
 
 val TOP_LEVEL_DESTINATIONS = listOf(
-    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
+    TopLevelDestination(AppRoutes.LedgerRoute, "Ledger", Icons.Outlined.ReceiptLong),
     TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart),
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
-    TopLevelDestination(AppRoutes.InvestmentsRoute, "Assets", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.InvestmentsRoute, "Portfolio", Icons.Filled.Timeline),
     TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
 )
 
@@ -61,11 +62,15 @@ fun AppBottomNavBar(
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp,
-        windowInsets = androidx.compose.material3.NavigationBarDefaults.windowInsets,
+        windowInsets = NavigationBarDefaults.windowInsets,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            )
     ) {
         TOP_LEVEL_DESTINATIONS.forEach { destination ->
             val isSelected = currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true

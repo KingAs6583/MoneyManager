@@ -1,19 +1,23 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
-import com.fidluc.moneymanager.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class ScheduledRulesUiState(
     val rules: List<RecurringTransactionEntity> = emptyList(),
     val accountNameMap: Map<Long, String> = emptyMap(),
@@ -42,9 +46,9 @@ class ScheduledRulesViewModel(
             globalCurrency = currency,
             isLoading = loading
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.WhileSubscribed(5000L),
         initialValue = ScheduledRulesUiState(isLoading = true)
     )
 

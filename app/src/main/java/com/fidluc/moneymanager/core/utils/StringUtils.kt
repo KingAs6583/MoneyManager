@@ -141,3 +141,15 @@ object StringUtils {
         }
     }
 }
+
+/**
+ * Trims the string and converts it to Title Case (First letter capitalized, rest lowercase).
+ * Example: "  hello WORLD " -> "Hello World"
+ */
+fun String.toStandardizedName(): String {
+    val trimmed = this.trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed.split("\\s+".toRegex()).joinToString(" ") { word ->
+        word.lowercase().replaceFirstChar { it.uppercase() }
+    }
+}

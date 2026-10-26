@@ -5,16 +5,20 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DebtType
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -28,38 +32,71 @@ class DebtLoanViewModel(
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
+    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
-    val uiState: StateFlow<DebtLoanUiState> = combine(
-        debtLoanRepository.observeDebtLoanSummaries(),
-        accountRepository.observeAccountsByType(AccountType.ASSET),
-        _userMessage
-    ) { summaries, assetAccounts, message ->
-        val liquidAccounts = assetAccounts.filter {
-            it.subType == AccountSubType.BANK ||
-            it.subType == AccountSubType.CASH
-        }
-
-        val lent = summaries.filter { it.debtType == DebtType.LENT_TO_OTHER }
-        val borrowed = summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER }
-
-        val totalLent = lent.filter { it.status == DebtStatus.ACTIVE }.sumOf { it.currentBalance }
-        val totalBorrowed = borrowed.filter { it.status == DebtStatus.ACTIVE }.sumOf { it.currentBalance }
-
-        DebtLoanUiState(
-            lentDebts = lent,
-            borrowedDebts = borrowed,
-            bankAccounts = if (liquidAccounts.isNotEmpty()) liquidAccounts else assetAccounts,
-            totalLentAmount = totalLent,
-            totalBorrowedAmount = totalBorrowed,
-            netLentBalance = totalLent - totalBorrowed,
-            isLoading = false,
-            userMessage = message
+    val kpiUiState: StateFlow<DebtLoanKpiUiState> = debtLoanRepository.observeDebtLoanSummaries()
+        .map { summaries ->
+            val lent =
+                summaries.filter { it.debtType == DebtType.LENT_TO_OTHER && it.status == DebtStatus.ACTIVE }
+            val borrowed =
+                summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER && it.status == DebtStatus.ACTIVE }
+            val totalLent = lent.sumOf { it.currentBalance }
+            val totalBorrowed = borrowed.sumOf { it.currentBalance }
+            DebtLoanKpiUiState(
+                totalLentAmount = totalLent,
+                totalBorrowedAmount = totalBorrowed,
+                netLentBalance = totalLent - totalBorrowed,
+                isLoading = false
+            )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = DebtLoanKpiUiState(isLoading = true)
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = DebtLoanUiState(isLoading = true)
-    )
+
+    val lentTabUiState: StateFlow<DebtLoanLentTabUiState> =
+        debtLoanRepository.observeDebtLoanSummaries()
+            .map { summaries ->
+                DebtLoanLentTabUiState(
+                    lentDebts = summaries.filter { it.debtType == DebtType.LENT_TO_OTHER },
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DebtLoanLentTabUiState(isLoading = true)
+            )
+
+    val borrowedTabUiState: StateFlow<DebtLoanBorrowedTabUiState> =
+        debtLoanRepository.observeDebtLoanSummaries()
+            .map { summaries ->
+                DebtLoanBorrowedTabUiState(
+                    borrowedDebts = summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER },
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DebtLoanBorrowedTabUiState(isLoading = true)
+            )
+
+    val bankAccountsUiState: StateFlow<DebtLoanBankAccountsUiState> =
+        accountRepository.observeAccountsByType(AccountType.ASSET)
+            .map { assetAccounts ->
+                val liquidAccounts = assetAccounts.filter {
+                    it.subType == AccountSubType.BANK ||
+                            it.subType == AccountSubType.CASH
+                }
+                DebtLoanBankAccountsUiState(
+                    bankAccounts = if (liquidAccounts.isNotEmpty()) liquidAccounts else assetAccounts,
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DebtLoanBankAccountsUiState(isLoading = true)
+            )
+
 
     fun createLoan(
         counterpartyName: String,

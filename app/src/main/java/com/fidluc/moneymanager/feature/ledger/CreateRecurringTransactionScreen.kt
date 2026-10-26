@@ -24,7 +24,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -104,24 +104,22 @@ fun CreateRecurringTransactionScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
+            MoneyManagerTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Task Title") },
-                placeholder = { Text("e.g. Monthly Rent, Tech Salary, Netflix") },
+                label = "Task Title",
+                placeholder = "e.g. Monthly Rent, Tech Salary, Netflix",
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
+            MoneyManagerTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Amount (₹)") },
-                placeholder = { Text("e.g. 10000") },
+                label = "Amount (₹)",
+                placeholder = "e.g. 10000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 

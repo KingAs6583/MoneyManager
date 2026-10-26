@@ -1,11 +1,12 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.AccountDao
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.AccountBalanceTuple
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,8 @@ data class AccountTreeNode(
     val parentId: Long?,
     val directBalance: Double,
     val groupTotalBalance: Double,
+    val includeInNetWorth: Boolean = true,
+    val displayPercentage: Double = 100.0,
     val children: List<AccountTreeNode> = emptyList()
 )
 
@@ -87,6 +90,8 @@ class AccountRepository(
                     parentId = child.parentId,
                     directBalance = childBal,
                     groupTotalBalance = childBal,
+                    includeInNetWorth = child.includeInNetWorth,
+                    displayPercentage = child.displayPercentage,
                     children = emptyList()
                 )
             }
@@ -101,6 +106,8 @@ class AccountRepository(
                 parentId = null,
                 directBalance = directBal,
                 groupTotalBalance = totalGroupBal,
+                includeInNetWorth = parent.includeInNetWorth,
+                displayPercentage = parent.displayPercentage,
                 children = childNodes
             )
         }
@@ -109,8 +116,15 @@ class AccountRepository(
     fun observeNetWorth(): Flow<Double> =
         accountDao.observeNetWorth()
 
+    fun observeTotalLiquidCash(): Flow<Double> =
+        accountDao.observeTotalLiquidCash().flowOn(ioDispatcher)
+
     suspend fun getAccountById(id: Long): AccountEntity? = withContext(ioDispatcher) {
         accountDao.getAccountById(id)
+    }
+
+    suspend fun getAccountByName(name: String): AccountEntity? = withContext(ioDispatcher) {
+        accountDao.getAccountByName(name)
     }
 
     suspend fun createAccount(
@@ -118,17 +132,25 @@ class AccountRepository(
         type: AccountType,
         subType: AccountSubType,
         parentId: Long? = null,
-        currency: String = "INR"
+        currency: String = "INR",
+        includeInNetWorth: Boolean = true,
+        displayPercentage: Double = 100.0
     ): Long = withContext(ioDispatcher) {
-        accountDao.insertAccount(
-            AccountEntity(
-                name = name.trim(),
-                type = type,
-                subType = subType,
-                parentId = parentId,
-                currency = currency
+        try {
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = name.toStandardizedName(),
+                    type = type,
+                    subType = subType,
+                    parentId = parentId,
+                    currency = currency,
+                    includeInNetWorth = includeInNetWorth,
+                    displayPercentage = displayPercentage
+                )
             )
-        )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An account/category with this name already exists.")
+        }
     }
 
     suspend fun updateAccount(account: AccountEntity) = withContext(ioDispatcher) {

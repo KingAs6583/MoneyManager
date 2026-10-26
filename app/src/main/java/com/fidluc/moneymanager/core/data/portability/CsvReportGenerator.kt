@@ -1,11 +1,11 @@
 package com.fidluc.moneymanager.core.data.portability
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.AccountBalanceTuple
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.CategorySpendingTuple
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

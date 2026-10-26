@@ -1,13 +1,26 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.AssetDao
-import com.fidluc.moneymanager.database.entity.AssetHoldingEntity
-import com.fidluc.moneymanager.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.database.model.AssetBookValueTuple
-import com.fidluc.moneymanager.database.model.AssetCategory
-import com.fidluc.moneymanager.database.model.AssetStatus
-import com.fidluc.moneymanager.database.model.AssetWithSchedules
-import com.fidluc.moneymanager.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.AssetDao
+import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +32,9 @@ import kotlinx.coroutines.withContext
  */
 class AssetRepository(
     private val assetDao: AssetDao,
+    private val ledgerDao: LedgerDao? = null,
+    private val accountDao: AccountDao? = null,
+    private val debtLoanDao: DebtLoanDao? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
@@ -55,27 +71,33 @@ class AssetRepository(
         unit: String = "UNITS",
         purity: String = "",
         reserveEnvelopeId: Long? = null,
+        includeInNetWorth: Boolean = true,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
-        val assetId = assetDao.insertAsset(
-            AssetHoldingEntity(
-                accountId = accountId,
-                assetName = assetName.trim(),
-                category = category,
-                purchaseDate = purchaseDate,
-                purchaseCost = purchaseCost,
-                frictionalCost = frictionalCost,
-                salvageValue = salvageValue,
-                usefulLifeMonths = usefulLifeMonths,
-                depreciationMethod = depreciationMethod,
-                quantity = quantity,
-                unit = unit,
-                unitPrice = if (quantity > 0.0) purchaseCost / quantity else purchaseCost,
-                purity = purity,
-                reserveEnvelopeId = reserveEnvelopeId,
-                notes = notes
+        val assetId = try {
+            assetDao.insertAsset(
+                AssetHoldingEntity(
+                    accountId = accountId,
+                    assetName = assetName.toStandardizedName(),
+                    category = category,
+                    purchaseDate = purchaseDate,
+                    purchaseCost = purchaseCost,
+                    frictionalCost = frictionalCost,
+                    salvageValue = salvageValue,
+                    usefulLifeMonths = usefulLifeMonths,
+                    depreciationMethod = depreciationMethod,
+                    quantity = quantity,
+                    unit = unit,
+                    unitPrice = if (quantity > 0.0) purchaseCost / quantity else purchaseCost,
+                    purity = purity,
+                    reserveEnvelopeId = reserveEnvelopeId,
+                    includeInNetWorth = includeInNetWorth,
+                    notes = notes
+                )
             )
-        )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An asset with this name already exists.")
+        }
 
         // Pre-compute monthly amortization schedules if useful life > 0
         if (usefulLifeMonths > 0 && depreciationMethod == DepreciationMethod.STRAIGHT_LINE) {
@@ -116,5 +138,338 @@ class AssetRepository(
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
         assetDao.deleteAsset(asset)
+    }
+
+    /**
+     * Capitalize a physical asset with optional financing split (Down payment + Loan)
+     * and The Gold Rule frictional expense tracking.
+     */
+    suspend fun capitalizeAssetWithFinancing(
+        assetName: String,
+        category: AssetCategory,
+        purchaseDate: Long = System.currentTimeMillis(),
+        purchaseCost: Double,
+        frictionalCost: Double = 0.0,
+        salvageValue: Double = 0.0,
+        usefulLifeMonths: Int,
+        depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+        quantity: Double = 1.0,
+        unit: String = "UNITS",
+        purity: String = "",
+        reserveEnvelopeId: Long? = null,
+        includeInNetWorth: Boolean = true,
+        notes: String = "",
+        isOpeningBalance: Boolean = false,
+        downPaymentAmount: Double = 0.0,
+        downPaymentAccountId: Long? = null,
+        financedAmount: Double = 0.0,
+        loanAccountId: Long? = null,
+        loanCounterpartyName: String = ""
+    ): Long = withContext(ioDispatcher) {
+        val accDao = accountDao
+            ?: throw IllegalStateException("AccountDao required for capitalized asset creation")
+
+        val stdAssetName = assetName.toStandardizedName()
+
+        // 1. Create the Asset Account
+        val assetAccountId = try {
+            accDao.insertAccount(
+                AccountEntity(
+                    name = stdAssetName,
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET,
+                    includeInNetWorth = includeInNetWorth
+                )
+            )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An asset with this name already exists.")
+        }
+
+        // 2. Register the Asset Holding with Schedules
+        val assetId = registerAssetWithSchedules(
+            accountId = assetAccountId,
+            assetName = stdAssetName,
+            category = category,
+            purchaseDate = purchaseDate,
+            purchaseCost = purchaseCost,
+            frictionalCost = frictionalCost,
+            salvageValue = salvageValue,
+            usefulLifeMonths = usefulLifeMonths,
+            depreciationMethod = depreciationMethod,
+            quantity = quantity,
+            unit = unit,
+            purity = purity,
+            reserveEnvelopeId = reserveEnvelopeId,
+            includeInNetWorth = includeInNetWorth,
+            notes = notes
+        )
+
+        // 3. Post Double-Entry Journal Entry if not opening balance
+        if (!isOpeningBalance && ledgerDao != null) {
+            val legs = mutableListOf<LedgerEntryEntity>()
+
+            // Debit Asset with base cost
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetAccountId,
+                    amount = purchaseCost,
+                    entryType = EntryType.DEBIT,
+                    notes = "Capitalized Asset Cost"
+                )
+            )
+
+            // The Gold Rule: Debit Frictional Cost if > 0
+            if (frictionalCost > 0.0) {
+                val frictionalAccountId =
+                    accDao.getAccountByName("Frictional & Acquisition Expenses")?.id
+                        ?: accDao.insertAccount(
+                            AccountEntity(
+                                name = "Frictional & Acquisition Expenses",
+                                type = AccountType.EXPENSE,
+                                subType = AccountSubType.EXPENSE_CATEGORY
+                            )
+                        )
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = frictionalAccountId,
+                        amount = frictionalCost,
+                        entryType = EntryType.DEBIT,
+                        notes = "Sunk / Acquisition Costs"
+                    )
+                )
+            }
+
+            // Credit Down Payment Account
+            if (downPaymentAmount > 0.0 && downPaymentAccountId != null) {
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = downPaymentAccountId,
+                        amount = downPaymentAmount,
+                        entryType = EntryType.CREDIT,
+                        notes = "Down payment"
+                    )
+                )
+            }
+
+            // Credit Financed / Loan Account
+            if (financedAmount > 0.0) {
+                val targetLoanAccountId: Long = if (loanAccountId != null) {
+                    loanAccountId
+                } else if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
+                    val stdCounterparty = loanCounterpartyName.toStandardizedName()
+                    val newAccId = accDao.insertAccount(
+                        AccountEntity(
+                            name = "Loan: $stdCounterparty",
+                            type = AccountType.LIABILITY,
+                            subType = AccountSubType.LOAN
+                        )
+                    )
+                    debtLoanDao.insertDebtLoan(
+                        DebtLoanEntity(
+                            accountId = newAccId,
+                            counterpartyName = stdCounterparty,
+                            debtType = DebtType.FORMAL_LOAN,
+                            principalAmount = financedAmount,
+                            startDate = purchaseDate,
+                            notes = "Financing for $stdAssetName"
+                        )
+                    )
+                    newAccId
+                } else {
+                    downPaymentAccountId
+                        ?: throw IllegalArgumentException("Funding source required for financed amount")
+                }
+
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = targetLoanAccountId,
+                        amount = financedAmount,
+                        entryType = EntryType.CREDIT,
+                        notes = "Financed principal"
+                    )
+                )
+            }
+
+            val totalDebits = purchaseCost + frictionalCost
+            val totalCredits = legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+
+            // If user did not split down payment/loan amounts but provided an account, allocate the full required sum
+            if (kotlin.math.abs(totalDebits - totalCredits) > 0.0001 && downPaymentAccountId != null && totalCredits == 0.0) {
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = downPaymentAccountId,
+                        amount = totalDebits,
+                        entryType = EntryType.CREDIT,
+                        notes = "Asset Purchase Funding"
+                    )
+                )
+            }
+
+            val journal = JournalEntryEntity(
+                timestamp = purchaseDate,
+                description = "Acquisition & Capitalization: $stdAssetName",
+                sourceType = SourceType.MANUAL,
+                linkedAssetId = assetId
+            )
+
+            ledgerDao.insertBalancedTransaction(journal, legs)
+        }
+
+        assetId
+    }
+
+    /**
+     * Dispose / Liquidate / Scrap a physical asset with double-entry precision.
+     * Clears net book value from the asset account, deposits net proceeds,
+     * and recognizes realized gain or loss.
+     */
+    suspend fun disposeAsset(
+        assetId: Long,
+        disposalType: String = "SOLD",
+        saleDate: Long = System.currentTimeMillis(),
+        grossSalePrice: Double = 0.0,
+        sellingFees: Double = 0.0,
+        destinationAccountId: Long? = null,
+        notes: String = ""
+    ): Long = withContext(ioDispatcher) {
+        val asset = assetDao.getAssetById(assetId)
+            ?: throw IllegalArgumentException("Asset not found: $assetId")
+        val accDao =
+            accountDao ?: throw IllegalStateException("AccountDao required for asset disposal")
+        val lDao = ledgerDao ?: throw IllegalStateException("LedgerDao required for asset disposal")
+
+        val accumulatedDepreciation = assetDao.getAccumulatedDepreciation(assetId)
+        val remainingBookValue = (asset.purchaseCost - accumulatedDepreciation).coerceAtLeast(0.0)
+
+        val netProceeds = if (disposalType == "SCRAPPED" || disposalType == "DONATED") {
+            0.0
+        } else {
+            (grossSalePrice - sellingFees).coerceAtLeast(0.0)
+        }
+
+        val legs = mutableListOf<LedgerEntryEntity>()
+
+        // 1. Credit Asset Account to relieve remaining book value
+        if (remainingBookValue > 0.0) {
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = asset.accountId,
+                    amount = remainingBookValue,
+                    entryType = EntryType.CREDIT,
+                    notes = "Relieve Book Value ($disposalType)"
+                )
+            )
+        }
+
+        // 2. Debit Destination Account with net proceeds
+        if (netProceeds > 0.0 && destinationAccountId != null) {
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = destinationAccountId,
+                    amount = netProceeds,
+                    entryType = EntryType.DEBIT,
+                    notes = "Net Sale Proceeds"
+                )
+            )
+        }
+
+        // 3. Debit Selling Fees if > 0
+        if (sellingFees > 0.0) {
+            val feeAccId = accDao.getAccountByName("Asset Disposal & Selling Fees")?.id
+                ?: accDao.insertAccount(
+                    AccountEntity(
+                        name = "Asset Disposal & Selling Fees",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = feeAccId,
+                    amount = sellingFees,
+                    entryType = EntryType.DEBIT,
+                    notes = "Disposal Commission & Fees"
+                )
+            )
+        }
+
+        // 4. Calculate Gain or Loss
+        val totalDebitsSoFar = legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+        val totalCreditsSoFar = legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+        val diff = totalDebitsSoFar - totalCreditsSoFar
+
+        if (diff > 0.0001) {
+            // Net Gain -> Credit Income
+            val gainAccId = accDao.getAccountByName("Gain on Asset Disposal")?.id
+                ?: accDao.insertAccount(
+                    AccountEntity(
+                        name = "Gain on Asset Disposal",
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = gainAccId,
+                    amount = diff,
+                    entryType = EntryType.CREDIT,
+                    notes = "Realized Gain on Disposal"
+                )
+            )
+        } else if (diff < -0.0001) {
+            // Net Loss -> Debit Expense
+            val lossAccId = accDao.getAccountByName("Loss on Asset Disposal")?.id
+                ?: accDao.insertAccount(
+                    AccountEntity(
+                        name = "Loss on Asset Disposal",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = lossAccId,
+                    amount = kotlin.math.abs(diff),
+                    entryType = EntryType.DEBIT,
+                    notes = "Realized Loss on Disposal ($disposalType)"
+                )
+            )
+        }
+
+        val journal = JournalEntryEntity(
+            timestamp = saleDate,
+            description = "Disposal ($disposalType): ${asset.assetName}",
+            sourceType = SourceType.MANUAL,
+            linkedAssetId = asset.id
+        )
+
+        val journalId = if (legs.isNotEmpty()) {
+            lDao.insertBalancedTransaction(journal, legs)
+        } else 0L
+
+        // Update Asset Status
+        val newStatus = if (disposalType == "SCRAPPED" || disposalType == "DONATED") {
+            AssetStatus.DEPRECIATED
+        } else {
+            AssetStatus.SOLD
+        }
+        assetDao.updateAsset(
+            asset.copy(
+                status = newStatus,
+                notes = (asset.notes + " " + notes).trim()
+            )
+        )
+
+        journalId
     }
 }

@@ -99,7 +99,9 @@ data class AccountBackupDto(
     val isActive: Boolean,
     val notes: String,
     val creditLimit: Double,
-    val billingCycleDay: Int
+    val billingCycleDay: Int,
+    val includeInNetWorth: Boolean = true,
+    val displayPercentage: Double = 100.0
 )
 
 @Serializable
@@ -179,6 +181,7 @@ data class AssetHoldingBackupDto(
     val purity: String,
     val status: String,
     val reserveEnvelopeId: Long?,
+    val includeInNetWorth: Boolean = true,
     val notes: String
 )
 

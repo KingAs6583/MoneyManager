@@ -1,0 +1,141 @@
+package com.fidluc.moneymanager.data.database
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.fidluc.moneymanager.BuildConfig
+import com.fidluc.moneymanager.data.database.converter.RoomTypeConverters
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.AccountFiscalSnapshotDao
+import com.fidluc.moneymanager.data.database.dao.AssetDao
+import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
+import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
+import com.fidluc.moneymanager.data.database.dao.GoalDao
+import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
+import com.fidluc.moneymanager.data.database.dao.InvestmentDao
+import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
+import com.fidluc.moneymanager.data.database.dao.TransactionBookmarkDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.GoalEntity
+import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
+import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
+
+/**
+ * MoneyManager Room Database holding all 16 double-entry financial, envelope budgeting,
+ * recurring schedule, goal, and portfolio tracking entities.
+ */
+@Database(
+    entities = [
+        AccountEntity::class,
+        JournalEntryEntity::class,
+        LedgerEntryEntity::class,
+        EnvelopeEntity::class,
+        EnvelopeRuleEntity::class,
+        EnvelopeTransactionEntity::class,
+        AssetHoldingEntity::class,
+        DepreciationScheduleEntity::class,
+        InvestmentPositionEntity::class,
+        CorporateActionEntity::class,
+        DebtLoanEntity::class,
+        ImportBatchEntity::class,
+        TransactionFtsEntity::class,
+        RecurringTransactionEntity::class,
+        GoalEntity::class,
+        TransactionBookmarkEntity::class,
+        AccountFiscalSnapshotEntity::class,
+        InvestmentTradeEntity::class
+    ],
+    version = 1,
+    exportSchema = true
+)
+@TypeConverters(RoomTypeConverters::class)
+abstract class MoneyManagerDatabase : RoomDatabase() {
+
+    abstract fun accountDao(): AccountDao
+    abstract fun accountFiscalSnapshotDao(): AccountFiscalSnapshotDao
+    abstract fun ledgerDao(): LedgerDao
+    abstract fun envelopeDao(): EnvelopeDao
+    abstract fun assetDao(): AssetDao
+    abstract fun investmentDao(): InvestmentDao
+    abstract fun investmentTradeDao(): InvestmentTradeDao
+    abstract fun debtLoanDao(): DebtLoanDao
+    abstract fun importBatchDao(): ImportBatchDao
+    abstract fun recurringTransactionDao(): RecurringTransactionDao
+    abstract fun goalDao(): GoalDao
+    abstract fun transactionBookmarkDao(): TransactionBookmarkDao
+
+    suspend fun resetDatabase() {
+        withContext(Dispatchers.IO) {
+            val db = openHelper.writableDatabase
+            db.execSQL("PRAGMA foreign_keys = OFF;")
+            try {
+                clearAllTables()
+            } finally {
+                db.execSQL("PRAGMA foreign_keys = ON;")
+            }
+            seedMinimalistAccounts(db)
+        }
+    }
+
+    companion object {
+        const val DATABASE_NAME = "money_manager.db"
+
+        @Volatile
+        private var INSTANCE: MoneyManagerDatabase? = null
+
+        fun getInstance(context: Context): MoneyManagerDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+            }
+        }
+
+        private fun buildDatabase(context: Context): MoneyManagerDatabase {
+            return Room.databaseBuilder(
+                context.applicationContext,
+                MoneyManagerDatabase::class.java,
+                DATABASE_NAME
+            )
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .addMigrations(*DatabaseMigrations.ALL_MIGRATIONS)
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        DefaultDataSeeder.injectProductionDefaults(db)
+                        if (BuildConfig.DEBUG) {
+                            DatabaseSeeder.seedDatabase(db)
+                        }
+                    }
+                })
+                .build()
+        }
+
+        /**
+         * Delegates database seeding to [DatabaseSeeder] on database creation and reset.
+         */
+        internal fun seedMinimalistAccounts(db: SupportSQLiteDatabase) {
+            DatabaseSeeder.seedDatabase(db)
+        }
+    }
+}

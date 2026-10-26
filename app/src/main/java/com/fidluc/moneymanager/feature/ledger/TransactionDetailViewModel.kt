@@ -5,17 +5,22 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class TransactionDetailUiState(
     val transaction: JournalWithLegs? = null,
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
@@ -29,40 +34,37 @@ class TransactionDetailViewModel(
     private val accountRepository: AccountRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TransactionDetailUiState())
-    val uiState: StateFlow<TransactionDetailUiState> = _uiState
+    private val _userMessage = MutableStateFlow<String?>(null)
 
-    private val _actionSuccessEvent = MutableSharedFlow<Unit>()
+    val uiState: StateFlow<TransactionDetailUiState> = combine(
+        transactionRepository.observeTransactionById(journalId),
+        accountRepository.observeAllActiveAccounts(),
+        _userMessage
+    ) { tx, accounts, msg ->
+        TransactionDetailUiState(
+            transaction = tx,
+            accountMap = accounts.associateBy { it.id },
+            isLoading = false,
+            userMessage = msg
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = TransactionDetailUiState()
+    )
+
+    private val _actionSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val actionSuccessEvent: SharedFlow<Unit> = _actionSuccessEvent.asSharedFlow()
-
-    init {
-        loadTransactionDetails()
-    }
-
-    private fun loadTransactionDetails() {
-        viewModelScope.launch {
-            combine(
-                transactionRepository.observeTransactionById(journalId),
-                accountRepository.observeAllActiveAccounts()
-            ) { tx, accounts ->
-                _uiState.value = _uiState.value.copy(
-                    transaction = tx,
-                    accountMap = accounts.associateBy { it.id },
-                    isLoading = false
-                )
-            }.collect()
-        }
-    }
 
     fun voidTransaction(reason: String = "Voided by user") {
         viewModelScope.launch {
             runCatching {
                 transactionRepository.voidTransaction(journalId, reason)
             }.onSuccess {
-                _uiState.value = _uiState.value.copy(userMessage = "Transaction successfully voided")
+                _userMessage.value = "Transaction successfully voided"
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(userMessage = err.message ?: "Failed to void transaction")
+                _userMessage.value = err.message ?: "Failed to void transaction"
             }
         }
     }
@@ -72,16 +74,16 @@ class TransactionDetailViewModel(
             runCatching {
                 transactionRepository.deleteTransaction(journalId)
             }.onSuccess {
-                _uiState.value = _uiState.value.copy(userMessage = "Transaction deleted")
+                _userMessage.value = "Transaction deleted"
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(userMessage = err.message ?: "Failed to delete transaction")
+                _userMessage.value = err.message ?: "Failed to delete transaction"
             }
         }
     }
 
     fun clearUserMessage() {
-        _uiState.value = _uiState.value.copy(userMessage = null)
+        _userMessage.value = null
     }
 
     class Factory(

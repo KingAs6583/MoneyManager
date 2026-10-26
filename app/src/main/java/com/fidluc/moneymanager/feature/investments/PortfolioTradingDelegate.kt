@@ -1,0 +1,289 @@
+package com.fidluc.moneymanager.feature.investments
+
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.AggregatedHolding
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.data.repository.InvestmentRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Domain delegate managing market securities, multi-broker aggregation, swing trading,
+ * and order book state. Slices responsibilities away from InvestmentsViewModel to eliminate
+ * God ViewModels and prevent multi-flow combine() recomposition storms.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PortfolioTradingDelegate(
+    private val investmentRepository: InvestmentRepository,
+    private val coroutineScope: CoroutineScope,
+    private val onMessage: (String) -> Unit
+) {
+    private val _selectedBrokerId = MutableStateFlow<Long?>(null)
+    val selectedBrokerId: StateFlow<Long?> = _selectedBrokerId.asStateFlow()
+
+    private val _selectedPortfolioChip = MutableStateFlow(PortfolioChip.HOLDINGS)
+    val selectedPortfolioChip: StateFlow<PortfolioChip> = _selectedPortfolioChip.asStateFlow()
+
+    fun selectBrokerFilter(brokerId: Long?) {
+        _selectedBrokerId.value = brokerId
+    }
+
+    fun selectPortfolioChip(chip: PortfolioChip) {
+        _selectedPortfolioChip.value = chip
+    }
+
+    // Discrete StateFlow 1: Equity Holdings (Only re-emits when holdings or selected broker change)
+    val equityHoldings: StateFlow<List<AggregatedHolding>> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            investmentRepository.observeAggregatedHoldings(brokerId, "EQUITY")
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    // Discrete StateFlow 2: Mutual Funds (Only re-emits when mutual fund positions change)
+    val mutualFunds: StateFlow<List<AggregatedHolding>> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            investmentRepository.observeAggregatedHoldings(brokerId, "MUTUAL_FUND")
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    // Discrete StateFlow 3: Swing Trades (Only re-emits when swing trades update)
+    val swingTrades: StateFlow<List<InvestmentTradeEntity>> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            investmentRepository.observeSwingTrades(brokerId)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    // Discrete StateFlow 4: Order Book History (Only re-emits when new orders execute)
+    val orderBookTrades: StateFlow<List<InvestmentTradeEntity>> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            investmentRepository.observeTrades(brokerId)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    private data class ValuationTuple(
+        val totalValue: Double,
+        val totalInvested: Double,
+        val totalUnrealized: Double
+    )
+
+    private data class SwingStatsTuple(
+        val swingNetPnl: Double,
+        val feesPaid: Double,
+        val wins: Int,
+        val losses: Int,
+        val openSwings: Int
+    )
+
+    // Discrete StateFlow 5: Hero Card Portfolio Metrics
+    val portfolioMetrics: StateFlow<PortfolioMetricsUiState> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            val valuationFlow = combine(
+                investmentRepository.observeTotalPortfolioValue(brokerId),
+                investmentRepository.observeTotalInvestedAmount(brokerId),
+                investmentRepository.observeTotalUnrealizedPnl(brokerId)
+            ) { totalVal, totalInvested, totalUnrealized ->
+                ValuationTuple(totalVal, totalInvested, totalUnrealized)
+            }
+
+            val swingStatsFlow = combine(
+                investmentRepository.observeSwingRealizedNetPnl(brokerId),
+                investmentRepository.observeTotalChargesPaid(brokerId),
+                investmentRepository.observeWinningTradesCount(),
+                investmentRepository.observeLosingTradesCount(),
+                investmentRepository.observeOpenSwingTradesCount()
+            ) { swingNet, fees, wins, losses, openCount ->
+                SwingStatsTuple(swingNet, fees, wins, losses, openCount)
+            }
+
+            combine(valuationFlow, swingStatsFlow) { valTuple, statsTuple ->
+                PortfolioMetricsUiState(
+                    totalPortfolioValue = valTuple.totalValue,
+                    totalInvestedAmount = valTuple.totalInvested,
+                    totalUnrealizedPnl = valTuple.totalUnrealized,
+                    tradingNetPnl = statsTuple.swingNetPnl,
+                    tradingChargesPaid = statsTuple.feesPaid,
+                    winningTradesCount = statsTuple.wins,
+                    losingTradesCount = statsTuple.losses,
+                    openSwingTradesCount = statsTuple.openSwings,
+                    isLoading = false
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = PortfolioMetricsUiState(isLoading = true)
+        )
+
+    fun recordTrade(
+        brokerAccountId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String = "EQUITY",
+        intentTag: IntentTag = IntentTag.LONG_TERM,
+        tradeType: TradeType,
+        quantity: Double,
+        price: Double,
+        brokerageFee: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        tradeDate: Long = System.currentTimeMillis(),
+        notes: String = ""
+    ) {
+        coroutineScope.launch {
+            try {
+                investmentRepository.recordTradeWithDoubleEntry(
+                    brokerAccountId = brokerAccountId,
+                    symbol = symbol,
+                    companyName = companyName,
+                    assetType = assetType,
+                    intentTag = intentTag,
+                    tradeType = tradeType,
+                    quantity = quantity,
+                    price = price,
+                    brokerageFee = brokerageFee,
+                    stt = stt,
+                    stampDuty = stampDuty,
+                    exchangeCharges = exchangeCharges,
+                    gst = gst,
+                    dpCharges = dpCharges,
+                    tradeDate = tradeDate,
+                    notes = notes
+                )
+                onMessage("${tradeType.name} order executed for $symbol ($quantity units)")
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Failed to execute trade")
+            }
+        }
+    }
+
+    fun recordOpenSwingTrade(
+        brokerAccountId: Long,
+        symbol: String,
+        companyName: String,
+        quantity: Double,
+        entryPrice: Double,
+        brokerageFee: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        entryTimestamp: Long = System.currentTimeMillis(),
+        notes: String = ""
+    ) {
+        coroutineScope.launch {
+            try {
+                investmentRepository.recordOpenSwingTradeWithDoubleEntry(
+                    brokerAccountId = brokerAccountId,
+                    symbol = symbol,
+                    companyName = companyName,
+                    quantity = quantity,
+                    entryPrice = entryPrice,
+                    brokerageFee = brokerageFee,
+                    stt = stt,
+                    stampDuty = stampDuty,
+                    exchangeCharges = exchangeCharges,
+                    gst = gst,
+                    tradeDate = entryTimestamp,
+                    notes = notes
+                )
+                onMessage("Active Swing position entered for $symbol ($quantity units)")
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Failed to record swing trade")
+            }
+        }
+    }
+
+    fun closeSwingTrade(
+        tradeId: Long,
+        exitPrice: Double,
+        exitBrokerage: Double = 0.0,
+        exitStt: Double = 0.0,
+        exitOtherCharges: Double = 0.0,
+        exitTimestamp: Long = System.currentTimeMillis()
+    ) {
+        coroutineScope.launch {
+            try {
+                investmentRepository.closeSwingTradeWithDoubleEntry(
+                    tradeId = tradeId,
+                    exitPrice = exitPrice,
+                    exitBrokerage = exitBrokerage,
+                    exitStt = exitStt,
+                    exitOtherCharges = exitOtherCharges,
+                    exitTimestamp = exitTimestamp
+                )
+                onMessage("Swing trade closed at price ₹$exitPrice")
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Failed to close swing trade")
+            }
+        }
+    }
+
+    fun recordCompletedSwingTrade(
+        brokerAccountId: Long,
+        symbol: String,
+        companyName: String,
+        quantity: Double,
+        entryPrice: Double,
+        exitPrice: Double,
+        entryTimestamp: Long,
+        exitTimestamp: Long = System.currentTimeMillis(),
+        totalCharges: Double = 0.0,
+        notes: String = ""
+    ) {
+        coroutineScope.launch {
+            try {
+                investmentRepository.recordCompletedSwingTradeWithDoubleEntry(
+                    brokerAccountId = brokerAccountId,
+                    symbol = symbol,
+                    companyName = companyName,
+                    quantity = quantity,
+                    entryPrice = entryPrice,
+                    exitPrice = exitPrice,
+                    entryTimestamp = entryTimestamp,
+                    exitTimestamp = exitTimestamp,
+                    totalCharges = totalCharges,
+                    notes = notes
+                )
+                onMessage("Completed swing trade recorded with balanced double-entry.")
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Failed to record completed trade")
+            }
+        }
+    }
+}

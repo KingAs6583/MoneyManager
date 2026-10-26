@@ -1,8 +1,8 @@
 package com.fidluc.moneymanager.core.ui.util
 
 import androidx.compose.ui.graphics.Color
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.ui.theme.FinancialColorScheme
 
 /**

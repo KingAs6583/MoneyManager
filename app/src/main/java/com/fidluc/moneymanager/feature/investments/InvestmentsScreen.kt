@@ -1,46 +1,40 @@
 package com.fidluc.moneymanager.feature.investments
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHost
@@ -60,38 +54,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.components.AccountAvatar
-import com.fidluc.moneymanager.core.ui.components.NetWorthSummaryCard
-import com.fidluc.moneymanager.core.ui.components.StatCard
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
-import com.fidluc.moneymanager.core.utils.screenPadding
-import com.fidluc.moneymanager.database.entity.InvestmentPositionEntity
-import com.fidluc.moneymanager.database.model.AssetBookValueTuple
-import com.fidluc.moneymanager.database.model.AssetCategory
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.IntentTag
-import com.fidluc.moneymanager.feature.dashboard.components.CreditUtilizationCard
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
+import com.fidluc.moneymanager.feature.investments.components.AssetMaintenanceHistorySheet
+import com.fidluc.moneymanager.feature.investments.components.DisposeAssetDialog
+import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
+import com.fidluc.moneymanager.feature.investments.components.InvestmentsDebtsTab
+import com.fidluc.moneymanager.feature.investments.components.InvestmentsOverviewTab
+import com.fidluc.moneymanager.feature.investments.components.InvestmentsPortfolioTab
+import com.fidluc.moneymanager.feature.investments.components.SellSecurityDialog
 import com.fidluc.moneymanager.ui.theme.financialColors
-import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * Enhanced Assets & Net Worth screen featuring:
+ * Assets & Net Worth screen featuring:
  * - TopAppBar ("Assets & Net Worth")
- * - Net Worth Hero Card displayed ONLY on Overview tab
+ * - Net Worth Hero Card displayed on Overview tab
  * - Non-overflowing sub-tabs: [ Overview | Assets | Debts | Portfolio ]
- * - Full-screen modal sheets for creating Physical Assets and Security Positions (Zero Alert Rule)
+ * - Full-screen dedicated routes for capitalizing Physical Assets and adding Security Positions (Zero Alert Rule, zero keyboard flicker)
  * - Contextual SpeedDial FAB (+ Physical Asset, + Stock/Security)
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,26 +88,29 @@ fun InvestmentsScreen(
     onNavigateToAddMaintenance: (assetId: Long) -> Unit = {},
     onNavigateToTransactionDetail: (journalId: Long) -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
+    onNavigateToAddAsset: () -> Unit = {},
+    onNavigateToAddSecurity: () -> Unit = {},
+    onNavigateToDebtLoan: () -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle(initialValue = null)
     val snackbarHostState = remember { SnackbarHostState() }
-    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     // Short Sub-Tabs (Zero Friction Naming & Standard Font Size)
-    val tabs = listOf("Overview", "Assets", "Debts", "Portfolio")
+    val tabs = remember { listOf("Overview", "Assets", "Debts", "Portfolio") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
-    var showAddSecuritySheet by remember { mutableStateOf(false) }
-    var showAddAssetSheet by remember { mutableStateOf(false) }
     var showSpeedDialFab by remember { mutableStateOf(false) }
     var selectedAssetForHistory by remember { mutableStateOf<AssetBookValueTuple?>(null) }
+    var selectedAssetForDisposal by remember { mutableStateOf<AssetBookValueTuple?>(null) }
+    var selectedPositionForSale by remember { mutableStateOf<InvestmentPositionEntity?>(null) }
+    var brokerMenuExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let {
+    LaunchedEffect(userMessage) {
+        userMessage?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessage()
         }
@@ -138,6 +127,68 @@ fun InvestmentsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 },
+                actions = {
+                    if (pagerState.currentPage == 3) {
+                        val selectedBrokerId by viewModel.selectedBrokerId.collectAsStateWithLifecycle()
+                        val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+                        val selectedBrokerName =
+                            remember(selectedBrokerId, auxiliaryState.brokerageAccounts) {
+                                auxiliaryState.brokerageAccounts.find { it.id == selectedBrokerId }?.name
+                                    ?: "All Brokers"
+                            }
+
+                        Box {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .clickable { brokerMenuExpanded = true }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = selectedBrokerName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = brokerMenuExpanded,
+                                onDismissRequest = { brokerMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("All Brokers (Combined)") },
+                                    onClick = {
+                                        viewModel.selectBrokerFilter(null)
+                                        brokerMenuExpanded = false
+                                    }
+                                )
+                                auxiliaryState.brokerageAccounts.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text(acc.name) },
+                                        onClick = {
+                                            viewModel.selectBrokerFilter(acc.id)
+                                            brokerMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
@@ -147,48 +198,99 @@ fun InvestmentsScreen(
         floatingActionButton = {
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
             ) {
                 AnimatedVisibility(visible = showSpeedDialFab) {
                     Column(
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = finColors.gold,
-                            shadowElevation = 6.dp,
+                            shadowElevation = 4.dp,
                             modifier = Modifier.clickable {
                                 showSpeedDialFab = false
-                                showAddAssetSheet = true
+                                onNavigateToAddAsset()
                             }
                         ) {
-                            Text(
-                                text = "+ Physical Asset",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 12.sp,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "+ Physical Asset",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = finColors.income,
-                            shadowElevation = 6.dp,
+                            shadowElevation = 4.dp,
                             modifier = Modifier.clickable {
                                 showSpeedDialFab = false
-                                showAddSecuritySheet = true
+                                onNavigateToAddSecurity()
                             }
                         ) {
-                            Text(
-                                text = "+ Stock / Security",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 12.sp,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "+ Stock / Security",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = finColors.coral,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.clickable {
+                                showSpeedDialFab = false
+                                onNavigateToDebtLoan()
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "+ Debt / Loan",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -255,495 +357,137 @@ fun InvestmentsScreen(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 when (page) {
-                    0 -> { // Tab 0: Overview (Shows Net Worth Hero Card ONLY here!)
-                        val physicalVal = uiState.capitalizedAssets.sumOf { it.netBookValue }
-                        val portfolioVal = uiState.totalPortfolioValue
-                        val cashVal = (uiState.totalAssets - portfolioVal - physicalVal).coerceAtLeast(0.0)
-                        val totalDist = (cashVal + physicalVal + portfolioVal).coerceAtLeast(1.0)
-
-                        val cashPct = ((cashVal / totalDist) * 100).toInt()
-                        val physicalPct = ((physicalVal / totalDist) * 100).toInt()
-                        val portfolioPct = ((portfolioVal / totalDist) * 100).toInt()
-
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            // Hero Net Worth Card (ONLY on Overview tab!)
-                            item {
-                                NetWorthSummaryCard(
-                                    netWorth = uiState.netWorth,
-                                    totalAssets = uiState.totalAssets,
-                                    totalLiabilities = uiState.totalLiabilities,
-                                    privacyMode = PrivacyScalerMode.NORMAL,
-                                    onToggleMask = {},
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            // Proportional Wealth Distribution Bar
-                            item {
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = "WEALTH DISTRIBUTION",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = finColors.income,
-                                            letterSpacing = 1.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(10.dp))
-
-                                        // Multi-color proportional bar
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(12.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                        ) {
-                                            if (cashPct > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(cashPct.toFloat())
-                                                        .fillMaxSize()
-                                                ) {
-                                                    Surface(color = finColors.walletBlue, modifier = Modifier.fillMaxSize()) {}
-                                                }
-                                            }
-                                            if (physicalPct > 0) {
-                                                Box(modifier = Modifier.weight(physicalPct.toFloat()).fillMaxSize()) {
-                                                    Surface(color = finColors.gold, modifier = Modifier.fillMaxSize()) {}
-                                                }
-                                            }
-                                            if (portfolioPct > 0) {
-                                                Box(modifier = Modifier.weight(portfolioPct.toFloat()).fillMaxSize()) {
-                                                    Surface(color = finColors.income, modifier = Modifier.fillMaxSize()) {}
-                                                }
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(12.dp))
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text("Cash $cashPct%", style = MaterialTheme.typography.labelSmall, color = finColors.walletBlue, fontWeight = FontWeight.Bold)
-                                            Text("Physical $physicalPct%", style = MaterialTheme.typography.labelSmall, color = finColors.gold, fontWeight = FontWeight.Bold)
-                                            Text("Stocks $portfolioPct%", style = MaterialTheme.typography.labelSmall, color = finColors.income, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Pending Depreciation Alert Banner
-                            if (uiState.pendingDepreciationReviews.isNotEmpty()) {
-                                item {
-                                    Card(
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, finColors.gold, RoundedCornerShape(16.dp))
-                                    ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            Text(
-                                                text = "PENDING DEPRECIATION RUNS",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = finColors.gold,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 1.sp
-                                            )
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            uiState.pendingDepreciationReviews.forEach { schedule ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 4.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column {
-                                                        Text(text = "Schedule #${schedule.periodIndex}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                                        Text(text = "Amortization: ${formatter.format(schedule.depreciationAmount)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                    Button(
-                                                        onClick = { viewModel.approveDepreciation(schedule) },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.height(34.dp)
-                                                    ) {
-                                                        Icon(Icons.Default.Check, contentDescription = "Approve", modifier = Modifier.size(14.dp))
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Post", fontSize = 11.sp)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 2x2 Quick Metrics Grid
-                            item {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    StatCard(
-                                        title = "Liquid Cash & Bank",
-                                        value = formatter.format(cashVal),
-                                        containerColor = finColors.walletBlue.copy(alpha = 0.12f),
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatCard(
-                                        title = "Physical Assets",
-                                        value = formatter.format(physicalVal),
-                                        containerColor = finColors.gold.copy(alpha = 0.12f),
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-
-                            item {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    StatCard(
-                                        title = "Portfolio Value",
-                                        value = formatter.format(portfolioVal),
-                                        containerColor = finColors.income.copy(alpha = 0.12f),
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatCard(
-                                        title = "Total Debts",
-                                        value = formatter.format(uiState.totalLiabilities),
-                                        containerColor = finColors.expense.copy(alpha = 0.12f),
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-
-                            item { Spacer(modifier = Modifier.height(80.dp)) }
-                        }
+                    0 -> {
+                        val overviewState by viewModel.overviewTabUiState.collectAsStateWithLifecycle()
+                        InvestmentsOverviewTab(
+                            state = overviewState,
+                            onApproveDepreciation = { viewModel.approveDepreciation(it) }
+                        )
                     }
 
-                    1 -> { // Tab 1: Physical Assets & Liquid Accounts
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            item {
-                                Text(
-                                    text = "CAPITALIZED PHYSICAL ASSETS (The Gold Rule)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            if (uiState.capitalizedAssets.isEmpty()) {
-                                item {
-                                    Text("No capitalized physical assets registered.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            } else {
-                                items(uiState.capitalizedAssets) { asset ->
-                                    CapitalizedAssetCard(
-                                        asset = asset,
-                                        onLogMaintenanceClick = { onNavigateToAddMaintenance(asset.assetId) },
-                                        onViewMaintenanceHistoryClick = { selectedAssetForHistory = asset }
-                                    )
-                                }
-                            }
-
-                            item {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "LIQUID BANK & CASH ACCOUNTS",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            if (uiState.assetAccounts.isEmpty()) {
-                                item {
-                                    Text("No liquid asset accounts found.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            } else {
-                                items(uiState.assetAccounts, key = { "liquid_${it.accountId}" }) { account ->
-                                    Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                                            .clickable { onNavigateToAccountDetail(account.accountId) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                AccountAvatar(name = account.name, size = 40.dp)
-                                                Column {
-                                                    Text(
-                                                        text = account.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = account.subType.name.replace("_", " "),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                text = formatter.format(account.directBalance),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (account.directBalance >= 0.0) finColors.income else finColors.expense
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            item { Spacer(modifier = Modifier.height(80.dp)) }
-                        }
+                    1 -> {
+                        val assetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
+                        InvestmentsAssetsTab(
+                            state = assetsState,
+                            onNavigateToAddMaintenance = onNavigateToAddMaintenance,
+                            onViewMaintenanceHistory = { selectedAssetForHistory = it },
+                            onNavigateToAccountDetail = onNavigateToAccountDetail,
+                            onLiquidateAsset = { selectedAssetForDisposal = it },
+                            onNavigateToAddAsset = onNavigateToAddAsset
+                        )
                     }
 
-                    2 -> { // Tab 2: Liabilities & Debts
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            if (uiState.creditCards.isNotEmpty()) {
-                                item {
-                                    CreditUtilizationCard(cards = uiState.creditCards)
-                                }
-                            }
-
-                            item {
-                                Text(
-                                    text = "LIABILITY & DEBT ACCOUNTS",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            if (uiState.liabilityAccounts.isEmpty()) {
-                                item {
-                                    Text("No liability accounts recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            } else {
-                                items(uiState.liabilityAccounts, key = { "liab_${it.accountId}" }) { account ->
-                                    Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                                            .clickable { onNavigateToAccountDetail(account.accountId) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                AccountAvatar(name = account.name, size = 40.dp)
-                                                Column {
-                                                    Text(
-                                                        text = account.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = account.subType.name.replace("_", " "),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                text = formatter.format(account.directBalance),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = finColors.expense
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            item { Spacer(modifier = Modifier.height(80.dp)) }
-                        }
+                    2 -> {
+                        val debtsState by viewModel.debtsTabUiState.collectAsStateWithLifecycle()
+                        InvestmentsDebtsTab(
+                            state = debtsState,
+                            onNavigateToAccountDetail = onNavigateToAccountDetail,
+                            onNavigateToDebtLoan = onNavigateToDebtLoan
+                        )
                     }
 
-                    3 -> { // Tab 3: Portfolio (Securities & Dividends)
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            item {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    StatCard(
-                                        title = "Portfolio Value",
-                                        value = formatter.format(uiState.totalPortfolioValue),
-                                        containerColor = finColors.walletBlue.copy(alpha = 0.12f),
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
+                    3 -> {
+                        val metrics by viewModel.portfolioMetricsState.collectAsStateWithLifecycle()
+                        val selectedBrokerId by viewModel.selectedBrokerId.collectAsStateWithLifecycle()
+                        val selectedChip by viewModel.selectedPortfolioChip.collectAsStateWithLifecycle()
+                        val equityHoldings by viewModel.equityHoldingsState.collectAsStateWithLifecycle()
+                        val mutualFunds by viewModel.mutualFundsState.collectAsStateWithLifecycle()
+                        val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
+                        val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
+                        val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+                        InvestmentsPortfolioTab(
+                            metrics = metrics,
+                            selectedBrokerId = selectedBrokerId,
+                            selectedChip = selectedChip,
+                            equityHoldings = equityHoldings,
+                            mutualFunds = mutualFunds,
+                            swingTrades = swingTrades,
+                            orderBookTrades = orderBookTrades,
+                            brokerAccounts = auxiliaryState.brokerageAccounts,
+                            onSelectBroker = { brokerId -> viewModel.selectBrokerFilter(brokerId) },
+                            onSelectChip = { chip -> viewModel.selectPortfolioChip(chip) },
+                            onRecordTrade = { brokerId, symbol, companyName, assetType, mode, qty, price, exitPrice, fee, stt, stamp, exch, gst, dp, notes ->
+                                when (mode) {
+                                    TradeEntryMode.BUY_HOLDING -> viewModel.recordTrade(
+                                        brokerId,
+                                        symbol,
+                                        companyName,
+                                        assetType,
+                                        IntentTag.LONG_TERM,
+                                        TradeType.BUY,
+                                        qty,
+                                        price,
+                                        fee,
+                                        stt,
+                                        stamp,
+                                        exch,
+                                        gst,
+                                        dp,
+                                        System.currentTimeMillis(),
+                                        notes
                                     )
-                                    StatCard(
-                                        title = "Unrealized P&L",
-                                        value = formatter.format(uiState.totalUnrealizedPnl),
-                                        containerColor = if (uiState.totalUnrealizedPnl >= 0.0) finColors.income.copy(alpha = 0.12f) else finColors.expense.copy(alpha = 0.12f),
-                                        contentColor = if (uiState.totalUnrealizedPnl >= 0.0) finColors.income else finColors.expense,
-                                        modifier = Modifier.weight(1f)
+
+                                    TradeEntryMode.SELL_HOLDING -> viewModel.recordTrade(
+                                        brokerId,
+                                        symbol,
+                                        companyName,
+                                        assetType,
+                                        IntentTag.LONG_TERM,
+                                        TradeType.SELL,
+                                        qty,
+                                        price,
+                                        fee,
+                                        stt,
+                                        stamp,
+                                        exch,
+                                        gst,
+                                        dp,
+                                        System.currentTimeMillis(),
+                                        notes
                                     )
-                                }
-                            }
 
-                            item {
-                                Text(
-                                    text = "LONG-TERM WEALTH PORTFOLIO",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = finColors.income,
-                                    letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                                    TradeEntryMode.OPEN_SWING -> viewModel.recordOpenSwingTrade(
+                                        brokerId,
+                                        symbol,
+                                        companyName,
+                                        qty,
+                                        price,
+                                        fee,
+                                        stt,
+                                        stamp,
+                                        exch,
+                                        gst,
+                                        System.currentTimeMillis(),
+                                        notes
+                                    )
 
-                            if (uiState.longTermPositions.isEmpty()) {
-                                item {
-                                    Text("No long-term holdings recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            } else {
-                                items(uiState.longTermPositions) { pos ->
-                                    SecurityPositionCard(position = pos)
-                                }
-                            }
-
-                            item {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "ACTIVE TRADING POSITIONS",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = finColors.gold,
-                                    letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            if (uiState.tradingPositions.isEmpty()) {
-                                item {
-                                    Text("No active trading positions recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            } else {
-                                items(uiState.tradingPositions) { pos ->
-                                    SecurityPositionCard(position = pos)
-                                }
-                            }
-
-                            item {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = "DIVIDENDS & CORPORATE ACTIONS",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = finColors.gold,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "Dividend payout streams, stock splits, and bonus share adjustments mapped directly to security positions.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    TradeEntryMode.COMPLETED_SWING -> {
+                                        val totalCharges = fee + stt + stamp + exch + gst + dp
+                                        viewModel.recordCompletedSwingTrade(
+                                            brokerId,
+                                            symbol,
+                                            companyName,
+                                            qty,
+                                            price,
+                                            exitPrice,
+                                            System.currentTimeMillis() - 86400000L,
+                                            System.currentTimeMillis(),
+                                            totalCharges,
+                                            notes
                                         )
                                     }
                                 }
+                            },
+                            onCloseSwingTrade = { tradeId, exitPrice, brokerage, stt, other ->
+                                viewModel.closeSwingTrade(tradeId, exitPrice, brokerage, stt, other)
                             }
-
-                            item { Spacer(modifier = Modifier.height(80.dp)) }
-                        }
+                        )
                     }
                 }
             }
         }
 
-        // Modal Sheet: Add Security Position (Full-Screen Form, Zero Alert Rule)
-        if (showAddSecuritySheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showAddSecuritySheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ) {
-                AddSecuritySheetContent(
-                    onDismiss = { showAddSecuritySheet = false },
-                    onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice ->
-                        viewModel.addSecurityPosition(symbol, name, type, intent, qty, buyPrice, currPrice)
-                        showAddSecuritySheet = false
-                    }
-                )
-            }
-        }
 
-        // Modal Sheet: Capitalize Physical Asset (Full-Screen Form, Zero Alert Rule)
-        if (showAddAssetSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showAddAssetSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ) {
-                AddAssetSheetContent(
-                    onDismiss = { showAddAssetSheet = false },
-                    onConfirm = { name, category, baseCost, frictional, months, salvage, quantity, unit, purity ->
-                        viewModel.registerCapitalizedAsset(name, category, baseCost, frictional, months, salvage, quantity, unit, purity)
-                        showAddAssetSheet = false
-                    }
-                )
-            }
-        }
 
         // ModalBottomSheet: Past Maintenance & Repairs History
         val selectedAsset = selectedAssetForHistory
@@ -755,512 +499,53 @@ fun InvestmentsScreen(
                 onDismissRequest = { selectedAssetForHistory = null },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Maintenance History",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = selectedAsset.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Text(
-                            text = "Total: ${formatter.format(selectedAsset.lifetimeMaintenanceCost)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.expense
-                        )
+                AssetMaintenanceHistorySheet(
+                    asset = selectedAsset,
+                    maintenanceHistory = maintenanceHistory,
+                    onNavigateToTransactionDetail = { journalId ->
+                        selectedAssetForHistory = null
+                        onNavigateToTransactionDetail(journalId)
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    if (maintenanceHistory.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No maintenance or repair records linked yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(maintenanceHistory) { tx ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                    onClick = {
-                                        selectedAssetForHistory = null
-                                        onNavigateToTransactionDetail(tx.journal.id)
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = tx.journal.description,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = dateFormat.format(Date(tx.journal.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-
-                                        val debitAmount = tx.legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
-                                        Text(
-                                            text = "-${formatter.format(debitAmount)}",
-                                            style = MaterialTheme.financialTypography.small,
-                                            fontWeight = FontWeight.Bold,
-                                            color = finColors.expense
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SecurityPositionCard(position: InvestmentPositionEntity) {
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
-    val currentVal = position.quantity * position.currentPrice
-    val pnl = (position.currentPrice - position.averageBuyPrice) * position.quantity
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(text = position.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(text = position.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(
-                    text = formatter.format(currentVal),
-                    style = MaterialTheme.financialTypography.medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${position.quantity} units @ ${formatter.format(position.averageBuyPrice)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "P&L: ${if (pnl >= 0.0) "+" else ""}${formatter.format(pnl)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (pnl >= 0.0) finColors.income else finColors.expense
                 )
             }
         }
-    }
-}
 
-@Composable
-fun CapitalizedAssetCard(
-    asset: AssetBookValueTuple,
-    onLogMaintenanceClick: () -> Unit = {},
-    onViewMaintenanceHistoryClick: () -> Unit = {}
-) {
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = asset.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Category: ${asset.category.name}" + if (asset.quantity > 1.0 || asset.unit != "UNITS") " • ${asset.quantity} ${asset.unit}${if (asset.purity.isNotBlank()) " (${asset.purity})" else ""}" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        // Dispose Physical Asset Dialog
+        val assetToDispose = selectedAssetForDisposal
+        if (assetToDispose != null) {
+            val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+            DisposeAssetDialog(
+                asset = assetToDispose,
+                destinationAccounts = auxiliaryState.bankAccounts,
+                onDismiss = { selectedAssetForDisposal = null },
+                onConfirm = { type, gross, fee, destAcc, notes ->
+                    viewModel.disposeAsset(assetToDispose.assetId, type, gross, fee, destAcc, notes)
+                    selectedAssetForDisposal = null
                 }
-
-                Text(
-                    text = formatter.format(asset.netBookValue),
-                    style = MaterialTheme.financialTypography.medium,
-                    color = finColors.gold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Gross Cost: ${formatter.format(asset.purchaseCost)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Accum Amort: -${formatter.format(asset.accumulatedDepreciation)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = finColors.expense
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onViewMaintenanceHistoryClick,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Text(
-                        text = "History (${formatter.format(asset.lifetimeMaintenanceCost)})",
-                        fontSize = 11.sp
-                    )
-                }
-
-                Button(
-                    onClick = onLogMaintenanceClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Text("+ Log Repair / TCO", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AddSecuritySheetContent(
-    onDismiss: () -> Unit,
-    onConfirm: (
-        symbol: String,
-        name: String,
-        assetType: String,
-        intent: IntentTag,
-        quantity: Double,
-        averageBuyPrice: Double,
-        currentPrice: Double
-    ) -> Unit
-) {
-    var symbol by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var quantityText by remember { mutableStateOf("") }
-    var buyPriceText by remember { mutableStateOf("") }
-    var currentPriceText by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Add Security Position", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close")
-            }
-        }
-
-        OutlinedTextField(
-            value = symbol,
-            onValueChange = { symbol = it.uppercase() },
-            label = { Text("Symbol / Ticker") },
-            placeholder = { Text("e.g. RELIANCE") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Company / Fund Name") },
-            placeholder = { Text("e.g. Reliance Industries") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = quantityText,
-                onValueChange = { quantityText = it },
-                label = { Text("Quantity") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = buyPriceText,
-                onValueChange = { buyPriceText = it },
-                label = { Text("Buy Price (₹)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
             )
         }
 
-        OutlinedTextField(
-            value = currentPriceText,
-            onValueChange = { currentPriceText = it },
-            label = { Text("Current Market Price (₹)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-                val qty = quantityText.toDoubleOrNull() ?: 0.0
-                val buyP = buyPriceText.toDoubleOrNull() ?: 0.0
-                val currP = currentPriceText.toDoubleOrNull().takeIf { it != null && it > 0.0 } ?: buyP
-                if (symbol.isNotBlank() && qty > 0.0) {
-                    onConfirm(symbol, name.ifBlank { symbol }, "EQUITY", IntentTag.LONG_TERM, qty, buyP, currP)
+        // Sell / Trim Security Dialog
+        val positionToSell = selectedPositionForSale
+        if (positionToSell != null) {
+            val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+            SellSecurityDialog(
+                position = positionToSell,
+                destinationAccounts = auxiliaryState.brokerageAccounts.ifEmpty { auxiliaryState.bankAccounts },
+                onDismiss = { selectedPositionForSale = null },
+                onConfirm = { qty, price, fee, taxes, destAcc, notes ->
+                    viewModel.sellSecurityPosition(
+                        positionToSell.id,
+                        qty,
+                        price,
+                        fee,
+                        taxes,
+                        destAcc,
+                        notes
+                    )
+                    selectedPositionForSale = null
                 }
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            Text("Add Security Position", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-    }
-}
-
-@Composable
-fun AddAssetSheetContent(
-    onDismiss: () -> Unit,
-    onConfirm: (
-        name: String,
-        category: AssetCategory,
-        baseCost: Double,
-        frictionalCost: Double,
-        amortizationMonths: Int,
-        salvageValue: Double,
-        quantity: Double,
-        quantityUnit: String,
-        purityKarats: String
-    ) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var costText by remember { mutableStateOf("") }
-    var monthsText by remember { mutableStateOf("36") }
-    var quantityText by remember { mutableStateOf("1.0") }
-    var unitText by remember { mutableStateOf("Units") }
-    var purityText by remember { mutableStateOf("") }
-    var showQuantityDetails by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Capitalize Physical Asset", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close")
-            }
-        }
-
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Asset Name") },
-            placeholder = { Text("e.g. MacBook Pro M3 / Gold Bullion") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = costText,
-            onValueChange = { costText = it },
-            label = { Text("Purchase Cost (₹)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = monthsText,
-            onValueChange = { monthsText = it },
-            label = { Text("Amortization Period (Months)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Collapsible Section: Quantity, Unit & Purity (for Gold, Land, Bullion, Stock Items)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { showQuantityDetails = !showQuantityDetails }
-                .padding(vertical = 4.dp)
-        ) {
-            Text(
-                text = if (showQuantityDetails) "- Hide Quantity & Unit Pricing" else "+ Add Quantity, Unit & Purity (Gold, Land, Stock Items)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
             )
         }
-
-        AnimatedVisibility(visible = showQuantityDetails) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = quantityText,
-                        onValueChange = { quantityText = it },
-                        label = { Text("Quantity") },
-                        placeholder = { Text("1.0") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = unitText,
-                        onValueChange = { unitText = it },
-                        label = { Text("Unit") },
-                        placeholder = { Text("Grams / Sq.Ft / Units") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = purityText,
-                    onValueChange = { purityText = it },
-                    label = { Text("Purity / Grade (Optional)") },
-                    placeholder = { Text("e.g. 24K Gold / 999 Fine") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-                val cost = costText.toDoubleOrNull() ?: 0.0
-                val months = monthsText.toIntOrNull() ?: 36
-                val qty = quantityText.toDoubleOrNull() ?: 1.0
-                if (name.isNotBlank() && cost > 0.0) {
-                    onConfirm(name, AssetCategory.ELECTRONICS, cost, 0.0, months, 0.0, qty, unitText.ifBlank { "Units" }, purityText)
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            Text("Capitalize Physical Asset", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 }

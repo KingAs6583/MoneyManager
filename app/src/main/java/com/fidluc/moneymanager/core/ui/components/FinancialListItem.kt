@@ -1,0 +1,149 @@
+package com.fidluc.moneymanager.core.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.ui.theme.financialColors
+
+@Composable
+fun FinancialListItem(
+    title: String,
+    subtitle: String,
+    amountText: String,
+    amountColor: Color,
+    modifier: Modifier = Modifier,
+    isVoided: Boolean = false,
+    leadingIconSlot: (@Composable () -> Unit)? = null,
+    expandedContentSlot: (@Composable () -> Unit)? = null,
+    titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 1,
+    onClick: (() -> Unit)? = null
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .border(
+            1.dp,
+            if (isVoided) {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            },
+            RoundedCornerShape(16.dp)
+        )
+        .then(
+            if (onClick != null || expandedContentSlot != null) {
+                Modifier.clickable {
+                    if (onClick != null) {
+                        onClick()
+                    } else if (expandedContentSlot != null) {
+                        isExpanded = !isExpanded
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = cardModifier
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (leadingIconSlot != null) {
+                    leadingIconSlot()
+                    Spacer(modifier = Modifier.width(16.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = titleMaxLines,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isVoided) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isVoided) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "VOIDED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.financialColors.expense,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = subtitleMaxLines,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Text(
+                    text = amountText,
+                    color = amountColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                )
+            }
+
+            if (expandedContentSlot != null) {
+                AnimatedVisibility(visible = isExpanded) {
+                    Column {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                        expandedContentSlot()
+                    }
+                }
+            }
+        }
+    }
+}

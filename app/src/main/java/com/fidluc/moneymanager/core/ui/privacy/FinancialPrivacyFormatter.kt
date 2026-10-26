@@ -27,7 +27,8 @@ enum class PrivacyScalerMode {
 @Immutable
 data class FinancialPrivacyFormatter(
     val mode: PrivacyScalerMode = PrivacyScalerMode.NORMAL,
-    val locale: Locale = Locale.getDefault()
+    val locale: Locale = Locale.getDefault(),
+    val currencySymbol: String = "₹"
 ) {
     private val decimalFormat: DecimalFormat by lazy {
         val symbols = DecimalFormatSymbols(locale)
@@ -35,9 +36,9 @@ data class FinancialPrivacyFormatter(
     }
 
     /**
-     * Formats an amount based on the active [PrivacyScalerMode].
+     * Formats an amount based on the active [PrivacyScalerMode] and [currencySymbol].
      */
-    fun format(amount: Double, currencySymbol: String = "₹"): String {
+    fun format(amount: Double, currencySymbol: String = this.currencySymbol): String {
         return when (mode) {
             PrivacyScalerMode.NORMAL -> {
                 val formatted = decimalFormat.format(abs(amount))
@@ -58,6 +59,37 @@ data class FinancialPrivacyFormatter(
             }
         }
     }
+
+    /**
+     * Formats an amount with compact notation (e.g., ₹1.50L, ₹2.40Cr, ₹15.0k)
+     * adhering to Indian numbering conventions and active [PrivacyScalerMode].
+     */
+    fun formatCompact(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) {
+            return "$currencySymbol ••••••"
+        }
+        val effectiveAmount = when (mode) {
+            PrivacyScalerMode.NORMAL -> amount
+            PrivacyScalerMode.SCALE_10X -> amount / 10.0
+            PrivacyScalerMode.SCALE_100X -> amount / 100.0
+            PrivacyScalerMode.MASKED -> amount
+        }
+        val absVal = abs(effectiveAmount)
+        val prefix = if (effectiveAmount < 0) "-$currencySymbol" else currencySymbol
+
+        return when {
+            absVal >= 10_000_000.0 -> String.format(
+                locale,
+                "%s%.2fCr",
+                prefix,
+                absVal / 10_000_000.0
+            )
+
+            absVal >= 100_000.0 -> String.format(locale, "%s%.2fL", prefix, absVal / 100_000.0)
+            absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+            else -> format(amount, currencySymbol)
+        }
+    }
 }
 
 /**
@@ -65,4 +97,18 @@ data class FinancialPrivacyFormatter(
  */
 val LocalFinancialPrivacyFormatter = staticCompositionLocalOf {
     FinancialPrivacyFormatter()
+}
+
+/**
+ * Global CompositionLocal holding the active Date Format pattern string (e.g. "EEE, dd MMM yyyy").
+ */
+val LocalDateFormat = staticCompositionLocalOf {
+    "EEE, dd MMM yyyy"
+}
+
+/**
+ * Global CompositionLocal holding the active base Currency Symbol (e.g. "₹", "$").
+ */
+val LocalCurrencySymbol = staticCompositionLocalOf {
+    "₹"
 }

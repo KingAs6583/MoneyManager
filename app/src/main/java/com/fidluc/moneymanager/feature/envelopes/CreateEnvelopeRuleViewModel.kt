@@ -1,0 +1,131 @@
+package com.fidluc.moneymanager.feature.envelopes
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class CreateEnvelopeRuleViewModel(
+    val initialCategoryId: Long?,
+    val initialRuleId: Long?,
+    private val envelopeRepository: EnvelopeRepository,
+    private val accountRepository: AccountRepository
+) : ViewModel() {
+
+    val incomeCategories: StateFlow<List<AccountEntity>> = accountRepository
+        .observeAccountsByType(AccountType.INCOME)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val envelopes: StateFlow<List<EnvelopeEntity>> = envelopeRepository
+        .observeActiveEnvelopes()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _existingRule = MutableStateFlow<EnvelopeRuleEntity?>(null)
+    val existingRule: StateFlow<EnvelopeRuleEntity?> = _existingRule.asStateFlow()
+
+    private val _userMessage = MutableStateFlow<String?>(null)
+    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    init {
+        if (initialRuleId != null && initialRuleId > 0) {
+            viewModelScope.launch {
+                _existingRule.value = envelopeRepository.getRuleById(initialRuleId)
+            }
+        }
+    }
+
+    fun saveRule(
+        incomeCategoryId: Long,
+        envelopeId: Long,
+        ruleType: RuleType,
+        allocationValue: Double,
+        priority: Int,
+        spilloverEnvelopeId: Long?,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                if (allocationValue <= 0.0) {
+                    _userMessage.value = "Allocation value must be strictly positive."
+                    return@launch
+                }
+                if (ruleType == RuleType.PERCENTAGE && allocationValue > 100.0) {
+                    _userMessage.value = "Percentage cannot exceed 100%."
+                    return@launch
+                }
+
+                val currentRule = _existingRule.value
+                if (currentRule != null) {
+                    envelopeRepository.updateRule(
+                        currentRule.copy(
+                            incomeCategoryId = incomeCategoryId,
+                            envelopeId = envelopeId,
+                            ruleType = ruleType,
+                            allocationValue = allocationValue,
+                            priority = priority,
+                            spilloverEnvelopeId = spilloverEnvelopeId
+                        )
+                    )
+                    _userMessage.value = "Rule updated successfully"
+                } else {
+                    envelopeRepository.saveRule(
+                        EnvelopeRuleEntity(
+                            incomeCategoryId = incomeCategoryId,
+                            envelopeId = envelopeId,
+                            ruleType = ruleType,
+                            allocationValue = allocationValue,
+                            priority = priority,
+                            spilloverEnvelopeId = spilloverEnvelopeId,
+                            isActive = true
+                        )
+                    )
+                    _userMessage.value = "Rule created successfully"
+                }
+                onSuccess()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to save rule"
+            }
+        }
+    }
+
+    fun clearUserMessage() {
+        _userMessage.value = null
+    }
+
+    class Factory(
+        private val initialCategoryId: Long?,
+        private val initialRuleId: Long?,
+        private val envelopeRepository: EnvelopeRepository,
+        private val accountRepository: AccountRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return CreateEnvelopeRuleViewModel(
+                initialCategoryId,
+                initialRuleId,
+                envelopeRepository,
+                accountRepository
+            ) as T
+        }
+    }
+}

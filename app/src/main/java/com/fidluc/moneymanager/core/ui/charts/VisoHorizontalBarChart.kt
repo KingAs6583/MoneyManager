@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -194,7 +195,11 @@ fun VisoHorizontalBarChart(
                                     }
 
                                     selectedSegment = Pair(rowIdx, clickedSegIdx)
-                                    onSegmentClick?.invoke(rowIdx, clickedSegIdx, rowData.segments[clickedSegIdx])
+                                    onSegmentClick?.invoke(
+                                        rowIdx,
+                                        clickedSegIdx,
+                                        rowData.segments[clickedSegIdx]
+                                    )
                                 }
                             },
                     ) {
@@ -250,7 +255,7 @@ fun VisoHorizontalBarChart(
                                     drawPath(
                                         path = segmentPath,
                                         color = Color.White.copy(alpha = 0.85f),
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                                        style = Stroke(width = 2.dp.toPx()),
                                     )
                                 }
 

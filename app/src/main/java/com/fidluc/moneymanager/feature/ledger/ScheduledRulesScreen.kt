@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
-import com.fidluc.moneymanager.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
 import java.util.Date

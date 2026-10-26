@@ -1,20 +1,21 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.AccountDao
-import com.fidluc.moneymanager.database.dao.DebtLoanDao
-import com.fidluc.moneymanager.database.dao.LedgerDao
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.DebtLoanEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtLoanSummaryTuple
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DebtType
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.JournalWithLegs
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -65,34 +66,42 @@ class DebtLoanRepository(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Loan amount must be positive: $amount" }
-        val nameTrimmed = counterpartyName.trim()
+        val nameTrimmed = counterpartyName.toStandardizedName()
         require(nameTrimmed.isNotEmpty()) { "Counterparty name must not be blank" }
 
         val accountType = if (debtType == DebtType.LENT_TO_OTHER) AccountType.ASSET else AccountType.LIABILITY
         val accountSubType = if (debtType == DebtType.LENT_TO_OTHER) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
         val prefix = if (debtType == DebtType.LENT_TO_OTHER) "Receivable: " else "Payable: "
 
-        val counterpartyAccountId = accountDao.insertAccount(
-            AccountEntity(
-                name = "$prefix$nameTrimmed",
-                type = accountType,
-                subType = accountSubType
+        val counterpartyAccountId = try {
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "$prefix$nameTrimmed",
+                    type = accountType,
+                    subType = accountSubType
+                )
             )
-        )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("A record for this counterparty already exists.")
+        }
 
-        val debtId = debtLoanDao.insertDebtLoan(
-            DebtLoanEntity(
-                accountId = counterpartyAccountId,
-                counterpartyName = nameTrimmed,
-                debtType = debtType,
-                principalAmount = amount,
-                interestRate = interestRate,
-                startDate = startDate,
-                dueDate = dueDate,
-                status = DebtStatus.ACTIVE,
-                notes = notes.trim()
+        val debtId = try {
+            debtLoanDao.insertDebtLoan(
+                DebtLoanEntity(
+                    accountId = counterpartyAccountId,
+                    counterpartyName = nameTrimmed,
+                    debtType = debtType,
+                    principalAmount = amount,
+                    interestRate = interestRate,
+                    startDate = startDate,
+                    dueDate = dueDate,
+                    status = DebtStatus.ACTIVE,
+                    notes = notes.trim()
+                )
             )
-        )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("A record for this counterparty already exists.")
+        }
 
         // Post balanced initial funding transaction:
         // LENT_TO_OTHER: Debit Counterparty (Receivable Asset increases), Credit Bank (Bank Asset decreases)

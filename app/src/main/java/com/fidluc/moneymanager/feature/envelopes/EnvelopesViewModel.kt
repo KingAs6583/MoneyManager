@@ -5,20 +5,21 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.database.model.AccountBalanceTuple
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.EnvelopeBalanceTuple
-import com.fidluc.moneymanager.database.model.RuleType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -36,6 +37,8 @@ class EnvelopesViewModel(
     private val transactionRepository: TransactionRepository,
     private val appSettingsDataStore: AppSettingsDataStore
 ) : ViewModel() {
+
+    private val monthTitleFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
 
     private val _userMessage = MutableStateFlow<String?>(null)
 
@@ -76,7 +79,7 @@ class EnvelopesViewModel(
     private val trendsDataFlow = _selectedCalendar.flatMapLatest { cal ->
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH) + 1
-        val monthTitle = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
+        val monthTitle = monthTitleFormat.format(cal.time)
 
         val now = Calendar.getInstance()
         val isCurrentMonth = cal.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
@@ -89,43 +92,39 @@ class EnvelopesViewModel(
             "Full Month"
         }
 
-        // Current month date bounds
-        val startCurrent = (cal.clone() as Calendar).apply {
+        // Current month date bounds (calculated from single clone)
+        val curCal = (cal.clone() as Calendar).apply {
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        }
+        val startCurrent = curCal.timeInMillis
+        curCal.set(Calendar.DAY_OF_MONTH, totalDays)
+        curCal.set(Calendar.HOUR_OF_DAY, 23)
+        curCal.set(Calendar.MINUTE, 59)
+        curCal.set(Calendar.SECOND, 59)
+        curCal.set(Calendar.MILLISECOND, 999)
+        val endCurrent = curCal.timeInMillis
 
-        val endCurrent = (cal.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_MONTH, totalDays)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
-
-        // Previous month date bounds
+        // Previous month date bounds (calculated from single clone)
         val prevCal = (cal.clone() as Calendar).apply {
             add(Calendar.MONTH, -1)
-        }
-        val prevTotalDays = prevCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val startPrev = (prevCal.clone() as Calendar).apply {
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        val endPrev = (prevCal.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_MONTH, prevTotalDays)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
+        }
+        val startPrev = prevCal.timeInMillis
+        val prevTotalDays = prevCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        prevCal.set(Calendar.DAY_OF_MONTH, prevTotalDays)
+        prevCal.set(Calendar.HOUR_OF_DAY, 23)
+        prevCal.set(Calendar.MINUTE, 59)
+        prevCal.set(Calendar.SECOND, 59)
+        prevCal.set(Calendar.MILLISECOND, 999)
+        val endPrev = prevCal.timeInMillis
 
         combine(
             transactionRepository.observeDailyCashFlowBetween(startCurrent, endCurrent),
@@ -229,63 +228,81 @@ class EnvelopesViewModel(
                 creditCardUtilization = ccAggregate
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
-    val uiState: StateFlow<EnvelopesUiState> = combine(
-        envelopeRepository.observeEnvelopeBalances(),
-        envelopeRepository.observeActiveRules(),
-        accountRepository.observeAccountBalances(),
-        accountRepository.observeNetWorth(),
-        appSettingsDataStore.privacyModeFlow,
-        trendsDataFlow,
-        _userMessage
-    ) { flows ->
-        @Suppress("UNCHECKED_CAST")
-        val envelopes = flows[0] as List<EnvelopeBalanceTuple>
-        @Suppress("UNCHECKED_CAST")
-        val rules = flows[1] as List<EnvelopeRuleEntity>
-        @Suppress("UNCHECKED_CAST")
-        val accounts = flows[2] as List<AccountBalanceTuple>
-        val netWorth = flows[3] as Double
-        val privacyMode = flows[4] as PrivacyScalerMode
-        val trendsData = flows[5] as MonthTrendsData
-        val message = flows[6] as String?
+    // --- Option B: Discrete StateFlows exposed directly ---
 
-        val totalAvailable = envelopes.sumOf { it.currentBalance }
-        val totalAllocated = envelopes.sumOf { it.totalAllocated }
-        val totalSpent = envelopes.sumOf { it.totalSpent }
-
-        val totalAssets = accounts
-            .filter { it.accountType == AccountType.ASSET }
-            .sumOf { it.currentBalance }
-
-        val totalLiabilities = accounts
-            .filter { it.accountType == AccountType.LIABILITY }
-            .sumOf { it.currentBalance }
-
-        EnvelopesUiState(
-            netWorth = netWorth,
-            totalAssets = totalAssets,
-            totalLiabilities = totalLiabilities,
-            privacyMode = privacyMode,
-            envelopes = envelopes,
-            totalAvailable = totalAvailable,
-            totalAllocated = totalAllocated,
-            totalSpent = totalSpent,
-            rules = rules,
-            trendsData = trendsData,
-            isLoading = false,
-            userMessage = message
+    val momTrendsState: StateFlow<TrendsTabUiState> = trendsDataFlow
+        .map { data ->
+            TrendsTabUiState(
+                trendsData = data,
+                isLoading = false
+            )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = TrendsTabUiState(isLoading = true)
         )
+
+    val trendsTabUiState: StateFlow<TrendsTabUiState> = momTrendsState
+
+    val envelopesState: StateFlow<EnvelopesTabUiState> =
+        envelopeRepository.observeEnvelopeBalances()
+            .map { list ->
+                EnvelopesTabUiState(
+                    envelopes = list,
+                    totalAvailable = list.sumOf { it.currentBalance },
+                    totalAllocated = list.sumOf { it.totalAllocated },
+                    totalSpent = list.sumOf { it.totalSpent },
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = EnvelopesTabUiState(isLoading = true)
+            )
+
+    val envelopesTabUiState: StateFlow<EnvelopesTabUiState> = envelopesState
+
+    val goalsState: StateFlow<GoalsTabUiState> = MutableStateFlow(GoalsTabUiState()).asStateFlow()
+
+    val rulesState: StateFlow<RulesTabUiState> = envelopeRepository.observeActiveRules()
+        .map { list ->
+            RulesTabUiState(
+                rules = list,
+                isLoading = false
+            )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = RulesTabUiState(isLoading = true)
+        )
+
+    val rulesTabUiState: StateFlow<RulesTabUiState> = rulesState
+
+    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    val privacyMode: StateFlow<PrivacyScalerMode> = appSettingsDataStore.privacyModeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PrivacyScalerMode.NORMAL
+    )
+
+    val isLoading: StateFlow<Boolean> = combine(
+        envelopesState,
+        momTrendsState,
+        rulesState
+    ) { envelopes, trends, rules ->
+        envelopes.isLoading || trends.isLoading || rules.isLoading
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = EnvelopesUiState()
+        initialValue = true
     )
 
     fun toggleMaskUnmask() {
         viewModelScope.launch {
-            val current = uiState.value.privacyMode
+            val current = privacyMode.value
             val next = if (current == PrivacyScalerMode.NORMAL) PrivacyScalerMode.MASKED else PrivacyScalerMode.NORMAL
             appSettingsDataStore.setPrivacyMode(next)
         }
@@ -374,6 +391,20 @@ class EnvelopesViewModel(
             }
         }
     }
+
+    fun deleteRule(rule: EnvelopeRuleEntity) {
+        viewModelScope.launch {
+            try {
+                envelopeRepository.deleteRule(rule)
+                _userMessage.value = "Allocation rule deleted."
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to delete rule"
+            }
+        }
+    }
+
+    fun observeEnvelopeTransactions(envelopeId: Long) =
+        envelopeRepository.observeEnvelopeTransactions(envelopeId)
 
     fun clearMessage() {
         _userMessage.value = null

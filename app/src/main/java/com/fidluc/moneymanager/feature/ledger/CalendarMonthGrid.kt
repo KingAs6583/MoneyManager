@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.text.SimpleDateFormat
@@ -97,7 +97,11 @@ fun CalendarMonthGrid(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                RoundedCornerShape(16.dp)
+            )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             // Month Navigation Header
@@ -262,7 +266,10 @@ private fun DayCell(
                 if (isSelected) {
                     Modifier.border(1.5.dp, finColors.income, RoundedCornerShape(8.dp))
                 } else if (isToday) {
-                    Modifier.background(finColors.income.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                    Modifier.background(
+                        finColors.income.copy(alpha = 0.1f),
+                        RoundedCornerShape(8.dp)
+                    )
                 } else {
                     Modifier
                 }

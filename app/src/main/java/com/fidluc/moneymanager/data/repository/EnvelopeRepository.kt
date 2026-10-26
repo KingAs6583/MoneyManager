@@ -1,10 +1,14 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.EnvelopeDao
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.database.model.EnvelopeBalanceTuple
+import android.database.sqlite.SQLiteConstraintException
+import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeType
+import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +31,9 @@ class EnvelopeRepository(
     fun observeEnvelopeBalance(envelopeId: Long): Flow<EnvelopeBalanceTuple?> =
         envelopeDao.observeEnvelopeBalanceById(envelopeId)
 
+    fun observeTotalEnvelopeAllocatedCash(): Flow<Double> =
+        envelopeDao.observeTotalEnvelopeAllocatedCash()
+
     fun observeEnvelopeTransactions(
         envelopeId: Long,
         limit: Int = 50,
@@ -40,24 +47,60 @@ class EnvelopeRepository(
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeRulesForEnvelope(envelopeId)
 
+    fun observeRulesForIncomeCategory(categoryId: Long): Flow<List<EnvelopeRuleEntity>> =
+        envelopeDao.observeRulesForIncomeCategory(categoryId)
+
+    suspend fun getRulesForIncomeCategorySync(categoryId: Long): List<EnvelopeRuleEntity> =
+        withContext(ioDispatcher) {
+            envelopeDao.getRulesForIncomeCategorySync(categoryId)
+        }
+
     suspend fun createEnvelope(
         name: String,
         colorHex: String,
         iconName: String,
         targetMonthlyBudget: Double = 0.0,
         capAmount: Double = 0.0,
+        rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
+        envelopeType: EnvelopeType = EnvelopeType.SPENDING,
+        isProtected: Boolean = false,
+        initialBalance: Double = 0.0,
         orderIndex: Int = 0
     ): Long = withContext(ioDispatcher) {
-        envelopeDao.insertEnvelope(
-            EnvelopeEntity(
-                name = name.trim(),
-                colorHex = colorHex,
-                iconName = iconName,
-                targetMonthlyBudget = targetMonthlyBudget,
-                capAmount = capAmount,
-                orderIndex = orderIndex
+        try {
+            val envelopeId = envelopeDao.insertEnvelope(
+                EnvelopeEntity(
+                    name = name.toStandardizedName(),
+                    colorHex = colorHex,
+                    iconName = iconName,
+                    targetMonthlyBudget = targetMonthlyBudget,
+                    capAmount = capAmount,
+                    rolloverMode = rolloverMode,
+                    envelopeType = envelopeType,
+                    isProtected = isProtected,
+                    orderIndex = orderIndex
+                )
             )
-        )
+
+            if (initialBalance > 0.0) {
+                envelopeDao.insertEnvelopeTransaction(
+                    EnvelopeTransactionEntity(
+                        envelopeId = envelopeId,
+                        amount = initialBalance,
+                        timestamp = System.currentTimeMillis(),
+                        notes = "Opening balance"
+                    )
+                )
+            }
+
+            envelopeId
+        } catch (_: SQLiteConstraintException) {
+            throw IllegalArgumentException("An envelope with this name already exists.")
+        }
+    }
+
+    suspend fun getEnvelopeById(id: Long): EnvelopeEntity? = withContext(ioDispatcher) {
+        envelopeDao.getEnvelopeById(id)
     }
 
     suspend fun updateEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
@@ -107,8 +150,25 @@ class EnvelopeRepository(
         )
     }
 
+    fun observeEnvelopeTransactions(
+        envelopeId: Long,
+        limit: Int = 100
+    ): Flow<List<EnvelopeTransactionEntity>> =
+        envelopeDao.observeEnvelopeTransactions(envelopeId, limit = limit)
+
+    fun observeAllRules(): Flow<List<EnvelopeRuleEntity>> =
+        envelopeDao.observeAllActiveRules()
+
+    suspend fun getRuleById(id: Long): EnvelopeRuleEntity? = withContext(ioDispatcher) {
+        envelopeDao.getRuleById(id)
+    }
+
     suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
         envelopeDao.insertEnvelopeRule(rule)
+    }
+
+    suspend fun updateRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
+        envelopeDao.updateEnvelopeRule(rule)
     }
 
     suspend fun deleteRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {

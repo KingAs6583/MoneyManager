@@ -1,9 +1,9 @@
 package com.fidluc.moneymanager.feature.ledger
 
 import androidx.compose.runtime.Immutable
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 
 enum class LedgerViewMode {
     DAY,
@@ -11,29 +11,49 @@ enum class LedgerViewMode {
 }
 
 /**
- * Immutable UI state for the Ledger transaction history and search screen.
+ * Sliced UI State for Ledger Header, Date Switcher, and View Mode controls
  */
 @Immutable
-data class LedgerUiState(
+data class LedgerHeaderUiState(
     val viewMode: LedgerViewMode = LedgerViewMode.DAY,
     val dateFormat: String = "dd MMM yyyy",
     val selectedMonthLabel: String = "21 Oct 26",
+    val selectedDateMillis: Long = System.currentTimeMillis(),
+    val isCalendarView: Boolean = false,
+    val selectedDateKey: String = "",
     val isSearchVisible: Boolean = false,
-    val isFilterVisible: Boolean = false,
+    val isFilterVisible: Boolean = false
+)
+
+/**
+ * Sliced UI State for Ledger Search & Filtering
+ */
+@Immutable
+data class LedgerFilterUiState(
     val searchQuery: String = "",
     val selectedAccountId: Long? = null,
     val selectedTransactionType: String? = null,
-    val accounts: List<AccountEntity> = emptyList(),
-    val accountNameMap: Map<Long, String> = emptyMap(),
-    val accountMap: Map<Long, AccountEntity> = emptyMap(),
-    val transactions: List<JournalWithLegs> = emptyList(),
-    val isCalendarView: Boolean = false,
-    val selectedDateKey: String = "",
-    val selectedDateMillis: Long = System.currentTimeMillis(),
-    val dailyCashFlow: Map<String, DailyCashFlowTuple> = emptyMap(),
+    val accountMap: Map<Long, AccountEntity> = emptyMap()
+)
+
+/**
+ * Sliced UI State for Ledger Cash Flow KPI Summary
+ */
+@Immutable
+data class LedgerKpiUiState(
     val monthTotalIncome: Double = 0.0,
     val monthTotalExpense: Double = 0.0,
     val monthNetFlow: Double = 0.0,
-    val isLoading: Boolean = true,
-    val userMessage: String? = null
+    val dailyCashFlow: Map<String, DailyCashFlowTuple> = emptyMap()
 )
+
+/**
+ * Sliced UI State for Ledger Transactions Journal Stream
+ */
+@Immutable
+data class LedgerTransactionsUiState(
+    val transactions: List<JournalWithLegs> = emptyList(),
+    val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val isLoading: Boolean = true
+)
+

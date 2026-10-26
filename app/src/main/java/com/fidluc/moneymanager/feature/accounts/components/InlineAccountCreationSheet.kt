@@ -1,0 +1,234 @@
+package com.fidluc.moneymanager.feature.accounts.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.ui.theme.financialColors
+
+private data class InlineAccountTypeOption(
+    val label: String,
+    val type: AccountType,
+    val subType: AccountSubType
+)
+
+private val INLINE_ACCOUNT_OPTIONS = listOf(
+    InlineAccountTypeOption(
+        "Bank Account (Savings / Current)",
+        AccountType.ASSET,
+        AccountSubType.BANK
+    ),
+    InlineAccountTypeOption(
+        "Cash in Hand / Physical Wallet",
+        AccountType.ASSET,
+        AccountSubType.CASH
+    ),
+    InlineAccountTypeOption("Credit Card", AccountType.LIABILITY, AccountSubType.CREDIT_CARD)
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InlineAccountCreationSheet(
+    initialName: String = "",
+    onDismiss: () -> Unit,
+    onAccountCreated: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+) {
+    val finColors = MaterialTheme.financialColors
+    var name by remember { mutableStateOf(initialName) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var selectedOption by remember { mutableStateOf(INLINE_ACCOUNT_OPTIONS[0]) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var initialBalanceText by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "New Account",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            // Quick Purpose Presets
+            Text(
+                text = "QUICK PRESETS",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                letterSpacing = 1.sp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = name.contains("Salary", ignoreCase = true),
+                    onClick = {
+                        name = "Salary Account"
+                        selectedOption = INLINE_ACCOUNT_OPTIONS[0]
+                    },
+                    label = { Text("Salary Account", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = name.contains("Daily", ignoreCase = true) || name.contains(
+                        "Cash",
+                        ignoreCase = true
+                    ),
+                    onClick = {
+                        name = "Daily Cash Wallet"
+                        selectedOption = INLINE_ACCOUNT_OPTIONS[1]
+                    },
+                    label = { Text("Daily Cash", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = name.contains(
+                        "Savings",
+                        ignoreCase = true
+                    ) || name.contains("Emergency", ignoreCase = true),
+                    onClick = {
+                        name = "Emergency Savings"
+                        selectedOption = INLINE_ACCOUNT_OPTIONS[0]
+                    },
+                    label = { Text("Savings", fontSize = 12.sp) }
+                )
+            }
+
+            // Name
+            MoneyManagerTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    if (it.isNotBlank()) nameError = null
+                },
+                label = "Account Name *",
+                placeholder = "e.g. HDFC Salary Account, Cash Wallet",
+                isError = nameError != null,
+                supportingText = nameError?.let { err -> { Text(err) } },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Account Type Dropdown
+            ExposedDropdownMenuBox(
+                expanded = dropdownExpanded,
+                onExpandedChange = { dropdownExpanded = it }
+            ) {
+                OutlinedTextField(
+                    value = selectedOption.label,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Account Type *") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(
+                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            enabled = true
+                        )
+                )
+                ExposedDropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    INLINE_ACCOUNT_OPTIONS.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                selectedOption = option
+                                dropdownExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Opening Balance
+            MoneyManagerTextField(
+                value = initialBalanceText,
+                onValueChange = { initialBalanceText = it },
+                label = "Opening Balance (Optional)",
+                placeholder = "0.00",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Button(
+                onClick = {
+                    if (name.isBlank()) {
+                        nameError = "Account name is required"
+                        return@Button
+                    }
+                    val balance = initialBalanceText.toDoubleOrNull() ?: 0.0
+                    onAccountCreated(
+                        name.trim(),
+                        selectedOption.type,
+                        selectedOption.subType,
+                        balance
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("Save Account", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}

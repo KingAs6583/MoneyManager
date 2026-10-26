@@ -6,11 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-import com.fidluc.moneymanager.database.dao.LedgerDao
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.data.database.model.EntryType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class CreateTemplateUiState(
     val templateId: Long? = null,
     val title: String = "",
@@ -53,20 +55,21 @@ class CreateTemplateViewModel(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            combine(
+            val (accounts, envelopes) = combine(
                 accountRepository.observeAllActiveAccounts(),
                 envelopeRepository.observeActiveEnvelopes()
             ) { accounts, envelopes ->
                 Pair(accounts, envelopes)
-            }.collect { (accounts, envelopes) ->
-                _uiState.update { current ->
-                    current.copy(
-                        accounts = accounts,
-                        envelopes = envelopes,
-                        fromAccountId = current.fromAccountId ?: accounts.firstOrNull()?.id,
-                        toAccountId = current.toAccountId ?: accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id
-                    )
-                }
+            }.first()
+
+            _uiState.update { current ->
+                current.copy(
+                    accounts = accounts,
+                    envelopes = envelopes,
+                    fromAccountId = current.fromAccountId ?: accounts.firstOrNull()?.id,
+                    toAccountId = current.toAccountId ?: accounts.getOrNull(1)?.id
+                    ?: accounts.firstOrNull()?.id
+                )
             }
         }
 

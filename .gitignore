@@ -16,3 +16,6 @@ local.properties
 .idea
 .kotlin
 .codebase-memory
+docs/*.md
+*.zip
+1.json

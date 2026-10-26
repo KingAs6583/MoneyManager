@@ -3,13 +3,15 @@ package com.fidluc.moneymanager.database
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.fidluc.moneymanager.database.dao.AccountDao
-import com.fidluc.moneymanager.database.dao.AssetDao
-import com.fidluc.moneymanager.database.dao.DebtLoanDao
-import com.fidluc.moneymanager.database.dao.EnvelopeDao
-import com.fidluc.moneymanager.database.dao.ImportBatchDao
-import com.fidluc.moneymanager.database.dao.InvestmentDao
-import com.fidluc.moneymanager.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.AssetDao
+import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
+import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
+import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
+import com.fidluc.moneymanager.data.database.dao.InvestmentDao
+import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -29,6 +31,7 @@ abstract class BaseDatabaseTest {
     protected lateinit var envelopeDao: EnvelopeDao
     protected lateinit var assetDao: AssetDao
     protected lateinit var investmentDao: InvestmentDao
+    protected lateinit var investmentTradeDao: InvestmentTradeDao
     protected lateinit var debtLoanDao: DebtLoanDao
     protected lateinit var importBatchDao: ImportBatchDao
 
@@ -43,6 +46,7 @@ abstract class BaseDatabaseTest {
         envelopeDao = db.envelopeDao()
         assetDao = db.assetDao()
         investmentDao = db.investmentDao()
+        investmentTradeDao = db.investmentTradeDao()
         debtLoanDao = db.debtLoanDao()
         importBatchDao = db.importBatchDao()
     }

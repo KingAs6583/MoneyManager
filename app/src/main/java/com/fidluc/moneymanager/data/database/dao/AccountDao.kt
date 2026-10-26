@@ -1,0 +1,202 @@
+package com.fidluc.moneymanager.data.database.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * High-performance Data Access Object for accounts and native SQLite balance aggregation.
+ * All aggregation queries use native COALESCE(SUM(...), 0.0) to prevent loading large
+ * transaction graphs into Android heap memory.
+ */
+@Dao
+interface AccountDao {
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAccount(account: AccountEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAccounts(accounts: List<AccountEntity>): List<Long>
+
+    @Update
+    suspend fun updateAccount(account: AccountEntity)
+
+    @Delete
+    suspend fun deleteAccount(account: AccountEntity)
+
+    @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
+    suspend fun getAccountById(id: Long): AccountEntity?
+
+    @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
+    fun observeAccountById(id: Long): Flow<AccountEntity?>
+
+    @Query("SELECT * FROM accounts WHERE is_active = 1 ORDER BY type ASC, name ASC")
+    fun observeAllActiveAccounts(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY id ASC")
+    suspend fun getAllAccounts(): List<AccountEntity>
+
+    @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
+    suspend fun getAccountByName(name: String): AccountEntity?
+
+    @Query("SELECT * FROM accounts WHERE type = :type AND is_active = 1 ORDER BY name ASC")
+    fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE parent_id = :parentId AND is_active = 1 ORDER BY name ASC")
+    fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>>
+
+    /**
+     * Native SQLite aggregation for all active account balances without loading ledger records.
+     * Respects standard accounting equation:
+     * - Assets & Expenses increase with DEBIT, decrease with CREDIT
+     * - Liabilities, Equity & Income increase with CREDIT, decrease with DEBIT
+     */
+    @Query("""
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            a.type AS account_type,
+            a.sub_type AS account_sub_type,
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
+                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                        ELSE 
+                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    END
+                ), 0.0
+            ) AS current_balance,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
+            a.include_in_net_worth AS include_in_net_worth,
+            a.display_percentage AS display_percentage
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        WHERE a.is_active = 1
+        GROUP BY a.id
+        ORDER BY a.type ASC, a.name ASC
+    """)
+    fun observeAllAccountBalances(): Flow<List<AccountBalanceTuple>>
+
+    /**
+     * Native balance calculation for a single specific account.
+     */
+    @Query("""
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            a.type AS account_type,
+            a.sub_type AS account_sub_type,
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
+                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                        ELSE 
+                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    END
+                ), 0.0
+            ) AS current_balance,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
+            a.include_in_net_worth AS include_in_net_worth,
+            a.display_percentage AS display_percentage
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        WHERE a.id = :accountId
+        GROUP BY a.id
+    """)
+    fun observeAccountBalanceById(accountId: Long): Flow<AccountBalanceTuple?>
+
+    /**
+     * Offline net worth calculation: Total Assets minus Total Liabilities.
+     */
+    @Query("""
+        SELECT 
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN a.type = 'ASSET' THEN 
+                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                        WHEN a.type = 'LIABILITY' THEN 
+                            CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                        ELSE 0.0
+                    END
+                ), 0.0
+            )
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        WHERE a.is_active = 1 AND a.type IN ('ASSET', 'LIABILITY') AND a.include_in_net_worth = 1
+    """)
+    fun observeNetWorth(): Flow<Double>
+
+    /**
+     * High-performance SQLite C++ aggregation for Total Liquid Cash (CASH, BANK, BROKERAGE).
+     * Excludes physical assets, loans, and categories.
+     */
+    @Query(
+        """
+        SELECT 
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN a.type = 'ASSET' THEN 
+                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                        WHEN a.type = 'LIABILITY' THEN 
+                            CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                        ELSE 0.0
+                    END
+                ), 0.0
+            )
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        WHERE a.is_active = 1 
+          AND a.sub_type IN ('CASH', 'BANK', 'BROKERAGE') 
+          AND a.include_in_net_worth = 1
+    """
+    )
+    fun observeTotalLiquidCash(): Flow<Double>
+
+    @Query("SELECT COUNT(*) FROM accounts")
+    suspend fun getAccountCount(): Int
+
+    @Query("SELECT COUNT(*) FROM accounts WHERE is_active = 1")
+    fun observeActiveAccountCount(): Flow<Int>
+
+    /**
+     * Credit card utilization query: calculates current borrowed balance against credit limit.
+     */
+    @Query("""
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            a.credit_limit AS credit_limit,
+            COALESCE(
+                SUM(
+                    CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                ), 0.0
+            ) AS current_balance,
+            a.billing_cycle_day AS billing_cycle_day,
+            a.payment_due_day AS payment_due_day
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD'
+        GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
+        ORDER BY a.name ASC
+    """)
+    fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
+}

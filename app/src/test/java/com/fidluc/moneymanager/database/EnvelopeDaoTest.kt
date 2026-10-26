@@ -1,9 +1,12 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.database.model.RuleType
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.RuleType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -110,11 +113,19 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
     @Test
     fun envelopeRules_prioritizeAndStorePercentageAndFixedAllocations() = runTest {
+        val incomeCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
         val emergencyId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Emergency", colorHex = "#EF4444", iconName = "alert"))
 
         val ruleId = envelopeDao.insertEnvelopeRule(
             EnvelopeRuleEntity(
                 envelopeId = emergencyId,
+                incomeCategoryId = incomeCatId,
                 ruleType = RuleType.PERCENTAGE,
                 allocationValue = 20.0, // 20% of incoming income
                 priority = 1,
@@ -129,4 +140,109 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
         assertEquals(20.0, rules[0].allocationValue, 0.001)
         assertEquals(1, rules[0].priority)
     }
+
+    @Test
+    fun protectedReserve_blocksInterEnvelopeTransfer_antiStealing() = runTest {
+        val protectedReserveId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Gold Reserve",
+                colorHex = "#F59E0B",
+                iconName = "lock",
+                isProtected = true
+            )
+        )
+        val spendingId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Snacks",
+                colorHex = "#10B981",
+                iconName = "cart",
+                isProtected = false
+            )
+        )
+
+        // Fund protected reserve with ₹10,000
+        envelopeDao.insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = protectedReserveId,
+                amount = 10000.0,
+                timestamp = 1000L
+            )
+        )
+
+        // Attempt to transfer ₹2,000 from protected reserve to snacks
+        var exceptionThrown = false
+        try {
+            envelopeDao.transferBetweenEnvelopes(
+                fromEnvelopeId = protectedReserveId,
+                toEnvelopeId = spendingId,
+                amount = 2000.0,
+                timestamp = 2000L,
+                notes = "Steal from reserve"
+            )
+        } catch (e: IllegalStateException) {
+            exceptionThrown = true
+        }
+
+        // Must fail and balance remain intact
+        assertTrue(exceptionThrown)
+        val reserveBal = envelopeDao.observeEnvelopeBalanceById(protectedReserveId).first()
+        val snacksBal = envelopeDao.observeEnvelopeBalanceById(spendingId).first()
+
+        assertEquals(10000.0, reserveBal!!.currentBalance, 0.001)
+        assertEquals(0.0, snacksBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun categorySpecificRules_filteredCorrectly() = runTest {
+        val cat100Id = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val cat200Id = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dividends",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val envId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Savings",
+                colorHex = "#3B82F6",
+                iconName = "piggy"
+            )
+        )
+
+        envelopeDao.insertEnvelopeRule(
+            EnvelopeRuleEntity(
+                envelopeId = envId,
+                incomeCategoryId = cat100Id,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 30.0,
+                priority = 1
+            )
+        )
+        envelopeDao.insertEnvelopeRule(
+            EnvelopeRuleEntity(
+                envelopeId = envId,
+                incomeCategoryId = cat200Id,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 10.0,
+                priority = 1
+            )
+        )
+
+        val cat100Rules = envelopeDao.getRulesForIncomeCategorySync(cat100Id)
+        val cat200Rules = envelopeDao.getRulesForIncomeCategorySync(cat200Id)
+
+        assertEquals(1, cat100Rules.size)
+        assertEquals(30.0, cat100Rules[0].allocationValue, 0.001)
+
+        assertEquals(1, cat200Rules.size)
+        assertEquals(10.0, cat200Rules[0].allocationValue, 0.001)
+    }
 }
+
