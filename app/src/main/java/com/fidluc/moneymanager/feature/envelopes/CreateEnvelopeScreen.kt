@@ -12,8 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -21,18 +19,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +38,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
@@ -68,6 +63,7 @@ fun CreateEnvelopeScreen(
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     var nameError by remember { mutableStateOf<String?>(null) }
@@ -111,32 +107,15 @@ fun CreateEnvelopeScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (isEditMode) "Edit Budget Envelope" else "Create Budget Envelope",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            EditorTopBar(
+                title = if (isEditMode) "Edit Budget Envelope" else "Create Budget Envelope",
+                onDismiss = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
@@ -153,7 +132,7 @@ fun CreateEnvelopeScreen(
                 value = name,
                 onValueChange = { name = it; nameError = null },
                 label = "Envelope Name",
-                placeholder = "e.g. Groceries Bucket, Emergency Fund",
+                placeholder = "e.g. Groceries, Emergency",
                 singleLine = true,
                 isError = nameError != null,
                 supportingText = {
@@ -232,7 +211,7 @@ fun CreateEnvelopeScreen(
             MoneyManagerTextField(
                 value = targetText,
                 onValueChange = { targetText = it },
-                label = "Monthly Budget Target (₹)",
+                label = "Monthly Budget Target (${formatter.currencySymbol})",
                 placeholder = "e.g. 5000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
@@ -242,8 +221,8 @@ fun CreateEnvelopeScreen(
             MoneyManagerTextField(
                 value = capText,
                 onValueChange = { capText = it },
-                label = "Cap Amount / Max Allocation Limit (₹) (Optional)",
-                placeholder = "e.g. 200000 (0 for uncapped)",
+                label = "Cap Amount / Max Allocation Limit (${formatter.currencySymbol}) (Optional)",
+                placeholder = "Max limit (or 0 for none)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -254,8 +233,8 @@ fun CreateEnvelopeScreen(
                 MoneyManagerTextField(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },
-                    label = "Starting Balance Allocation (₹) (Optional)",
-                    placeholder = "e.g. 10000",
+                    label = "Starting Balance Allocation (${formatter.currencySymbol}) (Optional)",
+                    placeholder = "Initial amount",
                     supportingText = {
                         Text(
                             text = "Transfers initial funds from unallocated cash into this envelope",

@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,14 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,15 +29,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,14 +41,19 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
@@ -91,25 +87,11 @@ fun EnvelopeRulesScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Envelope Allocation Rules",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            DrilldownTopBar(
+                title = "Envelope Allocation Rules",
+                onNavigateBack = onNavigateBack,
                 actions = {
                     IconButton(onClick = { onNavigateToCreateRule(null, null) }) {
                         Icon(
@@ -118,10 +100,7 @@ fun EnvelopeRulesScreen(
                             tint = finColors.walletBlue
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
         floatingActionButton = {
@@ -134,15 +113,15 @@ fun EnvelopeRulesScreen(
                 shape = RoundedCornerShape(16.dp)
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = screenListContentPadding(hasFab = true),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Informational Overview Banner
@@ -293,8 +272,8 @@ private fun IncomeCategoryRulesCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (categoryItem.rules.isEmpty()) {
                         Text(
@@ -325,15 +304,14 @@ private fun IncomeCategoryRulesCard(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .height(36.dp)
+                            .height(32.dp)
                     ) {
                         Icon(
                             Icons.Default.Add,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             "Add Rule for ${categoryItem.category.name}",
                             fontSize = 11.sp,
@@ -341,7 +319,7 @@ private fun IncomeCategoryRulesCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                 }
             }
         }
@@ -361,80 +339,90 @@ private fun RuleItemCard(
     val formatter = LocalFinancialPrivacyFormatter.current
 
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (rule.isActive) 0.5f else 0.2f),
+        onClick = onEditClick,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            // 1. Leading Priority Badge (Fixed position, never clips)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (rule.isActive) finColors.walletBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(28.dp)
+            ) {
+                androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = targetEnvelope?.name ?: "Envelope #${rule.envelopeId}",
+                        text = "#${rule.priority}",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (rule.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.background
-                    ) {
-                        Text(
-                            text = "Priority #${rule.priority}",
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = when (rule.ruleType) {
-                        RuleType.FIXED_AMOUNT -> "Fixed: ${formatter.format(rule.allocationValue)}"
-                        RuleType.PERCENTAGE -> "${rule.allocationValue}% of Income"
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (spilloverEnvelope != null) {
-                    Text(
-                        text = "Spillover to: ${spilloverEnvelope.name}",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (rule.isActive) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onEditClick, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = "Edit Rule",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+            // 2. Middle Content (Weight 1f)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = targetEnvelope?.name ?: "Envelope #${rule.envelopeId}",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (rule.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when (rule.ruleType) {
+                            RuleType.FIXED_AMOUNT -> "Fixed: ${formatter.format(rule.allocationValue)}"
+                            RuleType.PERCENTAGE -> "${rule.allocationValue}% of Income"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (spilloverEnvelope != null) {
+                        Text(
+                            text = "➔ ${spilloverEnvelope.name}",
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                IconButton(onClick = onDeleteClick, modifier = Modifier.size(30.dp)) {
+            }
+
+            // 3. Compact Right Actions: Delete button + Switch
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
                     Icon(
-                        Icons.Default.Delete,
+                        imageVector = Icons.Default.Delete,
                         contentDescription = "Delete Rule",
-                        modifier = Modifier.size(16.dp),
-                        tint = finColors.expense
+                        tint = finColors.expense.copy(alpha = 0.8f),
+                        modifier = Modifier.size(15.dp)
                     )
                 }
+
                 Switch(
                     checked = rule.isActive,
                     onCheckedChange = { onToggleActive() },
@@ -442,7 +430,7 @@ private fun RuleItemCard(
                         checkedThumbColor = finColors.income,
                         checkedTrackColor = finColors.income.copy(alpha = 0.4f)
                     ),
-                    modifier = Modifier.padding(start = 4.dp)
+                    modifier = Modifier.scale(0.85f)
                 )
             }
         }

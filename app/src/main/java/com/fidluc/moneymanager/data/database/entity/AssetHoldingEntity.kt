@@ -34,7 +34,7 @@ import com.fidluc.moneymanager.data.database.model.DepreciationMethod
         Index(value = ["account_id"], name = "index_asset_account"),
         Index(value = ["reserve_envelope_id"], name = "index_asset_reserve_env"),
         Index(value = ["status"], name = "index_asset_status"),
-        Index(value = ["asset_name"], unique = true, name = "index_asset_name_unique")
+        Index(value = ["asset_name"], name = "index_asset_name")
     ]
 )
 data class AssetHoldingEntity(
@@ -89,6 +89,12 @@ data class AssetHoldingEntity(
 
     @ColumnInfo(name = "reserve_envelope_id")
     val reserveEnvelopeId: Long? = null,
+
+    @ColumnInfo(name = "expected_return_rate", defaultValue = "0.0")
+    val expectedReturnRate: Double = 0.0,
+
+    @ColumnInfo(name = "opportunity_cost_rate", defaultValue = "0.0")
+    val opportunityCostRate: Double = 0.0,
 
     @ColumnInfo(name = "include_in_net_worth", defaultValue = "1")
     val includeInNetWorth: Boolean = true,

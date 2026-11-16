@@ -17,22 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,25 +38,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.data.database.model.displayName
-import com.fidluc.moneymanager.ui.theme.financialColors
-import com.fidluc.moneymanager.ui.theme.financialTypography
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlin.math.abs
 
 /**
  * Full-screen dedicated transaction detail view displaying complete double-entry legs,
- * tax/frictional charges, and direct on-screen void/delete actions with zero popup alert dialogs.
+ * envelope impacts, tax/frictional charges, and confirmation-guarded actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +72,9 @@ fun TransactionDetailScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showVoidConfirmDialog by remember { mutableStateOf(false) }
+
     LaunchedEffect(uiState.userMessage) {
         uiState.userMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -88,27 +88,39 @@ fun TransactionDetailScreen(
         }
     }
 
+    if (showVoidConfirmDialog) {
+        ConfirmationDialog(
+            title = "Void Transaction",
+            message = "Are you sure you want to void this transaction? A balanced reversal entry will be posted.",
+            onConfirm = {
+                showVoidConfirmDialog = false
+                viewModel.voidTransaction()
+            },
+            onDismiss = { showVoidConfirmDialog = false }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        ConfirmationDialog(
+            title = "Delete Transaction",
+            message = "Are you sure you want to delete this transaction? This cannot be undone.",
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                viewModel.deleteTransaction()
+            },
+            onDismiss = { showDeleteConfirmDialog = false }
+        )
+    }
+
     val transaction = uiState.transaction
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Transaction Details",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            DrilldownTopBar(
+                title = "Transaction Details",
+                subtitle = transaction?.journal?.description?.takeIf { it.isNotBlank() },
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
                 actions = {
                     if (transaction != null) {
                         IconButton(onClick = { onEditClick(transaction.journal.id) }) {
@@ -126,14 +138,11 @@ fun TransactionDetailScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         if (transaction == null) {
@@ -149,13 +158,20 @@ fun TransactionDetailScreen(
                 )
             }
         } else {
-            val totalDebit = transaction.legs
-                .filter { it.entryType == EntryType.DEBIT }
-                .sumOf { it.amount }
-
-            val types = transaction.legs.mapNotNull { uiState.accountMap[it.accountId]?.type }
-            val isIncome = types.any { it == AccountType.INCOME }
-            val isExpense = types.any { it == AccountType.EXPENSE }
+            val (totalDebit, isIncome, isExpense) = remember(transaction, uiState.accountMap) {
+                var debit = 0.0
+                var inc = false
+                var exp = false
+                for (leg in transaction.legs) {
+                    if (leg.entryType == EntryType.DEBIT) {
+                        debit += leg.amount
+                    }
+                    val type = uiState.accountMap[leg.accountId]?.type
+                    if (type == AccountType.INCOME) inc = true
+                    if (type == AccountType.EXPENSE) exp = true
+                }
+                Triple(debit, inc, exp)
+            }
             val (amountPrefix, amountColor) = when {
                 isIncome -> "+" to finColors.income
                 isExpense -> "-" to finColors.expense
@@ -164,99 +180,271 @@ fun TransactionDetailScreen(
 
             val dateString = DateUtils.formatDate(
                 transaction.journal.timestamp,
-                "EEEE, dd MMMM yyyy"
+                "EEEE, dd MMMM yyyy • hh:mm a"
             )
 
             Column(
                 modifier = Modifier
                     .padding(innerPadding)
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 16.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Transaction Header
-                Text(
-                    text = "$amountPrefix${formatter.format(totalDebit)}",
-                    style = MaterialTheme.financialTypography.hero,
-                    color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else amountColor
-                )
-                Text(
-                    text = transaction.journal.description,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (transaction.journal.isVoided) {
-                    Text(
-                        text = "VOIDED / REVERSED",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.expense,
-                        modifier = Modifier
-                            .background(
-                                finColors.expense.copy(alpha = 0.15f),
-                                RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                // 2. Routing Card
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        val creditLeg = transaction.legs.find { it.entryType == EntryType.CREDIT }
-                        val debitLeg = transaction.legs.find { it.entryType == EntryType.DEBIT }
-                        val sourceAcc = uiState.accountMap[creditLeg?.accountId]?.name ?: "Source"
-                        val destAcc = uiState.accountMap[debitLeg?.accountId]?.name ?: "Destination"
-                        
+                // 1. Transaction Context Header (Type Badge, Title, Date, Amount)
+                Column(modifier = Modifier.padding(top = 4.dp)) {
+                    // Type Badge
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = amountColor.copy(alpha = 0.15f)
+                    ) {
                         Text(
-                            text = "$sourceAcc ➔ $destAcc",
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = when {
+                                isIncome -> "INCOME"
+                                isExpense -> "EXPENSE"
+                                else -> "TRANSFER"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = amountColor,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val legNote =
+                        transaction.legs.map { it.notes }.firstOrNull { it.isNotBlank() }?.trim()
+                            ?: ""
+                    val journalDesc = transaction.journal.description.trim()
+                    val isGenericDesc = journalDesc.isBlank() ||
+                            journalDesc.equals("Expense", ignoreCase = true) ||
+                            journalDesc.equals("Income", ignoreCase = true) ||
+                            journalDesc.equals("Transfer", ignoreCase = true) ||
+                            journalDesc.equals("Self Transfer", ignoreCase = true)
+
+                    val incomeLeg =
+                        transaction.legs.find { uiState.accountMap[it.accountId]?.type == AccountType.INCOME }
+                    val expenseLeg =
+                        transaction.legs.find { uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE }
+                    val categoryName = when {
+                        incomeLeg != null -> uiState.accountMap[incomeLeg.accountId]?.name
+                        expenseLeg != null -> uiState.accountMap[expenseLeg.accountId]?.name
+                        else -> null
+                    }
+
+                    val detailTitle = when {
+                        !isGenericDesc -> journalDesc
+                        legNote.isNotBlank() -> legNote
+                        categoryName != null -> categoryName
+                        isIncome -> "Income Transaction"
+                        isExpense -> "Expense Transaction"
+                        else -> "Self Transfer"
+                    }
+
+                    // Description / Payee
+                    Text(
+                        text = detailTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Date & Time
+                    Text(
+                        text = dateString,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Amount
+                    Text(
+                        text = "$amountPrefix${formatter.format(totalDebit)}",
+                        style = MaterialTheme.financialTypography.hero,
+                        color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else amountColor
+                    )
+
+                    if (transaction.journal.isVoided) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "VOIDED / REVERSED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.expense,
+                            modifier = Modifier
+                                .background(
+                                    finColors.expense.copy(alpha = 0.15f),
+                                    RoundedCornerShape(4.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
 
-                // 3. Metadata Card
+                // 2. Double-Entry Ledger Legs
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(14.dp)
+                        )
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "LEDGER LEGS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
+                        )
+
+                        transaction.legs.forEachIndexed { index, leg ->
+                            val acc = uiState.accountMap[leg.accountId]
+                            val accName = acc?.name ?: "Account"
+                            val isCredit = leg.entryType == EntryType.CREDIT
+                            val legPrefix = if (isCredit) "-" else "+"
+                            val legColor = if (isCredit) finColors.expense else finColors.income
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    Text(
+                                        text = accName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (acc != null) {
+                                        Text(
+                                            text = acc.subType.name.replace("_", " "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "$legPrefix${formatter.format(leg.amount)}",
+                                    style = MaterialTheme.financialTypography.medium,
+                                    color = legColor
+                                )
+                            }
+                            if (index < transaction.legs.size - 1) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3. Virtual Envelope Impact (if any)
+                if (uiState.envelopeTransactions.isNotEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                RoundedCornerShape(14.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "Date",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "VIRTUAL ENVELOPE ALLOCATION",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                letterSpacing = 1.sp
                             )
-                            Text(
-                                dateString,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+
+                            uiState.envelopeTransactions.forEachIndexed { index, envTx ->
+                                val envName =
+                                    uiState.envelopeMap[envTx.envelopeId]?.name ?: "Envelope"
+                                val isPositive = envTx.amount >= 0
+                                val envPrefix = if (isPositive) "+" else "-"
+                                val envColor =
+                                    if (isPositive) finColors.income else finColors.expense
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = envName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "$envPrefix${formatter.format(abs(envTx.amount))}",
+                                        style = MaterialTheme.financialTypography.medium,
+                                        color = envColor
+                                    )
+                                }
+                                if (index < uiState.envelopeTransactions.size - 1) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+
+                // 4. Details & Sunk Costs Card
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "DETAILS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
+                        )
+
                         if (transaction.journal.referenceNo.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "Ref #",
+                                    "Reference #",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -267,13 +455,13 @@ fun TransactionDetailScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                "Source Type",
+                                "Source",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -284,67 +472,82 @@ fun TransactionDetailScreen(
                             )
                         }
 
-                        if (transaction.journal.taxAmount > 0.0 || transaction.journal.frictionalCost > 0.0) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "SUNK COSTS & TAX CHARGES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.coral,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            if (transaction.journal.taxAmount > 0.0) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Tax / GST Amount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatter.format(transaction.journal.taxAmount), style = MaterialTheme.financialTypography.small, color = finColors.coral)
-                                }
+                        if (transaction.journal.taxAmount > 0.0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Tax / GST",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatter.format(transaction.journal.taxAmount),
+                                    style = MaterialTheme.financialTypography.small,
+                                    color = finColors.coral
+                                )
                             }
-                            if (transaction.journal.frictionalCost > 0.0) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Frictional Sunk Fees", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatter.format(transaction.journal.frictionalCost), style = MaterialTheme.financialTypography.small, color = finColors.coral)
-                                }
+                        }
+
+                        if (transaction.journal.frictionalCost > 0.0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Frictional Fees",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatter.format(transaction.journal.frictionalCost),
+                                    style = MaterialTheme.financialTypography.small,
+                                    color = finColors.coral
+                                )
+                            }
+                        }
+
+                        val notes =
+                            transaction.legs.map { it.notes }.firstOrNull { it.isNotBlank() }
+                        if (!notes.isNullOrBlank() && !notes.equals(
+                                transaction.journal.description.trim(),
+                                ignoreCase = true
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Notes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // 4. On-Screen Full-Width Actions (No Popup Alerts)
+                // 5. Actions (Guard-Checked)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    var showDeleteDialog by remember { mutableStateOf(false) }
-
-                    if (showDeleteDialog) {
-                        ConfirmationDialog(
-                            title = "Delete Transaction",
-                            message = "Are you sure you want to delete this transaction?",
-                            onConfirm = {
-                                showDeleteDialog = false
-                                viewModel.deleteTransaction()
-                            },
-                            onDismiss = { showDeleteDialog = false }
-                        )
-                    }
-
                     if (!transaction.journal.isVoided) {
                         OutlinedButton(
-                            onClick = { viewModel.voidTransaction() },
-                            shape = RoundedCornerShape(14.dp),
+                            onClick = { showVoidConfirmDialog = true },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(46.dp)
                         ) {
                             Text(
                                 text = "Void / Reverse Transaction",
@@ -352,14 +555,29 @@ fun TransactionDetailScreen(
                                 color = finColors.gold
                             )
                         }
+                    } else {
+                        OutlinedButton(
+                            onClick = {},
+                            enabled = false,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "Transaction Already Voided",
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     OutlinedButton(
-                        onClick = { showDeleteDialog = true },
-                        shape = RoundedCornerShape(14.dp),
+                        onClick = { showDeleteConfirmDialog = true },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
@@ -376,8 +594,9 @@ fun TransactionDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 }
+

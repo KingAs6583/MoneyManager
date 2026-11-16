@@ -84,7 +84,13 @@ data class DatabaseBackupSnapshot(
     val envelopeRules: List<EnvelopeRuleBackupDto> = emptyList(),
     val envelopeTransactions: List<EnvelopeTransactionBackupDto> = emptyList(),
     val assetHoldings: List<AssetHoldingBackupDto> = emptyList(),
+    val depreciationSchedules: List<DepreciationScheduleBackupDto> = emptyList(),
+    val investmentPositions: List<InvestmentPositionBackupDto> = emptyList(),
+    val investmentTrades: List<InvestmentTradeBackupDto> = emptyList(),
+    val corporateActions: List<CorporateActionBackupDto> = emptyList(),
     val debtLoans: List<DebtLoanBackupDto> = emptyList(),
+    val goals: List<GoalBackupDto> = emptyList(),
+    val recurringTransactions: List<RecurringTransactionBackupDto> = emptyList(),
     val transactionBookmarks: List<TransactionBookmarkBackupDto> = emptyList()
 )
 
@@ -92,6 +98,7 @@ data class DatabaseBackupSnapshot(
 data class AccountBackupDto(
     val id: Long,
     val parentId: Long?,
+    val defaultEnvelopeId: Long? = null,
     val name: String,
     val type: String,
     val subType: String,
@@ -100,6 +107,7 @@ data class AccountBackupDto(
     val notes: String,
     val creditLimit: Double,
     val billingCycleDay: Int,
+    val paymentDueDay: Int = 0,
     val includeInNetWorth: Boolean = true,
     val displayPercentage: Double = 100.0
 )
@@ -136,6 +144,9 @@ data class EnvelopeBackupDto(
     val iconName: String,
     val targetMonthlyBudget: Double,
     val capAmount: Double,
+    val rolloverMode: String = "ACCUMULATE",
+    val envelopeType: String = "SPENDING",
+    val isProtected: Boolean = false,
     val orderIndex: Int,
     val isArchived: Boolean,
     val createdAt: Long
@@ -144,6 +155,7 @@ data class EnvelopeBackupDto(
 @Serializable
 data class EnvelopeRuleBackupDto(
     val id: Long,
+    val incomeCategoryId: Long = 0L,
     val envelopeId: Long,
     val ruleType: String,
     val allocationValue: Double,
@@ -158,6 +170,7 @@ data class EnvelopeTransactionBackupDto(
     val envelopeId: Long,
     val journalEntryId: Long?,
     val amount: Double,
+    val transferToEnvelopeId: Long? = null,
     val timestamp: Long,
     val notes: String
 )
@@ -186,6 +199,87 @@ data class AssetHoldingBackupDto(
 )
 
 @Serializable
+data class DepreciationScheduleBackupDto(
+    val id: Long,
+    val assetId: Long,
+    val periodIndex: Int,
+    val periodTimestamp: Long,
+    val depreciationAmount: Double,
+    val accumulatedDepreciation: Double,
+    val bookValue: Double,
+    val isExecuted: Boolean = false,
+    val executedJournalId: Long? = null
+)
+
+@Serializable
+data class InvestmentPositionBackupDto(
+    val id: Long,
+    val accountId: Long,
+    val symbol: String,
+    val name: String,
+    val assetType: String = "EQUITY",
+    val intentTag: String = "LONG_TERM",
+    val quantity: Double,
+    val averageBuyPrice: Double,
+    val currentPrice: Double,
+    val unrealizedPnl: Double = 0.0,
+    val currency: String = "INR",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val sinkingFundAssetId: Long? = null,
+    val interestRate: Double = 0.0,
+    val maturityDate: Long? = null,
+    val startDate: Long = 0L,
+    val compoundingFrequency: String = "QUARTERLY",
+    val isCumulative: Boolean = true,
+    val faceValue: Double = 0.0,
+    val payoutBankAccountId: Long? = null,
+    val notes: String = ""
+)
+
+@Serializable
+data class InvestmentTradeBackupDto(
+    val id: Long,
+    val accountId: Long,
+    val symbol: String,
+    val companyName: String,
+    val assetType: String = "EQUITY",
+    val intentTag: String = "LONG_TERM",
+    val tradeType: String,
+    val tradeTimestamp: Long,
+    val exitTimestamp: Long? = null,
+    val quantity: Double,
+    val entryPrice: Double,
+    val exitPrice: Double = 0.0,
+    val brokerageFee: Double = 0.0,
+    val stt: Double = 0.0,
+    val stampDuty: Double = 0.0,
+    val exchangeTurnoverFee: Double = 0.0,
+    val gst: Double = 0.0,
+    val dpCharges: Double = 0.0,
+    val totalCharges: Double = 0.0,
+    val grossPnl: Double = 0.0,
+    val netPnl: Double = 0.0,
+    val tradeStatus: String = "CLOSED",
+    val journalId: Long? = null,
+    val sinkingFundAssetId: Long? = null,
+    val notes: String = ""
+)
+
+@Serializable
+data class CorporateActionBackupDto(
+    val id: Long,
+    val positionId: Long,
+    val actionType: String,
+    val timestamp: Long,
+    val ratioNumerator: Double = 1.0,
+    val ratioDenominator: Double = 1.0,
+    val cashAmount: Double = 0.0,
+    val quantityDelta: Double = 0.0,
+    val journalId: Long? = null,
+    val notes: String = ""
+)
+
+@Serializable
 data class DebtLoanBackupDto(
     val id: Long,
     val accountId: Long,
@@ -200,6 +294,41 @@ data class DebtLoanBackupDto(
 )
 
 @Serializable
+data class GoalBackupDto(
+    val id: Long,
+    val name: String,
+    val targetAmount: Double,
+    val savedAmount: Double = 0.0,
+    val targetDate: Long? = null,
+    val envelopeId: Long? = null,
+    val iconName: String = "flag",
+    val colorHex: String = "#10B981",
+    val isCompleted: Boolean = false,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class RecurringTransactionBackupDto(
+    val id: Long,
+    val title: String,
+    val amount: Double,
+    val fromAccountId: Long,
+    val toAccountId: Long,
+    val envelopeId: Long? = null,
+    val frequency: String,
+    val interval: Int = 1,
+    val nextDueDate: Long,
+    val lastExecutedDate: Long? = null,
+    val autoPost: Boolean = false,
+    val isReminderEnabled: Boolean = true,
+    val reminderDaysBefore: Int = 1,
+    val isActive: Boolean = true,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class TransactionBookmarkBackupDto(
     val id: Long,
     val title: String,
@@ -210,4 +339,49 @@ data class TransactionBookmarkBackupDto(
     val envelopeId: Long?,
     val notes: String,
     val orderIndex: Int
+)
+
+/**
+ * Metadata representation of a locally stored quick database backup.
+ */
+data class LocalBackupItem(
+    val fileName: String,
+    val file: java.io.File,
+    val sizeBytes: Long,
+    val timestamp: Long,
+    val isEncrypted: Boolean
+)
+
+/**
+ * UI state for tracking asynchronous backup, export, and restore operations with live progress.
+ */
+data class BackupProgressUiState(
+    val isProcessing: Boolean = false,
+    val currentStep: String = "",
+    val progress: Float = 0f,
+    val isError: Boolean = false,
+    val errorMessage: String? = null,
+    val isSuccess: Boolean = false,
+    val successMessage: String? = null
+)
+
+/**
+ * Result metrics after executing a database restore.
+ */
+data class DatabaseRestoreResult(
+    val isSuccess: Boolean,
+    val accountsCount: Int = 0,
+    val transactionsCount: Int = 0,
+    val message: String = ""
+)
+
+/**
+ * Result metrics after executing an incremental SQLite ATTACH merge.
+ */
+data class DatabaseMergeResult(
+    val isSuccess: Boolean,
+    val importedTransactionsCount: Int = 0,
+    val skippedDuplicatesCount: Int = 0,
+    val newAccountsCount: Int = 0,
+    val message: String = ""
 )

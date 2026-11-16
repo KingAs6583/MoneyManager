@@ -6,8 +6,6 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.data.database.converter.RoomTypeConverters
 import com.fidluc.moneymanager.data.database.dao.AccountDao
@@ -41,6 +39,8 @@ import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
 import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * MoneyManager Room Database holding all 16 double-entry financial, envelope budgeting,
@@ -99,6 +99,22 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
         }
     }
 
+    /**
+     * Executes non-destructive SQLite maintenance:
+     * - Checkpoints and truncates WAL log to reclaim disk space.
+     * - Optimizes internal query indexes.
+     * - Runs VACUUM outside active transactions to defragment SQLite pages.
+     */
+    suspend fun optimizeDatabase(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = openHelper.writableDatabase
+            db.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+            db.query("PRAGMA optimize").close()
+            db.execSQL("VACUUM")
+            Unit
+        }
+    }
+
     companion object {
         const val DATABASE_NAME = "money_manager.db"
 
@@ -108,6 +124,29 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
         fun getInstance(context: Context): MoneyManagerDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+            }
+        }
+
+        fun resetInstance(context: Context): MoneyManagerDatabase {
+            return synchronized(this) {
+                try {
+                    INSTANCE?.close()
+                } catch (e: Exception) {
+                    // Ignored if already closed
+                }
+                INSTANCE = null
+                buildDatabase(context).also { INSTANCE = it }
+            }
+        }
+
+        fun closeInstance() {
+            synchronized(this) {
+                try {
+                    INSTANCE?.close()
+                } catch (e: Exception) {
+                    // Ignored
+                }
+                INSTANCE = null
             }
         }
 
@@ -124,7 +163,7 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
                         super.onCreate(db)
                         DefaultDataSeeder.injectProductionDefaults(db)
                         if (BuildConfig.DEBUG) {
-                            DatabaseSeeder.seedDatabase(db)
+//                            DatabaseSeeder.seedDatabase(db)
                         }
                     }
                 })

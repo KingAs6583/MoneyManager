@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.feature.portability
 
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
 import com.fidluc.moneymanager.core.data.portability.DatePreset
+import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.RestoreMode
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
@@ -38,7 +40,13 @@ data class PortabilityBackupUiState(
     val showRestoreDialog: Boolean = false,
     val pendingRestoreMode: RestoreMode = RestoreMode.FULL_RESTORE,
     val activeAccountCount: Int = 0,
-    val transactionCount: Int = 0
+    val categoryCount: Int = 0,
+    val transactionCount: Int = 0,
+    val lastBackupTimestamp: Long? = null,
+    val localBackups: List<LocalBackupItem> = emptyList(),
+    val backupProgress: BackupProgressUiState = BackupProgressUiState(),
+    val isEncryptionEnabled: Boolean = false,
+    val fiscalYearLabel: String = ""
 )
 
 /**

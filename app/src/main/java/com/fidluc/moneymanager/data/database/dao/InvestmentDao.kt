@@ -9,6 +9,7 @@ import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -39,6 +40,9 @@ interface InvestmentDao {
     @Query("SELECT * FROM investment_positions WHERE account_id = :accountId ORDER BY symbol ASC")
     fun observePositionsByAccount(accountId: Long): Flow<List<InvestmentPositionEntity>>
 
+    @Query("SELECT * FROM investment_positions WHERE symbol = :symbol")
+    suspend fun getPositionsBySymbol(symbol: String): List<InvestmentPositionEntity>
+
     @Query("SELECT * FROM investment_positions WHERE symbol = :symbol AND account_id = :accountId AND intent_tag = :intentTag LIMIT 1")
     suspend fun getPositionBySymbolAndAccount(
         symbol: String,
@@ -55,6 +59,16 @@ interface InvestmentDao {
         ORDER BY timestamp DESC
     """)
     fun observeCorporateActions(positionId: Long): Flow<List<CorporateActionEntity>>
+
+    @Query(
+        """
+        SELECT ca.* FROM corporate_actions ca
+        INNER JOIN investment_positions ip ON ca.position_id = ip.id
+        WHERE UPPER(TRIM(ip.symbol)) = UPPER(TRIM(:symbol))
+        ORDER BY ca.timestamp DESC
+    """
+    )
+    fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>>
 
     /**
      * Native portfolio valuation directly in SQLite: sum(quantity * current_price).
@@ -83,6 +97,23 @@ interface InvestmentDao {
     @Query("SELECT COALESCE(SUM((current_price - average_buy_price) * quantity), 0.0) FROM investment_positions WHERE account_id = :accountId")
     fun observeTotalUnrealizedPnlByAccount(accountId: Long): Flow<Double>
 
+    /**
+     * Long-term holdings portfolio valuation, cost basis, and earliest purchase date for CAGR calculation.
+     */
+    @Query(
+        """
+        SELECT 
+            COALESCE(SUM(quantity * average_buy_price), 0.0) AS totalCostBasis,
+            COALESCE(SUM(quantity * current_price), 0.0) AS totalCurrentValue,
+            MIN(start_date) AS earliestBuyDate,
+            COUNT(*) AS holdingCount
+        FROM investment_positions
+        WHERE intent_tag = 'LONG_TERM'
+        AND quantity > 0
+    """
+    )
+    fun observeLongTermHoldingsSummary(): Flow<LongTermSummaryTuple>
+
     @Query("SELECT * FROM investment_positions WHERE account_id = :accountId AND intent_tag = :intentTag ORDER BY symbol ASC")
     fun observePositionsByAccountAndIntent(
         accountId: Long,
@@ -101,4 +132,35 @@ interface InvestmentDao {
         assetType: String,
         intentTag: IntentTag
     ): Flow<List<InvestmentPositionEntity>>
+
+    @Query("SELECT * FROM investment_positions WHERE asset_type IN (:assetTypes) AND intent_tag = :intentTag ORDER BY symbol ASC")
+    fun observePositionsByAssetTypes(
+        assetTypes: List<String>,
+        intentTag: IntentTag
+    ): Flow<List<InvestmentPositionEntity>>
+
+    @Query("SELECT * FROM investment_positions WHERE account_id = :accountId AND asset_type IN (:assetTypes) AND intent_tag = :intentTag ORDER BY symbol ASC")
+    fun observePositionsByAccountAndAssetTypes(
+        accountId: Long,
+        assetTypes: List<String>,
+        intentTag: IntentTag
+    ): Flow<List<InvestmentPositionEntity>>
+
+    @Query("SELECT * FROM investment_positions ORDER BY symbol ASC")
+    suspend fun getAllPositions(): List<InvestmentPositionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPositions(positions: List<InvestmentPositionEntity>): List<Long>
+
+    @Query("SELECT * FROM corporate_actions ORDER BY timestamp DESC")
+    suspend fun getAllCorporateActions(): List<CorporateActionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCorporateActions(actions: List<CorporateActionEntity>): List<Long>
+
+    @Query("DELETE FROM investment_positions")
+    suspend fun deleteAllPositions()
+
+    @Query("DELETE FROM corporate_actions")
+    suspend fun deleteAllCorporateActions()
 }

@@ -1,12 +1,10 @@
 package com.fidluc.moneymanager.feature.investments.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,17 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -32,15 +26,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.AccountAvatar
+import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
+/**
+ * Capitalized Asset Card matching the sleek DetailedEnvelopeCard architecture.
+ *
+ * Invariants:
+ * - Replaces arbitrary random placeholder icons with clean AccountAvatar (letter initials).
+ * - Compact L1-cache friendly layout with zero emojis.
+ * - Clear amortization progress bar (Net Book Value vs Purchase Cost).
+ * - Action triggers: [+ Service / Repair], [Liquidate], and drilldown affordance.
+ */
 @Composable
 fun CapitalizedAssetCard(
     asset: AssetBookValueTuple,
@@ -51,21 +58,21 @@ fun CapitalizedAssetCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    val (categoryIcon, categoryLabel) = when (asset.category) {
-        AssetCategory.REAL_ESTATE -> Icons.Default.Home to "Real Estate"
-        AssetCategory.GOLD -> Icons.Default.Star to "Bullion / Gold"
-        AssetCategory.ELECTRONICS -> Icons.Default.Info to "Electronics"
-        AssetCategory.VEHICLE -> Icons.Default.Place to "Vehicle"
-        AssetCategory.OTHER -> Icons.Default.ShoppingCart to "Other"
+    val categoryLabel = when (asset.category) {
+        AssetCategory.REAL_ESTATE -> "Real Estate"
+        AssetCategory.GOLD -> "Bullion / Gold"
+        AssetCategory.ELECTRONICS -> "Electronics"
+        AssetCategory.VEHICLE -> "Vehicle"
+        AssetCategory.OTHER -> "Other Asset"
     }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+    FinanceCard(
+        onClick = onViewMaintenanceHistoryClick,
+        contentPadding = 14.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column {
+            // Row 1: Account Avatar + Name & Subtitle on Left | Net Book Value on Right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -73,126 +80,221 @@ fun CapitalizedAssetCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = finColors.gold.copy(alpha = 0.12f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Icon(
-                                imageVector = categoryIcon,
-                                contentDescription = null,
-                                tint = finColors.gold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    AccountAvatar(
+                        name = asset.name,
+                        size = 38.dp
+                    )
+
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = asset.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "$categoryLabel" + if (asset.quantity > 1.0 || asset.unit != "UNITS") " • ${asset.quantity} ${asset.unit}${if (asset.purity.isNotBlank()) " (${asset.purity})" else ""}" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!asset.includeInNetWorth) {
-                            Text(
-                                text = "Excluded from Net Worth",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.expense,
-                                fontSize = 10.sp
-                            )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = finColors.gold.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = categoryLabel,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.gold,
+                                    modifier = Modifier.padding(
+                                        horizontal = 5.dp,
+                                        vertical = 1.5.dp
+                                    )
+                                )
+                            }
+
+                            if (asset.quantity > 1.0 || asset.unit != "UNITS") {
+                                Text(
+                                    text = "• ${asset.quantity} ${asset.unit}${if (asset.purity.isNotBlank()) " (${asset.purity})" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (!asset.includeInNetWorth) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = finColors.expense.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = "EXCLUDED",
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = finColors.expense,
+                                        modifier = Modifier.padding(
+                                            horizontal = 4.dp,
+                                            vertical = 1.dp
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(asset.netBookValue),
+                        text = formatter.formatOverview(asset.netBookValue),
                         style = MaterialTheme.financialTypography.medium,
-                        color = finColors.gold
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.gold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Cost: ${formatter.format(asset.purchaseCost)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        text = "Net Book Value",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Sub metrics row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Accum Amort: -${formatter.format(asset.accumulatedDepreciation)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = finColors.expense
+            // Row 2: Cost & Amortization Progress (if depreciating asset)
+            val hasDepreciation = asset.purchaseCost > 0.0 && asset.accumulatedDepreciation > 0.0
+            if (hasDepreciation) {
+                val valueRatio =
+                    (asset.netBookValue / asset.purchaseCost).toFloat().coerceIn(0f, 1f)
+                val valuePct = (valueRatio * 100.0).toInt()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Cost: ${formatter.formatOverview(asset.purchaseCost)}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$valuePct% Book Value",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.gold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                LinearProgressIndicator(
+                    progress = { valueRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = finColors.gold,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
-                Text(
-                    text = "Lifetime Repairs: ${formatter.format(asset.lifetimeMaintenanceCost)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = finColors.walletBlue
-                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Amortized: -${formatter.formatOverview(asset.accumulatedDepreciation)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = finColors.expense,
+                        fontSize = 10.sp
+                    )
+                    if (asset.lifetimeMaintenanceCost > 0.0) {
+                        Text(
+                            text = "Repairs: ${formatter.formatOverview(asset.lifetimeMaintenanceCost)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = finColors.walletBlue,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+            } else {
+                // Non-depreciating asset (e.g. Bullion or Real Estate with 0 depreciation)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Purchase Cost: ${formatter.formatOverview(asset.purchaseCost)}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (asset.lifetimeMaintenanceCost > 0.0) {
+                        Text(
+                            text = "Repairs: ${formatter.formatOverview(asset.lifetimeMaintenanceCost)}",
+                            fontSize = 11.sp,
+                            color = finColors.walletBlue
+                        )
+                    } else {
+                        Text(
+                            text = "Capital Asset",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action buttons row
+            // Row 3: Action Buttons [+ Service / Repair] [Liquidate] [History ›]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onViewMaintenanceHistoryClick,
+                Button(
+                    onClick = onLogMaintenanceClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = finColors.walletBlue.copy(alpha = 0.15f),
+                        contentColor = finColors.walletBlue
+                    ),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .height(34.dp)
-                        .weight(1f)
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Icon(
-                        Icons.Default.Info,
+                        imageVector = Icons.Default.Add,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "History",
+                        text = "Repair / Service",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
-                }
-
-                Button(
-                    onClick = onLogMaintenanceClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .weight(1f)
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Repair", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -201,9 +303,28 @@ fun CapitalizedAssetCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .height(34.dp)
-                        .weight(1f)
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text("Liquidate", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "View History",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }

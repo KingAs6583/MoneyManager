@@ -23,8 +23,8 @@ import com.patrykandpatrick.vico.compose.pie.data.PieValueFormatter
  */
 @Composable
 fun VisoDonutChart(
-    modelProducer: PieChartModelProducer,
     modifier: Modifier = Modifier,
+    modelProducer: PieChartModelProducer,
     chartHeight: Dp = 260.dp,
     spacing: Dp = 8.dp,
     innerHoleSize: Dp = 128.dp,

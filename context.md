@@ -15,8 +15,16 @@ DataStore, and Material Design 3.
 
 ### Core Tenets:
 
-1. **100% Offline & Zero Telemetry**:
+1. **100% Offline, Zero Telemetry & Zero External APIs**:
     - The app has **NO** `android.permission.INTERNET`.
+   - There are **NO external API calls or network requests** (no live stock market tickers, bullion
+     feeds, NAV quotes, or currency conversion APIs), and **none are planned**.
+   - All market valuations (`current_price`, `current_market_rate`, LTP) are stored locally as the
+     **last entered value** manually set by the user, defaulting to the purchase / buy price upon
+     creation.
+   - Prices are **never `null`**; this guarantees that Net Worth, Portfolio Valuations, and native
+     SQLite aggregate queries (`SUM(quantity * current_price)`) remain mathematically continuous,
+     non-breaking, and instant at all times without network lag or missing data fallbacks.
     - All financial records, transactions, backups, and preferences reside solely on the user's
       local device.
     - Zero telemetry, zero third-party analytics, zero cloud dependencies, and bank-grade privacy.
@@ -31,10 +39,21 @@ DataStore, and Material Design 3.
     - Physical cash/bank liquidity is completely decoupled from virtual budget envelopes (buckets).
     - Automated allocation rules (percentages or fixed amounts) distribute incoming income across
       virtual envelopes.
-4. **4-Tab Navigation & Screen Pruning**:
-    - Streamlined 4-tab bottom navigation: `[ Ledger | Stats | Assets | Settings ]`.
-    - Default home tab launches directly into the daily transactional stream.
-    - Net Worth command card is unified inside Asset Hub (`AccountsHubScreen.kt`).
+4. **Navigation & Screen Domain Separation**:
+    - Bottom navigation separates daily transactional flow and accounts management from macro
+      portfolio wealth:
+      `[ Trans (Ledger) | Stats | Accounts | Portfolio | Settings ]`.
+    - **Accounts Hub (`AccountsHubScreen.kt`)**: Dedicated operational center for account management
+      (Cash, Banks,
+      Credit Cards, Loans & Debt, and Investments & Other Accounts from the `accounts` chart of
+      accounts, alongside
+      Categories and Virtual Envelopes). Lists all account groups directly with individual balances
+      and section totals,
+      without duplicate net worth or liquid cash hero cards.
+    - **Portfolio Hub (`InvestmentsScreen.kt`)**: Unified command center for macro wealth and
+      capital:
+      **Net Worth**, Shares/Securities, Precious Metals (Gold/Silver), Capitalized Assets, and the
+      Debt/Loan Hub.
 5. **Zero Popup Alert Dialog Rule**:
     - Zero jarring popup alert dialogs for creation or editing.
     - Creation and complex workflows use full-screen Compose routes (`AddTransactionRoute`,
@@ -188,6 +207,9 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 9. **`InvestmentPositionEntity` (`investment_positions`)**:
     - Stocks, mutual funds, ETFs, and crypto with dual-intent tags (`LONG_TERM` vs `TRADING`).
+   - Offline valuation policy: Does NOT poll external APIs. `current_price` holds the last entered
+     market price (defaulting to purchase price, never `null`), allowing fast local SQLite
+     aggregation (`SUM(quantity * current_price)`) and stable Net Worth calculation.
 
 10. **`CorporateActionEntity` (`corporate_actions`)**:
     - Dividend logs, bonus shares, stock splits, and rights issues.
@@ -274,9 +296,12 @@ contract:
 ### Phase 1: Core Navigation & Clean Architecture
 
 - **Home is Ledger**: `LedgerRoute` is the primary `startDestination`.
-- **4-Tab Bottom Navigation**: `[ Ledger | Stats | Assets | Settings ]`.
-- **Net Worth Command Center**: Consolidated at the top of `AccountsHubScreen.kt` with a 2-state
-  visual eye mask toggle (`NORMAL` ↔ `MASKED`).
+- **Bottom Navigation Structure**: `[ Trans (Ledger) | Stats | Accounts | Portfolio | Settings ]`.
+- **Net Worth Command Center**: Consolidated inside Portfolio (`InvestmentsScreen.kt`) with
+  visual eye mask toggle (`NORMAL` ↔ `MASKED`), while Accounts (`AccountsHubScreen.kt`) directly
+  lists all
+  chart of accounts groups (Cash & Banks, Credit Cards, Loans & Debt, and Investments & Other
+  Accounts).
 - **Dedicated Full-Screen Calculator Route**: `CalculatorScreen.kt` handles calculations without
   keyboard jumps.
 
@@ -292,6 +317,12 @@ contract:
 
 - **Asset Maintenance & Lifetime TCO Linking**: `linked_asset_id` foreign key on `journal_entries`
   computes total lifetime cost of ownership.
+- **Capitalized Asset UX & Maintenance Logging**: Capitalized asset cards
+  (`CapitalizedAssetCard.kt`)
+  feature chevron indicators navigating to the full depreciation schedule and valuation history
+  (`AssetHistoryScreen.kt`), alongside an explicit `+ Repair / Service` button that pre-fills
+  `linked_asset_id`
+  for instant maintenance expense recording.
 - **Gold & Bullion Module**: Tracks karat purity (24K, 22K, 18K, Silver), grams, and applies The
   Gold Rule to split sunk making charges from realizable bullion value.
 - **Personal Lending & Borrowing Hub (`DebtLoanScreen.kt`)**: Dedicated Lent (AR) and Borrowed (AP)
@@ -343,6 +374,73 @@ contract:
   subscribers. Room query observation halts 5 seconds after tab departure via
   `WhileSubscribed(5000L)`, eliminating root-level recomposition cascades and unnecessary database
   queries.
+
+### Phase 7: Unified Framing Architecture (AppScreenContainer) & Elimination of Nested SubcomposeLayouts
+
+- **Zero Nested Scaffold Overhead**: Completely eliminated the nested `Scaffold` inside `Scaffold`
+  anti-pattern across all top-level destinations and full-screen drilldown routes.
+- **Single Inset Boundary at Root**: Root `Scaffold` in `App.kt` is set to
+  `contentWindowInsets = WindowInsets(0, 0, 0, 0)` with `innerPadding` passed to destinations,
+  preventing double status bar insets and layout thrashing on budget hardware.
+- **Universal Framing Wrapper (`AppScreenContainer.kt`)**:
+    - **Top-Level Tabs (`isStandalone = false`)**: Pure zero-overhead `Box`/`Column` layout sharing
+      root bottom navigation. Anchors FAB cleanly at `Alignment.BottomEnd` with
+      `bottom = contentPadding.calculateBottomPadding() + 16.dp` and SnackbarHost at
+      `Alignment.BottomCenter`.
+    - **Drilldown Screens (`isStandalone = true`)**: Dedicated `Scaffold` instance hosting isolated
+      `topBar`, `bottomBar`, and `snackbarHostState` when root bottom navigation is not visible.
+- **Complete Screen Migration Across All Feature Groups**:
+    - **Top-Level Tabs**: `LedgerScreen.kt`, `StatsScreen.kt`, `AccountsHubScreen.kt`,
+      `InvestmentsScreen.kt`, `SettingsScreen.kt`, `EnvelopesScreen.kt`.
+    - **Group 1 (Daily Transactions & Cash Flow)**: `LedgerScreen.kt`, `TransactionDetailScreen.kt`,
+      `SavedTemplatesScreen.kt`, `CreateTemplateScreen.kt`, `ScheduledRulesScreen.kt`,
+      `CreateRecurringTransactionScreen.kt`, `CalculatorScreen.kt`, `AddTransactionScreen.kt`.
+    - **Group 2 (Accounts & Category Trees)**: `AccountDetailScreen.kt`, `CategoryDetailScreen.kt`,
+      `CreateAccountScreen.kt`, `CreateCategoryScreen.kt`. Includes `accountMap` fix in
+      `AccountDetailViewModel.kt` to resolve gray transfer semantic rendering.
+    - **Group 3 (Portfolio, Wealth & Liabilities)**: `AddSecurityPositionScreen.kt`,
+      `AddCapitalizedAssetScreen.kt`, `DebtLoanScreen.kt`.
+    - **Group 4 (Virtual Budget Envelopes)**: `EnvelopeDetailScreen.kt`, `CreateEnvelopeScreen.kt`,
+      `EnvelopeRulesScreen.kt`, `CreateEnvelopeRuleScreen.kt`, `CreateGoalScreen.kt`.
+
+### Phase 8: Centralized App Control, Dynamic Fiscal Year Context & Dual-Scale Number Formatting (CompositionLocal)
+
+- **Single Source of Truth in DataStore (`AppSettingsDataStore.kt`)**:
+    - Persists `number_scale_system` (`NumberScaleSystem.INDIAN` vs
+      `NumberScaleSystem.INTERNATIONAL`),
+      `compact_card_numbers` (`Boolean`), and `fiscal_year_start_month`
+      (`FiscalYearStartMonth.APRIL`,
+      `JANUARY`, `JULY`, `OCTOBER`).
+- **Unified Formatting Engine (`FinancialPrivacyFormatter.kt`)**:
+    - **Indian Scaling (`10k`, `1.50L`, `2.40Cr`) vs International Scaling (`10k`, `1.50M`,
+      `2.40B`)**:
+      Automatically applied based on the user's active `NumberScaleSystem`.
+    - **Dual Presentation API**:
+        - `formatOverview(amount)`: Formats with compact scale (`1.50L` / `1.50M`) when
+          `compactCardNumbers = true` on summary & dashboard cards, eliminating horizontal overflow.
+        - `formatExact(amount)` / `format(amount)`: Preserves full double-entry ledger precision
+          (`₹1,50,000.00`) across all drilldown streams, transaction tables, and detail screens.
+- **Dynamic Fiscal Year Engine (`FiscalYearContext.kt`)**:
+    - High-performance, zero-overhead date math via standard `java.util.Calendar` (compatible across
+      all
+      API levels without desugaring overhead).
+    - Exposes `getFiscalYearLabel()`, `getFiscalYearRange()`, `getQuarter()`, and
+      `getFiscalYearPeriodDescription()`.
+    - Automatically drives [
+      `StatsScreen.kt`](file:///D:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsScreen.kt)
+      filter chips (`FY 2026-27` vs `FY 2026`) and accounting boundaries without hardcoded dates.
+- **Root CompositionLocal Providers (`Theme.kt` & `App.kt`)**:
+    - `LocalFinancialPrivacyFormatter` & `LocalFinancialFormatter`: Injected globally at the root
+      theme.
+    - `LocalFiscalYearContext`: Provides instantaneous fiscal year ranges and labels to any
+      composable.
+    - Zero prop-drilling or ViewModel boilerplate across nested screens.
+- **Modern Interactive Settings UX (`SettingsScreen.kt`)**:
+    - Reorganized into clear domain groups: **Financial & Number Formatting**, **Appearance &
+      Privacy**, **Management**, and **System & Support**.
+    - Integrated clean `OptionSelectionSheet` pickers for **Base Currency**, **Number Scale
+      System**,
+      and **Fiscal Year Start Month** with live active-period preview badges.
 
 ---
 
@@ -407,7 +505,12 @@ com.fidluc.moneymanager/
 
 ## 8. Development Rules & Invariants for Future Work
 
-1. **Strict 100% Offline Policy**: Never request internet permissions or add network libraries.
+1. **Strict 100% Offline & Zero External APIs Policy**: Never request internet permissions, add
+   network libraries, or integrate live web pricing feeds. All market valuations (`current_price`,
+   `current_market_rate`, LTP) are strictly local last-entered values set manually by the user
+   (defaulting to purchase cost basis, never `null`), ensuring zero network dependencies and
+   continuous
+   mathematical integrity.
 2. **Zero Destructive Migrations**: The database remains at `version = 1` during pre-release
    development.
 3. **Double-Entry Equilibrium**: Every journal write must have equal debit and credit sums within
@@ -425,3 +528,94 @@ com.fidluc.moneymanager/
 8. **Atomic Database Operations & Seeding**: All database seed scripts, bulk mutations, or
    multi-statement migrations must run within explicit SQLite transactions (`beginTransaction` /
    `endTransaction`).
+9. **Universal Screen Framing & Zero Nested Scaffolds**: Always wrap screen layout trees with
+   `AppScreenContainer`. Top-level bottom navigation tabs must use
+   `AppScreenContainer(isStandalone = false)`
+   to share the root Scaffold with zero nested measurement overhead. Standalone full-screen
+   drilldown routes
+   must use `AppScreenContainer(isStandalone = true)`. Lazy lists inside screens with a FAB must
+   supply
+   `contentPadding = PaddingValues(bottom = 80.dp)` to prevent obscured content.
+10. **Centralized Financial Formatting & Fiscal Context**: Never hardcode currency symbols, number
+    formats,
+    or fiscal year string labels in UI composables. Always read
+    `LocalFinancialPrivacyFormatter.current`
+    (`formatOverview()` for cards/dashboards, `formatExact()` for ledgers/drilldowns) and
+    `LocalFiscalYearContext.current` for active fiscal year period labels and date boundary
+    calculations.
+11. **Zero-Clip Amount Protection & Row Overflow Invariant**: In financial row items (e.g.,
+    `FinancialListItem`, `StandardTransactionCard`, `CategorizedAccountCard`,
+    `CollapsibleCategoryCard`,
+    `TemplateItemCard`, `ScheduledRuleCard`), the left text block (titles, account names, routing
+    paths)
+    must be constrained with `Modifier.weight(1f, fill = false)` and dynamic `maxLines` controlled
+    by the
+    user setting `wrapListItemText` (1 line with `overflow = TextOverflow.Ellipsis` when OFF, up to
+    3 wrapped lines
+    when ON). The amount text on the right must never carry weight, must specify
+    `maxLines = 1, softWrap = false`,
+    and must use tabular figures (`fontFeatureSettings = "tnum"`). List row amounts must invoke
+    `formatOverview()`
+    (compacted to `10k`, `1.50L` based on the Settings toggle), while drilldown detail screens and
+    bottom sheets
+    must call `formatExact()` to present unscaled ledger precision.
+12. **Scroll Performance & Compose Stability Invariant**:
+    - Data models and SQLite query tuples consumed in Compose lists (`AccountTreeNode`,
+      `JournalWithLegs`,
+      `AccountBalanceTuple`, `EnvelopeBalanceTuple`) must be annotated with `@Immutable` so Compose
+      skips
+      unchanged cards during flings.
+    - Date formatting (`DateUtils.formatDate`, `DateUtils.parseDate`) must use thread-local cached
+      `SimpleDateFormat` instances to eliminate GC heap allocation overhead during scrolling.
+    - Intermediate row calculations (debit/credit leg filtering, routing strings, stealth
+      calculations) must
+      be cached with `remember(transaction, ...)` to eliminate CPU work during layout passes.
+    - Overflow action menus (`DropdownMenu`) on list cards must be conditionally composed only when
+      active (`if (menuExpanded)`), preventing dozens of idle popup scopes from being tracked in
+      memory.
+    - Section header aggregate metrics (e.g. `totalCash`, `totalDebt`, `totalLoans`) must be
+      pre-calculated
+      in the ViewModel on `Dispatchers.Default`, never recalculated inside `LazyColumn` composition
+      passes.
+13. **Accounts Hub vs Macro Portfolio Separation Invariant**:
+    - The `Accounts` tab displays all entities in the `accounts` chart of accounts table (Cash,
+      Bank, Credit Cards,
+      Loans & Debt, and Investments & Other Accounts), each showing individual balances and section
+      totals directly
+      without any duplicate top hero cards.
+    - `observeTotalLiquidCash()` in `AccountDao` filters strictly by `sub_type IN ('CASH', 'BANK')`
+      and never includes
+      `BROKERAGE` or investment accounts, preventing securities balances from bleeding into daily
+      spending liquidity.
+    - `Net Worth`, macro wealth KPI cards, securities/shares, bullion, physical capitalized assets,
+      and personal debt/loan
+      registries belong to the `Portfolio` hub (`InvestmentsScreen.kt`).
+14. **Hardware, CPU Cache Line Packing & Compact String Policy**:
+    - All high-frequency domain models and tuples must align with 64-byte L1 ARM cache lines (fields
+      ordered by decreasing
+      primitive size: `Long`/`Double` -> `Int`/`Float` -> `Short`/`Char` -> `Byte`/`Boolean` ->
+      References).
+    - Strictly avoid nullable primitives (`Double?`, `Long?`) in list cards and aggregation
+      pipelines to eliminate boxing/unboxing
+      and pointer-chasing heap allocations.
+    - Compact Strings policy: all UI labels, messages, and constants must strictly use standard
+      Latin-1 ASCII (1 byte per char,
+      `coder = 0`). Emojis are strictly banned from UI strings and code constants because they force
+      UTF-16 (`coder = 1`, 2 bytes
+      per char) across the entire string, trigger 4-byte surrogate pairs, and incur Android
+      `NotoColorEmoji` GPU glyph caching overhead.
+15. **Ledger Immutability, Void Guard & Envelope Reconciliation**:
+    - Voiding a transaction in `LedgerDao` is strictly idempotent and protected: attempting to void
+      an already-voided transaction
+      or voiding a reversal transaction throws an immediate `IllegalStateException`.
+    - Every transaction card and drill-down screen requires explicit user confirmation before
+      executing a Void or Delete operation.
+    - Virtual envelopes feature two distinct operational modes: Sinking Funds
+      (`RolloverMode.ACCUMULATE`, indefinitely carries balance
+      forward) and Monthly Resets (`RolloverMode.SWEEP_TO_POOL`). Over-allocated pool warnings alert
+      the user when total allocated
+      exceeds liquid cash. One-tap deficit coverage is hosted inside the full `EnvelopeDetailScreen`
+      with pre-filled deficit amounts
+      to keep the primary tab list fast, minimal, and focused.
+
+

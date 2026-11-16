@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
@@ -28,12 +26,9 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,10 +36,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.emptyStateCentered
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
@@ -58,36 +59,23 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduledRulesScreen(
+    modifier: Modifier = Modifier,
     viewModel: ScheduledRulesViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToCreateRule: () -> Unit,
-    modifier: Modifier = Modifier
+    onNavigateToCreateRule: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
+    val dateFormat =
+        remember(dateFormatPattern) { SimpleDateFormat(dateFormatPattern, Locale.getDefault()) }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Scheduled Rules",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            DrilldownTopBar(
+                title = "Scheduled Rules",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true
             )
         },
         floatingActionButton = {
@@ -100,16 +88,14 @@ fun ScheduledRulesScreen(
                 Icon(Icons.Default.Add, contentDescription = "New Rule")
             }
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         if (uiState.rules.isEmpty()) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+                    .emptyStateCentered(hasTopHeader = false, hasFab = true)
             ) {
                 EmptyStateView(
                     title = "No Scheduled Rules",
@@ -120,11 +106,10 @@ fun ScheduledRulesScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                contentPadding = screenListContentPadding(
+                    hasFab = true,
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 80.dp
+                    extraBottom = innerPadding.calculateBottomPadding()
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
@@ -134,7 +119,6 @@ fun ScheduledRulesScreen(
                         rule = rule,
                         fromAccount = uiState.accountNameMap[rule.fromAccountId] ?: "Account #${rule.fromAccountId}",
                         toAccount = uiState.accountNameMap[rule.toAccountId] ?: "Account #${rule.toAccountId}",
-                        currency = uiState.globalCurrency,
                         dateFormatted = dateFormat.format(Date(rule.nextDueDate)),
                         onToggleActive = { viewModel.toggleActive(rule) },
                         onDelete = { viewModel.deleteRule(rule) }
@@ -147,15 +131,15 @@ fun ScheduledRulesScreen(
 
 @Composable
 fun ScheduledRuleCard(
+    modifier: Modifier = Modifier,
     rule: RecurringTransactionEntity,
     fromAccount: String,
     toAccount: String,
-    currency: String,
     dateFormatted: String,
     onToggleActive: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    onDelete: () -> Unit
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     Card(
@@ -175,19 +159,29 @@ fun ScheduledRuleCard(
                         text = rule.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${rule.frequency.name} • Next: $dateFormatted",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    text = "$currency${String.format(Locale.US, "%,.2f", rule.amount)}",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = formatter.formatOverview(rule.amount),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

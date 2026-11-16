@@ -8,10 +8,12 @@ import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
+import com.fidluc.moneymanager.data.database.dao.GoalDao
 import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -34,6 +36,8 @@ abstract class BaseDatabaseTest {
     protected lateinit var investmentTradeDao: InvestmentTradeDao
     protected lateinit var debtLoanDao: DebtLoanDao
     protected lateinit var importBatchDao: ImportBatchDao
+    protected lateinit var goalDao: GoalDao
+    protected lateinit var recurringTransactionDao: RecurringTransactionDao
 
     @Before
     open fun setUp() {
@@ -49,6 +53,8 @@ abstract class BaseDatabaseTest {
         investmentTradeDao = db.investmentTradeDao()
         debtLoanDao = db.debtLoanDao()
         importBatchDao = db.importBatchDao()
+        goalDao = db.goalDao()
+        recurringTransactionDao = db.recurringTransactionDao()
     }
 
     @After

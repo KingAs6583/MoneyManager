@@ -9,9 +9,11 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -33,6 +35,12 @@ interface AssetDao {
     @Query("SELECT * FROM asset_holdings WHERE id = :id LIMIT 1")
     suspend fun getAssetById(id: Long): AssetHoldingEntity?
 
+    @Query("SELECT * FROM asset_holdings WHERE account_id = :accountId LIMIT 1")
+    suspend fun getAssetByAccountId(accountId: Long): AssetHoldingEntity?
+
+    @Query("SELECT * FROM asset_holdings WHERE account_id = :accountId LIMIT 1")
+    fun observeAssetByAccountId(accountId: Long): Flow<AssetHoldingEntity?>
+
     @Query("SELECT * FROM asset_holdings WHERE status = :status ORDER BY purchase_date DESC")
     fun observeAssetsByStatus(status: AssetStatus = AssetStatus.ACTIVE): Flow<List<AssetHoldingEntity>>
 
@@ -45,6 +53,13 @@ interface AssetDao {
     @Transaction
     @Query("SELECT * FROM asset_holdings WHERE id = :assetId LIMIT 1")
     fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?>
+
+    @Query("SELECT * FROM asset_holdings WHERE reserve_envelope_id = :envelopeId AND status = 'ACTIVE' LIMIT 1")
+    fun observeAssetByReserveEnvelopeId(envelopeId: Long): Flow<AssetHoldingEntity?>
+
+    @Transaction
+    @Query("SELECT * FROM asset_holdings WHERE reserve_envelope_id = :envelopeId AND status = 'ACTIVE' LIMIT 1")
+    fun observeAssetWithSchedulesByReserveEnvelopeId(envelopeId: Long): Flow<AssetWithSchedules?>
 
     /**
      * Query pending depreciation schedule periods due on or before a given timestamp
@@ -116,5 +131,42 @@ interface AssetDao {
           AND le.entry_type = 'DEBIT'
     """)
     fun observeAssetLifetimeMaintenanceCost(assetId: Long): Flow<Double>
+
+    /**
+     * Observe the earmarked Sinking Fund investment basket summary for a given physical asset.
+     */
+    @Query(
+        """
+        SELECT 
+            COALESCE(SUM(quantity * current_price), 0.0) AS total_current_value,
+            COALESCE(SUM(quantity * average_buy_price), 0.0) AS total_invested_amount,
+            COALESCE(SUM(unrealized_pnl), 0.0) AS total_unrealized_pnl,
+            COUNT(*) AS holding_count
+        FROM investment_positions
+        WHERE sinking_fund_asset_id = :assetId AND quantity > 0
+    """
+    )
+    fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple>
+
+    /**
+     * Observe the list of investment positions earmarked for a given physical asset.
+     */
+    @Query("SELECT * FROM investment_positions WHERE sinking_fund_asset_id = :assetId AND quantity > 0")
+    fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>>
+
+    @Query("SELECT * FROM asset_holdings ORDER BY id ASC")
+    suspend fun getAllAssets(): List<AssetHoldingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAssets(assets: List<AssetHoldingEntity>): List<Long>
+
+    @Query("SELECT * FROM depreciation_schedules ORDER BY period_timestamp ASC")
+    suspend fun getAllDepreciationSchedules(): List<DepreciationScheduleEntity>
+
+    @Query("DELETE FROM depreciation_schedules")
+    suspend fun deleteAllDepreciationSchedules()
+
+    @Query("DELETE FROM asset_holdings")
+    suspend fun deleteAllAssets()
 }
 

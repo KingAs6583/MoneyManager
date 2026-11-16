@@ -16,6 +16,7 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,6 +110,13 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertEquals(120000.0, bookValues[0].purchaseCost, 0.001)
         assertEquals(5000.0, bookValues[0].accumulatedDepreciation, 0.001)
         assertEquals(115000.0, bookValues[0].netBookValue, 0.001)
+
+        // Verify observeAssetWithSchedules retrieves both executed and pending schedules
+        val assetWithSchedules = assetDao.observeAssetWithSchedules(assetId).first()
+        assertNotNull(assetWithSchedules)
+        assertEquals(2, assetWithSchedules!!.schedules.size)
+        assertTrue(assetWithSchedules.schedules[0].isExecuted)
+        assertFalse(assetWithSchedules.schedules[1].isExecuted)
     }
 
     @Test
@@ -166,6 +174,53 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertEquals(1.0, retrievedAsset!!.quantity, 0.001)
         assertEquals("UNITS", retrievedAsset.unit)
         assertEquals(720000.0, retrievedAsset.currentMarketRate, 0.001)
+    }
+
+    @Test
+    fun assetRegistration_allowsDuplicateNamesForMultiplePurchases() = runTest {
+        val account1 = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gold Account 1",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val account2 = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gold Account 2",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+
+        // Inserting two different asset holdings with the exact same name (e.g. 2 gold coin purchases)
+        val assetId1 = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = account1,
+                assetName = "Gold Coin 24K",
+                category = AssetCategory.GOLD,
+                purchaseDate = 1000L,
+                purchaseCost = 75000.0,
+                usefulLifeMonths = 0,
+                depreciationMethod = DepreciationMethod.NONE
+            )
+        )
+        val assetId2 = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = account2,
+                assetName = "Gold Coin 24K",
+                category = AssetCategory.GOLD,
+                purchaseDate = 2000L,
+                purchaseCost = 78000.0,
+                usefulLifeMonths = 0,
+                depreciationMethod = DepreciationMethod.NONE
+            )
+        )
+
+        assertTrue(assetId1 > 0)
+        assertTrue(assetId2 > 0)
+        assertTrue(assetId1 != assetId2)
+        assertEquals(2, assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).first().size)
     }
 }
 

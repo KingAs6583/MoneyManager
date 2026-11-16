@@ -10,14 +10,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
@@ -27,12 +34,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,9 +58,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.core.utils.safeNavigationBarsPadding
 import com.fidluc.moneymanager.core.utils.safeStatusBarPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -62,9 +81,12 @@ data class OnboardingStep(
 @Composable
 fun OnboardingScreen(
     onFinish: () -> Unit,
+    onCompleteSetup: ((currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
+    var currentStage by remember { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
+
     val steps = listOf(
         OnboardingStep(
             title = "Double-Entry Accounting",
@@ -113,25 +135,24 @@ fun OnboardingScreen(
             .background(MaterialTheme.colorScheme.background)
             .safeStatusBarPadding()
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // Top Bar with Skip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Money Manager",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+        if (currentStage == 0) {
+            // Stage 0: Interactive Feature Carousel
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Bar with Universal Skip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Money Manager",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
 
-                if (pagerState.currentPage < steps.size - 1) {
                     TextButton(onClick = onFinish) {
                         Text(
                             text = "Skip",
@@ -140,89 +161,316 @@ fun OnboardingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(48.dp))
-                }
-            }
-
-            // Pager Body
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) { pageIndex ->
-                val step = steps[pageIndex]
-                OnboardingPageContent(step = step)
-            }
-
-            // Bottom Navigation & Actions
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .safeNavigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Dot Indicators
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(steps.size) { index ->
-                        val isSelected = pagerState.currentPage == index
-                        val width = if (isSelected) 24.dp else 8.dp
-                        val color = if (isSelected) steps[pagerState.currentPage].accentColor else MaterialTheme.colorScheme.outline
-                        Box(
-                            modifier = Modifier
-                                .height(8.dp)
-                                .width(width)
-                                .clip(CircleShape)
-                                .background(color)
-                        )
-                    }
                 }
 
-                // Action Button
-                val isLastPage = pagerState.currentPage == steps.size - 1
-                val activeStep = steps[pagerState.currentPage]
+                // Pager Body
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) { pageIndex ->
+                    OnboardingPageContent(step = steps[pageIndex])
+                }
 
-                Button(
-                    onClick = {
-                        if (isLastPage) {
-                            onFinish()
-                        } else {
-                            scope.launch {
-                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                            }
-                        }
-                    },
+                // Bottom Navigation & Actions
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = activeStep.accentColor,
-                        contentColor = Color.White
-                    )
+                        .safeNavigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Dot Indicators
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (isLastPage) "Get Started" else "Continue",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                        repeat(steps.size) { index ->
+                            val isSelected = pagerState.currentPage == index
+                            val width = if (isSelected) 24.dp else 8.dp
+                            val color =
+                                if (isSelected) steps[pagerState.currentPage].accentColor else MaterialTheme.colorScheme.outline
+                            Box(
+                                modifier = Modifier
+                                    .height(8.dp)
+                                    .width(width)
+                                    .clip(CircleShape)
+                                    .background(color)
+                            )
+                        }
+                    }
+
+                    // Action Button
+                    val isLastPage = pagerState.currentPage == steps.size - 1
+                    val activeStep = steps[pagerState.currentPage]
+
+                    Button(
+                        onClick = {
+                            if (isLastPage) {
+                                currentStage = 1 // Advance to Quick Setup
+                            } else {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = activeStep.accentColor,
+                            contentColor = Color.White
                         )
-                        Icon(
-                            imageVector = if (isLastPage) Icons.Default.Check else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isLastPage) "Quick Setup" else "Continue",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = if (isLastPage) Icons.Default.PlayArrow else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Stage 1: Quick Setup Screen
+            QuickSetupContent(
+                onBack = { currentStage = 0 },
+                onSkip = onFinish,
+                onComplete = { symbol, bankName, bankBal, cashBal, biometrics ->
+                    if (onCompleteSetup != null) {
+                        onCompleteSetup(symbol, bankName, bankBal, cashBal, biometrics)
+                    } else {
+                        onFinish()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickSetupContent(
+    onBack: () -> Unit,
+    onSkip: () -> Unit,
+    onComplete: (currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
+) {
+    val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
+    val commonCurrencies = remember {
+        val list = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF")
+        if (list.contains(detectedSymbol)) list else listOf(detectedSymbol) + list
+    }
+
+    var selectedCurrency by remember { mutableStateOf(detectedSymbol) }
+    var bankName by remember { mutableStateOf("Primary Bank Account") }
+    var bankBalanceText by remember { mutableStateOf("") }
+    var cashBalanceText by remember { mutableStateOf("") }
+    var enableBiometrics by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeNavigationBarsPadding()
+            .imePadding()
+    ) {
+        // Top Bar with Back and Universal Skip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            TextButton(onClick = onSkip) {
+                Text(
+                    text = "Skip",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Quick Setup",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Text(
+                text = "Personalize your vault. All opening balances are strictly optional and can be adjusted anytime in Settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 20.sp
+            )
+
+            // Currency Selector
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Base Currency Symbol",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(commonCurrencies) { symbol ->
+                        val isSelected = symbol == selectedCurrency
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedCurrency = symbol },
+                            label = {
+                                Text(
+                                    symbol,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         )
                     }
                 }
+            }
+
+            // Primary Bank Name
+            OutlinedTextField(
+                value = bankName,
+                onValueChange = { bankName = it },
+                label = { Text("Primary Bank Account Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            // Optional Bank Opening Balance
+            OutlinedTextField(
+                value = bankBalanceText,
+                onValueChange = { bankBalanceText = it },
+                label = { Text("Bank Opening Balance (Optional)") },
+                placeholder = { Text("0.00") },
+                prefix = { Text(selectedCurrency + " ") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            // Optional Cash in Hand Opening Balance
+            OutlinedTextField(
+                value = cashBalanceText,
+                onValueChange = { cashBalanceText = it },
+                label = { Text("Cash in Hand (Optional)") },
+                placeholder = { Text("0.00") },
+                prefix = { Text(selectedCurrency + " ") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            // Biometric Switch
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = 0.5f
+                    )
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Biometric App Lock",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Enforce fingerprint / face unlock",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = enableBiometrics,
+                        onCheckedChange = { enableBiometrics = it }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // Get Started Action Button
+        Button(
+            onClick = {
+                val bankBal = bankBalanceText.toDoubleOrNull() ?: 0.0
+                val cashBal = cashBalanceText.toDoubleOrNull() ?: 0.0
+                onComplete(selectedCurrency, bankName.trim(), bankBal, cashBal, enableBiometrics)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Get Started",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -328,8 +576,8 @@ private fun OnboardingPageContent(
                     text = step.formulaHighlight,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
                     color = step.accentColor,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
             }

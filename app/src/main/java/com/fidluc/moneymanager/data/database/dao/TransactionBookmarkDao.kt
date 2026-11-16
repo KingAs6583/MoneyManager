@@ -38,4 +38,13 @@ interface TransactionBookmarkDao {
 
     @Query("SELECT * FROM transaction_bookmarks ORDER BY order_index ASC, id DESC")
     fun observeAllBookmarks(): Flow<List<TransactionBookmarkEntity>>
+
+    @Query("SELECT * FROM transaction_bookmarks ORDER BY order_index ASC, id DESC")
+    suspend fun getAllBookmarks(): List<TransactionBookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmarks(bookmarks: List<TransactionBookmarkEntity>): List<Long>
+
+    @Query("DELETE FROM transaction_bookmarks")
+    suspend fun deleteAllBookmarks()
 }

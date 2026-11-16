@@ -3,13 +3,22 @@ package com.fidluc.moneymanager.feature.envelopes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,41 +29,96 @@ import kotlinx.coroutines.launch
  */
 class EnvelopeDetailViewModel(
     val envelopeId: Long,
-    private val envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository,
+    private val assetRepository: AssetRepository? = null,
+    private val accountRepository: AccountRepository? = null
 ) : ViewModel() {
 
     val envelopeBalance: StateFlow<EnvelopeBalanceTuple?> = envelopeRepository
         .observeEnvelopeBalance(envelopeId)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(5000L),
             initialValue = null
         )
 
-    val transactions: StateFlow<List<EnvelopeTransactionEntity>> = envelopeRepository
-        .observeEnvelopeTransactions(envelopeId)
+    val transactions: StateFlow<List<EnvelopeMovementLedgerItem>> = envelopeRepository
+        .observeEnvelopeMovementLedger(envelopeId)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    val linkedAsset: StateFlow<AssetHoldingEntity?> =
+        (assetRepository?.observeAssetByReserveEnvelopeId(envelopeId) ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = null
+            )
+
+    val linkedAssetWithSchedules: StateFlow<AssetWithSchedules?> =
+        (assetRepository?.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId) ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = null
+            )
+
+    val feederRules: StateFlow<List<EnvelopeRuleEntity>> = envelopeRepository
+        .observeRulesForEnvelope(envelopeId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val incomeCategoriesMap: StateFlow<Map<Long, String>> =
+        (accountRepository?.observeAccountsByType(AccountType.INCOME) ?: flowOf(emptyList()))
+            .map { list -> list.associate { it.id to it.name } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyMap()
+            )
 
     val allEnvelopes: StateFlow<List<EnvelopeBalanceTuple>> = envelopeRepository
         .observeEnvelopeBalances()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    val unallocatedCash: StateFlow<Double> = if (accountRepository != null) {
+        combine(
+            accountRepository.observeTotalLiquidCash(),
+            envelopeRepository.observeTotalEnvelopeAllocatedCash()
+        ) { liquidCash, totalAllocated ->
+            liquidCash - totalAllocated
+        }
+    } else {
+        flowOf(0.0)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = 0.0
+    )
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
-    fun transferBetweenEnvelopes(toEnvelopeId: Long, amount: Double, notes: String) {
+    fun transferBetweenEnvelopes(
+        fromEnvelopeId: Long,
+        toEnvelopeId: Long,
+        amount: Double,
+        notes: String
+    ) {
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
-                    fromEnvelopeId = envelopeId,
+                    fromEnvelopeId = fromEnvelopeId,
                     toEnvelopeId = toEnvelopeId,
                     amount = amount,
                     notes = notes
@@ -102,11 +166,18 @@ class EnvelopeDetailViewModel(
 
     class Factory(
         private val envelopeId: Long,
-        private val envelopeRepository: EnvelopeRepository
+        private val envelopeRepository: EnvelopeRepository,
+        private val assetRepository: AssetRepository? = null,
+        private val accountRepository: AccountRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return EnvelopeDetailViewModel(envelopeId, envelopeRepository) as T
+            return EnvelopeDetailViewModel(
+                envelopeId = envelopeId,
+                envelopeRepository = envelopeRepository,
+                assetRepository = assetRepository,
+                accountRepository = accountRepository
+            ) as T
         }
     }
 }

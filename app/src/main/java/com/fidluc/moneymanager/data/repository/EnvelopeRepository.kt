@@ -1,14 +1,15 @@
 package com.fidluc.moneymanager.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
-import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,9 @@ class EnvelopeRepository(
         offset: Int = 0
     ): Flow<List<EnvelopeTransactionEntity>> =
         envelopeDao.observeEnvelopeTransactions(envelopeId, limit, offset)
+
+    fun observeEnvelopeTransactionsForJournal(journalId: Long): Flow<List<EnvelopeTransactionEntity>> =
+        envelopeDao.observeEnvelopeTransactionsByJournalId(journalId)
 
     fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeAllActiveRules()
@@ -104,7 +108,11 @@ class EnvelopeRepository(
     }
 
     suspend fun updateEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelope(envelope)
+        envelopeDao.updateEnvelope(
+            envelope.copy(
+                name = envelope.name.toStandardizedName()
+            )
+        )
     }
 
     suspend fun archiveEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
@@ -155,6 +163,12 @@ class EnvelopeRepository(
         limit: Int = 100
     ): Flow<List<EnvelopeTransactionEntity>> =
         envelopeDao.observeEnvelopeTransactions(envelopeId, limit = limit)
+
+    fun observeEnvelopeMovementLedger(
+        envelopeId: Long,
+        limit: Int = 100
+    ): Flow<List<EnvelopeMovementLedgerItem>> =
+        envelopeDao.observeEnvelopeMovementLedger(envelopeId, limit = limit)
 
     fun observeAllRules(): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeAllActiveRules()

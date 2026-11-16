@@ -19,6 +19,18 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
             parentColumns = ["id"],
             childColumns = ["account_id"],
             onDelete = ForeignKey.RESTRICT
+        ),
+        ForeignKey(
+            entity = AssetHoldingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["sinking_fund_asset_id"],
+            onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["payout_bank_account_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
@@ -28,7 +40,10 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
         Index(
             value = ["account_id", "asset_type", "intent_tag"],
             name = "index_inv_account_asset_intent"
-        )
+        ),
+        Index(value = ["sinking_fund_asset_id"], name = "index_pos_sinking_asset"),
+        Index(value = ["maturity_date"], name = "index_pos_maturity_date"),
+        Index(value = ["payout_bank_account_id"], name = "index_pos_payout_account")
     ]
 )
 @Immutable
@@ -69,6 +84,30 @@ data class InvestmentPositionEntity(
 
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "sinking_fund_asset_id")
+    val sinkingFundAssetId: Long? = null,
+
+    @ColumnInfo(name = "interest_rate", defaultValue = "0.0")
+    val interestRate: Double = 0.0,
+
+    @ColumnInfo(name = "maturity_date")
+    val maturityDate: Long? = null,
+
+    @ColumnInfo(name = "start_date", defaultValue = "0")
+    val startDate: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "compounding_frequency", defaultValue = "QUARTERLY")
+    val compoundingFrequency: String = "QUARTERLY",
+
+    @ColumnInfo(name = "is_cumulative", defaultValue = "1")
+    val isCumulative: Boolean = true,
+
+    @ColumnInfo(name = "face_value", defaultValue = "0.0")
+    val faceValue: Double = 0.0,
+
+    @ColumnInfo(name = "payout_bank_account_id")
+    val payoutBankAccountId: Long? = null,
 
     @ColumnInfo(name = "notes", defaultValue = "")
     val notes: String = ""

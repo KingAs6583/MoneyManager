@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -91,6 +92,41 @@ interface EnvelopeDao {
         limit: Int = 50,
         offset: Int = 0
     ): Flow<List<EnvelopeTransactionEntity>>
+
+    /**
+     * Rich audit ledger joining journal descriptions and counterparty transfer envelopes.
+     */
+    @Query(
+        """
+        SELECT 
+            et.id AS id,
+            et.envelope_id AS envelope_id,
+            et.journal_entry_id AS journal_entry_id,
+            et.amount AS amount,
+            et.transfer_to_envelope_id AS transfer_to_envelope_id,
+            target_env.name AS transfer_envelope_name,
+            et.timestamp AS timestamp,
+            et.notes AS notes,
+            j.description AS journal_description
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        LEFT JOIN envelopes target_env ON et.transfer_to_envelope_id = target_env.id
+        WHERE et.envelope_id = :envelopeId
+        ORDER BY et.timestamp DESC, et.id DESC
+        LIMIT :limit OFFSET :offset
+    """
+    )
+    fun observeEnvelopeMovementLedger(
+        envelopeId: Long,
+        limit: Int = 100,
+        offset: Int = 0
+    ): Flow<List<EnvelopeMovementLedgerItem>>
+
+    @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
+    fun observeEnvelopeTransactionsByJournalId(journalId: Long): Flow<List<EnvelopeTransactionEntity>>
+
+    @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
+    suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
     /**
      * Native balance aggregation across all active virtual envelopes.
@@ -219,4 +255,19 @@ interface EnvelopeDao {
             )
         )
     }
+
+    @Query("SELECT * FROM envelopes ORDER BY order_index ASC, id ASC")
+    suspend fun getAllEnvelopes(): List<EnvelopeEntity>
+
+    @Query("SELECT * FROM envelope_rules ORDER BY priority ASC, envelope_id ASC")
+    suspend fun getAllEnvelopeRules(): List<EnvelopeRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEnvelopeRules(rules: List<EnvelopeRuleEntity>): List<Long>
+
+    @Query("DELETE FROM envelope_rules")
+    suspend fun deleteAllEnvelopeRules()
+
+    @Query("DELETE FROM envelopes")
+    suspend fun deleteAllEnvelopes()
 }

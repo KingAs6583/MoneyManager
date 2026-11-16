@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.accounts.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -84,7 +81,7 @@ fun InlineCategoryCreationSheet(
                     if (it.isNotBlank()) nameError = null
                 },
                 label = "Category Name *",
-                placeholder = if (categoryType == AccountType.INCOME) "e.g. Freelance Consulting" else "e.g. Groceries, Gym",
+                placeholder = if (categoryType == AccountType.INCOME) "e.g. Freelance, Salary" else "e.g. Groceries, Gym",
                 isError = nameError != null,
                 supportingText = nameError?.let { err -> { Text(err) } },
                 singleLine = true,

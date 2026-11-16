@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * High-performance, zero-background-drain startup catch-up engine.
@@ -65,7 +66,7 @@ class StartupCatchUpEngine(
 
         if (sweepEnvelopes.isEmpty()) return
 
-        val cal = Calendar.getInstance().apply {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             timeInMillis = fromTimestamp
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -205,7 +206,8 @@ class StartupCatchUpEngine(
         interval: Int
     ): Long {
         val safeInterval = if (interval <= 0) 1 else interval
-        val cal = Calendar.getInstance().apply { timeInMillis = currentDueDate }
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+            .apply { timeInMillis = currentDueDate }
 
         when (frequency) {
             RecurrenceFrequency.DAILY -> cal.add(Calendar.DAY_OF_YEAR, safeInterval)

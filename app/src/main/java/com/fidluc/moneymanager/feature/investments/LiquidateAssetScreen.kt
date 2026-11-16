@@ -1,0 +1,303 @@
+package com.fidluc.moneymanager.feature.investments
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlin.math.abs
+
+/**
+ * Dedicated Full-Screen Screen for Physical Asset Liquidation & Disposal.
+ * Provides double-entry ledger integration and live Realized Capital Gain / Loss previews.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LiquidateAssetScreen(
+    modifier: Modifier = Modifier,
+    assetId: Long,
+    viewModel: InvestmentsViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(userMessage) {
+        userMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessage()
+        }
+    }
+
+    val capitalAssetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
+    val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+
+    val asset = remember(capitalAssetsState, assetId) {
+        capitalAssetsState.capitalizedAssets.find { it.assetId == assetId }
+    }
+    val destinationAccounts = auxiliaryState.bankAccounts
+
+    var selectedType by remember { mutableStateOf("SOLD") } // "SOLD", "SCRAPPED", "DONATED"
+    var grossPriceText by remember { mutableStateOf("") }
+    var sellingFeeText by remember { mutableStateOf("") }
+    var selectedAccountId by remember { mutableStateOf(destinationAccounts.firstOrNull()?.id) }
+    var notesText by remember { mutableStateOf("") }
+
+    val netBookValue = asset?.netBookValue ?: 0.0
+    val grossPrice = grossPriceText.toDoubleOrNull() ?: 0.0
+    val sellingFee = sellingFeeText.toDoubleOrNull() ?: 0.0
+    val netProceeds =
+        if (selectedType == "SOLD") (grossPrice - sellingFee).coerceAtLeast(0.0) else 0.0
+    val diff = netProceeds - netBookValue
+
+    AppScreenContainer(
+        topBar = {
+            EditorTopBar(
+                title = "Liquidate Asset",
+                onDismiss = onNavigateBack
+            )
+        },
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Disposal Type Selector
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Disposal Type",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "SOLD" to "Sold / Sold to Buyer",
+                        "SCRAPPED" to "Scrapped / Written Off",
+                        "DONATED" to "Donated"
+                    ).forEach { (type, label) ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            label = { Text(label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
+                                selectedLabelColor = finColors.walletBlue
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (selectedType == "SOLD") {
+                MoneyManagerTextField(
+                    value = grossPriceText,
+                    onValueChange = { grossPriceText = it },
+                    label = "Gross Sale Price (${formatter.currencySymbol})",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                MoneyManagerTextField(
+                    value = sellingFeeText,
+                    onValueChange = { sellingFeeText = it },
+                    label = "Commission / Selling Fees (${formatter.currencySymbol}) (Optional)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Destination Bank Account
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Deposit Net Proceeds To",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        destinationAccounts.forEach { acc ->
+                            FilterChip(
+                                selected = selectedAccountId == acc.id,
+                                onClick = { selectedAccountId = acc.id },
+                                label = { Text(acc.name, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+
+                // Live Gain / Loss preview badge
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        diff > 0.0001 -> finColors.income.copy(alpha = 0.15f)
+                        diff < -0.0001 -> finColors.expense.copy(alpha = 0.15f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                diff > 0.0001 -> "Realized Capital Gain"
+                                diff < -0.0001 -> "Realized Capital Loss"
+                                else -> "Break-even (No Gain/Loss)"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = when {
+                                diff > 0.0001 -> finColors.income
+                                diff < -0.0001 -> finColors.expense
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                        Text(
+                            text = "${if (diff >= 0) "+" else "-"}${formatter.format(abs(diff))}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = when {
+                                diff > 0.0001 -> finColors.income
+                                diff < -0.0001 -> finColors.expense
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = finColors.expense.copy(alpha = 0.1f)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Remaining book value of ${formatter.format(netBookValue)} will be recognized as a 100% disposal loss in the ledger. Zero cash proceeds.",
+                        fontSize = 13.sp,
+                        color = finColors.expense,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            MoneyManagerTextField(
+                value = notesText,
+                onValueChange = { notesText = it },
+                label = "Disposal Notes (Optional)",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Action Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onNavigateBack,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = {
+                        if (asset != null) {
+                            viewModel.disposeAsset(
+                                assetId = asset.assetId,
+                                disposalType = selectedType,
+                                grossSalePrice = grossPrice,
+                                sellingFees = sellingFee,
+                                destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
+                                notes = notesText
+                            )
+                            onNavigateBack()
+                        }
+                    },
+                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && selectedAccountId != null)),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedType == "SOLD") finColors.income else finColors.expense
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = if (selectedType == "SOLD") "Confirm Sale" else "Confirm Disposal",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}

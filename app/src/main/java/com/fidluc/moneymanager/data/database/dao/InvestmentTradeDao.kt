@@ -7,7 +7,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
-import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -34,6 +33,24 @@ interface InvestmentTradeDao {
 
     @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY trade_timestamp DESC")
     fun observeTradesByAccount(accountId: Long): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT * FROM investment_trades 
+        WHERE UPPER(TRIM(symbol)) = UPPER(TRIM(:symbol)) 
+        ORDER BY trade_timestamp DESC
+    """
+    )
+    fun observeTradesBySymbol(symbol: String): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT * FROM investment_trades 
+        WHERE trade_timestamp >= :startTime AND trade_timestamp <= :endTime
+        ORDER BY trade_timestamp DESC
+    """
+    )
+    fun observeTradesBetween(startTime: Long, endTime: Long): Flow<List<InvestmentTradeEntity>>
 
     @Query(
         """
@@ -89,4 +106,13 @@ interface InvestmentTradeDao {
 
     @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'OPEN'")
     fun observeOpenSwingTradesCount(): Flow<Int>
+
+    @Query("SELECT * FROM investment_trades ORDER BY trade_timestamp DESC")
+    suspend fun getAllTrades(): List<InvestmentTradeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrades(trades: List<InvestmentTradeEntity>): List<Long>
+
+    @Query("DELETE FROM investment_trades")
+    suspend fun deleteAllTrades()
 }

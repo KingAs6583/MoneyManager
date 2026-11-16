@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -33,13 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -63,7 +61,7 @@ private data class AccountTypeOption(
     val subType: AccountSubType
 )
 
-private val ACCOUNT_TYPE_OPTIONS = listOf(
+private val STANDARD_ACCOUNT_TYPE_OPTIONS = listOf(
     AccountTypeOption("Bank Account (Savings / Current)", AccountType.ASSET, AccountSubType.BANK),
     AccountTypeOption("Cash in Hand / Physical Wallet", AccountType.ASSET, AccountSubType.CASH),
     AccountTypeOption("Credit Card", AccountType.LIABILITY, AccountSubType.CREDIT_CARD),
@@ -71,7 +69,10 @@ private val ACCOUNT_TYPE_OPTIONS = listOf(
         "Brokerage & Demat (Stocks / Mutual Funds)",
         AccountType.ASSET,
         AccountSubType.BROKERAGE
-    ),
+    )
+)
+
+private val ALL_ACCOUNT_TYPE_OPTIONS = STANDARD_ACCOUNT_TYPE_OPTIONS + listOf(
     AccountTypeOption(
         "Physical Asset (Property / Vehicle / Jewelry)",
         AccountType.ASSET,
@@ -92,15 +93,19 @@ private val ACCOUNT_TYPE_OPTIONS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateAccountScreen(
+    modifier: Modifier = Modifier,
     accountId: Long? = null,
     viewModel: AccountCategoryHubViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToCreateAsset: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToCreateAsset: (name: String, initialCost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
+    onNavigateToInvestments: () -> Unit = {},
+    onNavigateToDebtLoan: (type: String, prefillName: String?) -> Unit = { _, _ -> }
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
+    val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     var nameError by remember { mutableStateOf<String?>(null) }
@@ -110,22 +115,37 @@ fun CreateAccountScreen(
     var billingCycleDayText by remember { mutableStateOf("15") }
     var paymentDueDayText by remember { mutableStateOf("5") }
     var notes by remember { mutableStateOf("") }
-    var selectedTypeOption by remember { mutableStateOf(ACCOUNT_TYPE_OPTIONS.first()) }
+    var selectedTypeOption by remember { mutableStateOf(STANDARD_ACCOUNT_TYPE_OPTIONS.first()) }
+    var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var includeInNetWorth by remember { mutableStateOf(true) }
     var stealthPercentageText by remember { mutableStateOf("100") }
 
     var typeMenuExpanded by remember { mutableStateOf(false) }
+    var envelopeMenuExpanded by remember { mutableStateOf(false) }
 
     // Pre-fill existing account if editing
     LaunchedEffect(accountId, accountsState.allFinancialNodes) {
         if (accountId != null && accountId > 0L) {
+            val entity = viewModel.getAccountById(accountId)
+            if (entity != null) {
+                selectedEnvelopeId = entity.defaultEnvelopeId
+            }
+            val existingOpeningBal = viewModel.getOpeningBalanceAmount(accountId)
+            if (existingOpeningBal != null && existingOpeningBal > 0.0) {
+                initialBalanceText = if (existingOpeningBal % 1.0 == 0.0) {
+                    existingOpeningBal.toLong().toString()
+                } else {
+                    String.format(java.util.Locale.US, "%.2f", existingOpeningBal)
+                }
+            }
             val allNodes = accountsState.allFinancialNodes
             val found = allNodes.firstOrNull { it.accountId == accountId }
                 ?: allNodes.flatMap { it.children }.firstOrNull { it.accountId == accountId }
 
             if (found != null) {
                 name = found.name
-                val optionMatch = ACCOUNT_TYPE_OPTIONS.firstOrNull { it.subType == found.subType }
+                val optionMatch =
+                    ALL_ACCOUNT_TYPE_OPTIONS.firstOrNull { it.subType == found.subType }
                 if (optionMatch != null) {
                     selectedTypeOption = optionMatch
                 }
@@ -149,25 +169,11 @@ fun CreateAccountScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (accountId != null) "Edit Account" else "Create New Account",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            EditorTopBar(
+                title = if (accountId != null) "Edit Account" else "Create New Account",
+                onDismiss = onNavigateBack,
                 actions = {
                     if (accountId != null && accountId > 0L) {
                         IconButton(onClick = {
@@ -181,14 +187,11 @@ fun CreateAccountScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
@@ -238,11 +241,19 @@ fun CreateAccountScreen(
                             enabled = true
                         )
                 )
+                val availableTypeOptions = remember(accountId, selectedTypeOption) {
+                    if (accountId != null && ALL_ACCOUNT_TYPE_OPTIONS.any { it.subType == selectedTypeOption.subType && it !in STANDARD_ACCOUNT_TYPE_OPTIONS }) {
+                        ALL_ACCOUNT_TYPE_OPTIONS
+                    } else {
+                        STANDARD_ACCOUNT_TYPE_OPTIONS
+                    }
+                }
+
                 ExposedDropdownMenu(
                     expanded = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false }
                 ) {
-                    ACCOUNT_TYPE_OPTIONS.forEach { opt ->
+                    availableTypeOptions.forEach { opt ->
                         DropdownMenuItem(
                             text = { Text(opt.label, fontWeight = FontWeight.Medium) },
                             onClick = {
@@ -291,14 +302,24 @@ fun CreateAccountScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(
-                            onClick = onNavigateToCreateAsset,
+                            onClick = {
+                                if (accountId != null) {
+                                    onNavigateToInvestments()
+                                } else {
+                                    val cost = initialBalanceText.toDoubleOrNull()
+                                    onNavigateToCreateAsset(name, cost, notes, includeInNetWorth)
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(40.dp)
                         ) {
-                            Text("Open Asset Setup", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (accountId != null) "Manage in Asset Hub" else "Open Asset Setup",
+                                fontWeight = FontWeight.Bold
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -310,25 +331,102 @@ fun CreateAccountScreen(
                 }
             }
 
-            // Opening Balance (only on creation)
-            if (accountId == null) {
-                MoneyManagerTextField(
-                    value = initialBalanceText,
-                    onValueChange = { initialBalanceText = it },
-                    label = "Initial Opening Balance (₹)",
-                    placeholder = "0.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+            // Contextual Banner: Personal Lending & Debts Tracker setup
+            if (selectedTypeOption.subType in listOf(
+                    AccountSubType.RECEIVABLE,
+                    AccountSubType.PAYABLE
                 )
+            ) {
+                val isReceivable = selectedTypeOption.subType == AccountSubType.RECEIVABLE
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = (if (isReceivable) finColors.income else finColors.expense).copy(
+                            alpha = 0.08f
+                        )
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        (if (isReceivable) finColors.income else finColors.expense).copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = if (isReceivable) finColors.income else finColors.expense,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isReceivable) "Money Given / Loan to Others" else "Money Borrowed / Debt",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isReceivable) finColors.income else finColors.expense
+                            )
+                        }
+                        Text(
+                            text = if (isReceivable) {
+                                "Tracking loans given to friends or others in the Personal Lending & Debts hub automatically manages counterparty names, interest, due dates, and repayment transactions."
+                            } else {
+                                "Tracking borrowed money in the Personal Lending & Debts hub lets you manage repayment history, interest, counterparty balances, and due dates with balanced double-entry ledger integration."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = {
+                                val type =
+                                    if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER"
+                                onNavigateToDebtLoan(type, name.ifBlank { null })
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isReceivable) finColors.income else finColors.expense
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                        ) {
+                            Text(
+                                text = "Open Lending & Debts Setup",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
+
+            // Opening Balance (available on both creation and edit)
+            MoneyManagerTextField(
+                value = initialBalanceText,
+                onValueChange = { initialBalanceText = it },
+                label = if (accountId != null) "Opening Balance (${formatter.currencySymbol})" else "Initial Opening Balance (${formatter.currencySymbol})",
+                placeholder = "0.00",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Credit Card Metadata Fields
             if (selectedTypeOption.subType == AccountSubType.CREDIT_CARD) {
                 MoneyManagerTextField(
                     value = creditLimitText,
                     onValueChange = { creditLimitText = it },
-                    label = "Credit Card Limit (₹)",
+                    label = "Credit Card Limit (${formatter.currencySymbol})",
                     placeholder = "100000.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -364,7 +462,7 @@ fun CreateAccountScreen(
                 value = notes,
                 onValueChange = { notes = it },
                 label = "Notes / Memo (Optional)",
-                placeholder = "e.g. Account number, branch info",
+                placeholder = "Optional notes or account #",
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -399,11 +497,57 @@ fun CreateAccountScreen(
                     value = stealthPercentageText,
                     onValueChange = { stealthPercentageText = it },
                     label = "Stealth Display Percentage (%)",
-                    placeholder = "100 (Normal) or 70 (Stealth)",
+                    placeholder = "100% (or 70% to hide)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            // Default Budget Envelope (Optional for Expense Categories)
+            if (selectedTypeOption.type == AccountType.EXPENSE && envelopesState.envelopes.isNotEmpty()) {
+                val currentEnvelopeName =
+                    envelopesState.envelopes.find { it.envelopeId == selectedEnvelopeId }?.envelopeName
+                        ?: "None (Unassigned)"
+                ExposedDropdownMenuBox(
+                    expanded = envelopeMenuExpanded,
+                    onExpandedChange = { envelopeMenuExpanded = it }
+                ) {
+                    MoneyManagerTextField(
+                        value = currentEnvelopeName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = "Default Budget Envelope (Optional)",
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = envelopeMenuExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(
+                                type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                enabled = true
+                            )
+                    )
+                    ExposedDropdownMenu(
+                        expanded = envelopeMenuExpanded,
+                        onDismissRequest = { envelopeMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("None (Unassigned)", fontWeight = FontWeight.Medium) },
+                            onClick = {
+                                selectedEnvelopeId = null
+                                envelopeMenuExpanded = false
+                            }
+                        )
+                        envelopesState.envelopes.forEach { env ->
+                            DropdownMenuItem(
+                                text = { Text(env.envelopeName, fontWeight = FontWeight.Medium) },
+                                onClick = {
+                                    selectedEnvelopeId = env.envelopeId
+                                    envelopeMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -414,6 +558,21 @@ fun CreateAccountScreen(
                         nameError = "Name cannot be blank"
                         return@Button
                     }
+                    if (selectedTypeOption.subType == AccountSubType.PHYSICAL_ASSET && accountId == null) {
+                        val cost = initialBalanceText.toDoubleOrNull()
+                        onNavigateToCreateAsset(name, cost, notes, includeInNetWorth)
+                        return@Button
+                    }
+                    if (selectedTypeOption.subType in listOf(
+                            AccountSubType.RECEIVABLE,
+                            AccountSubType.PAYABLE
+                        ) && accountId == null
+                    ) {
+                        val type =
+                            if (selectedTypeOption.subType == AccountSubType.RECEIVABLE) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER"
+                        onNavigateToDebtLoan(type, name.ifBlank { null })
+                        return@Button
+                    }
                     if (name.isNotBlank()) {
                         val initialBal = initialBalanceText.toDoubleOrNull() ?: 0.0
                         val credLimit = creditLimitText.toDoubleOrNull() ?: 0.0
@@ -421,6 +580,8 @@ fun CreateAccountScreen(
                         val dueDay = paymentDueDayText.toIntOrNull() ?: 5
                         val stealthPct =
                             stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
+                        val defaultEnv =
+                            if (selectedTypeOption.type == AccountType.EXPENSE) selectedEnvelopeId else null
 
                         if (accountId != null && accountId > 0L) {
                             viewModel.updateAccount(
@@ -428,12 +589,14 @@ fun CreateAccountScreen(
                                 name = name,
                                 type = selectedTypeOption.type,
                                 subType = selectedTypeOption.subType,
+                                initialBalance = initialBal,
                                 creditLimit = credLimit,
                                 billingCycleDay = cycleDay,
                                 paymentDueDay = dueDay,
                                 notes = notes,
                                 includeInNetWorth = includeInNetWorth,
-                                displayPercentage = stealthPct
+                                displayPercentage = stealthPct,
+                                defaultEnvelopeId = defaultEnv
                             )
                         } else {
                             viewModel.createAccount(
@@ -446,7 +609,8 @@ fun CreateAccountScreen(
                                 paymentDueDay = dueDay,
                                 notes = notes,
                                 includeInNetWorth = includeInNetWorth,
-                                displayPercentage = stealthPct
+                                displayPercentage = stealthPct,
+                                defaultEnvelopeId = defaultEnv
                             )
                         }
                         onNavigateBack()
@@ -459,7 +623,16 @@ fun CreateAccountScreen(
                     .height(50.dp)
             ) {
                 Text(
-                    text = if (accountId != null) "Update Account" else "Create Account",
+                    text = when {
+                        accountId != null -> "Update Account"
+                        selectedTypeOption.subType == AccountSubType.PHYSICAL_ASSET -> "Continue to Asset Setup"
+                        selectedTypeOption.subType in listOf(
+                            AccountSubType.RECEIVABLE,
+                            AccountSubType.PAYABLE
+                        ) -> "Continue to Lending & Debts Setup"
+
+                        else -> "Create Account"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }

@@ -3,12 +3,12 @@ package com.fidluc.moneymanager.feature.envelopes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,7 +35,7 @@ class EnvelopesViewModel(
     private val envelopeRepository: EnvelopeRepository,
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val appSettingsDataStore: AppSettingsDataStore
+    private val goalRepository: GoalRepository
 ) : ViewModel() {
 
     private val monthTitleFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
@@ -247,24 +247,57 @@ class EnvelopesViewModel(
     val trendsTabUiState: StateFlow<TrendsTabUiState> = momTrendsState
 
     val envelopesState: StateFlow<EnvelopesTabUiState> =
-        envelopeRepository.observeEnvelopeBalances()
-            .map { list ->
-                EnvelopesTabUiState(
-                    envelopes = list,
-                    totalAvailable = list.sumOf { it.currentBalance },
-                    totalAllocated = list.sumOf { it.totalAllocated },
-                    totalSpent = list.sumOf { it.totalSpent },
-                    isLoading = false
-                )
-            }.flowOn(Dispatchers.Default).stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = EnvelopesTabUiState(isLoading = true)
+        combine(
+            envelopeRepository.observeEnvelopeBalances(),
+            accountRepository.observeTotalLiquidCash()
+        ) { list, liquidCash ->
+            val totalAllocated = list.sumOf { it.currentBalance }
+            val unallocated = liquidCash - totalAllocated
+            EnvelopesTabUiState(
+                envelopes = list,
+                totalAvailable = totalAllocated,
+                totalAllocated = list.sumOf { it.totalAllocated },
+                totalSpent = list.sumOf { it.totalSpent },
+                totalLiquidCash = liquidCash,
+                unallocatedCash = unallocated,
+                isLoading = false
             )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = EnvelopesTabUiState(isLoading = true)
+        )
 
     val envelopesTabUiState: StateFlow<EnvelopesTabUiState> = envelopesState
 
-    val goalsState: StateFlow<GoalsTabUiState> = MutableStateFlow(GoalsTabUiState()).asStateFlow()
+    val goalsState: StateFlow<GoalsTabUiState> = combine(
+        goalRepository.observeActiveGoals(),
+        envelopeRepository.observeEnvelopeBalances()
+    ) { goals, envBalances ->
+        val envBalanceMap = envBalances.associate { it.envelopeId to it.currentBalance }
+        val updatedGoals = goals.map { goal ->
+            if (goal.envelopeId != null && envBalanceMap.containsKey(goal.envelopeId)) {
+                val envBal = (envBalanceMap[goal.envelopeId] ?: 0.0).coerceAtLeast(0.0)
+                val currentSaved = goal.savedAmount.coerceAtLeast(envBal)
+                goal.copy(
+                    savedAmount = currentSaved,
+                    isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && currentSaved >= goal.targetAmount)
+                )
+            } else {
+                goal
+            }
+        }
+        GoalsTabUiState(
+            goals = updatedGoals,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = GoalsTabUiState(isLoading = true)
+    )
+
+    val goalsTabUiState: StateFlow<GoalsTabUiState> = goalsState
 
     val rulesState: StateFlow<RulesTabUiState> = envelopeRepository.observeActiveRules()
         .map { list ->
@@ -282,31 +315,18 @@ class EnvelopesViewModel(
 
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
-    val privacyMode: StateFlow<PrivacyScalerMode> = appSettingsDataStore.privacyModeFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = PrivacyScalerMode.NORMAL
-    )
-
     val isLoading: StateFlow<Boolean> = combine(
         envelopesState,
         momTrendsState,
-        rulesState
-    ) { envelopes, trends, rules ->
-        envelopes.isLoading || trends.isLoading || rules.isLoading
+        rulesState,
+        goalsState
+    ) { envelopes, trends, rules, goals ->
+        envelopes.isLoading || trends.isLoading || rules.isLoading || goals.isLoading
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = true
     )
-
-    fun toggleMaskUnmask() {
-        viewModelScope.launch {
-            val current = privacyMode.value
-            val next = if (current == PrivacyScalerMode.NORMAL) PrivacyScalerMode.MASKED else PrivacyScalerMode.NORMAL
-            appSettingsDataStore.setPrivacyMode(next)
-        }
-    }
 
     fun createEnvelope(
         name: String,
@@ -341,7 +361,7 @@ class EnvelopesViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Allocated ₹$amount to envelope."
+                _userMessage.value = "Allocated $amount to envelope successfully."
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Allocation failed"
             }
@@ -362,7 +382,7 @@ class EnvelopesViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Transferred ₹$amount between envelopes."
+                _userMessage.value = "Transferred $amount between envelopes successfully."
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Transfer failed"
             }
@@ -406,6 +426,27 @@ class EnvelopesViewModel(
     fun observeEnvelopeTransactions(envelopeId: Long) =
         envelopeRepository.observeEnvelopeTransactions(envelopeId)
 
+    fun deleteGoal(goal: GoalEntity) {
+        viewModelScope.launch {
+            try {
+                goalRepository.deleteGoal(goal)
+                _userMessage.value = "Goal deleted."
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to delete goal"
+            }
+        }
+    }
+
+    fun toggleGoalCompleted(goal: GoalEntity) {
+        viewModelScope.launch {
+            try {
+                goalRepository.setGoalCompleted(goal.id, !goal.isCompleted)
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update goal"
+            }
+        }
+    }
+
     fun clearMessage() {
         _userMessage.value = null
     }
@@ -414,7 +455,7 @@ class EnvelopesViewModel(
         private val envelopeRepository: EnvelopeRepository,
         private val accountRepository: AccountRepository,
         private val transactionRepository: TransactionRepository,
-        private val appSettingsDataStore: AppSettingsDataStore
+        private val goalRepository: GoalRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -422,7 +463,7 @@ class EnvelopesViewModel(
                 envelopeRepository = envelopeRepository,
                 accountRepository = accountRepository,
                 transactionRepository = transactionRepository,
-                appSettingsDataStore = appSettingsDataStore
+                goalRepository = goalRepository
             ) as T
         }
     }

@@ -18,54 +18,42 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.util.Locale
@@ -73,25 +61,23 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryDetailScreen(
+    modifier: Modifier = Modifier,
     viewModel: CategoryDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditCategory: (categoryId: Long) -> Unit = {},
     onNavigateToCategoryDetail: (categoryId: Long) -> Unit = {},
     onNavigateToCreateSubcategory: (parentId: Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToEnvelopeRules: () -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
     val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
     val transactions by viewModel.transactionsUiState.collectAsStateWithLifecycle()
     val categoryAccountMap by viewModel.categoryAccountMap.collectAsStateWithLifecycle()
-    val selectedFilterAccountId by viewModel.selectedFilterAccountId.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-
-    var showAddRuleSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(userMessage) {
         userMessage?.let { msg ->
@@ -100,20 +86,12 @@ fun CategoryDetailScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        summaryState.category?.name ?: "Category Details",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            DrilldownTopBar(
+                title = summaryState.category?.name ?: "Category Details",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
                 actions = {
                     summaryState.category?.let { category ->
                         IconButton(onClick = { onNavigateToEditCategory(category.id) }) {
@@ -123,20 +101,21 @@ fun CategoryDetailScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        modifier = modifier
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(innerPadding),
+            contentPadding = screenListContentPadding(hasFab = false),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header Overview Card
+            // Header Compact Overview Card
             item {
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(
                         1.dp,
@@ -144,87 +123,127 @@ fun CategoryDetailScreen(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        // Row 1: Avatar, Name, Type label, and Period Selector Chips
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             AccountAvatar(
                                 name = summaryState.category?.name ?: "Category",
-                                size = 48.dp
+                                size = 42.dp
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = summaryState.category?.name ?: "",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (summaryState.isIncome) {
-                                        if (summaryState.isParentCategory) "Income Category - ${summaryState.subcategories.size} Subcategories" else "Income Stream"
+                                        if (summaryState.isParentCategory) "Income Category (${summaryState.subcategories.size} Subcategories)" else "Income Stream"
                                     } else {
-                                        if (summaryState.isParentCategory) "Expense Category - ${summaryState.subcategories.size} Subcategories" else "Expense Category"
+                                        if (summaryState.isParentCategory) "Expense Category (${summaryState.subcategories.size} Subcategories)" else "Expense Category"
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = if (summaryState.isIncome) finColors.income else finColors.expense
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        if (summaryState.isParentCategory) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Column {
+                        // Row 2: Period Selector Filter Chips
+                        val periodScrollState = rememberScrollState()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(periodScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CategoryPeriodScope.entries.forEach { scope ->
+                                FilterChip(
+                                    selected = summaryState.selectedPeriod == scope,
+                                    onClick = { viewModel.setSelectedPeriod(scope) },
+                                    label = { Text(scope.label, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (summaryState.isIncome) {
+                                            finColors.income.copy(alpha = 0.15f)
+                                        } else {
+                                            finColors.expense.copy(alpha = 0.15f)
+                                        }
+                                    ),
+                                    modifier = Modifier.height(28.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Row 3: Single Primary Amount + Spend Share
+                        val displayAmount =
+                            if (summaryState.selectedPeriod == CategoryPeriodScope.ALL_TIME) {
+                                if (summaryState.isParentCategory) summaryState.groupTotalBalance else summaryState.directBalance
+                            } else {
+                                summaryState.periodSpent
+                            }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Column {
+                                Text(
+                                    text = "${summaryState.selectedPeriod.label.uppercase(Locale.US)} ${if (summaryState.isIncome) "TOTAL RECEIVED" else "TOTAL SPENT"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Text(
+                                    text = formatter.format(displayAmount),
+                                    style = MaterialTheme.financialTypography.large,
+                                    color = if (summaryState.isIncome) finColors.income else finColors.expense
+                                )
+                            }
+                            if (!summaryState.isIncome && summaryState.spendSharePercentage > 0.0) {
+                                Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = if (summaryState.isIncome) "TOTAL GROUP INCOME" else "TOTAL GROUP SPENT",
+                                        text = "SPEND SHARE",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        letterSpacing = 1.sp
+                                        letterSpacing = 0.8.sp
                                     )
                                     Text(
-                                        text = formatter.format(summaryState.groupTotalBalance),
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        text = String.format(
+                                            Locale.US,
+                                            "%.1f%%",
+                                            summaryState.spendSharePercentage
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (summaryState.isIncome) finColors.income else finColors.expense
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                if (summaryState.directBalance > 0.0) {
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "DIRECT",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = formatter.format(summaryState.directBalance),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
                             }
-                        } else {
-                            Text(
-                                text = if (summaryState.isIncome) "TOTAL RECEIVED" else "TOTAL SPENT",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = formatter.format(summaryState.directBalance),
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (summaryState.isIncome) finColors.income else finColors.expense
+                        }
+
+                        if (!summaryState.isIncome && summaryState.spendSharePercentage > 0.0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = {
+                                    (summaryState.spendSharePercentage / 100.0).toFloat()
+                                        .coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = finColors.expense,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                             )
                         }
                     }
@@ -240,7 +259,7 @@ fun CategoryDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SectionHeader(
-                            title = "Subcategories Breakdown",
+                            title = "Subcategories",
                             badgeText = "${summaryState.subcategories.size}"
                         )
                         OutlinedButton(
@@ -260,7 +279,7 @@ fun CategoryDetailScreen(
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Subcategory", fontSize = 11.sp)
+                            Text("+ Sub", fontSize = 11.sp)
                         }
                     }
                 }
@@ -342,292 +361,84 @@ fun CategoryDetailScreen(
             // Envelope Allocation Rules Section (For Income Categories like Salary)
             if (summaryState.isIncome) {
                 item {
-                    CategoryEnvelopeRulesCard(
-                        viewModel = viewModel,
-                        rulesState = envelopeRulesState,
-                        onAddRuleClick = { showAddRuleSheet = true }
-                    )
-                }
-            }
-
-            // Transactions Section with Roll-up Filter Chips
-            item {
-                SectionHeader(
-                    title = "Transactions",
-                    badgeText = "${transactions.size} records"
-                )
-            }
-
-            // Filter Chips when parent category has subcategories
-            if (summaryState.isParentCategory && summaryState.subcategories.isNotEmpty()) {
-                item {
-                    val scrollState = rememberScrollState()
-                    Row(
+                    val rulesCount = envelopeRulesState.envelopeRules.size
+                    FinanceCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(scrollState),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .clickable { onNavigateToEnvelopeRules() },
+                        contentPadding = 14.dp
                     ) {
-                        FilterChip(
-                            selected = selectedFilterAccountId == null,
-                            onClick = { viewModel.setFilterAccountId(null) },
-                            label = { Text("All (Roll-up)", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = if (summaryState.isIncome) finColors.income.copy(
-                                    alpha = 0.15f
-                                ) else finColors.expense.copy(alpha = 0.15f)
-                            )
-                        )
-
-                        if (summaryState.directBalance > 0.0) {
-                            FilterChip(
-                                selected = selectedFilterAccountId == summaryState.category?.id,
-                                onClick = { viewModel.setFilterAccountId(summaryState.category?.id) },
-                                label = { Text("Direct Only", fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Envelope Allocation Rules",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                            )
-                        }
-
-                        summaryState.subcategories.forEach { sub ->
-                            FilterChip(
-                                selected = selectedFilterAccountId == sub.accountId,
-                                onClick = { viewModel.setFilterAccountId(sub.accountId) },
-                                label = { Text(sub.name, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                                Text(
+                                    text = if (rulesCount > 0) "$rulesCount allocation rules configured" else "Tap to configure auto-distribution",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "View Rules",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             }
 
-            if (transactions.isEmpty()) {
+            // Transactions Section: Only shown on single/leaf categories (not parent categories with subcategories)
+            if (!summaryState.isParentCategory) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No transactions found under this category.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    SectionHeader(
+                        title = "Transactions",
+                        badgeText = "${transactions.size} records"
+                    )
+                }
+
+                if (transactions.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No transactions found under this category.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = transactions,
+                        key = { "cat_tx_${it.journal.id}" },
+                        contentType = { "transaction" }
+                    ) { item ->
+                        StandardTransactionCard(
+                            transaction = item,
+                            accountMap = categoryAccountMap,
+                            allowExpand = true,
+                            onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
+                            onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                         )
                     }
-                }
-            } else {
-                items(transactions, key = { "cat_tx_${it.journal.id}" }) { item ->
-                    StandardTransactionCard(
-                        transaction = item,
-                        accountMap = categoryAccountMap,
-                        allowExpand = true,
-                        onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
-                        onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
-                    )
                 }
             }
 
             item { Spacer(modifier = Modifier.height(40.dp)) }
-        }
-    }
-
-    // Modal: Add Envelope Allocation Rule
-    if (showAddRuleSheet) {
-        AddEnvelopeRuleSheet(
-            viewModel = viewModel,
-            onDismiss = { showAddRuleSheet = false },
-            onConfirm = { envelopeId, percent ->
-                viewModel.saveAllocationRule(envelopeId, percent)
-                showAddRuleSheet = false
-            }
-        )
-    }
-}
-
-@Composable
-private fun CategoryEnvelopeRulesCard(
-    viewModel: CategoryDetailViewModel,
-    rulesState: CategoryEnvelopeRulesUiState,
-    onAddRuleClick: () -> Unit
-) {
-    val finColors = MaterialTheme.financialColors
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, finColors.income.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "ENVELOPE ALLOCATION RULES",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.income,
-                        letterSpacing = 1.sp
-                    )
-                    Text(
-                        text = "Auto-distribute % when income is received",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                OutlinedButton(
-                    onClick = onAddRuleClick,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Rule", fontSize = 11.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (rulesState.envelopeRules.isEmpty()) {
-                Text(
-                    text = "No allocation rules configured yet. Tap 'Add Rule' to set % splits for envelopes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                rulesState.envelopeRules.forEach { rule ->
-                    val envName =
-                        rulesState.activeEnvelopes.firstOrNull { it.id == rule.envelopeId }?.name
-                            ?: "Envelope #${rule.envelopeId}"
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$envName: ${rule.allocationValue.toInt()}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        IconButton(
-                            onClick = { viewModel.deleteRule(rule) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Delete",
-                                tint = finColors.expense,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddEnvelopeRuleSheet(
-    viewModel: CategoryDetailViewModel,
-    onDismiss: () -> Unit,
-    onConfirm: (envelopeId: Long, percent: Double) -> Unit
-) {
-    val rulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
-    val envelopes = rulesState.activeEnvelopes
-    var selectedEnvelopeId by remember(envelopes) {
-        mutableStateOf(
-            envelopes.firstOrNull()?.id ?: 0L
-        )
-    }
-    var percentText by remember { mutableStateOf("") }
-    var envelopeExpanded by remember { mutableStateOf(false) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = "Add Envelope Allocation Rule",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            ExposedDropdownMenuBox(
-                expanded = envelopeExpanded,
-                onExpandedChange = { envelopeExpanded = it }
-            ) {
-                val selectedEnv = envelopes.firstOrNull { it.id == selectedEnvelopeId }
-                OutlinedTextField(
-                    value = selectedEnv?.name ?: "Select Envelope",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Target Envelope") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = envelopeExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = envelopeExpanded,
-                    onDismissRequest = { envelopeExpanded = false }
-                ) {
-                    envelopes.forEach { env ->
-                        DropdownMenuItem(
-                            text = { Text(env.name) },
-                            onClick = {
-                                selectedEnvelopeId = env.id
-                                envelopeExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = percentText,
-                onValueChange = { percentText = it },
-                label = { Text("Allocation Percentage (%)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val percentVal = percentText.toDoubleOrNull() ?: 0.0
-            val canConfirm = selectedEnvelopeId > 0L && percentVal > 0.0 && percentVal <= 100.0
-
-            Button(
-                onClick = { onConfirm(selectedEnvelopeId, percentVal) },
-                enabled = canConfirm,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Text("Save Rule", fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }

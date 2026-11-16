@@ -143,13 +143,101 @@ object StringUtils {
 }
 
 /**
- * Trims the string and converts it to Title Case (First letter capitalized, rest lowercase).
- * Example: "  hello WORLD " -> "Hello World"
+ * Trims leading/trailing whitespace, collapses internal multiple spaces,
+ * and converts the string to Title Case while intelligently preserving all-caps
+ * acronyms (e.g. "HDFC", "GST", "TDS", "SBI", "USD").
+ *
+ * Examples:
+ * - "  hello   world  " -> "Hello World"
+ * - "hdfc bank" -> "Hdfc Bank"
+ * - "HDFC bank" -> "HDFC Bank" (preserves all-caps acronym)
+ * - "iphone 15" -> "Iphone 15"
+ * - "iPhone 15" -> "Iphone 15"
  */
 fun String.toStandardizedName(): String {
     val trimmed = this.trim()
     if (trimmed.isEmpty()) return ""
-    return trimmed.split("\\s+".toRegex()).joinToString(" ") { word ->
-        word.lowercase().replaceFirstChar { it.uppercase() }
+
+    val words = trimmed.split(Regex("\\s+"))
+    val sb = StringBuilder(trimmed.length)
+
+    for (word in words) {
+        if (word.isEmpty()) continue
+        if (sb.isNotEmpty()) sb.append(' ')
+
+        // 1. If word is all-caps acronym of 2+ chars (e.g. "HDFC", "GST", "TDS", "SBI", "USD"), preserve it
+        if (word.length > 1 && word.all { it.isUpperCase() || !it.isLetter() }) {
+            sb.append(word)
+        } else {
+            sb.append(
+                word.lowercase(Locale.getDefault()).replaceFirstChar {
+                    if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                }
+            )
+        }
     }
+    return sb.toString()
+}
+
+/**
+ * Trims leading/trailing whitespace, collapses internal multiple spaces,
+ * and capitalizes the first letter of the first word (Sentence Case).
+ * Preserves the casing of all subsequent words and acronyms.
+ *
+ * Examples:
+ * - "dinner with alex at dmart" -> "Dinner with alex at dmart"
+ * - "bought gold with 3% GST" -> "Bought gold with 3% GST"
+ * - "  monthly salary credit  " -> "Monthly salary credit"
+ */
+fun String.toSentenceCase(): String {
+    val trimmed = this.trim()
+    if (trimmed.isEmpty()) return ""
+
+    val collapsed = if (trimmed.contains("  ")) {
+        trimmed.replace(Regex("\\s+"), " ")
+    } else {
+        trimmed
+    }
+
+    return collapsed.replaceFirstChar {
+        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+    }
+}
+
+/**
+ * Fast zero-allocation UI display helper for Sentence Case.
+ * If the string already starts with an uppercase character, returns `this` immediately
+ * without allocating a new String object.
+ */
+fun String.toDisplaySentenceCase(): String {
+    if (isEmpty() || !this[0].isLowerCase()) return this
+    return replaceFirstChar { it.titlecase(Locale.getDefault()) }
+}
+
+/**
+ * Fast Title Case display helper.
+ */
+fun String.toDisplayTitleCase(): String {
+    if (isEmpty()) return this
+    return toStandardizedName()
+}
+
+/**
+ * Sanitizes and formats a search query for SQLite FTS4 / FTS5 queries.
+ * - Strips dangerous FTS control characters (*, ", ', (, ), :, -, ^).
+ * - Splits into whitespace-delimited tokens.
+ * - Formats each word with a trailing prefix wildcard (*): "coff sh" -> "coff* sh*".
+ * - Returns "" if the query contains no valid alphanumeric search terms.
+ */
+fun String.toFtsQuery(): String {
+    val sanitized = this
+        .replace(Regex("[*\"'^]"), "")
+        .replace(Regex("[():;\\-/,\\\\]"), " ")
+        .trim()
+    if (sanitized.isEmpty()) return ""
+
+    val words = sanitized.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return ""
+
+    return words.joinToString(" ") { "$it*" }
 }

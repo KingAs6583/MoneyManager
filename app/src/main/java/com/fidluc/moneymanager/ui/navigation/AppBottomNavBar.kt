@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
@@ -19,7 +20,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -36,14 +36,15 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 data class TopLevelDestination(
     val route: AppRoutes,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val enabled: Boolean = true
 )
 
 val TOP_LEVEL_DESTINATIONS = listOf(
-    TopLevelDestination(AppRoutes.LedgerRoute, "Ledger", Icons.Outlined.ReceiptLong),
-    TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart),
+    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
     TopLevelDestination(AppRoutes.InvestmentsRoute, "Portfolio", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart, enabled = true),
     TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
 )
 
@@ -76,14 +77,17 @@ fun AppBottomNavBar(
             val isSelected = currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
 
             NavigationBarItem(
-                selected = isSelected,
+                selected = isSelected && destination.enabled,
+                enabled = destination.enabled,
                 onClick = {
-                    navController.navigate(destination.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                    if (destination.enabled) {
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
                     }
                 },
                 icon = {
@@ -103,6 +107,8 @@ fun AppBottomNavBar(
                     selectedTextColor = finColors.income,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    disabledTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                     indicatorColor = finColors.income.copy(alpha = 0.15f)
                 )
             )

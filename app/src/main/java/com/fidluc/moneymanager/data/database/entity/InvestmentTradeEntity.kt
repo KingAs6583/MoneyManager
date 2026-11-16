@@ -27,6 +27,12 @@ import com.fidluc.moneymanager.data.database.model.TradeType
             parentColumns = ["id"],
             childColumns = ["journal_id"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = AssetHoldingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["sinking_fund_asset_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
@@ -34,7 +40,8 @@ import com.fidluc.moneymanager.data.database.model.TradeType
         Index(value = ["symbol"], name = "index_trade_symbol"),
         Index(value = ["intent_tag"], name = "index_trade_intent"),
         Index(value = ["trade_timestamp"], name = "index_trade_time"),
-        Index(value = ["journal_id"], name = "index_trade_journal")
+        Index(value = ["journal_id"], name = "index_trade_journal"),
+        Index(value = ["sinking_fund_asset_id"], name = "index_trade_sinking_asset")
     ]
 )
 @Immutable
@@ -108,6 +115,9 @@ data class InvestmentTradeEntity(
 
     @ColumnInfo(name = "journal_id")
     val journalId: Long? = null,
+
+    @ColumnInfo(name = "sinking_fund_asset_id")
+    val sinkingFundAssetId: Long? = null,
 
     @ColumnInfo(name = "notes", defaultValue = "")
     val notes: String = ""

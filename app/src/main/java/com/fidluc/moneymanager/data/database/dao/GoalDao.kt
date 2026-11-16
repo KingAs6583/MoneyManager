@@ -38,4 +38,13 @@ interface GoalDao {
 
     @Query("UPDATE financial_goals SET is_completed = :isCompleted WHERE id = :id")
     suspend fun setGoalCompleted(id: Long, isCompleted: Boolean)
+
+    @Query("SELECT * FROM financial_goals ORDER BY id ASC")
+    suspend fun getAllGoals(): List<GoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGoals(goals: List<GoalEntity>): List<Long>
+
+    @Query("DELETE FROM financial_goals")
+    suspend fun deleteAllGoals()
 }

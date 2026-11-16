@@ -1,22 +1,23 @@
 package com.fidluc.moneymanager
 
 import android.app.Application
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricSecurityManager
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
-import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +42,7 @@ interface AppContainer {
     val biometricAuthManager: BiometricAuthManager
     val biometricSecurityManager: BiometricSecurityManager
     val startupCatchUpEngine: StartupCatchUpEngine
+    val achievementEngine: AchievementEngine
 }
 
 /**
@@ -57,7 +59,10 @@ class MoneyManagerApplication : Application(), AppContainer {
     }
 
     override val transactionRepository: TransactionRepository by lazy {
-        TransactionRepository(database.ledgerDao())
+        TransactionRepository(
+            ledgerDao = database.ledgerDao(),
+            accountDao = database.accountDao()
+        )
     }
 
     override val envelopeRepository: EnvelopeRepository by lazy {
@@ -118,7 +123,7 @@ class MoneyManagerApplication : Application(), AppContainer {
     }
 
     override val biometricSecurityManager: BiometricSecurityManager by lazy {
-        BiometricSecurityManager(appSettingsDataStore)
+        BiometricSecurityManager(context = this, appSettingsDataStore = appSettingsDataStore)
     }
 
     override val startupCatchUpEngine: StartupCatchUpEngine by lazy {
@@ -131,12 +136,27 @@ class MoneyManagerApplication : Application(), AppContainer {
         )
     }
 
+    override val achievementEngine: AchievementEngine by lazy {
+        AchievementEngine(
+            appConfigDataStore = appConfigDataStore,
+            appSettingsDataStore = appSettingsDataStore,
+            accountDao = database.accountDao(),
+            debtLoanDao = database.debtLoanDao(),
+            envelopeDao = database.envelopeDao(),
+            investmentTradeDao = database.investmentTradeDao(),
+            assetDao = database.assetDao(),
+            ledgerDao = database.ledgerDao()
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (android.os.Build.FINGERPRINT != "robolectric") {
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
                     startupCatchUpEngine.catchUpIfNecessary()
+                    achievementEngine.evaluateDailyStreak()
+                    achievementEngine.evaluateFinancialMilestones()
                 }
             }
         }

@@ -1,22 +1,26 @@
 package com.fidluc.moneymanager.data.repository
 
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
-import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
  * Data tree node representing a parent account or category and its nested child sub-categories.
  */
+@Immutable
 data class AccountTreeNode(
     val accountId: Long,
     val name: String,
@@ -40,22 +44,46 @@ class AccountRepository(
 ) {
 
     fun observeAllActiveAccounts(): Flow<List<AccountEntity>> =
-        accountDao.observeAllActiveAccounts()
+        try {
+            accountDao.observeAllActiveAccounts().catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccount(id: Long): Flow<AccountEntity?> =
-        accountDao.observeAccountById(id)
+        try {
+            accountDao.observeAccountById(id).catch { emit(null) }
+        } catch (_: Exception) {
+            flowOf(null)
+        }
 
     fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>> =
-        accountDao.observeAccountsByType(type)
+        try {
+            accountDao.observeAccountsByType(type).catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>> =
-        accountDao.observeSubAccounts(parentId)
+        try {
+            accountDao.observeSubAccounts(parentId).catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccountBalances(): Flow<List<AccountBalanceTuple>> =
-        accountDao.observeAllAccountBalances()
+        try {
+            accountDao.observeAllAccountBalances().catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccountBalance(accountId: Long): Flow<AccountBalanceTuple?> =
-        accountDao.observeAccountBalanceById(accountId)
+        try {
+            accountDao.observeAccountBalanceById(accountId).catch { emit(null) }
+        } catch (_: Exception) {
+            flowOf(null)
+        }
 
     /**
      * Reactive stream providing a nested parent-child account/category tree.
@@ -134,7 +162,8 @@ class AccountRepository(
         parentId: Long? = null,
         currency: String = "INR",
         includeInNetWorth: Boolean = true,
-        displayPercentage: Double = 100.0
+        displayPercentage: Double = 100.0,
+        defaultEnvelopeId: Long? = null
     ): Long = withContext(ioDispatcher) {
         try {
             accountDao.insertAccount(
@@ -145,7 +174,8 @@ class AccountRepository(
                     parentId = parentId,
                     currency = currency,
                     includeInNetWorth = includeInNetWorth,
-                    displayPercentage = displayPercentage
+                    displayPercentage = displayPercentage,
+                    defaultEnvelopeId = defaultEnvelopeId
                 )
             )
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
@@ -154,7 +184,12 @@ class AccountRepository(
     }
 
     suspend fun updateAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(account)
+        accountDao.updateAccount(
+            account.copy(
+                name = account.name.toStandardizedName(),
+                notes = account.notes.trim()
+            )
+        )
     }
 
     suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
@@ -165,4 +200,55 @@ class AccountRepository(
 
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
         accountDao.observeCreditCardUtilization()
+
+    fun observeCategorySpendingForPeriod(
+        categoryId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double> =
+        accountDao.observeCategorySpendingForPeriod(categoryId, startTime, endTime)
+            .flowOn(ioDispatcher)
+
+    fun observeTotalExpenseForPeriod(startTime: Long, endTime: Long): Flow<Double> =
+        accountDao.observeTotalExpenseForPeriod(startTime, endTime).flowOn(ioDispatcher)
+
+    fun observeSubcategorySpendingForPeriod(
+        parentId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>> =
+        accountDao.observeSubcategorySpendingForPeriod(parentId, startTime, endTime)
+            .flowOn(ioDispatcher)
+
+    suspend fun getOrCreateAdvanceTaxAccount(): AccountEntity = withContext(ioDispatcher) {
+        val existing = accountDao.getAccountById(8L)
+            ?: accountDao.getAccountByName("Advance / Estimated Tax")
+            ?: accountDao.getAccountByName("Advance Tax Paid")
+        if (existing != null) return@withContext existing
+        val newId = createAccount(
+            name = "Advance / Estimated Tax",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE,
+            includeInNetWorth = true
+        )
+        accountDao.getAccountById(newId)
+            ?: error("Failed to retrieve created Advance / Estimated Tax account")
+    }
+
+    suspend fun getOrCreateTdsReceivableAccount(): AccountEntity = withContext(ioDispatcher) {
+        val existing = accountDao.getAccountById(9L)
+            ?: accountDao.getAccountByName("Tax Withholding / Receivable")
+            ?: accountDao.getAccountByName("TDS Receivable")
+            ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")
+        if (existing != null) return@withContext existing
+        val newId = createAccount(
+            name = "Tax Withholding / Receivable",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE,
+            includeInNetWorth = true
+        )
+        accountDao.getAccountById(newId)
+            ?: error("Failed to retrieve created Tax Withholding / Receivable account")
+    }
 }
+

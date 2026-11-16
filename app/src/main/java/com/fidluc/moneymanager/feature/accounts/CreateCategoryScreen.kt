@@ -2,10 +2,8 @@ package com.fidluc.moneymanager.feature.accounts
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,14 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -40,14 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +50,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.components.AccountAvatar
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -141,29 +131,15 @@ fun CreateCategoryScreen(
         getCategorySuggestions(isExpense = isExpense, parentName = activeParentNode?.name)
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = when {
-                            isEditMode -> "Edit Category"
-                            isSubcategoryMode -> "New Subcategory"
-                            else -> "New Parent Category"
-                        },
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+            EditorTopBar(
+                title = when {
+                    isEditMode -> "Edit Category"
+                    isSubcategoryMode -> "New Subcategory"
+                    else -> "New Parent Category"
                 },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+                onDismiss = onNavigateBack,
                 actions = {
                     if (isEditMode) {
                         IconButton(onClick = {
@@ -177,14 +153,11 @@ fun CreateCategoryScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
@@ -197,46 +170,7 @@ fun CreateCategoryScreen(
         ) {
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 1. Live Preview Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    AccountAvatar(
-                        name = name.ifBlank { "Category" },
-                        size = 48.dp
-                    )
-                    Column {
-                        Text(
-                            text = name.ifBlank { "Category Name" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = when {
-                                activeParentNode != null -> "Subcategory under ${activeParentNode.name}"
-                                isExpense -> "Top-level Expense Category"
-                                else -> "Top-level Income Stream"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isExpense) finColors.expense else finColors.income
-                        )
-                    }
-                }
-            }
-
-            // 2. Category Name Input
+            // 1. Category Name Input
             MoneyManagerTextField(
                 value = name,
                 onValueChange = {
@@ -244,7 +178,7 @@ fun CreateCategoryScreen(
                     nameError = null
                 },
                 label = "Category Name *",
-                placeholder = if (isSubcategoryMode) "e.g. Groceries, Fuel, Internet" else "e.g. Food, Transportation, Salary",
+                placeholder = if (isSubcategoryMode) "e.g. Groceries, Fuel" else "e.g. Food, Salary",
                 singleLine = true,
                 isError = nameError != null,
                 supportingText = {

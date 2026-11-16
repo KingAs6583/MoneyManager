@@ -34,14 +34,31 @@ data class SubcategoryShare(
     val percentageOfParent: Double
 )
 
+private data class PeriodMetricsData(
+    val period: CategoryPeriodScope,
+    val categorySpent: Double,
+    val totalExpense: Double,
+    val subTuples: List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>
+)
+
+enum class CategoryPeriodScope(val label: String) {
+    THIS_MONTH("This Month"),
+    LAST_MONTH("Last Month"),
+    THIS_FISCAL_YEAR("This FY"),
+    ALL_TIME("All Time")
+}
+
 /**
- * Sliced UI State for Category header, total balance, and subcategory distribution
+ * Sliced UI State for Category header, total balance, period spending, and subcategory distribution
  */
 @Immutable
 data class CategorySummaryUiState(
     val category: AccountEntity? = null,
     val directBalance: Double = 0.0,
     val groupTotalBalance: Double = 0.0,
+    val periodSpent: Double = 0.0,
+    val spendSharePercentage: Double = 0.0,
+    val selectedPeriod: CategoryPeriodScope = CategoryPeriodScope.THIS_MONTH,
     val subcategories: List<SubcategoryShare> = emptyList(),
     val isIncome: Boolean = false,
     val isParentCategory: Boolean = false,
@@ -71,14 +88,81 @@ class CategoryDetailViewModel(
     private val _selectedFilterAccountId = MutableStateFlow<Long?>(null)
     val selectedFilterAccountId: StateFlow<Long?> = _selectedFilterAccountId.asStateFlow()
 
+    private val _selectedPeriod = MutableStateFlow(CategoryPeriodScope.THIS_MONTH)
+    val selectedPeriod: StateFlow<CategoryPeriodScope> = _selectedPeriod.asStateFlow()
+
     fun setFilterAccountId(accountId: Long?) {
         _selectedFilterAccountId.value = accountId
     }
 
+    fun setSelectedPeriod(period: CategoryPeriodScope) {
+        _selectedPeriod.value = period
+    }
+
+    private fun getPeriodRange(period: CategoryPeriodScope): Pair<Long, Long> {
+        val cal = java.util.Calendar.getInstance()
+        return when (period) {
+            CategoryPeriodScope.THIS_MONTH -> {
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                val start = cal.timeInMillis
+                cal.set(
+                    java.util.Calendar.DAY_OF_MONTH,
+                    cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+                )
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+                cal.set(java.util.Calendar.MINUTE, 59)
+                cal.set(java.util.Calendar.SECOND, 59)
+                cal.set(java.util.Calendar.MILLISECOND, 999)
+                val end = cal.timeInMillis
+                start to end
+            }
+
+            CategoryPeriodScope.LAST_MONTH -> {
+                cal.add(java.util.Calendar.MONTH, -1)
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                val start = cal.timeInMillis
+                cal.set(
+                    java.util.Calendar.DAY_OF_MONTH,
+                    cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+                )
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+                cal.set(java.util.Calendar.MINUTE, 59)
+                cal.set(java.util.Calendar.SECOND, 59)
+                cal.set(java.util.Calendar.MILLISECOND, 999)
+                val end = cal.timeInMillis
+                start to end
+            }
+
+            CategoryPeriodScope.THIS_FISCAL_YEAR -> {
+                com.fidluc.moneymanager.core.utils.FiscalYearContext().getFiscalYearRange()
+            }
+
+            CategoryPeriodScope.ALL_TIME -> 0L to Long.MAX_VALUE
+        }
+    }
+
     val summaryUiState: StateFlow<CategorySummaryUiState> = combine(
         accountRepository.observeAccount(categoryId),
-        accountRepository.observeHierarchicalTree()
-    ) { category, tree ->
+        accountRepository.observeHierarchicalTree(),
+        _selectedPeriod.flatMapLatest { period ->
+            val (start, end) = getPeriodRange(period)
+            combine(
+                accountRepository.observeCategorySpendingForPeriod(categoryId, start, end),
+                accountRepository.observeTotalExpenseForPeriod(start, end),
+                accountRepository.observeSubcategorySpendingForPeriod(categoryId, start, end)
+            ) { catSpent, totalSpent, subTuples ->
+                PeriodMetricsData(period, catSpent, totalSpent, subTuples)
+            }
+        }
+    ) { category, tree, metrics ->
         val isIncome = category?.type == AccountType.INCOME
         val parentNode = tree.find { it.accountId == categoryId }
         val childNode = if (parentNode == null) {
@@ -86,23 +170,48 @@ class CategoryDetailViewModel(
         } else null
 
         val targetNode = parentNode ?: childNode
+        val spendShare =
+            if (!isIncome && metrics.totalExpense > 0.0) (metrics.categorySpent / metrics.totalExpense) * 100.0 else 0.0
 
         if (targetNode != null) {
             val isParent = targetNode.children.isNotEmpty()
             val groupTotal = targetNode.groupTotalBalance
-            val subShares = targetNode.children.map { child ->
-                val pct = if (groupTotal > 0.0) (child.directBalance / groupTotal) * 100.0 else 0.0
-                SubcategoryShare(
-                    accountId = child.accountId,
-                    name = child.name,
-                    balance = child.directBalance,
-                    percentageOfParent = pct
-                )
+            val periodSpent = metrics.categorySpent
+
+            // Period-scoped subcategory breakdown: dynamically reflects selected filter period
+            val subShares = if (isParent && metrics.subTuples.isNotEmpty()) {
+                val totalSubPeriod = metrics.subTuples.sumOf { it.periodSpent }
+                val baseTotal = if (periodSpent > 0.0) periodSpent else totalSubPeriod
+                metrics.subTuples.map { subTuple ->
+                    val pct =
+                        if (baseTotal > 0.0) (subTuple.periodSpent / baseTotal) * 100.0 else 0.0
+                    SubcategoryShare(
+                        accountId = subTuple.accountId,
+                        name = subTuple.accountName,
+                        balance = subTuple.periodSpent,
+                        percentageOfParent = pct
+                    )
+                }
+            } else {
+                targetNode.children.map { child ->
+                    val pct =
+                        if (groupTotal > 0.0) (child.directBalance / groupTotal) * 100.0 else 0.0
+                    SubcategoryShare(
+                        accountId = child.accountId,
+                        name = child.name,
+                        balance = child.directBalance,
+                        percentageOfParent = pct
+                    )
+                }
             }
+
             CategorySummaryUiState(
                 category = category,
                 directBalance = targetNode.directBalance,
                 groupTotalBalance = groupTotal,
+                periodSpent = periodSpent,
+                spendSharePercentage = spendShare,
+                selectedPeriod = metrics.period,
                 subcategories = subShares,
                 isIncome = isIncome,
                 isParentCategory = isParent,
@@ -113,6 +222,9 @@ class CategoryDetailViewModel(
                 category = category,
                 directBalance = 0.0,
                 groupTotalBalance = 0.0,
+                periodSpent = metrics.categorySpent,
+                spendSharePercentage = spendShare,
+                selectedPeriod = metrics.period,
                 subcategories = emptyList(),
                 isIncome = isIncome,
                 isParentCategory = false,
@@ -137,10 +249,22 @@ class CategoryDetailViewModel(
     )
 
     private val allRelevantTransactions: Flow<List<JournalWithLegs>> =
-        categoryAccountMap.flatMapLatest { accMap ->
+        combine(categoryAccountMap, _selectedPeriod) { accMap, period ->
+            accMap to period
+        }.flatMapLatest { (accMap, period) ->
             val ids = accMap.keys.toList()
             if (ids.isEmpty()) flowOf(emptyList())
-            else transactionRepository.observeTransactionsForAccounts(ids, limit = 200)
+            else {
+                val (start, end) = getPeriodRange(period)
+                transactionRepository.observeTransactionsForAccounts(ids, limit = 200)
+                    .flatMapLatest { txs ->
+                        if (period == CategoryPeriodScope.ALL_TIME) {
+                            flowOf(txs)
+                        } else {
+                            flowOf(txs.filter { it.journal.timestamp in start..end })
+                        }
+                    }
+            }
         }
 
     val transactionsUiState: StateFlow<List<JournalWithLegs>> = combine(

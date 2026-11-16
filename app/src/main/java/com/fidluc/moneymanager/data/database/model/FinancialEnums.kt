@@ -33,6 +33,8 @@ enum class AssetCategory {
 enum class DepreciationMethod {
     STRAIGHT_LINE,
     REDUCING_BALANCE,
+    SINKING_FUND,
+    ANNUITY,
     NONE
 }
 
@@ -53,6 +55,14 @@ enum class DebtType {
     BORROWED_FROM_OTHER, // Accounts Payable (Liability)
     FORMAL_LOAN,         // Personal Loan / EMI / Mortgage (Liability)
     CREDIT_CARD          // Revolving credit debt (Liability)
+}
+
+/**
+ * Filter mode for debt & liability views (Active vs Historical Settled).
+ */
+enum class DebtArchiveFilter {
+    ACTIVE,
+    SETTLED
 }
 
 /**

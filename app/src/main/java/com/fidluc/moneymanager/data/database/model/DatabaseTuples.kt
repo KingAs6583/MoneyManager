@@ -6,7 +6,6 @@ import androidx.room.Embedded
 import androidx.room.Relation
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 
@@ -14,6 +13,7 @@ import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
  * Lightweight tuple for account balances calculated directly in SQLite.
  * Avoids loading full LedgerEntry entities into Kotlin heap memory.
  */
+@Immutable
 data class AccountBalanceTuple(
     @ColumnInfo(name = "account_id") val accountId: Long,
     @ColumnInfo(name = "account_name") val accountName: String,
@@ -29,6 +29,7 @@ data class AccountBalanceTuple(
 /**
  * Lightweight tuple for virtual envelope balances calculated directly in SQLite.
  */
+@Immutable
 data class EnvelopeBalanceTuple(
     @ColumnInfo(name = "envelope_id") val envelopeId: Long,
     @ColumnInfo(name = "envelope_name") val envelopeName: String,
@@ -51,8 +52,25 @@ data class EnvelopeBalanceTuple(
 )
 
 /**
+ * Rich envelope cash movement item joining journal entry description and target envelope name.
+ */
+@Immutable
+data class EnvelopeMovementLedgerItem(
+    @ColumnInfo(name = "id") val id: Long,
+    @ColumnInfo(name = "envelope_id") val envelopeId: Long,
+    @ColumnInfo(name = "journal_entry_id") val journalEntryId: Long? = null,
+    @ColumnInfo(name = "amount") val amount: Double,
+    @ColumnInfo(name = "transfer_to_envelope_id") val transferToEnvelopeId: Long? = null,
+    @ColumnInfo(name = "transfer_envelope_name") val transferEnvelopeName: String? = null,
+    @ColumnInfo(name = "timestamp") val timestamp: Long,
+    @ColumnInfo(name = "notes") val notes: String = "",
+    @ColumnInfo(name = "journal_description") val journalDescription: String? = null
+)
+
+/**
  * Complete transaction with all double-entry line item legs.
  */
+@Immutable
 data class JournalWithLegs(
     @Embedded val journal: JournalEntryEntity,
     @Relation(
@@ -100,6 +118,16 @@ data class AssetBookValueTuple(
     @ColumnInfo(name = "net_book_value") val netBookValue: Double,
     @ColumnInfo(name = "include_in_net_worth") val includeInNetWorth: Boolean = true,
     @ColumnInfo(name = "lifetime_maintenance_cost") val lifetimeMaintenanceCost: Double = 0.0
+)
+
+/**
+ * Summary tuple for an asset's earmarked Sinking Fund investment basket.
+ */
+data class SinkingFundBasketSummaryTuple(
+    @ColumnInfo(name = "total_current_value") val totalCurrentValue: Double = 0.0,
+    @ColumnInfo(name = "total_invested_amount") val totalInvestedAmount: Double = 0.0,
+    @ColumnInfo(name = "total_unrealized_pnl") val totalUnrealizedPnl: Double = 0.0,
+    @ColumnInfo(name = "holding_count") val holdingCount: Int = 0
 )
 
 /**
@@ -180,6 +208,45 @@ data class AggregatedHolding(
     val currentMarketValue: Double,
     val unrealizedPnl: Double,
     val returnPercentage: Double,
-    val brokerBadges: List<BrokerLotBadge>
+    val brokerBadges: List<BrokerLotBadge>,
+    val isSinkingFundEarmarked: Boolean = false,
+    val isFixedIncome: Boolean = false,
+    val interestRate: Double = 0.0,
+    val maturityDate: Long? = null,
+    val accruedInterest: Double = 0.0,
+    val positionId: Long = 0L
 )
+
+/**
+ * Period-scoped spending tuple for subcategories.
+ * Fields aligned to 64-byte CPU cache lines (Long, Double, Reference).
+ */
+@Immutable
+data class SubcategorySpendingTuple(
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "account_name") val accountName: String,
+    @ColumnInfo(name = "period_spent") val periodSpent: Double
+)
+
+/**
+ * Summary tuple for long-term investments calculation (cost basis, current market value, earliest buy date).
+ */
+@Immutable
+data class LongTermSummaryTuple(
+    @ColumnInfo(name = "totalCostBasis") val totalCostBasis: Double = 0.0,
+    @ColumnInfo(name = "totalCurrentValue") val totalCurrentValue: Double = 0.0,
+    @ColumnInfo(name = "earliestBuyDate") val earliestBuyDate: Long? = null,
+    @ColumnInfo(name = "holdingCount") val holdingCount: Int = 0
+)
+
+/**
+ * Monthly aggregation tuple for historical multi-month trend analysis.
+ */
+@Immutable
+data class MonthlyAggregationTuple(
+    @ColumnInfo(name = "monthKey") val monthKey: String,
+    @ColumnInfo(name = "total") val total: Double
+)
+
+
 

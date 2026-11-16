@@ -4,16 +4,22 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -29,19 +35,29 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.Locale
 
 @Composable
 fun SwingTradeCard(
+    modifier: Modifier = Modifier,
     trade: InvestmentTradeEntity,
     brokerName: String,
     onClickTrade: () -> Unit,
-    onCloseTrade: () -> Unit,
-    modifier: Modifier = Modifier
+    onCloseTrade: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isClosed = trade.tradeStatus == TradeStatus.CLOSED
     val isProfit = if (isClosed) trade.netPnl >= 0.0 else trade.grossPnl >= 0.0
+    val qtyStr = if (trade.quantity % 1.0 == 0.0) {
+        trade.quantity.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.2f", trade.quantity)
+    }
+
+    val investedAmount = trade.quantity * trade.entryPrice
+    val netPnl = if (isClosed) trade.netPnl else trade.grossPnl
+    val returnPct = if (investedAmount > 0.0) (netPnl / investedAmount) * 100.0 else 0.0
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -80,7 +96,9 @@ fun SwingTradeCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .widthIn(max = 130.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -101,41 +119,57 @@ fun SwingTradeCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isClosed) finColors.income else finColors.gold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Body: Entry -> Exit, Gross & Charges
+            // Body: 2-Column Balanced Metric Grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Left Column: Execution Metrics
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${trade.quantity} Qty • Entry: ${formatter.format(trade.entryPrice)}" +
-                                if (isClosed && trade.exitPrice > 0.0) " ➔ Exit: ${
-                                    formatter.format(
-                                        trade.exitPrice
-                                    )
-                                }" else "",
+                        text = "$qtyStr Qty • Entry: ${formatter.format(trade.entryPrice)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (isClosed) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    if (isClosed && trade.exitPrice > 0.0) {
                         Text(
-                            text = "Gross: ${formatter.format(trade.grossPnl)} | Charges: -${
-                                formatter.format(
-                                    trade.totalCharges
+                            text = "Exit: ${formatter.format(trade.exitPrice)} • Invested: ${
+                                formatter.formatOverview(
+                                    investedAmount
                                 )
                             }",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = "Invested: ${formatter.formatOverview(investedAmount)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (trade.totalCharges > 0.0) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Charges: -${formatter.format(trade.totalCharges)}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -143,35 +177,42 @@ fun SwingTradeCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
+                // Right Column: P&L or Exit Action
                 Column(horizontalAlignment = Alignment.End) {
                     if (isClosed) {
                         Text(
-                            text = (if (isProfit) "+" else "") + formatter.format(trade.netPnl),
+                            text = (if (isProfit) "+" else "") + formatter.formatOverview(trade.netPnl),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isProfit) finColors.income else finColors.expense,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "NET P&L",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isProfit) finColors.income else finColors.expense,
-                            maxLines = 1
-                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = (if (isProfit) finColors.income else finColors.expense).copy(
+                                alpha = 0.12f
+                            )
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%+.1f%%", returnPct),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isProfit) finColors.income else finColors.expense,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
                     } else {
                         OutlinedButton(
                             onClick = onCloseTrade,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = finColors.income),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 10.dp,
-                                vertical = 4.dp
-                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(
@@ -183,6 +224,29 @@ fun SwingTradeCard(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Subtle Footer: Tap for Contract Note
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Contract Note",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(12.dp)
+                )
             }
         }
     }

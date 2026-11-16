@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.accounts.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
@@ -52,8 +52,9 @@ import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.feature.accounts.CategoriesTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -67,11 +68,11 @@ fun CategoriesTabContent(
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
-    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: All, 1: Expenses, 2: Income
+    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
         item {
@@ -83,51 +84,49 @@ fun CategoriesTabContent(
                     selected = categoryFilterIndex == 0,
                     onClick = { categoryFilterIndex = 0 },
                     label = {
-                        Text(
-                            "All (${uiState.expenseCategoryNodes.size + uiState.incomeCategoryNodes.size})",
-                            fontSize = 12.sp
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Expenses (${uiState.expenseCategoryNodes.size})",
+                                fontSize = 12.sp,
+                                fontWeight = if (categoryFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(
-                            alpha = 0.15f
-                        )
-                    )
+                        selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
+                        selectedLabelColor = finColors.expense
+                    ),
+                    modifier = Modifier.weight(1f)
                 )
+
                 FilterChip(
                     selected = categoryFilterIndex == 1,
                     onClick = { categoryFilterIndex = 1 },
                     label = {
-                        Text(
-                            "Expenses (${uiState.expenseCategoryNodes.size})",
-                            fontSize = 12.sp
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Income (${uiState.incomeCategoryNodes.size})",
+                                fontSize = 12.sp,
+                                fontWeight = if (categoryFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.expense.copy(
-                            alpha = 0.15f
-                        )
-                    )
-                )
-                FilterChip(
-                    selected = categoryFilterIndex == 2,
-                    onClick = { categoryFilterIndex = 2 },
-                    label = {
-                        Text(
-                            "Income (${uiState.incomeCategoryNodes.size})",
-                            fontSize = 12.sp
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(
-                            alpha = 0.15f
-                        )
-                    )
+                        selectedContainerColor = finColors.income.copy(alpha = 0.15f),
+                        selectedLabelColor = finColors.income
+                    ),
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        if (categoryFilterIndex == 0 || categoryFilterIndex == 1) {
+        if (categoryFilterIndex == 0) {
             item {
                 SectionHeader(
                     title = "Expense Categories",
@@ -137,7 +136,11 @@ fun CategoriesTabContent(
                 )
             }
 
-            items(uiState.expenseCategoryNodes, key = { "exp_cat_${it.accountId}" }) { node ->
+            items(
+                items = uiState.expenseCategoryNodes,
+                key = { "exp_cat_${it.accountId}" },
+                contentType = { "category_node" }
+            ) { node ->
                 CollapsibleCategoryCard(
                     node = node,
                     onAddChild = { onNavigateToCreateCategory(node.accountId) },
@@ -147,7 +150,7 @@ fun CategoriesTabContent(
             }
         }
 
-        if (categoryFilterIndex == 0 || categoryFilterIndex == 2) {
+        if (categoryFilterIndex == 1) {
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 SectionHeader(
@@ -158,7 +161,11 @@ fun CategoriesTabContent(
                 )
             }
 
-            items(uiState.incomeCategoryNodes, key = { "inc_cat_${it.accountId}" }) { node ->
+            items(
+                items = uiState.incomeCategoryNodes,
+                key = { "inc_cat_${it.accountId}" },
+                contentType = { "category_node" }
+            ) { node ->
                 CollapsibleCategoryCard(
                     node = node,
                     onAddChild = { onNavigateToCreateCategory(node.accountId) },
@@ -203,23 +210,27 @@ fun CollapsibleCategoryCard(
                     size = 36.dp
                 )
 
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = node.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (formatter.wrapListItemText) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (node.children.isNotEmpty()) "${node.children.size} Sub-categories" else "Direct Category",
+                            text = if (node.children.isNotEmpty()) "${node.children.size} Sub" else "Direct",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (node.displayPercentage < 100.0) {
+                        if (node.displayPercentage < 100.0 && formatter.isStealthModeEnabled) {
                             Text(
                                 text = "• Stealth ${node.displayPercentage.toInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
@@ -236,10 +247,21 @@ fun CollapsibleCategoryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val isStealthActive =
+                    formatter.isStealthModeEnabled && node.displayPercentage < 100.0
+                val effectiveCategoryBalance = if (isStealthActive) {
+                    node.groupTotalBalance * (node.displayPercentage / 100.0)
+                } else {
+                    node.groupTotalBalance
+                }
+                val stealthPrefix = if (isStealthActive) "~" else ""
+
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(node.groupTotalBalance),
+                        text = stealthPrefix + formatter.formatOverview(effectiveCategoryBalance),
                         style = MaterialTheme.financialTypography.medium,
+                        maxLines = 1,
+                        softWrap = false,
                         color = if (node.type == AccountType.EXPENSE) finColors.expense else finColors.income
                     )
                     if (node.children.isNotEmpty()) {
@@ -289,52 +311,40 @@ fun CollapsibleCategoryCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Edit") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onEditCategory(node.accountId)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("View") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onNodeClick(node.accountId)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Add Subcategory") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onAddChild()
-                            }
-                        )
+                    if (menuExpanded) {
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Edit") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEditCategory(node.accountId)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("+ Sub") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onAddChild()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -375,25 +385,23 @@ fun CollapsibleCategoryCard(
                                     text = child.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = if (formatter.wrapListItemText) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = formatter.format(child.directBalance),
+                                    text = formatter.formatOverview(child.directBalance),
                                     style = MaterialTheme.financialTypography.small,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (child.type == AccountType.EXPENSE) finColors.expense else finColors.income
-                                )
-
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "View Details",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(16.dp)
                                 )
 
                                 Box {
@@ -408,38 +416,40 @@ fun CollapsibleCategoryCard(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    DropdownMenu(
-                                        expanded = childMenuExpanded,
-                                        onDismissRequest = { childMenuExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Edit") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            onClick = {
-                                                childMenuExpanded = false
-                                                onEditCategory(child.accountId)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("View") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Outlined.ReceiptLong,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            onClick = {
-                                                childMenuExpanded = false
-                                                onNodeClick(child.accountId)
-                                            }
-                                        )
+                                    if (childMenuExpanded) {
+                                        DropdownMenu(
+                                            expanded = childMenuExpanded,
+                                            onDismissRequest = { childMenuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Edit") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Edit,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    childMenuExpanded = false
+                                                    onEditCategory(child.accountId)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("View") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Outlined.ReceiptLong,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    childMenuExpanded = false
+                                                    onNodeClick(child.accountId)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }

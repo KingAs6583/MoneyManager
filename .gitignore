@@ -19,3 +19,6 @@ local.properties
 docs/*.md
 *.zip
 1.json
+backup*.db
+*.md
+!FEATURE_MAP.md

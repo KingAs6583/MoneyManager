@@ -3,11 +3,8 @@ package com.fidluc.moneymanager.feature.calculator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Card
@@ -33,12 +29,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -52,8 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinancialCalculatorKeypad
 import com.fidluc.moneymanager.core.ui.components.MathExpressionEvaluator
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
@@ -74,44 +69,38 @@ data class CalculationTapeItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorScreen(
+    modifier: Modifier = Modifier,
     onConfirmResult: (amount: Double) -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier,
     initialExpression: String = ""
 ) {
     var expression by remember { mutableStateOf(initialExpression) }
     val historyTape = remember { mutableStateListOf<CalculationTapeItem>() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-
-    val evaluatedAmount = remember(expression) {
-        MathExpressionEvaluator.evaluate(expression)
-    }
 
     val unclosedBrackets = remember(expression) {
         MathExpressionEvaluator.getUnclosedBracketCount(expression)
     }
 
+    val evaluatedAmount = remember(expression) {
+        MathExpressionEvaluator.evaluate(expression) ?: run {
+            val trimmed = expression.trimEnd()
+            if (trimmed.isNotEmpty() && trimmed.last() in "+-×*÷/%") {
+                val withoutTrailing = trimmed.dropLast(1).trimEnd()
+                if (withoutTrailing.isNotEmpty()) MathExpressionEvaluator.evaluate(withoutTrailing) else null
+            } else null
+        }
+    }
+
     val scrollState = rememberScrollState()
 
-    Scaffold(
+    AppScreenContainer(
+        isStandalone = true,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Financial Calculator",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            DrilldownTopBar(
+                title = "Financial Calculator",
+                onNavigateBack = onNavigateBack,
                 actions = {
                     if (historyTape.isNotEmpty()) {
                         IconButton(onClick = { historyTape.clear() }) {
@@ -122,14 +111,11 @@ fun CalculatorScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -177,18 +163,30 @@ fun CalculatorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp)
                     ) {
-                        items(historyTape, key = { it.id }) { item ->
+                        items(
+                            items = historyTape,
+                            key = { it.id },
+                            contentType = { "CALCULATION_TAPE_ITEM" }
+                        ) { item ->
                             Card(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
-                                        expression = if (expression.isBlank() || expression == "0") {
-                                            if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString()
+                                        val resultStr = if (item.result % 1.0 == 0.0) {
+                                            item.result.toLong().toString()
                                         } else {
-                                            expression + (if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString())
+                                            String.format(java.util.Locale.US, "%.2f", item.result)
                                         }
+                                        expression =
+                                            if (expression.isBlank() || expression == "0") {
+                                                resultStr
+                                            } else if (expression.last() in "+-×*÷/(") {
+                                                expression + resultStr
+                                            } else {
+                                                resultStr
+                                            }
                                     }
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -197,8 +195,25 @@ fun CalculatorScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    val formattedTapeAmount = if (item.result < 0.0) {
+                                        "-${formatter.currencySymbol}${
+                                            String.format(
+                                                java.util.Locale.US,
+                                                "%,.2f",
+                                                -item.result
+                                            )
+                                        }"
+                                    } else {
+                                        "${formatter.currencySymbol}${
+                                            String.format(
+                                                java.util.Locale.US,
+                                                "%,.2f",
+                                                item.result
+                                            )
+                                        }"
+                                    }
                                     Text(
-                                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", item.result)}",
+                                        text = "= $formattedTapeAmount",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = finColors.income
@@ -265,8 +280,25 @@ fun CalculatorScreen(
 
                 // Evaluated Live Result Display
                 if (evaluatedAmount != null && expression.isNotBlank()) {
+                    val formattedLiveAmount = if (evaluatedAmount < 0.0) {
+                        "-${formatter.currencySymbol}${
+                            String.format(
+                                java.util.Locale.US,
+                                "%,.2f",
+                                -evaluatedAmount
+                            )
+                        }"
+                    } else {
+                        "${formatter.currencySymbol}${
+                            String.format(
+                                java.util.Locale.US,
+                                "%,.2f",
+                                evaluatedAmount
+                            )
+                        }"
+                    }
                     Text(
-                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", evaluatedAmount)}",
+                        text = "= $formattedLiveAmount",
                         style = MaterialTheme.financialTypography.large.copy(
                             fontWeight = FontWeight.Bold,
                             color = finColors.income,
@@ -294,7 +326,7 @@ fun CalculatorScreen(
                 onExpressionChange = { expression = it },
                 onSaveTransaction = {
                     val result = evaluatedAmount ?: expression.toDoubleOrNull() ?: 0.0
-                    if (result > 0.0 && unclosedBrackets == 0) {
+                    if (result != 0.0 && unclosedBrackets == 0) {
                         onConfirmResult(result)
                     }
                 },
@@ -302,12 +334,29 @@ fun CalculatorScreen(
                 showPreviewDisplay = false,
                 buttonHeight = 56.dp,
                 onEqualsEvaluated = { exp, res ->
-                    if (exp.isNotBlank() && res > 0.0) {
+                    if (exp.isNotBlank() && res != 0.0) {
                         historyTape.add(0, CalculationTapeItem(expression = exp, result = res))
                     }
                 },
-                actionButtonText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
-                    "Use ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}"
+                actionButtonText = if (evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
+                    val formattedActionAmount = if (evaluatedAmount < 0.0) {
+                        "-${formatter.currencySymbol}${
+                            String.format(
+                                java.util.Locale.US,
+                                "%.2f",
+                                -evaluatedAmount
+                            )
+                        }"
+                    } else {
+                        "${formatter.currencySymbol}${
+                            String.format(
+                                java.util.Locale.US,
+                                "%.2f",
+                                evaluatedAmount
+                            )
+                        }"
+                    }
+                    "Use $formattedActionAmount"
                 } else if (unclosedBrackets > 0) {
                     "Close Brackets"
                 } else {

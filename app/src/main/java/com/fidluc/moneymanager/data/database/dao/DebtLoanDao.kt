@@ -120,4 +120,13 @@ interface DebtLoanDao {
     """)
 
     fun observeDebtLoanSummaries(): Flow<List<DebtLoanSummaryTuple>>
+
+    @Query("SELECT * FROM debt_loans ORDER BY start_date DESC")
+    suspend fun getAllDebts(): List<DebtLoanEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDebtLoans(debts: List<DebtLoanEntity>): List<Long>
+
+    @Query("DELETE FROM debt_loans")
+    suspend fun deleteAllDebts()
 }

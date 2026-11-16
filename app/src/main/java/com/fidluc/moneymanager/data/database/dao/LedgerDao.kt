@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -13,6 +14,7 @@ import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
@@ -36,6 +38,15 @@ interface LedgerDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFtsIndex(fts: TransactionFtsEntity)
+
+    @Update
+    suspend fun updateJournalEntry(entry: JournalEntryEntity)
+
+    @Query("DELETE FROM ledger_entries WHERE journal_id = :journalId")
+    suspend fun deleteLedgerEntriesByJournalId(journalId: Long)
+
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId")
+    suspend fun deleteEnvelopeTransactionsByJournalId(journalId: Long)
 
     @Query("DELETE FROM transactions_fts WHERE rowid = :rowid")
     suspend fun deleteFtsIndex(rowid: Long)
@@ -74,6 +85,20 @@ interface LedgerDao {
         LIMIT :limit OFFSET :offset
     """)
     fun observeTransactionsForAccount(accountId: Long, limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT DISTINCT j.* FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        WHERE l.account_id = :accountId 
+          AND j.description LIKE 'Opening Balance%' 
+          AND j.is_voided = 0
+        ORDER BY j.timestamp ASC, j.id ASC
+        LIMIT 1
+    """
+    )
+    suspend fun getOpeningBalanceTransactionForAccount(accountId: Long): JournalWithLegs?
 
     @Transaction
     @Query("""
@@ -203,6 +228,65 @@ interface LedgerDao {
     }
 
     /**
+     * Atomically updates an existing balanced transaction in place, preserving journalId,
+     * replacing its ledger entries and envelope transactions, and refreshing the FTS index.
+     */
+    @Transaction
+    suspend fun updateBalancedTransaction(
+        journalId: Long,
+        journal: JournalEntryEntity,
+        legs: List<LedgerEntryEntity>,
+        envelopeAllocations: List<EnvelopeTransactionEntity> = emptyList()
+    ) {
+        require(legs.isNotEmpty()) { "Transaction must have at least one debit and one credit leg." }
+
+        var totalDebits = 0.0
+        var totalCredits = 0.0
+        for (leg in legs) {
+            when (leg.entryType) {
+                EntryType.DEBIT -> totalDebits += leg.amount
+                EntryType.CREDIT -> totalCredits += leg.amount
+            }
+        }
+
+        require(abs(totalDebits - totalCredits) < 0.0001) {
+            "Accounting equation violated: Total Debits ($totalDebits) != Total Credits ($totalCredits)"
+        }
+
+        updateJournalEntry(journal.copy(id = journalId))
+
+        deleteLedgerEntriesByJournalId(journalId)
+        deleteEnvelopeTransactionsByJournalId(journalId)
+
+        val legsWithId = ArrayList<LedgerEntryEntity>(legs.size)
+        val notesBuilder = StringBuilder()
+        for (leg in legs) {
+            legsWithId.add(leg.copy(journalId = journalId))
+            if (leg.notes.isNotBlank()) {
+                notesBuilder.append(leg.notes).append(" ")
+            }
+        }
+        insertLedgerEntries(legsWithId)
+
+        if (envelopeAllocations.isNotEmpty()) {
+            val envWithId = ArrayList<EnvelopeTransactionEntity>(envelopeAllocations.size)
+            for (env in envelopeAllocations) {
+                envWithId.add(env.copy(journalEntryId = journalId))
+            }
+            insertEnvelopeTransactions(envWithId)
+        }
+
+        insertFtsIndex(
+            TransactionFtsEntity(
+                rowid = journalId,
+                description = journal.description,
+                referenceNo = journal.referenceNo,
+                notes = notesBuilder.toString().trim()
+            )
+        )
+    }
+
+    /**
      * Atomic hard delete: deletes the journal entry (which cascades to ledger_entries
      * and envelope_transactions) and cleans up the FTS index.
      */
@@ -220,6 +304,12 @@ interface LedgerDao {
     suspend fun voidTransaction(journalId: Long, reason: String = "Reversal / Void"): Long {
         val original = getJournalEntryById(journalId)
             ?: throw IllegalArgumentException("Transaction $journalId not found")
+        if (original.isVoided) {
+            throw IllegalStateException("Transaction $journalId is already voided")
+        }
+        if (original.reversalOfId != null) {
+            throw IllegalStateException("Cannot void a reversal transaction")
+        }
         val originalLegs = getLedgerEntriesByJournalId(journalId)
 
         markJournalVoided(journalId)
@@ -295,6 +385,54 @@ interface LedgerDao {
     fun observeCategoryIncomeBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>>
 
     /**
+     * Monthly spending aggregation for Trends: groups by YYYY-MM.
+     */
+    @Query(
+        """
+        SELECT 
+            strftime('%Y-%m', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS monthKey,
+            COALESCE(SUM(l.amount), 0.0) AS total
+        FROM accounts a
+        INNER JOIN ledger_entries l ON a.id = l.account_id
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.type = 'EXPENSE' 
+          AND l.entry_type = 'DEBIT' 
+          AND j.is_voided = 0
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        GROUP BY monthKey
+        ORDER BY monthKey ASC
+    """
+    )
+    fun observeMonthlySpendingBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>>
+
+    /**
+     * Monthly income aggregation for Trends: groups by YYYY-MM.
+     */
+    @Query(
+        """
+        SELECT 
+            strftime('%Y-%m', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS monthKey,
+            COALESCE(SUM(l.amount), 0.0) AS total
+        FROM accounts a
+        INNER JOIN ledger_entries l ON a.id = l.account_id
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.type = 'INCOME' 
+          AND l.entry_type = 'CREDIT' 
+          AND j.is_voided = 0
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        GROUP BY monthKey
+        ORDER BY monthKey ASC
+    """
+    )
+    fun observeMonthlyIncomeBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>>
+
+    /**
      * Transactions within a date range for Calendar view and detailed reports.
      */
     @Transaction
@@ -338,4 +476,19 @@ interface LedgerDao {
         ORDER BY date_key ASC
     """)
     fun observeDailyCashFlowBetween(startTime: Long, endTime: Long): Flow<List<DailyCashFlowTuple>>
+
+    @Query("DELETE FROM envelope_transactions")
+    suspend fun deleteAllEnvelopeTransactions()
+
+    @Query("DELETE FROM ledger_entries")
+    suspend fun deleteAllLedgerEntries()
+
+    @Query("DELETE FROM journal_entries")
+    suspend fun deleteAllJournalEntries()
+
+    @Query("DELETE FROM transactions_fts")
+    suspend fun deleteAllFts()
+
+    @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0")
+    suspend fun getTransactionCount(): Int
 }

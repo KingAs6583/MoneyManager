@@ -24,7 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.Backspace
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
@@ -45,25 +49,34 @@ private val LocalKeypadButtonHeight = compositionLocalOf { 50.dp }
 
 @Composable
 fun FinancialCalculatorKeypad(
+    modifier: Modifier = Modifier,
     expression: String,
     onExpressionChange: (String) -> Unit,
     onSaveTransaction: () -> Unit,
-    actionButtonColor: Color,
-    modifier: Modifier = Modifier,
+    actionButtonColor: Color = MaterialTheme.colorScheme.primary,
     showPreviewDisplay: Boolean = true,
     actionButtonText: String? = null,
     buttonHeight: Dp = 50.dp,
     onEqualsEvaluated: ((expression: String, result: Double) -> Unit)? = null
 ) {
-    val evaluatedAmount = remember(expression) {
-        MathExpressionEvaluator.evaluate(expression)
-    }
+    var justEvaluated by remember { mutableStateOf(false) }
 
     val unclosedBrackets = remember(expression) {
         MathExpressionEvaluator.getUnclosedBracketCount(expression)
     }
 
-    val isEvaluatedValid = evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0
+    val evaluatedAmount = remember(expression) {
+        MathExpressionEvaluator.evaluate(expression) ?: run {
+            val trimmed = expression.trimEnd()
+            if (trimmed.isNotEmpty() && trimmed.last() in "+-×*÷/%") {
+                val withoutTrailing = trimmed.dropLast(1).trimEnd()
+                if (withoutTrailing.isNotEmpty()) MathExpressionEvaluator.evaluate(withoutTrailing) else null
+            } else null
+        }
+    }
+
+    val isEvaluatedValid =
+        evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0 && expression.isNotEmpty() && expression.last() !in "+-×*÷/("
 
     CompositionLocalProvider(LocalKeypadButtonHeight provides buttonHeight) {
         Column(
@@ -106,8 +119,26 @@ fun FinancialCalculatorKeypad(
                                 fontWeight = FontWeight.SemiBold
                             )
                         } else if (evaluatedAmount != null && expression.any { it in "+-×*÷/%" }) {
+                            val formatter = LocalFinancialPrivacyFormatter.current
+                            val formattedAmount = if (evaluatedAmount < 0.0) {
+                                "-${formatter.currencySymbol}${
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%.2f",
+                                        -evaluatedAmount
+                                    )
+                                }"
+                            } else {
+                                "${formatter.currencySymbol}${
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%.2f",
+                                        evaluatedAmount
+                                    )
+                                }"
+                            }
                             Text(
-                                text = "= ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}",
+                                text = "= $formattedAmount",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -120,45 +151,78 @@ fun FinancialCalculatorKeypad(
 
         // Keypad Grid Handlers
         val handleDigit: (String) -> Unit = { digit ->
-            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
-            if (lastSegment == "0") {
-                onExpressionChange(expression.dropLast(1) + digit)
-            } else if (expression.isNotEmpty() && expression.last() == ')') {
-                onExpressionChange(expression + "×" + digit)
+            if (justEvaluated) {
+                justEvaluated = false
+                onExpressionChange(digit)
             } else {
-                onExpressionChange(expression + digit)
+                val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+                if (lastSegment == "0") {
+                    onExpressionChange(expression.dropLast(1) + digit)
+                } else if (expression.isNotEmpty() && expression.last() == ')') {
+                    onExpressionChange(expression + "×" + digit)
+                } else {
+                    onExpressionChange(expression + digit)
+                }
             }
         }
 
         val handleZero: () -> Unit = {
-            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
-            if (lastSegment != "0") {
-                onExpressionChange(expression + "0")
+            if (justEvaluated) {
+                justEvaluated = false
+                onExpressionChange("0")
+            } else if (expression.isNotEmpty() && expression.last() == ')') {
+                onExpressionChange(expression + "×0")
+            } else {
+                val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+                if (lastSegment != "0") {
+                    onExpressionChange(expression + "0")
+                }
             }
         }
 
         val handleDoubleZero: () -> Unit = {
-            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
-            if (lastSegment.isNotEmpty() && lastSegment != "0") {
-                onExpressionChange(expression + "00")
-            } else if (lastSegment.isEmpty()) {
-                onExpressionChange(expression + "0")
+            if (justEvaluated) {
+                justEvaluated = false
+                onExpressionChange("0")
+            } else if (expression.isNotEmpty() && expression.last() == ')') {
+                onExpressionChange(expression + "×0")
+            } else {
+                val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+                if (lastSegment.isNotEmpty() && lastSegment != "0") {
+                    onExpressionChange(expression + "00")
+                } else if (lastSegment.isEmpty()) {
+                    onExpressionChange(expression + "0")
+                }
             }
         }
 
         val handleDot: () -> Unit = {
-            val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
-            if (!lastSegment.contains(".")) {
-                if (expression.isEmpty() || expression.last().toString().matches(Regex("[+×÷\\-(]"))) {
-                    onExpressionChange(expression + "0.")
-                } else {
-                    onExpressionChange(expression + ".")
+            if (justEvaluated) {
+                justEvaluated = false
+                onExpressionChange("0.")
+            } else if (expression.isNotEmpty() && expression.last() == ')') {
+                onExpressionChange(expression + "×0.")
+            } else {
+                val lastSegment = expression.split(Regex("[+×÷\\-%()]")).lastOrNull() ?: ""
+                if (!lastSegment.contains(".")) {
+                    if (expression.isEmpty() || expression.last().toString()
+                            .matches(Regex("[+×÷\\-(]"))
+                    ) {
+                        onExpressionChange(expression + "0.")
+                    } else {
+                        onExpressionChange(expression + ".")
+                    }
                 }
             }
         }
 
         val handleOpenBracket: () -> Unit = {
-            if (expression.isEmpty() || expression.last().toString().matches(Regex("[+×÷\\-(]"))) {
+            if (justEvaluated) {
+                justEvaluated = false
+                onExpressionChange("(")
+            } else if (expression.isEmpty() || expression.last().toString()
+                    .matches(Regex("[+×÷\\-(]"))
+            ) {
                 onExpressionChange(expression + "(")
             } else {
                 onExpressionChange(expression + "×(")
@@ -166,6 +230,7 @@ fun FinancialCalculatorKeypad(
         }
 
         val handleCloseBracket: () -> Unit = {
+            justEvaluated = false
             val unclosed = MathExpressionEvaluator.getUnclosedBracketCount(expression)
             if (unclosed > 0 && expression.isNotEmpty() && expression.last().toString().matches(Regex("[0-9%)]"))) {
                 onExpressionChange(expression + ")")
@@ -173,47 +238,64 @@ fun FinancialCalculatorKeypad(
         }
 
         val handlePercent: () -> Unit = {
+            justEvaluated = false
             if (expression.isNotEmpty() && expression.last().toString().matches(Regex("[0-9)]"))) {
                 onExpressionChange(expression + "%")
             }
         }
 
         val handleOperator: (String) -> Unit = { op ->
+            justEvaluated = false
             if (expression.isEmpty()) {
                 if (op == "-") onExpressionChange("-")
             } else {
-                val lastChar = expression.last().toString()
-                if (lastChar == "(" && op == "-") {
-                    onExpressionChange(expression + "-")
-                } else if (lastChar.matches(Regex("[+×÷\\-]"))) {
-                    onExpressionChange(expression.dropLast(1) + op)
-                } else if (lastChar != "(") {
-                    onExpressionChange(expression + op)
+                var baseExp = expression
+                if (baseExp.endsWith(".")) {
+                    baseExp = baseExp.dropLast(1)
+                }
+                if (baseExp.isEmpty()) {
+                    if (op == "-") onExpressionChange("-")
+                } else {
+                    val lastChar = baseExp.last().toString()
+                    if (lastChar == "(" && op == "-") {
+                        onExpressionChange(baseExp + "-")
+                    } else if (lastChar.matches(Regex("[+×÷\\-]"))) {
+                        onExpressionChange(baseExp.dropLast(1) + op)
+                    } else if (lastChar != "(") {
+                        onExpressionChange(baseExp + op)
+                    }
                 }
             }
         }
 
         val handleBackspace: () -> Unit = {
+            justEvaluated = false
             if (expression.isNotEmpty()) {
                 onExpressionChange(expression.dropLast(1))
             }
         }
 
         val handleClear: () -> Unit = {
+            justEvaluated = false
             onExpressionChange("")
         }
 
         val handleEquals: () -> Unit = {
-            if (unclosedBrackets == 0 && evaluatedAmount != null) {
-                val currentExp = expression
-                val result = evaluatedAmount
+            val expToEval = if (unclosedBrackets > 0) {
+                expression + ")".repeat(unclosedBrackets)
+            } else {
+                expression
+            }
+            val result = MathExpressionEvaluator.evaluate(expToEval)
+            if (result != null) {
                 val formatted = if (result % 1.0 == 0.0) {
                     result.toLong().toString()
                 } else {
                     String.format(java.util.Locale.US, "%.2f", result)
                 }
-                onEqualsEvaluated?.invoke(currentExp, result)
+                onEqualsEvaluated?.invoke(expToEval, result)
                 onExpressionChange(formatted)
+                justEvaluated = true
             }
         }
 
@@ -348,13 +430,26 @@ fun FinancialCalculatorKeypad(
                 modifier = Modifier.weight(1f)
             )
 
+            val canConfirmOrClose = isEvaluatedValid || unclosedBrackets > 0
+
             Surface(
                 onClick = {
-                    if (isEvaluatedValid) onSaveTransaction()
+                    if (unclosedBrackets > 0) {
+                        val closedExp = expression + ")".repeat(unclosedBrackets)
+                        onExpressionChange(closedExp)
+                        val result = MathExpressionEvaluator.evaluate(closedExp)
+                        if (result != null && result > 0.0) {
+                            onEqualsEvaluated?.invoke(closedExp, result)
+                        }
+                    } else if (isEvaluatedValid) {
+                        onSaveTransaction()
+                    }
                 },
-                enabled = isEvaluatedValid,
+                enabled = canConfirmOrClose,
                 shape = RoundedCornerShape(14.dp),
-                color = if (isEvaluatedValid) actionButtonColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                color = if (canConfirmOrClose) actionButtonColor else MaterialTheme.colorScheme.outline.copy(
+                    alpha = 0.25f
+                ),
                 modifier = Modifier
                     .weight(3f)
                     .height(buttonHeight)
@@ -371,8 +466,26 @@ fun FinancialCalculatorKeypad(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+                    val formatter = LocalFinancialPrivacyFormatter.current
                     val defaultText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
-                        "Use ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}"
+                        val formattedAmount = if (evaluatedAmount < 0.0) {
+                            "-${formatter.currencySymbol}${
+                                String.format(
+                                    java.util.Locale.US,
+                                    "%.2f",
+                                    -evaluatedAmount
+                                )
+                            }"
+                        } else {
+                            "${formatter.currencySymbol}${
+                                String.format(
+                                    java.util.Locale.US,
+                                    "%.2f",
+                                    evaluatedAmount
+                                )
+                            }"
+                        }
+                        "Use $formattedAmount"
                     } else if (unclosedBrackets > 0) {
                         "Close Brackets"
                     } else {

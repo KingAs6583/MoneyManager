@@ -8,12 +8,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
@@ -39,6 +41,9 @@ fun VisoColumnChart(
     mergeMode: (ExtraStore) -> ColumnCartesianLayer.MergeMode = { ColumnCartesianLayer.MergeMode.Grouped() },
     marker: CartesianMarker = rememberVisoMarker(showIndicator = false),
     markerController: CartesianMarkerController = rememberVisoMarkerController(),
+    horizontalAxisValueFormatter: CartesianValueFormatter? = null,
+    verticalAxisValueFormatter: CartesianValueFormatter? = null,
+    containerColor: Color = Color.Transparent,
 ) {
     val defaultLineComp = rememberLineComponent(
         fill = Fill(MaterialTheme.colorScheme.primary),
@@ -58,13 +63,21 @@ fun VisoColumnChart(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = containerColor,
     ) {
         CartesianChartHost(
             chart = rememberCartesianChart(
                 columnLayer,
-                startAxis = VerticalAxis.rememberStart(),
-                bottomAxis = HorizontalAxis.rememberBottom(),
+                startAxis = if (verticalAxisValueFormatter != null) {
+                    VerticalAxis.rememberStart(valueFormatter = verticalAxisValueFormatter)
+                } else {
+                    VerticalAxis.rememberStart()
+                },
+                bottomAxis = if (horizontalAxisValueFormatter != null) {
+                    HorizontalAxis.rememberBottom(valueFormatter = horizontalAxisValueFormatter)
+                } else {
+                    HorizontalAxis.rememberBottom()
+                },
                 marker = marker,
                 markerController = markerController,
             ),

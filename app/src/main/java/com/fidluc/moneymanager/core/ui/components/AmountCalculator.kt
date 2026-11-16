@@ -206,9 +206,9 @@ object MathExpressionEvaluator {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmountCalculatorField(
+    modifier: Modifier = Modifier,
     value: String,
     onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
     label: String = "Amount",
     currencySymbol: String = "₹",
     isError: Boolean = false,
@@ -248,6 +248,11 @@ fun AmountCalculatorField(
                     modifier = Modifier.padding(end = 4.dp)
                 ) {
                     evaluatedValue?.let { evaluated ->
+                        val formattedBadge = if (evaluated < 0.0) {
+                            "-$currencySymbol${decimalFormat.format(-evaluated)}"
+                        } else {
+                            "$currencySymbol${decimalFormat.format(evaluated)}"
+                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -258,7 +263,7 @@ fun AmountCalculatorField(
                             }
                         ) {
                             Text(
-                                text = "= $currencySymbol${decimalFormat.format(evaluated)}",
+                                text = "= $formattedBadge",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.SemiBold,
@@ -323,6 +328,7 @@ fun AmountCalculatorField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorBottomSheet(
+    modifier: Modifier = Modifier,
     initialExpression: String,
     currencySymbol: String = "₹",
     onDismiss: () -> Unit,
@@ -330,8 +336,24 @@ fun CalculatorBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var expression by remember { mutableStateOf(initialExpression) }
+    val unclosedBrackets by remember(expression) {
+        derivedStateOf { MathExpressionEvaluator.getUnclosedBracketCount(expression) }
+    }
     val evaluatedResult by remember(expression) {
-        derivedStateOf { MathExpressionEvaluator.evaluate(expression) }
+        derivedStateOf {
+            val evaluated = MathExpressionEvaluator.evaluate(expression)
+            if (evaluated != null) {
+                evaluated
+            } else {
+                val trimmed = expression.trimEnd()
+                if (trimmed.isNotEmpty() && trimmed.last() in "+-×*÷/%") {
+                    val withoutTrailing = trimmed.dropLast(1).trimEnd()
+                    if (withoutTrailing.isNotEmpty()) MathExpressionEvaluator.evaluate(
+                        withoutTrailing
+                    ) else null
+                } else null
+            }
+        }
     }
     val decimalFormat = remember { DecimalFormat("#,##0.00") }
 
@@ -339,124 +361,30 @@ fun CalculatorBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = modifier
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Live Display Screen
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = if (expression.isEmpty()) "0" else expression,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        textAlign = TextAlign.End
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = evaluatedResult?.let { "= $currencySymbol${decimalFormat.format(it)}" } ?: "",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End
-                    )
+        FinancialCalculatorKeypad(
+            expression = expression,
+            onExpressionChange = { expression = it },
+            onSaveTransaction = {
+                val finalEval = evaluatedResult ?: expression.toDoubleOrNull() ?: 0.0
+                onApply(finalEval, expression)
+            },
+            showPreviewDisplay = true,
+            actionButtonText = if (evaluatedResult != null && evaluatedResult != 0.0 && unclosedBrackets == 0) {
+                val formattedActionAmount = if (evaluatedResult!! < 0.0) {
+                    "-$currencySymbol${decimalFormat.format(-evaluatedResult!!)}"
+                } else {
+                    "$currencySymbol${decimalFormat.format(evaluatedResult!!)}"
                 }
+                "Apply $formattedActionAmount"
+            } else if (unclosedBrackets > 0) {
+                "Close Brackets"
+            } else {
+                "Apply Amount"
             }
-
-            // Calculator Keypad Grid
-            val buttonRows = listOf(
-                listOf("C", "(", ")", "÷"),
-                listOf("7", "8", "9", "×"),
-                listOf("4", "5", "6", "-"),
-                listOf("1", "2", "3", "+"),
-                listOf("0", ".", "%", "DEL")
-            )
-
-            for (row in buttonRows) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    for (label in row) {
-                        val isOperator = label in listOf("÷", "×", "-", "+", "=", "(", ")", "%")
-                        val isAction = label in listOf("C", "DEL")
-
-                        Surface(
-                            shape = CircleShape,
-                            color = when {
-                                isAction -> MaterialTheme.colorScheme.errorContainer
-                                isOperator -> MaterialTheme.colorScheme.primaryContainer
-                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1.35f)
-                                .clip(CircleShape)
-                                .clickable {
-                                    when (label) {
-                                        "C" -> expression = ""
-                                        "DEL" -> if (expression.isNotEmpty()) expression = expression.dropLast(1)
-                                        "=" -> {
-                                            evaluatedResult?.let {
-                                                expression = (round(it * 100.0) / 100.0).toString()
-                                            }
-                                        }
-                                        else -> expression += label
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        isAction -> MaterialTheme.colorScheme.onErrorContainer
-                                        isOperator -> MaterialTheme.colorScheme.onPrimaryContainer
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Apply Button
-            Button(
-                onClick = {
-                    val finalEval = evaluatedResult ?: expression.toDoubleOrNull() ?: 0.0
-                    onApply(finalEval, expression)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Text(
-                    text = "Apply Amount",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+        )
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }

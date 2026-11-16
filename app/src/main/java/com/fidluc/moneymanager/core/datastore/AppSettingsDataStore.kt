@@ -2,10 +2,19 @@ package com.fidluc.moneymanager.core.datastore
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.preferences.ThemeMode
+import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -13,19 +22,97 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings_p
 
 class AppSettingsDataStore(context: Context) {
     private val dataStore = context.settingsDataStore
+    private val syncPrefs = context.getSharedPreferences("settings_sync", Context.MODE_PRIVATE)
+
+    fun isDarkThemeSync(systemDefault: Boolean): Boolean {
+        val themeMode = getThemeModeSync()
+        return when (themeMode) {
+            ThemeMode.SYSTEM -> systemDefault
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+    }
+
+    fun getThemeModeSync(): ThemeMode {
+        val saved = syncPrefs.getString("theme_mode", null)
+        if (saved != null) return ThemeMode.fromName(saved)
+        return if (syncPrefs.contains("dark_theme")) {
+            if (syncPrefs.getBoolean("dark_theme", false)) ThemeMode.DARK else ThemeMode.LIGHT
+        } else {
+            ThemeMode.SYSTEM
+        }
+    }
+
+    fun getAutoLockTimeoutSync(): AutoLockTimeout {
+        val millis = syncPrefs.getLong("auto_lock_timeout_ms", 0L)
+        return AutoLockTimeout.fromMillis(millis)
+    }
 
     companion object {
+        private val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
         private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
         private val NOTIFICATIONS_KEY = booleanPreferencesKey("notifications_enabled")
         private val BIOMETRIC_LOCK_KEY = booleanPreferencesKey("biometric_lock_enabled")
+        private val AUTO_LOCK_TIMEOUT_KEY = longPreferencesKey("auto_lock_timeout_ms")
+        private val FIRST_DAY_OF_WEEK_KEY = stringPreferencesKey("first_day_of_week")
         private val PRIVACY_MODE_KEY = stringPreferencesKey("privacy_scaler_mode")
         private val CURRENCY_SYMBOL_KEY = stringPreferencesKey("currency_symbol")
         private val DATE_FORMAT_KEY = stringPreferencesKey("date_format")
         private val FISCAL_YEAR_START_MONTH_KEY = stringPreferencesKey("fiscal_year_start_month")
+        private val NUMBER_SCALE_SYSTEM_KEY = stringPreferencesKey("number_scale_system")
+        private val COMPACT_CARD_NUMBERS_KEY = booleanPreferencesKey("compact_card_numbers")
+        private val WRAP_LIST_ITEM_TEXT_KEY = booleanPreferencesKey("wrap_list_item_text")
+        private val STEALTH_MODE_ENABLED_KEY = booleanPreferencesKey("stealth_mode_enabled")
+        private val MILESTONE_CELEBRATIONS_ENABLED_KEY =
+            booleanPreferencesKey("milestone_celebrations_enabled")
+
+        // Statutory Tax Policy Keys
+        private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
+        private val TAX_STCG_RATE_KEY = doublePreferencesKey("tax_stcg_rate")
+        private val TAX_LTCG_RATE_KEY = doublePreferencesKey("tax_ltcg_rate")
+        private val TAX_NEW_REGIME_STD_DEDUCTION_KEY =
+            doublePreferencesKey("tax_new_regime_std_deduction")
+        private val TAX_OLD_REGIME_STD_DEDUCTION_KEY =
+            doublePreferencesKey("tax_old_regime_std_deduction")
+        private val TAX_NEW_REGIME_87A_LIMIT_KEY = doublePreferencesKey("tax_new_regime_87a_limit")
+        private val TAX_ADVANCE_TAX_THRESHOLD_KEY =
+            doublePreferencesKey("tax_advance_tax_threshold")
+        private val TAX_80C_CAP_KEY = doublePreferencesKey("tax_80c_cap")
+        private val TAX_80D_CAP_KEY = doublePreferencesKey("tax_80d_cap")
+        private val TAX_80CCD1B_CAP_KEY = doublePreferencesKey("tax_80ccd1b_cap")
+        private val TAX_24B_CAP_KEY = doublePreferencesKey("tax_24b_cap")
+        private val TAX_80TTA_CAP_KEY = doublePreferencesKey("tax_80tta_cap")
+    }
+
+    val themeModeFlow: Flow<ThemeMode> = dataStore.data.map { prefs ->
+        val modeName = prefs[THEME_MODE_KEY]
+        if (modeName != null) {
+            ThemeMode.fromName(modeName)
+        } else {
+            val legacyDark = prefs[DARK_THEME_KEY]
+            if (legacyDark != null) {
+                if (legacyDark) ThemeMode.DARK else ThemeMode.LIGHT
+            } else {
+                ThemeMode.SYSTEM
+            }
+        }
     }
 
     val darkThemeFlow: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[DARK_THEME_KEY] ?: false
+        val modeName = prefs[THEME_MODE_KEY]
+        if (modeName != null) {
+            ThemeMode.fromName(modeName) == ThemeMode.DARK
+        } else {
+            prefs[DARK_THEME_KEY] ?: false
+        }
+    }
+
+    val autoLockTimeoutFlow: Flow<AutoLockTimeout> = dataStore.data.map { prefs ->
+        AutoLockTimeout.fromMillis(prefs[AUTO_LOCK_TIMEOUT_KEY])
+    }
+
+    val firstDayOfWeekFlow: Flow<FirstDayOfWeek> = dataStore.data.map { prefs ->
+        FirstDayOfWeek.fromName(prefs[FIRST_DAY_OF_WEEK_KEY])
     }
 
     val notificationsFlow: Flow<Boolean> = dataStore.data.map { prefs ->
@@ -43,7 +130,7 @@ class AppSettingsDataStore(context: Context) {
     }
 
     val currencySymbolFlow: Flow<String> = dataStore.data.map { prefs ->
-        prefs[CURRENCY_SYMBOL_KEY] ?: "₹"
+        prefs[CURRENCY_SYMBOL_KEY] ?: LocaleCurrencyHelper.getDefaultCurrencySymbol()
     }
 
     val dateFormatFlow: Flow<String> = dataStore.data.map { prefs ->
@@ -51,13 +138,72 @@ class AppSettingsDataStore(context: Context) {
     }
 
     val fiscalYearStartMonthFlow: Flow<String> = dataStore.data.map { prefs ->
-        prefs[FISCAL_YEAR_START_MONTH_KEY] ?: "APRIL"
+        prefs[FISCAL_YEAR_START_MONTH_KEY]
+            ?: LocaleCurrencyHelper.getDefaultFiscalYearStartMonth().name
+    }
+
+    val fiscalYearStartMonthEnumFlow: Flow<FiscalYearStartMonth> = dataStore.data.map { prefs ->
+        val saved = prefs[FISCAL_YEAR_START_MONTH_KEY]
+        if (saved.isNullOrBlank()) {
+            LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+        } else {
+            FiscalYearStartMonth.fromName(saved)
+        }
+    }
+
+    val numberScaleSystemFlow: Flow<NumberScaleSystem> = dataStore.data.map { prefs ->
+        val saved = prefs[NUMBER_SCALE_SYSTEM_KEY]
+        if (saved.isNullOrBlank()) {
+            LocaleCurrencyHelper.getDefaultNumberScaleSystem()
+        } else {
+            NumberScaleSystem.fromName(saved)
+        }
+    }
+
+    val compactCardNumbersFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[COMPACT_CARD_NUMBERS_KEY] ?: true
+    }
+
+    val wrapListItemTextFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[WRAP_LIST_ITEM_TEXT_KEY] ?: false
+    }
+
+    val stealthModeEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[STEALTH_MODE_ENABLED_KEY] ?: true
+    }
+
+    val milestoneCelebrationsEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[MILESTONE_CELEBRATIONS_ENABLED_KEY] ?: true
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        syncPrefs.edit()
+            .putString("theme_mode", mode.name)
+            .putBoolean("dark_theme", mode == ThemeMode.DARK)
+            .apply()
+        dataStore.edit { prefs ->
+            prefs[THEME_MODE_KEY] = mode.name
+            prefs[DARK_THEME_KEY] = mode == ThemeMode.DARK
+        }
+    }
+
+    suspend fun setAutoLockTimeout(timeout: AutoLockTimeout) {
+        syncPrefs.edit().putLong("auto_lock_timeout_ms", timeout.millis).apply()
+        dataStore.edit { prefs ->
+            prefs[AUTO_LOCK_TIMEOUT_KEY] = timeout.millis
+        }
+    }
+
+    suspend fun setFirstDayOfWeek(firstDay: FirstDayOfWeek) {
+        syncPrefs.edit().putString("first_day_of_week", firstDay.name).apply()
+        dataStore.edit { prefs ->
+            prefs[FIRST_DAY_OF_WEEK_KEY] = firstDay.name
+        }
     }
 
     suspend fun setDarkTheme(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[DARK_THEME_KEY] = enabled
-        }
+        val mode = if (enabled) ThemeMode.DARK else ThemeMode.LIGHT
+        setThemeMode(mode)
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
@@ -93,6 +239,100 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setFiscalYearStartMonth(month: String) {
         dataStore.edit { prefs ->
             prefs[FISCAL_YEAR_START_MONTH_KEY] = month
+        }
+    }
+
+    suspend fun setFiscalYearStartMonth(month: FiscalYearStartMonth) {
+        dataStore.edit { prefs ->
+            prefs[FISCAL_YEAR_START_MONTH_KEY] = month.name
+        }
+    }
+
+    suspend fun setNumberScaleSystem(system: NumberScaleSystem) {
+        dataStore.edit { prefs ->
+            prefs[NUMBER_SCALE_SYSTEM_KEY] = system.name
+        }
+    }
+
+    suspend fun setCompactCardNumbers(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[COMPACT_CARD_NUMBERS_KEY] = enabled
+        }
+    }
+
+    suspend fun setWrapListItemText(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[WRAP_LIST_ITEM_TEXT_KEY] = enabled
+        }
+    }
+
+    suspend fun setStealthModeEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[STEALTH_MODE_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setMilestoneCelebrationsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[MILESTONE_CELEBRATIONS_ENABLED_KEY] = enabled
+        }
+    }
+
+    val taxPolicyConfigFlow: Flow<TaxPolicyConfig> = dataStore.data.map { prefs ->
+        TaxPolicyConfig(
+            ltcgExemptionLimit = prefs[TAX_LTCG_EXEMPTION_LIMIT_KEY] ?: 125_000.0,
+            stcgRate = prefs[TAX_STCG_RATE_KEY] ?: 0.20,
+            ltcgRate = prefs[TAX_LTCG_RATE_KEY] ?: 0.125,
+            newRegimeStandardDeduction = prefs[TAX_NEW_REGIME_STD_DEDUCTION_KEY] ?: 75_000.0,
+            oldRegimeStandardDeduction = prefs[TAX_OLD_REGIME_STD_DEDUCTION_KEY] ?: 50_000.0,
+            newRegimeRebate87AIncomeLimit = prefs[TAX_NEW_REGIME_87A_LIMIT_KEY] ?: 700_000.0,
+            advanceTaxThreshold = prefs[TAX_ADVANCE_TAX_THRESHOLD_KEY] ?: 10_000.0,
+            cap80C = prefs[TAX_80C_CAP_KEY] ?: 150_000.0,
+            cap80D = prefs[TAX_80D_CAP_KEY] ?: 75_000.0,
+            cap80CCD1B = prefs[TAX_80CCD1B_CAP_KEY] ?: 50_000.0,
+            cap24b = prefs[TAX_24B_CAP_KEY] ?: 200_000.0,
+            cap80TTA = prefs[TAX_80TTA_CAP_KEY] ?: 10_000.0
+        )
+    }
+
+    suspend fun setTaxPolicyConfig(config: TaxPolicyConfig) {
+        dataStore.edit { prefs ->
+            prefs[TAX_LTCG_EXEMPTION_LIMIT_KEY] = config.ltcgExemptionLimit
+            prefs[TAX_STCG_RATE_KEY] = config.stcgRate
+            prefs[TAX_LTCG_RATE_KEY] = config.ltcgRate
+            prefs[TAX_NEW_REGIME_STD_DEDUCTION_KEY] = config.newRegimeStandardDeduction
+            prefs[TAX_OLD_REGIME_STD_DEDUCTION_KEY] = config.oldRegimeStandardDeduction
+            prefs[TAX_NEW_REGIME_87A_LIMIT_KEY] = config.newRegimeRebate87AIncomeLimit
+            prefs[TAX_ADVANCE_TAX_THRESHOLD_KEY] = config.advanceTaxThreshold
+            prefs[TAX_80C_CAP_KEY] = config.cap80C
+            prefs[TAX_80D_CAP_KEY] = config.cap80D
+            prefs[TAX_80CCD1B_CAP_KEY] = config.cap80CCD1B
+            prefs[TAX_24B_CAP_KEY] = config.cap24b
+            prefs[TAX_80TTA_CAP_KEY] = config.cap80TTA
+        }
+    }
+
+    suspend fun resetTaxPolicyConfigToDefaults() {
+        dataStore.edit { prefs ->
+            prefs.remove(TAX_LTCG_EXEMPTION_LIMIT_KEY)
+            prefs.remove(TAX_STCG_RATE_KEY)
+            prefs.remove(TAX_LTCG_RATE_KEY)
+            prefs.remove(TAX_NEW_REGIME_STD_DEDUCTION_KEY)
+            prefs.remove(TAX_OLD_REGIME_STD_DEDUCTION_KEY)
+            prefs.remove(TAX_NEW_REGIME_87A_LIMIT_KEY)
+            prefs.remove(TAX_ADVANCE_TAX_THRESHOLD_KEY)
+            prefs.remove(TAX_80C_CAP_KEY)
+            prefs.remove(TAX_80D_CAP_KEY)
+            prefs.remove(TAX_80CCD1B_CAP_KEY)
+            prefs.remove(TAX_24B_CAP_KEY)
+            prefs.remove(TAX_80TTA_CAP_KEY)
+        }
+    }
+
+    suspend fun clear() {
+        syncPrefs.edit().clear().apply()
+        dataStore.edit { prefs ->
+            prefs.clear()
         }
     }
 }

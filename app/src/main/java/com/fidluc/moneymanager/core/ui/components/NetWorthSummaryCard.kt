@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -48,7 +49,10 @@ fun NetWorthSummaryCard(
     onToggleMask: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val formatter = LocalFinancialPrivacyFormatter.current
+    val baseFormatter = LocalFinancialPrivacyFormatter.current
+    val formatter = remember(baseFormatter, privacyMode) {
+        baseFormatter.copy(mode = privacyMode)
+    }
     val finColors = MaterialTheme.financialColors
     val isMasked = privacyMode != PrivacyScalerMode.NORMAL
 
@@ -57,7 +61,11 @@ fun NetWorthSummaryCard(
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(18.dp)
+            )
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -110,7 +118,7 @@ fun NetWorthSummaryCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = formatter.format(netWorth),
+                text = formatter.formatOverview(netWorth),
                 style = MaterialTheme.financialTypography.hero.copy(fontSize = 24.sp),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -129,7 +137,11 @@ fun NetWorthSummaryCard(
                     color = finColors.income.copy(alpha = 0.1f),
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, finColors.income.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            finColors.income.copy(alpha = 0.25f),
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -143,7 +155,7 @@ fun NetWorthSummaryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = formatter.format(totalAssets),
+                            text = formatter.formatOverview(totalAssets),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = finColors.income
@@ -157,7 +169,11 @@ fun NetWorthSummaryCard(
                     color = finColors.expense.copy(alpha = 0.1f),
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.dp, finColors.expense.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            finColors.expense.copy(alpha = 0.25f),
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -171,7 +187,7 @@ fun NetWorthSummaryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = formatter.format(totalLiabilities),
+                            text = formatter.formatOverview(totalLiabilities),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense

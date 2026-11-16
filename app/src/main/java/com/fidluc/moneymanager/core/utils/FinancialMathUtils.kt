@@ -23,6 +23,11 @@ object FinancialMathUtils {
     }
 
     /**
+     * Round fiat currency amount to standard 2 decimal places.
+     */
+    fun roundFiat(value: Double): Double = roundTo(value, 2)
+
+    /**
      * Formats a financial amount with grouping separators and 2 decimal places.
      */
     fun formatCurrency(amount: Double): String {

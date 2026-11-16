@@ -1,13 +1,16 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +27,8 @@ import kotlinx.coroutines.launch
 data class TransactionDetailUiState(
     val transaction: JournalWithLegs? = null,
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
+    val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
     val isLoading: Boolean = true,
     val userMessage: String? = null
 )
@@ -31,7 +36,8 @@ data class TransactionDetailUiState(
 class TransactionDetailViewModel(
     private val journalId: Long,
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
@@ -39,11 +45,15 @@ class TransactionDetailViewModel(
     val uiState: StateFlow<TransactionDetailUiState> = combine(
         transactionRepository.observeTransactionById(journalId),
         accountRepository.observeAllActiveAccounts(),
+        envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
+        envelopeRepository.observeActiveEnvelopes(),
         _userMessage
-    ) { tx, accounts, msg ->
+    ) { tx, accounts, envTxs, envelopes, msg ->
         TransactionDetailUiState(
             transaction = tx,
             accountMap = accounts.associateBy { it.id },
+            envelopeTransactions = envTxs,
+            envelopeMap = envelopes.associateBy { it.id },
             isLoading = false,
             userMessage = msg
         )
@@ -89,11 +99,17 @@ class TransactionDetailViewModel(
     class Factory(
         private val journalId: Long,
         private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository
+        private val accountRepository: AccountRepository,
+        private val envelopeRepository: EnvelopeRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TransactionDetailViewModel(journalId, transactionRepository, accountRepository) as T
+            return TransactionDetailViewModel(
+                journalId,
+                transactionRepository,
+                accountRepository,
+                envelopeRepository
+            ) as T
         }
     }
 }

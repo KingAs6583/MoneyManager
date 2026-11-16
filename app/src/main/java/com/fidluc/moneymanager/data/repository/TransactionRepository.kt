@@ -1,17 +1,27 @@
 package com.fidluc.moneymanager.data.repository
 
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.toSentenceCase
+import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 /**
@@ -21,6 +31,7 @@ import kotlinx.coroutines.withContext
  */
 class TransactionRepository(
     private val ledgerDao: LedgerDao,
+    private val accountDao: AccountDao? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
@@ -61,13 +72,30 @@ class TransactionRepository(
     fun searchTransactions(query: String, limit: Int = 50): Flow<List<JournalWithLegs>> =
         ledgerDao.searchTransactions(query, limit)
 
-    fun observeTransactionCount(): Flow<Int> = ledgerDao.observeTransactionCount()
+    fun observeTransactionCount(): Flow<Int> =
+        try {
+            ledgerDao.observeTransactionCount().catch { emit(0) }
+        } catch (_: Exception) {
+            flowOf(0)
+        }
 
     fun observeCategorySpendingBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
         ledgerDao.observeCategorySpendingBetween(startTime, endTime)
 
     fun observeCategoryIncomeBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
         ledgerDao.observeCategoryIncomeBetween(startTime, endTime)
+
+    fun observeMonthlySpendingBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>> =
+        ledgerDao.observeMonthlySpendingBetween(startTime, endTime)
+
+    fun observeMonthlyIncomeBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>> =
+        ledgerDao.observeMonthlyIncomeBetween(startTime, endTime)
 
     fun observeTransactionsForDateRange(startTime: Long, endTime: Long): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForDateRange(startTime, endTime)
@@ -105,11 +133,15 @@ class TransactionRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Expense amount must be positive: $amount" }
+        val grossTotal = FinancialMathUtils.roundFiat(amount + taxAmount + frictionalCost)
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Expense" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
 
         val journal = JournalEntryEntity(
             timestamp = timestamp,
-            description = description.trim(),
-            referenceNo = referenceNo.trim(),
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
             sourceType = SourceType.MANUAL,
             linkedAssetId = linkedAssetId,
             taxAmount = taxAmount,
@@ -121,20 +153,26 @@ class TransactionRepository(
                 journalId = 0,
                 accountId = categoryAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = grossTotal,
                 entryType = EntryType.DEBIT,
-                notes = notes
+                notes = sanitizedNotes
             ),
-            LedgerEntryEntity(journalId = 0, accountId = fromAccountId, amount = amount, entryType = EntryType.CREDIT, notes = notes)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = fromAccountId,
+                amount = grossTotal,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
         )
 
         val envelopeAllocations = if (envelopeId != null) {
             listOf(
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
-                    amount = -amount,
+                    amount = -grossTotal,
                     timestamp = timestamp,
-                    notes = description.trim()
+                    notes = sanitizedDesc
                 )
             )
         } else {
@@ -146,8 +184,10 @@ class TransactionRepository(
 
     /**
      * Record income received:
-     * - Debit: Receiving Asset Account (Bank, Cash)
-     * - Credit: Income Category Account (Salary, Interest, Dividend)
+     * - Debit: Receiving Asset Account (Bank, Cash) for net deposit
+     * - Debit: TDS Asset (if tax withheld)
+     * - Debit: Sunk Fee Expense (if transaction fee deducted)
+     * - Credit: Income Category Account (Salary, Interest, Dividend) for gross income
      */
     suspend fun recordIncome(
         amount: Double,
@@ -156,20 +196,94 @@ class TransactionRepository(
         description: String,
         notes: String = "",
         referenceNo: String = "",
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Income amount must be positive: $amount" }
+        val roundedGross = FinancialMathUtils.roundFiat(amount)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax - roundedFriction)
+        require(netDeposit > 0.0) { "Net deposit after deductions must be positive: $netDeposit" }
+
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Income" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
 
         val journal = JournalEntryEntity(
             timestamp = timestamp,
-            description = description.trim(),
-            referenceNo = referenceNo.trim(),
-            sourceType = SourceType.MANUAL
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            sourceType = SourceType.MANUAL,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
         )
 
-        val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = toAccountId, amount = amount, entryType = EntryType.DEBIT, notes = notes),
-            LedgerEntryEntity(journalId = 0, accountId = categoryAccountId, amount = amount, entryType = EntryType.CREDIT, notes = notes)
+        val legs = mutableListOf<LedgerEntryEntity>()
+        legs.add(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = toAccountId,
+                amount = netDeposit,
+                entryType = EntryType.DEBIT,
+                notes = sanitizedNotes
+            )
+        )
+
+        if (roundedTax > 0.0 && accountDao != null) {
+            val tdsAccountId = accountDao.getAccountById(9L)?.id
+                ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao.getAccountByName("TDS Receivable")?.id
+                ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Tax Withholding / Receivable",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.RECEIVABLE
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = tdsAccountId,
+                    amount = roundedTax,
+                    entryType = EntryType.DEBIT,
+                    notes = "TDS / Advance Tax Withholding"
+                )
+            )
+        }
+
+        if (roundedFriction > 0.0 && accountDao != null) {
+            val feeAccountId = accountDao.getAccountByName("Banking & Transaction Charges")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Banking & Transaction Charges",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = feeAccountId,
+                    amount = roundedFriction,
+                    entryType = EntryType.DEBIT,
+                    notes = "Transaction / Banking Sunk Fee"
+                )
+            )
+        }
+
+        val totalDebited = legs.sumOf { it.amount }
+        val grossCredit = FinancialMathUtils.roundFiat(totalDebited)
+        legs.add(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = categoryAccountId,
+                amount = grossCredit,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
         )
 
         ledgerDao.insertBalancedTransaction(journal, legs)
@@ -185,30 +299,91 @@ class TransactionRepository(
         description: String,
         allocations: List<Pair<Long, Double>>,
         notes: String = "",
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Income amount must be positive: $amount" }
+        val roundedGross = FinancialMathUtils.roundFiat(amount)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax - roundedFriction)
+        require(netDeposit > 0.0) { "Net deposit after deductions must be positive: $netDeposit" }
+
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Income" }
+        val sanitizedNotes = notes.trim()
 
         val journal = JournalEntryEntity(
             timestamp = timestamp,
-            description = description.trim(),
-            sourceType = SourceType.MANUAL
+            description = sanitizedDesc,
+            sourceType = SourceType.MANUAL,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
         )
 
-        val legs = listOf(
+        val legs = mutableListOf<LedgerEntryEntity>()
+        legs.add(
             LedgerEntryEntity(
                 journalId = 0,
                 accountId = toAccountId,
-                amount = amount,
+                amount = netDeposit,
                 entryType = EntryType.DEBIT,
-                notes = notes
-            ),
+                notes = sanitizedNotes
+            )
+        )
+
+        if (roundedTax > 0.0 && accountDao != null) {
+            val tdsAccountId = accountDao.getAccountById(9L)?.id
+                ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao.getAccountByName("TDS Receivable")?.id
+                ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Tax Withholding / Receivable",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.RECEIVABLE
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = tdsAccountId,
+                    amount = roundedTax,
+                    entryType = EntryType.DEBIT,
+                    notes = "TDS / Advance Tax Withholding"
+                )
+            )
+        }
+
+        if (roundedFriction > 0.0 && accountDao != null) {
+            val feeAccountId = accountDao.getAccountByName("Banking & Transaction Charges")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Banking & Transaction Charges",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = feeAccountId,
+                    amount = roundedFriction,
+                    entryType = EntryType.DEBIT,
+                    notes = "Transaction / Banking Sunk Fee"
+                )
+            )
+        }
+
+        val totalDebited = legs.sumOf { it.amount }
+        val grossCredit = FinancialMathUtils.roundFiat(totalDebited)
+        legs.add(
             LedgerEntryEntity(
                 journalId = 0,
                 accountId = categoryAccountId,
-                amount = amount,
+                amount = grossCredit,
                 entryType = EntryType.CREDIT,
-                notes = notes
+                notes = sanitizedNotes
             )
         )
 
@@ -219,7 +394,7 @@ class TransactionRepository(
                     journalEntryId = null,
                     amount = allocatedAmt,
                     timestamp = timestamp,
-                    notes = "Auto-allocation: ${description.ifBlank { "Income" }}"
+                    notes = "Auto-allocation: $sanitizedDesc"
                 )
             }
 
@@ -235,6 +410,7 @@ class TransactionRepository(
         amount: Double,
         fromAccountId: Long,
         toAccountId: Long,
+        envelopeId: Long? = null,
         description: String = "Self Transfer",
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
@@ -242,18 +418,59 @@ class TransactionRepository(
         require(amount > 0.0) { "Transfer amount must be positive: $amount" }
         require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
 
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
+        val sanitizedNotes = notes.trim()
+
         val journal = JournalEntryEntity(
             timestamp = timestamp,
-            description = description.trim(),
+            description = sanitizedDesc,
             sourceType = SourceType.MANUAL
         )
 
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = toAccountId, amount = amount, entryType = EntryType.DEBIT, notes = notes),
-            LedgerEntryEntity(journalId = 0, accountId = fromAccountId, amount = amount, entryType = EntryType.CREDIT, notes = notes)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = toAccountId,
+                envelopeId = envelopeId,
+                amount = amount,
+                entryType = EntryType.DEBIT,
+                notes = sanitizedNotes
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = fromAccountId,
+                envelopeId = envelopeId,
+                amount = amount,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
         )
 
         ledgerDao.insertBalancedTransaction(journal, legs)
+    }
+
+    /**
+     * Records a Challan 280 Advance Tax payment as an asset transfer from Bank Account to Advance Tax Paid:
+     * - Debit: Advance Tax Paid (Asset)
+     * - Credit: Bank Account (Asset)
+     */
+    suspend fun recordAdvanceTaxPayment(
+        amount: Double,
+        bankAccountId: Long,
+        advanceTaxAccountId: Long,
+        challanRef: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        val desc =
+            if (challanRef.isNotBlank()) "Advance Tax (Challan 280: $challanRef)" else "Advance Tax (Challan 280)"
+        recordTransfer(
+            amount = amount,
+            fromAccountId = bankAccountId,
+            toAccountId = advanceTaxAccountId,
+            description = desc,
+            notes = challanRef,
+            timestamp = timestamp
+        )
     }
 
     /**
@@ -266,22 +483,127 @@ class TransactionRepository(
         accountId: Long,
         openingEquityAccountId: Long,
         accountName: String,
+        accountType: AccountType = AccountType.ASSET,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         if (amount <= 0.0) return@withContext 0L
+        val sanitizedName = accountName.toStandardizedName()
 
         val journal = JournalEntryEntity(
             timestamp = timestamp,
-            description = "Opening Balance: $accountName",
+            description = "Opening Balance: $sanitizedName",
             sourceType = SourceType.MANUAL
         )
 
-        val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = accountId, amount = amount, entryType = EntryType.DEBIT, notes = "Initial opening balance"),
-            LedgerEntryEntity(journalId = 0, accountId = openingEquityAccountId, amount = amount, entryType = EntryType.CREDIT, notes = "Opening balance equity credit")
-        )
+        val legs = if (accountType == AccountType.LIABILITY) {
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = openingEquityAccountId,
+                    amount = amount,
+                    entryType = EntryType.DEBIT,
+                    notes = "Opening balance equity debit for liability"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = accountId,
+                    amount = amount,
+                    entryType = EntryType.CREDIT,
+                    notes = "Initial opening liability balance"
+                )
+            )
+        } else {
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = accountId,
+                    amount = amount,
+                    entryType = EntryType.DEBIT,
+                    notes = "Initial opening asset balance"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = openingEquityAccountId,
+                    amount = amount,
+                    entryType = EntryType.CREDIT,
+                    notes = "Opening balance equity credit"
+                )
+            )
+        }
 
         ledgerDao.insertBalancedTransaction(journal, legs)
+    }
+
+    suspend fun getOpeningBalanceTransaction(accountId: Long): JournalWithLegs? =
+        withContext(ioDispatcher) {
+            ledgerDao.getOpeningBalanceTransactionForAccount(accountId)
+        }
+
+    suspend fun setOrUpdateOpeningBalance(
+        accountId: Long,
+        amount: Double,
+        openingEquityAccountId: Long,
+        accountName: String,
+        accountType: AccountType = AccountType.ASSET
+    ) = withContext(ioDispatcher) {
+        val existing = ledgerDao.getOpeningBalanceTransactionForAccount(accountId)
+        if (existing != null) {
+            if (amount <= 0.0) {
+                ledgerDao.deleteTransaction(existing.journal.id)
+            } else {
+                val sanitizedName = accountName.toStandardizedName()
+                val journal = existing.journal.copy(
+                    description = "Opening Balance: $sanitizedName"
+                )
+                val equityLeg = existing.legs.firstOrNull { it.accountId != accountId }
+                val targetEquityId = equityLeg?.accountId ?: openingEquityAccountId
+
+                val legs = if (accountType == AccountType.LIABILITY) {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = existing.journal.id,
+                            accountId = targetEquityId,
+                            amount = amount,
+                            entryType = EntryType.DEBIT,
+                            notes = "Opening balance equity debit for liability"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = existing.journal.id,
+                            accountId = accountId,
+                            amount = amount,
+                            entryType = EntryType.CREDIT,
+                            notes = "Initial opening liability balance"
+                        )
+                    )
+                } else {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = existing.journal.id,
+                            accountId = accountId,
+                            amount = amount,
+                            entryType = EntryType.DEBIT,
+                            notes = "Initial opening asset balance"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = existing.journal.id,
+                            accountId = targetEquityId,
+                            amount = amount,
+                            entryType = EntryType.CREDIT,
+                            notes = "Opening balance equity credit"
+                        )
+                    )
+                }
+                ledgerDao.updateBalancedTransaction(existing.journal.id, journal, legs, emptyList())
+            }
+        } else if (amount > 0.0) {
+            recordOpeningBalance(
+                amount = amount,
+                accountId = accountId,
+                openingEquityAccountId = openingEquityAccountId,
+                accountName = accountName,
+                accountType = accountType
+            )
+        }
     }
 
     /**
@@ -299,7 +621,7 @@ class TransactionRepository(
     }
 
     /**
-     * Update an existing expense transaction by deleting the old entry and inserting updated balanced legs.
+     * Atomically update an existing expense transaction in place, preserving journal ID and all foreign references.
      */
     suspend fun updateExpense(
         journalId: Long,
@@ -315,24 +637,61 @@ class TransactionRepository(
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        ledgerDao.deleteTransaction(journalId)
-        recordExpense(
-            amount = amount,
-            fromAccountId = fromAccountId,
-            categoryAccountId = categoryAccountId,
-            envelopeId = envelopeId,
-            description = description,
-            notes = notes,
-            referenceNo = referenceNo,
+        require(amount > 0.0) { "Expense amount must be positive: $amount" }
+        val grossTotal = FinancialMathUtils.roundFiat(amount + taxAmount + frictionalCost)
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Expense" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
+
+        val journal = JournalEntryEntity(
+            id = journalId,
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            sourceType = SourceType.MANUAL,
             linkedAssetId = linkedAssetId,
             taxAmount = taxAmount,
-            frictionalCost = frictionalCost,
-            timestamp = timestamp
+            frictionalCost = frictionalCost
         )
+
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = categoryAccountId,
+                envelopeId = envelopeId,
+                amount = grossTotal,
+                entryType = EntryType.DEBIT,
+                notes = sanitizedNotes
+            ),
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = fromAccountId,
+                amount = grossTotal,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
+        )
+
+        val envelopeAllocations = if (envelopeId != null) {
+            listOf(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = journalId,
+                    amount = -grossTotal,
+                    timestamp = timestamp,
+                    notes = sanitizedDesc
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        ledgerDao.updateBalancedTransaction(journalId, journal, legs, envelopeAllocations)
+        journalId
     }
 
     /**
-     * Update an existing income transaction by deleting the old entry and inserting updated balanced legs.
+     * Atomically update an existing income transaction in place, preserving journal ID and all foreign references.
      */
     suspend fun updateIncome(
         journalId: Long,
@@ -342,40 +701,147 @@ class TransactionRepository(
         description: String,
         notes: String = "",
         referenceNo: String = "",
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        ledgerDao.deleteTransaction(journalId)
-        recordIncome(
-            amount = amount,
-            toAccountId = toAccountId,
-            categoryAccountId = categoryAccountId,
-            description = description,
-            notes = notes,
-            referenceNo = referenceNo,
-            timestamp = timestamp
+        require(amount > 0.0) { "Income amount must be positive: $amount" }
+        val roundedGross = FinancialMathUtils.roundFiat(amount)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax - roundedFriction)
+        require(netDeposit > 0.0) { "Net deposit after deductions must be positive: $netDeposit" }
+
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Income" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
+
+        val journal = JournalEntryEntity(
+            id = journalId,
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            sourceType = SourceType.MANUAL,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
         )
+
+        val legs = mutableListOf<LedgerEntryEntity>()
+        legs.add(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = toAccountId,
+                amount = netDeposit,
+                entryType = EntryType.DEBIT,
+                notes = sanitizedNotes
+            )
+        )
+
+        if (roundedTax > 0.0 && accountDao != null) {
+            val tdsAccountId = accountDao.getAccountById(9L)?.id
+                ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao.getAccountByName("TDS Receivable")?.id
+                ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Tax Withholding / Receivable",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.RECEIVABLE
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = journalId,
+                    accountId = tdsAccountId,
+                    amount = roundedTax,
+                    entryType = EntryType.DEBIT,
+                    notes = "TDS / Advance Tax Withholding"
+                )
+            )
+        }
+
+        if (roundedFriction > 0.0 && accountDao != null) {
+            val feeAccountId = accountDao.getAccountByName("Banking & Transaction Charges")?.id
+                ?: accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Banking & Transaction Charges",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = journalId,
+                    accountId = feeAccountId,
+                    amount = roundedFriction,
+                    entryType = EntryType.DEBIT,
+                    notes = "Transaction / Banking Sunk Fee"
+                )
+            )
+        }
+
+        val totalDebited = legs.sumOf { it.amount }
+        val grossCredit = FinancialMathUtils.roundFiat(totalDebited)
+        legs.add(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = categoryAccountId,
+                amount = grossCredit,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
+        )
+
+        ledgerDao.updateBalancedTransaction(journalId, journal, legs)
+        journalId
     }
 
     /**
-     * Update an existing transfer transaction by deleting the old entry and inserting updated balanced legs.
+     * Atomically update an existing transfer transaction in place, preserving journal ID and all foreign references.
      */
     suspend fun updateTransfer(
         journalId: Long,
         amount: Double,
         fromAccountId: Long,
         toAccountId: Long,
+        envelopeId: Long? = null,
         description: String = "Self Transfer",
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        ledgerDao.deleteTransaction(journalId)
-        recordTransfer(
-            amount = amount,
-            fromAccountId = fromAccountId,
-            toAccountId = toAccountId,
-            description = description,
-            notes = notes,
-            timestamp = timestamp
+        require(amount > 0.0) { "Transfer amount must be positive: $amount" }
+        require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
+
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
+        val sanitizedNotes = notes.trim()
+
+        val journal = JournalEntryEntity(
+            id = journalId,
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            sourceType = SourceType.MANUAL
         )
+
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = toAccountId,
+                envelopeId = envelopeId,
+                amount = amount,
+                entryType = EntryType.DEBIT,
+                notes = sanitizedNotes
+            ),
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = fromAccountId,
+                envelopeId = envelopeId,
+                amount = amount,
+                entryType = EntryType.CREDIT,
+                notes = sanitizedNotes
+            )
+        )
+
+        ledgerDao.updateBalancedTransaction(journalId, journal, legs)
+        journalId
     }
 }

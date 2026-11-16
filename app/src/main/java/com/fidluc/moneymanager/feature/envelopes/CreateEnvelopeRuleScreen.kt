@@ -11,8 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -20,19 +18,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
@@ -64,6 +58,7 @@ fun CreateEnvelopeRuleScreen(
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     var selectedCategory by remember { mutableStateOf<AccountEntity?>(null) }
@@ -109,32 +104,15 @@ fun CreateEnvelopeRuleScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (isEditMode) "Edit Allocation Rule" else "Create Allocation Rule",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            EditorTopBar(
+                title = if (isEditMode) "Edit Allocation Rule" else "Create Allocation Rule",
+                onDismiss = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
@@ -225,7 +203,7 @@ fun CreateEnvelopeRuleScreen(
             ) {
                 MoneyManagerTextField(
                     value = when (selectedRuleType) {
-                        RuleType.FIXED_AMOUNT -> "Fixed Amount (₹)"
+                        RuleType.FIXED_AMOUNT -> "Fixed Amount (${formatter.currencySymbol})"
                         RuleType.PERCENTAGE -> "Percentage Split (%)"
                     },
                     onValueChange = {},
@@ -249,7 +227,7 @@ fun CreateEnvelopeRuleScreen(
                                 Column {
                                     Text(
                                         text = when (type) {
-                                            RuleType.FIXED_AMOUNT -> "Fixed Amount (₹)"
+                                            RuleType.FIXED_AMOUNT -> "Fixed Amount (${formatter.currencySymbol})"
                                             RuleType.PERCENTAGE -> "Percentage Split (%)"
                                         },
                                         fontWeight = FontWeight.SemiBold
@@ -277,7 +255,7 @@ fun CreateEnvelopeRuleScreen(
             MoneyManagerTextField(
                 value = valueText,
                 onValueChange = { valueText = it },
-                label = if (selectedRuleType == RuleType.FIXED_AMOUNT) "Fixed Deduction Amount (₹)" else "Allocation Percentage (%)",
+                label = if (selectedRuleType == RuleType.FIXED_AMOUNT) "Fixed Deduction Amount (${formatter.currencySymbol})" else "Allocation Percentage (%)",
                 placeholder = if (selectedRuleType == RuleType.FIXED_AMOUNT) "e.g. 5000" else "e.g. 30",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,

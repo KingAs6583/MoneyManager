@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,12 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +41,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -75,26 +72,13 @@ fun CreateTemplateScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                title = {
-                    val isEdit = (uiState.templateId ?: 0L) > 0L
-                    Text(
-                        text = if (isEdit) "Edit Template" else "New Template",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
+            val isEdit = (uiState.templateId ?: 0L) > 0L
+            EditorTopBar(
+                title = if (isEdit) "Edit Template" else "New Template",
+                onDismiss = onNavigateBack,
                 actions = {
                     IconButton(
                         onClick = { viewModel.onSaveTemplate() },
@@ -112,13 +96,11 @@ fun CreateTemplateScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHostState = snackbarHostState,
+        isStandalone = true
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -167,7 +149,7 @@ fun CreateTemplateScreen(
                 value = uiState.amountInput,
                 onValueChange = { viewModel.onAmountChange(it) },
                 label = { Text("Default Amount (Optional)") },
-                placeholder = { Text("0.00 (leave blank for variable amount)") },
+                placeholder = { Text("0.00 (blank for variable)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()

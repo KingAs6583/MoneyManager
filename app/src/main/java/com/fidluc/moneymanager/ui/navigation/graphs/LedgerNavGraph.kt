@@ -1,0 +1,216 @@
+package com.fidluc.moneymanager.ui.navigation.graphs
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
+import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.feature.calculator.CalculatorScreen
+import com.fidluc.moneymanager.feature.ledger.AddTransactionScreen
+import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
+import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionScreen
+import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionViewModel
+import com.fidluc.moneymanager.feature.ledger.LedgerScreen
+import com.fidluc.moneymanager.feature.ledger.LedgerViewModel
+import com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen
+import com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel
+import com.fidluc.moneymanager.feature.ledger.TransactionDetailScreen
+import com.fidluc.moneymanager.feature.ledger.TransactionDetailViewModel
+import com.fidluc.moneymanager.feature.templates.CreateTemplateScreen
+import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
+import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
+import com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel
+import com.fidluc.moneymanager.ui.navigation.AppRoutes
+
+/**
+ * Navigation graph extension for Ledger, Transactions, Rules, Templates, and Calculator.
+ */
+fun NavGraphBuilder.ledgerNavGraph(
+    navController: NavController,
+    app: MoneyManagerApplication,
+    innerPadding: PaddingValues
+) {
+    // 1. Ledger Screen (Top-Level)
+    composable<AppRoutes.LedgerRoute> {
+        val ledgerViewModel: LedgerViewModel = viewModel(
+            factory = LedgerViewModel.Factory(
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository,
+                appSettingsDataStore = app.appSettingsDataStore
+            )
+        )
+        LedgerScreen(
+            viewModel = ledgerViewModel,
+            onNavigateToAddTransaction = { type, timestamp ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        transactionType = type,
+                        prefilledTimestamp = timestamp
+                    )
+                )
+            },
+            onNavigateToTransactionDetail = { journalId ->
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+            },
+            onNavigateToCreateRecurring = {
+                navController.navigate(AppRoutes.CreateRecurringTransactionRoute)
+            },
+            contentPadding = innerPadding
+        )
+    }
+
+    // 2. Add Transaction Screen
+    composable<AppRoutes.AddTransactionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.AddTransactionRoute>()
+        val calcResult by backStackEntry.savedStateHandle.getStateFlow<Double?>(
+            "calculator_result",
+            null
+        ).collectAsStateWithLifecycle()
+        val addTxViewModel: AddTransactionViewModel = viewModel(
+            factory = AddTransactionViewModel.Factory(
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository,
+                envelopeRepository = app.envelopeRepository,
+                assetRepository = app.assetRepository,
+                bookmarkRepository = app.transactionBookmarkRepository
+            )
+        )
+        AddTransactionScreen(
+            initialType = route.transactionType,
+            prefilledAssetId = route.prefilledAssetId,
+            prefilledTimestamp = route.prefilledTimestamp,
+            prefillJournalId = route.prefillJournalId,
+            viewModel = addTxViewModel,
+            calculatorResult = calcResult,
+            onClearCalculatorResult = {
+                backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
+            },
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToCalculator = { currentAmount ->
+                navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
+            },
+            onNavigateToDebtLoan = {
+                navController.navigate(AppRoutes.CreateDebtLoanRoute())
+            }
+        )
+    }
+
+    // 3. Transaction Detail Screen
+    composable<AppRoutes.TransactionDetailRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.TransactionDetailRoute>()
+        val detailViewModel: TransactionDetailViewModel = viewModel(
+            factory = TransactionDetailViewModel.Factory(
+                journalId = route.journalId,
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository,
+                envelopeRepository = app.envelopeRepository
+            )
+        )
+        TransactionDetailScreen(
+            viewModel = detailViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onEditClick = { journalId ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        prefillJournalId = journalId
+                    )
+                )
+            },
+            onSaveAsTemplate = { journalId ->
+                navController.navigate(AppRoutes.CreateTemplateRoute(prefillJournalId = journalId))
+            }
+        )
+    }
+
+    // 4. Create Recurring Transaction Screen
+    composable<AppRoutes.CreateRecurringTransactionRoute> {
+        val createRecurringViewModel: CreateRecurringTransactionViewModel = viewModel(
+            factory = CreateRecurringTransactionViewModel.Factory(
+                recurringRepo = app.recurringTransactionRepository,
+                accountRepo = app.accountRepository,
+                envelopeRepo = app.envelopeRepository
+            )
+        )
+        CreateRecurringTransactionScreen(
+            viewModel = createRecurringViewModel,
+            onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 5. Scheduled Rules Screen
+    composable<AppRoutes.ScheduledRulesRoute> {
+        val scheduledViewModel: ScheduledRulesViewModel = viewModel(
+            factory = ScheduledRulesViewModel.Factory(
+                recurringRepo = app.recurringTransactionRepository,
+                accountRepo = app.accountRepository
+            )
+        )
+        ScheduledRulesScreen(
+            viewModel = scheduledViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToCreateRule = { navController.navigate(AppRoutes.CreateRecurringTransactionRoute) }
+        )
+    }
+
+    // 6. Calculator Screen
+    composable<AppRoutes.CalculatorRoute> { backStackEntry ->
+        val calcRoute = backStackEntry.toRoute<AppRoutes.CalculatorRoute>()
+        CalculatorScreen(
+            initialExpression = calcRoute.initialExpression,
+            onConfirmResult = { result ->
+                navController.previousBackStackEntry
+                    ?.savedStateHandle
+                    ?.set("calculator_result", result)
+                navController.popBackStack()
+            },
+            onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 7. Saved Templates Screen
+    composable<AppRoutes.SavedTemplatesRoute> {
+        val templatesViewModel: SavedTemplatesViewModel = viewModel(
+            factory = SavedTemplatesViewModel.provideFactory(
+                bookmarkRepository = app.transactionBookmarkRepository,
+                accountRepository = app.accountRepository,
+                envelopeRepository = app.envelopeRepository
+            )
+        )
+        SavedTemplatesScreen(
+            viewModel = templatesViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToCreateTemplate = { navController.navigate(AppRoutes.CreateTemplateRoute()) },
+            onNavigateToEditTemplate = { id ->
+                navController.navigate(
+                    AppRoutes.CreateTemplateRoute(
+                        templateId = id
+                    )
+                )
+            }
+        )
+    }
+
+    // 8. Create Template Screen
+    composable<AppRoutes.CreateTemplateRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.CreateTemplateRoute>()
+        val createTemplateViewModel: CreateTemplateViewModel = viewModel(
+            factory = CreateTemplateViewModel.provideFactory(
+                templateId = route.templateId,
+                prefillJournalId = route.prefillJournalId,
+                bookmarkRepository = app.transactionBookmarkRepository,
+                accountRepository = app.accountRepository,
+                envelopeRepository = app.envelopeRepository,
+                ledgerDao = app.database.ledgerDao()
+            )
+        )
+        CreateTemplateScreen(
+            viewModel = createTemplateViewModel,
+            onNavigateBack = { navController.popBackStack() }
+        )
+    }
+}
+

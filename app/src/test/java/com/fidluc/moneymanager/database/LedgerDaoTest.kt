@@ -189,4 +189,112 @@ class LedgerDaoTest : BaseDatabaseTest() {
         results = ledgerDao.searchTransactions("oat*").first()
         assertEquals(1, results.size)
     }
+
+    @Test
+    fun updateBalancedTransaction_updatesInPlaceAndPreservesJournalId() = runTest {
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Snacks",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envelope = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Daily Budget",
+                colorHex = "#10B981",
+                iconName = "wallet"
+            )
+        )
+
+        val initialJournal =
+            JournalEntryEntity(timestamp = 1000L, description = "Old Snack", referenceNo = "SNK-1")
+        val initialLegs = listOf(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = expense,
+                amount = 100.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 100.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+        val initialEnvAlloc = listOf(
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                amount = -100.0,
+                timestamp = 1000L,
+                notes = "Snack"
+            )
+        )
+        val journalId =
+            ledgerDao.insertBalancedTransaction(initialJournal, initialLegs, initialEnvAlloc)
+
+        // Perform in-place update
+        val updatedJournal = JournalEntryEntity(
+            id = journalId,
+            timestamp = 2000L,
+            description = "Updated Gourmet Snack",
+            referenceNo = "SNK-2"
+        )
+        val updatedLegs = listOf(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = expense,
+                amount = 150.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = cash,
+                amount = 150.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+        val updatedEnvAlloc = listOf(
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                journalEntryId = journalId,
+                amount = -150.0,
+                timestamp = 2000L,
+                notes = "Updated Snack"
+            )
+        )
+
+        ledgerDao.updateBalancedTransaction(journalId, updatedJournal, updatedLegs, updatedEnvAlloc)
+
+        // Verify ID is preserved
+        val retrieved = ledgerDao.getJournalEntryById(journalId)
+        assertNotNull(retrieved)
+        assertEquals("Updated Gourmet Snack", retrieved!!.description)
+        assertEquals("SNK-2", retrieved.referenceNo)
+        assertEquals(2000L, retrieved.timestamp)
+
+        // Verify legs replaced
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        assertEquals(2, legs.size)
+        assertEquals(150.0, legs[0].amount, 0.001)
+        assertEquals(150.0, legs[1].amount, 0.001)
+
+        // Verify envelope transaction replaced
+        val envTxs = envelopeDao.observeEnvelopeTransactions(envelope).first()
+        assertEquals(1, envTxs.size)
+        assertEquals(-150.0, envTxs[0].amount, 0.001)
+
+        // Verify FTS updated
+        val ftsResults = ledgerDao.searchTransactions("Gourmet*").first()
+        assertEquals(1, ftsResults.size)
+        assertEquals(journalId, ftsResults[0].journal.id)
+    }
 }

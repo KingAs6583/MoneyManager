@@ -54,4 +54,13 @@ interface RecurringTransactionDao {
 
     @Query("UPDATE recurring_transactions SET is_active = :isActive WHERE id = :id")
     suspend fun setRecurringActive(id: Long, isActive: Boolean)
+
+    @Query("SELECT * FROM recurring_transactions ORDER BY id ASC")
+    suspend fun getAllRecurring(): List<RecurringTransactionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringList(entries: List<RecurringTransactionEntity>): List<Long>
+
+    @Query("DELETE FROM recurring_transactions")
+    suspend fun deleteAllRecurring()
 }

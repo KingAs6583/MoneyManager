@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
@@ -8,6 +9,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -19,8 +21,8 @@ import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
-import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -47,8 +49,28 @@ class AssetRepository(
     fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
         assetDao.observeAssetWithSchedules(assetId)
 
+    fun observeAssetByReserveEnvelopeId(envelopeId: Long): Flow<AssetHoldingEntity?> =
+        assetDao.observeAssetByReserveEnvelopeId(envelopeId)
+
+    fun observeAssetWithSchedulesByReserveEnvelopeId(envelopeId: Long): Flow<AssetWithSchedules?> =
+        assetDao.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId)
+
+    fun observeAssetByAccountId(accountId: Long): Flow<AssetHoldingEntity?> =
+        assetDao.observeAssetByAccountId(accountId)
+
+    suspend fun getAssetByAccountId(accountId: Long): AssetHoldingEntity? =
+        withContext(ioDispatcher) {
+            assetDao.getAssetByAccountId(accountId)
+        }
+
     fun observePendingDepreciation(upToTimestamp: Long = System.currentTimeMillis()): Flow<List<DepreciationScheduleEntity>> =
         assetDao.observePendingSchedules(upToTimestamp)
+
+    fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple> =
+        assetDao.observeSinkingFundBasket(assetId)
+
+    fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>> =
+        assetDao.observeSinkingFundPositions(assetId)
 
     suspend fun getAssetById(id: Long): AssetHoldingEntity? = withContext(ioDispatcher) {
         assetDao.getAssetById(id)
@@ -71,51 +93,57 @@ class AssetRepository(
         unit: String = "UNITS",
         purity: String = "",
         reserveEnvelopeId: Long? = null,
+        expectedReturnRate: Double = 0.0,
+        opportunityCostRate: Double = 0.0,
         includeInNetWorth: Boolean = true,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
-        val assetId = try {
-            assetDao.insertAsset(
-                AssetHoldingEntity(
-                    accountId = accountId,
-                    assetName = assetName.toStandardizedName(),
-                    category = category,
-                    purchaseDate = purchaseDate,
-                    purchaseCost = purchaseCost,
-                    frictionalCost = frictionalCost,
-                    salvageValue = salvageValue,
-                    usefulLifeMonths = usefulLifeMonths,
-                    depreciationMethod = depreciationMethod,
-                    quantity = quantity,
-                    unit = unit,
-                    unitPrice = if (quantity > 0.0) purchaseCost / quantity else purchaseCost,
-                    purity = purity,
-                    reserveEnvelopeId = reserveEnvelopeId,
-                    includeInNetWorth = includeInNetWorth,
-                    notes = notes
-                )
+        val unitRate = if (quantity > 0.0) purchaseCost / quantity else purchaseCost
+        val assetId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = accountId,
+                assetName = assetName.toStandardizedName(),
+                category = category,
+                purchaseDate = purchaseDate,
+                purchaseCost = purchaseCost,
+                frictionalCost = frictionalCost,
+                salvageValue = salvageValue,
+                usefulLifeMonths = usefulLifeMonths,
+                depreciationMethod = depreciationMethod,
+                quantity = quantity,
+                unit = unit,
+                unitPrice = unitRate,
+                currentMarketRate = unitRate,
+                purity = purity,
+                reserveEnvelopeId = reserveEnvelopeId,
+                expectedReturnRate = expectedReturnRate,
+                opportunityCostRate = opportunityCostRate,
+                includeInNetWorth = includeInNetWorth,
+                notes = notes
             )
-        } catch (_: android.database.sqlite.SQLiteConstraintException) {
-            throw IllegalArgumentException("An asset with this name already exists.")
-        }
+        )
 
         // Pre-compute monthly amortization schedules if useful life > 0
-        if (usefulLifeMonths > 0 && depreciationMethod == DepreciationMethod.STRAIGHT_LINE) {
+        val isAmortizing = depreciationMethod == DepreciationMethod.STRAIGHT_LINE ||
+                depreciationMethod == DepreciationMethod.SINKING_FUND ||
+                depreciationMethod == DepreciationMethod.ANNUITY
+        if (usefulLifeMonths > 0 && isAmortizing) {
             val depreciableAmount = (purchaseCost - salvageValue).coerceAtLeast(0.0)
             val monthlyAmount = (depreciableAmount / usefulLifeMonths)
             val schedules = ArrayList<DepreciationScheduleEntity>(usefulLifeMonths)
 
             var accumulated = 0.0
-            val oneMonthMs = 30L * 24 * 60 * 60 * 1000
+            val calendar = java.util.Calendar.getInstance().apply { timeInMillis = purchaseDate }
 
             for (i in 1..usefulLifeMonths) {
                 accumulated += monthlyAmount
+                calendar.add(java.util.Calendar.MONTH, 1)
                 val bookValue = (purchaseCost - accumulated).coerceAtLeast(salvageValue)
                 schedules.add(
                     DepreciationScheduleEntity(
                         assetId = assetId,
                         periodIndex = i,
-                        periodTimestamp = purchaseDate + (i * oneMonthMs),
+                        periodTimestamp = calendar.timeInMillis,
                         depreciationAmount = monthlyAmount,
                         accumulatedDepreciation = accumulated,
                         bookValue = bookValue
@@ -133,7 +161,12 @@ class AssetRepository(
     }
 
     suspend fun updateAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
-        assetDao.updateAsset(asset)
+        assetDao.updateAsset(
+            asset.copy(
+                assetName = asset.assetName.toStandardizedName(),
+                notes = asset.notes.trim()
+            )
+        )
     }
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
@@ -157,6 +190,8 @@ class AssetRepository(
         unit: String = "UNITS",
         purity: String = "",
         reserveEnvelopeId: Long? = null,
+        expectedReturnRate: Double = 0.0,
+        opportunityCostRate: Double = 0.0,
         includeInNetWorth: Boolean = true,
         notes: String = "",
         isOpeningBalance: Boolean = false,
@@ -171,19 +206,22 @@ class AssetRepository(
 
         val stdAssetName = assetName.toStandardizedName()
 
-        // 1. Create the Asset Account
-        val assetAccountId = try {
-            accDao.insertAccount(
-                AccountEntity(
-                    name = stdAssetName,
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.PHYSICAL_ASSET,
-                    includeInNetWorth = includeInNetWorth
-                )
-            )
-        } catch (_: android.database.sqlite.SQLiteConstraintException) {
-            throw IllegalArgumentException("An asset with this name already exists.")
+        var uniqueAccountName = stdAssetName
+        var suffix = 2
+        while (accDao.getAccountByName(uniqueAccountName) != null) {
+            uniqueAccountName = "$stdAssetName ($suffix)"
+            suffix++
         }
+
+        // 1. Create the Asset Account
+        val assetAccountId = accDao.insertAccount(
+            AccountEntity(
+                name = uniqueAccountName,
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET,
+                includeInNetWorth = includeInNetWorth
+            )
+        )
 
         // 2. Register the Asset Holding with Schedules
         val assetId = registerAssetWithSchedules(
@@ -200,6 +238,8 @@ class AssetRepository(
             unit = unit,
             purity = purity,
             reserveEnvelopeId = reserveEnvelopeId,
+            expectedReturnRate = expectedReturnRate,
+            opportunityCostRate = opportunityCostRate,
             includeInNetWorth = includeInNetWorth,
             notes = notes
         )

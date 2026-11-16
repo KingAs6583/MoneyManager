@@ -78,11 +78,13 @@ fun InvestmentsAccountItemCard(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = formatter.format(account.directBalance),
-                style = MaterialTheme.typography.titleMedium,
+                text = formatter.formatOverview(account.directBalance),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
                 color = if (isLiability) {
                     finColors.expense
                 } else {

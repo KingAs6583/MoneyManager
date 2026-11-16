@@ -216,4 +216,73 @@ class InvestmentDaoTest : BaseDatabaseTest() {
             trade.tradeStatus
         )
     }
+
+    @Test
+    fun fixedIncomePositions_persistsAndObservesMultiAssetTypes() = runTest {
+        val vaultId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Term Deposit Vault",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            )
+        )
+        val now = System.currentTimeMillis()
+        val maturity = now + 365L * 86_400_000L
+
+        // 1. Insert Fixed Deposit
+        val fdId = investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = vaultId,
+                symbol = "SBI-1YR-FD",
+                name = "SBI 1-Year Term Deposit",
+                assetType = "FIXED_DEPOSIT",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 1.0,
+                averageBuyPrice = 100000.0,
+                currentPrice = 100000.0,
+                interestRate = 7.1,
+                maturityDate = maturity,
+                compoundingFrequency = "QUARTERLY",
+                isCumulative = true,
+                faceValue = 100000.0
+            )
+        )
+        assertTrue(fdId > 0)
+
+        // 2. Insert Bond
+        val bondId = investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = vaultId,
+                symbol = "SGBNOV30",
+                name = "SGB 2030 Series I",
+                assetType = "BOND",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 10.0,
+                averageBuyPrice = 6200.0,
+                currentPrice = 7250.0,
+                interestRate = 2.5,
+                maturityDate = maturity + 4 * 365L * 86_400_000L,
+                compoundingFrequency = "SEMI_ANNUAL",
+                isCumulative = false,
+                faceValue = 1000.0
+            )
+        )
+        assertTrue(bondId > 0)
+
+        // 3. Query using observePositionsByAssetTypes
+        val fixedIncomeList = investmentDao.observePositionsByAssetTypes(
+            listOf("FIXED_DEPOSIT", "BOND"),
+            IntentTag.LONG_TERM
+        ).first()
+
+        assertEquals(2, fixedIncomeList.size)
+        val fd = fixedIncomeList.first { it.symbol == "SBI-1YR-FD" }
+        assertEquals(7.1, fd.interestRate, 0.001)
+        assertEquals("QUARTERLY", fd.compoundingFrequency)
+        assertTrue(fd.isCumulative)
+
+        val bond = fixedIncomeList.first { it.symbol == "SGBNOV30" }
+        assertEquals(2.5, bond.interestRate, 0.001)
+        assertEquals(1000.0, bond.faceValue, 0.001)
+    }
 }

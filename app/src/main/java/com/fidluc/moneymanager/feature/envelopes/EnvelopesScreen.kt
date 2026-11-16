@@ -1,15 +1,12 @@
 package com.fidluc.moneymanager.feature.envelopes
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,36 +19,25 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,23 +46,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DistributeFreeCashSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
+import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
-import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
+import com.fidluc.moneymanager.core.ui.icons.PrivacyEyeOff
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.core.utils.DateUtils
-import com.fidluc.moneymanager.core.utils.screenPadding
-import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.feature.envelopes.components.CreateEnvelopeDialog
+import com.fidluc.moneymanager.feature.envelopes.components.CreateRuleDialog
+import com.fidluc.moneymanager.feature.envelopes.components.DetailedEnvelopeCard
+import com.fidluc.moneymanager.feature.envelopes.components.FundEnvelopeDialog
+import com.fidluc.moneymanager.feature.envelopes.components.GoalItemCard
+import com.fidluc.moneymanager.feature.envelopes.components.TransferFundsDialog
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlinx.coroutines.launch
@@ -89,11 +82,12 @@ import kotlinx.coroutines.launch
 @Suppress("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 fun EnvelopesScreen(
-    viewModel: EnvelopesViewModel,
     modifier: Modifier = Modifier,
+    viewModel: EnvelopesViewModel,
     contentPadding: PaddingValues = PaddingValues(),
     onNavigateToEnvelopeDetail: (Long) -> Unit = {},
-    onNavigateToEnvelopeRules: () -> Unit = {}
+    onNavigateToEnvelopeRules: () -> Unit = {},
+    onNavigateToCreateGoal: () -> Unit = {}
 ) {
     val envelopesState by viewModel.envelopesState.collectAsStateWithLifecycle()
     val goalsState by viewModel.goalsState.collectAsStateWithLifecycle()
@@ -101,11 +95,12 @@ fun EnvelopesScreen(
     val momTrendsState by viewModel.momTrendsState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val privacyMode by viewModel.privacyMode.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
+    val settingsActions = LocalSettingsActions.current
     val finColors = MaterialTheme.financialColors
+    val isPrivacyActive = formatter.isPrivacyActive
 
     val tabs = listOf("Trends", "Envelopes", "Goals", "Rules")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -113,6 +108,7 @@ fun EnvelopesScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
+    var showDistributeSheet by remember { mutableStateOf(false) }
     var showCreateRuleDialog by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
     var selectedDrilldownEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
@@ -124,43 +120,50 @@ fun EnvelopesScreen(
         }
     }
 
-    val privacyFormatter = FinancialPrivacyFormatter(mode = privacyMode)
-
-    CompositionLocalProvider(LocalFinancialPrivacyFormatter provides privacyFormatter) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            floatingActionButton = {
-                if (pagerState.currentPage == 1) {
-                    FloatingActionButton(
-                        onClick = { showCreateDialog = true },
-                        containerColor = finColors.walletBlue,
-                        contentColor = Color.White,
-                        shape = CircleShape,
-                        modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "New Envelope")
-                    }
+    AppScreenContainer(
+        snackbarHostState = snackbarHostState,
+        floatingActionButton = {
+            if (pagerState.currentPage == 1) {
+                FloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    containerColor = finColors.walletBlue,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "New Envelope")
                 }
-            },
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            modifier = modifier.fillMaxSize()
-        ) { _ ->
-            Column(
+            }
+        },
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Header Title with Privacy Toggle
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .screenPadding(contentPadding, bottomExtra = 0.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header Title
                 Text(
                     text = "Stats & Budgets",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    color = MaterialTheme.colorScheme.onBackground
                 )
+                IconButton(onClick = { settingsActions.togglePrivacyMode() }) {
+                    Icon(
+                        imageVector = if (isPrivacyActive) Icons.Filled.PrivacyEyeOff else Icons.Filled.PrivacyEye,
+                        contentDescription = "Toggle Privacy Mode",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
 
-                Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
                 // Tabs Header
                 SecondaryTabRow(
@@ -199,32 +202,28 @@ fun EnvelopesScreen(
                     when (page) {
                         0 -> { // Tab 0: Trends
                             val trendsState = momTrendsState
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                item {
-                                    FinanceCard {
-                                        SectionHeader(
-                                            title = "Monthly Budget Intelligence",
-                                            badgeColor = finColors.income
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "Real-time month-over-month income, expense, and envelope funding metrics.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                            if (trendsState.isLoading) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                                 }
-
-                                item { Spacer(modifier = Modifier.height(80.dp)) }
+                            } else {
+                                TrendsTabContent(
+                                    trendsData = trendsState.trendsData,
+                                    onPreviousMonth = { viewModel.onPreviousMonth() },
+                                    onNextMonth = { viewModel.onNextMonth() },
+                                    onCurrentMonth = { viewModel.onCurrentMonth() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
 
                         1 -> { // Tab 1: Envelopes List
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = screenListContentPadding(hasFab = true),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 item {
@@ -276,46 +275,19 @@ fun EnvelopesScreen(
                                     }
                                 }
 
-                                // Budget Health Summary Hero Card
+                                // Liquid Reconciliation Hero Card
                                 item {
-                                    FinanceCard {
-                                        SectionHeader(
-                                            title = "Total Allocated Budget"
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = formatter.format(envelopesState.totalAvailable),
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-
-                                        Spacer(modifier = Modifier.height(14.dp))
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column {
-                                                Text(text = "Total Funded", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(
-                                                    text = formatter.format(envelopesState.totalAllocated),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = finColors.income
-                                                )
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(text = "Total Spent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(
-                                                    text = formatter.format(envelopesState.totalSpent),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = finColors.rose
-                                                )
-                                            }
-                                        }
-                                    }
+                                    LiquidReconciliationHeroCard(
+                                        totalLiquidCash = envelopesState.totalLiquidCash,
+                                        totalAllocated = envelopesState.totalAvailable,
+                                        unallocatedCash = envelopesState.unallocatedCash,
+                                        envelopes = envelopesState.envelopes,
+                                        onDistributeCashClick = { showDistributeSheet = true },
+                                        onTransferClick = if (envelopesState.envelopes.size >= 2) {
+                                            { showTransferDialog = true }
+                                        } else null,
+                                        onRulesClick = onNavigateToEnvelopeRules
+                                    )
                                 }
 
                                 if (envelopesState.envelopes.isNotEmpty()) {
@@ -347,8 +319,10 @@ fun EnvelopesScreen(
                                     }
                                 } else {
                                     items(
-                                        envelopesState.envelopes,
-                                        key = { it.envelopeId }) { envelope ->
+                                        items = envelopesState.envelopes,
+                                        key = { it.envelopeId },
+                                        contentType = { "envelope_card" }
+                                    ) { envelope ->
                                         DetailedEnvelopeCard(
                                             envelope = envelope,
                                             onFund = { selectedFundingEnvelope = envelope },
@@ -364,19 +338,55 @@ fun EnvelopesScreen(
                         2 -> { // Tab 2: Financial Goals
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = screenListContentPadding(hasFab = true),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 item {
                                     FinanceCard {
                                         SectionHeader(
                                             title = "Savings & Replacement Goals",
-                                            badgeColor = finColors.gold
+                                            badgeColor = finColors.gold,
+                                            actionText = "+ Create Goal",
+                                            onActionClick = onNavigateToCreateGoal
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
                                             text = "Emergency Fund, Device Replacement Reserve, and long-term targets with progress metrics.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                if (goalsState.goals.isEmpty()) {
+                                    item {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "No active savings goals. Tap '+ Create Goal' above to track progress toward a target.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    items(
+                                        items = goalsState.goals,
+                                        key = { it.id },
+                                        contentType = { "goal_card" }
+                                    ) { goal ->
+                                        val linkedEnvName =
+                                            envelopesState.envelopes.find { it.envelopeId == goal.envelopeId }?.envelopeName
+                                        GoalItemCard(
+                                            goal = goal,
+                                            envelopeName = linkedEnvName,
+                                            formatter = formatter,
+                                            onDelete = { viewModel.deleteGoal(goal) },
+                                            onToggleComplete = { viewModel.toggleGoalCompleted(goal) }
                                         )
                                     }
                                 }
@@ -388,6 +398,7 @@ fun EnvelopesScreen(
                         3 -> { // Tab 3: Auto-Rules
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = screenListContentPadding(hasFab = true),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 item {
@@ -400,7 +411,7 @@ fun EnvelopesScreen(
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "Configure percentage and fixed rupee rules to automatically distribute income across envelopes.",
+                                            text = "Configure percentage and fixed amount rules to automatically distribute income across envelopes.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -434,7 +445,11 @@ fun EnvelopesScreen(
                                         }
                                     }
                                 } else {
-                                    items(rulesState.rules, key = { it.id }) { rule ->
+                                    items(
+                                        items = rulesState.rules,
+                                        key = { it.id },
+                                        contentType = { "rule_card" }
+                                    ) { rule ->
                                         val targetEnv =
                                             envelopesState.envelopes.find { it.envelopeId == rule.envelopeId }
                                         FinanceCard(
@@ -454,7 +469,7 @@ fun EnvelopesScreen(
                                                         color = MaterialTheme.colorScheme.onSurface
                                                     )
                                                     Text(
-                                                        text = if (rule.ruleType == RuleType.PERCENTAGE) "${rule.allocationValue}% of Income" else "₹${rule.allocationValue} Fixed Split",
+                                                        text = if (rule.ruleType == RuleType.PERCENTAGE) "${rule.allocationValue}% of Income" else "${formatter.currencySymbol}${rule.allocationValue} Fixed Split",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = finColors.income,
                                                         fontWeight = FontWeight.Bold
@@ -529,6 +544,18 @@ fun EnvelopesScreen(
             )
         }
 
+    // Modal Sheet: Distribute Free Cash into Envelopes
+    if (showDistributeSheet) {
+        DistributeFreeCashSheet(
+            unallocatedCash = envelopesState.unallocatedCash,
+            envelopes = envelopesState.envelopes,
+            onDismiss = { showDistributeSheet = false },
+            onFundEnvelope = { envelopeId, amount, notes ->
+                viewModel.allocateFunds(envelopeId, amount, notes)
+            }
+        )
+    }
+
         // Modal Sheet: Envelope Account Source & Transaction Drilldown
         selectedDrilldownEnvelope?.let { env ->
             val transactions by viewModel.observeEnvelopeTransactions(env.envelopeId)
@@ -590,7 +617,11 @@ fun EnvelopesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(transactions, key = { it.id }) { tx ->
+                            items(
+                                items = transactions,
+                                key = { it.id },
+                                contentType = { "transaction_row" }
+                            ) { tx ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -639,346 +670,3 @@ fun EnvelopesScreen(
             }
         }
     }
-}
-
-@Composable
-fun DetailedEnvelopeCard(
-    envelope: EnvelopeBalanceTuple,
-    onFund: () -> Unit,
-    onDrilldown: () -> Unit
-) {
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
-    val isOverspent = envelope.currentBalance < 0
-    val progress =
-        if (envelope.monthlyTarget > 0) (envelope.totalSpent / envelope.monthlyTarget).toFloat()
-            .coerceIn(0f, 1f) else 0f
-
-    FinanceCard(
-        onClick = onDrilldown,
-        borderColor = if (isOverspent) finColors.rose else MaterialTheme.colorScheme.outline.copy(
-            alpha = 0.6f
-        ),
-        contentPadding = 16.dp
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = envelope.envelopeName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (isOverspent) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "OVERSPENT",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.rose,
-                        modifier = Modifier
-                            .background(
-                                finColors.rose.copy(alpha = 0.15f),
-                                RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = formatter.format(envelope.currentBalance),
-                style = MaterialTheme.financialTypography.medium,
-                color = if (isOverspent) finColors.rose else finColors.income
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (envelope.monthlyTarget > 0) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = if (isOverspent) finColors.rose else finColors.income,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Spent: ${formatter.format(envelope.totalSpent)}",
-                    style = MaterialTheme.financialTypography.caption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Target: ${formatter.format(envelope.monthlyTarget)}",
-                    style = MaterialTheme.financialTypography.caption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Quick Actions Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onDrilldown) {
-                Text(
-                    "Account Source History →",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = finColors.income
-                )
-            }
-
-            OutlinedButton(
-                onClick = onFund,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(34.dp)
-            ) {
-                Text("+ Fund", fontSize = 12.sp, color = finColors.income)
-            }
-        }
-    }
-}
-
-@Composable
-fun CreateRuleDialog(
-    envelopes: List<EnvelopeBalanceTuple>,
-    onDismiss: () -> Unit,
-    onConfirm: (envelopeId: Long, ruleType: RuleType, value: Double) -> Unit
-) {
-    var selectedIndex by remember { mutableStateOf(0) }
-    var ruleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
-    var valueText by remember { mutableStateOf("") }
-    val finColors = MaterialTheme.financialColors
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                "New Income Allocation Rule",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Select Target Envelope:",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                envelopes.forEachIndexed { idx, env ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedIndex = idx }
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = env.envelopeName,
-                            fontSize = 13.sp,
-                            fontWeight = if (selectedIndex == idx) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedIndex == idx) finColors.income else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = valueText,
-                    onValueChange = { valueText = it },
-                    label = { Text(if (ruleType == RuleType.PERCENTAGE) "Allocation Percentage (%)" else "Fixed Amount (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val valNum = valueText.toDoubleOrNull() ?: return@Button
-                    val envId = envelopes.getOrNull(selectedIndex)?.envelopeId ?: return@Button
-                    onConfirm(envId, ruleType, valNum)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.income)
-            ) {
-                Text("Create Rule", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-fun CreateEnvelopeDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, target: Double) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var targetText by remember { mutableStateOf("") }
-    val finColors = MaterialTheme.financialColors
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New Budget Envelope", color = MaterialTheme.colorScheme.onSurface) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Envelope Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = targetText,
-                    onValueChange = { targetText = it },
-                    label = { Text("Monthly Budget Target (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onConfirm(name, targetText.toDoubleOrNull() ?: 0.0)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue)
-            ) {
-                Text("Create")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface
-    )
-}
-
-@Composable
-fun TransferFundsDialog(
-    envelopes: List<EnvelopeBalanceTuple>,
-    onDismiss: () -> Unit,
-    onConfirm: (fromId: Long, toId: Long, amount: Double) -> Unit
-) {
-    var fromIndex by remember { mutableStateOf(0) }
-    var toIndex by remember { mutableStateOf(if (envelopes.size > 1) 1 else 0) }
-    var amountText by remember { mutableStateOf("") }
-    val finColors = MaterialTheme.financialColors
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Inter-Envelope Transfer", color = MaterialTheme.colorScheme.onSurface) },
-        text = {
-            Column {
-                Text("Move funds between virtual buckets without affecting bank ledger.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("From: ${envelopes.getOrNull(fromIndex)?.envelopeName}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("To: ${envelopes.getOrNull(toIndex)?.envelopeName}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("Amount (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: return@Button
-                    val fromId = envelopes.getOrNull(fromIndex)?.envelopeId ?: return@Button
-                    val toId = envelopes.getOrNull(toIndex)?.envelopeId ?: return@Button
-                    if (fromId != toId) {
-                        onConfirm(fromId, toId, amount)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue)
-            ) {
-                Text("Transfer")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface
-    )
-}
-
-@Composable
-fun FundEnvelopeDialog(
-    envelope: EnvelopeBalanceTuple,
-    onDismiss: () -> Unit,
-    onConfirm: (amount: Double) -> Unit
-) {
-    var amountText by remember { mutableStateOf("") }
-    val finColors = MaterialTheme.financialColors
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Fund ${envelope.envelopeName}", color = MaterialTheme.colorScheme.onSurface) },
-        text = {
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it },
-                label = { Text("Allocation Amount (₹)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: return@Button
-                    onConfirm(amount)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.income)
-            ) {
-                Text("Add Funds")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface
-    )
-}

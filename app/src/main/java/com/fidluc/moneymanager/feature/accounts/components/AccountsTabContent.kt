@@ -3,7 +3,6 @@ package com.fidluc.moneymanager.feature.accounts.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,26 +10,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
@@ -49,9 +42,10 @@ import com.fidluc.moneymanager.core.ui.icons.AccountBalance
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.feature.accounts.AccountsTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -61,8 +55,8 @@ fun AccountsTabContent(
     uiState: AccountsTabUiState,
     onNavigateToAccountDetail: (accountId: Long) -> Unit,
     onNavigateToCreateAccount: () -> Unit,
-    onNavigateToDebtLoans: () -> Unit,
     onNavigateToTransfer: () -> Unit,
+    onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -71,154 +65,31 @@ fun AccountsTabContent(
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
-        // Executive Hero Summary Card
-        item {
-            FinanceCard(
-                contentPadding = 16.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "TOTAL NET WORTH",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = finColors.walletBlue.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "Liquid: ${formatter.format(uiState.totalLiquidCash)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.walletBlue,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = formatter.format(uiState.netWorth),
-                        style = MaterialTheme.financialTypography.large,
-                        fontWeight = FontWeight.Bold,
-                        color = if (uiState.netWorth >= 0) finColors.income else finColors.expense
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = finColors.income.copy(alpha = 0.1f),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    "Assets",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = formatter.format(uiState.totalAssets),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.income
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = finColors.expense.copy(alpha = 0.1f),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    "Liabilities",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = formatter.format(uiState.totalLiabilities),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.expense
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Quick Actions Bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onNavigateToTransfer,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Transfer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-
-                        Button(
-                            onClick = onNavigateToCreateAccount,
-                            colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Account", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-
         // 1. Cash & Bank Accounts
         if (uiState.bankAndCashAccounts.isNotEmpty()) {
             item {
-                val totalCash = uiState.bankAndCashAccounts.sumOf { it.directBalance }
                 SectionHeader(
                     title = "Cash & Banks",
-                    badgeText = "${uiState.bankAndCashAccounts.size} • ${formatter.format(totalCash)}",
+                    badgeText = "${uiState.bankAndCashAccounts.size} • ${
+                        formatter.formatOverview(
+                            uiState.totalCash
+                        )
+                    }",
                     badgeColor = finColors.income,
+                    actionText = "Transfer",
+                    onActionClick = onNavigateToTransfer,
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
             }
 
-            items(uiState.bankAndCashAccounts, key = { "bank_${it.accountId}" }) { node ->
+            items(
+                items = uiState.bankAndCashAccounts,
+                key = { "bank_${it.accountId}" },
+                contentType = { "account_card" }
+            ) { node ->
                 CategorizedAccountCard(
                     node = node,
                     icon = if (node.subType == AccountSubType.CASH) AccountBalanceWallet else Icons.Outlined.AccountBalance,
@@ -233,16 +104,23 @@ fun AccountsTabContent(
         // 2. Credit Cards
         if (uiState.creditCardAccounts.isNotEmpty()) {
             item {
-                val totalDebt = uiState.creditCardAccounts.sumOf { it.directBalance }
                 SectionHeader(
                     title = "Credit Cards",
-                    badgeText = "${uiState.creditCardAccounts.size} • ${formatter.format(totalDebt)}",
+                    badgeText = "${uiState.creditCardAccounts.size} • ${
+                        formatter.formatOverview(
+                            uiState.totalDebt
+                        )
+                    }",
                     badgeColor = finColors.expense,
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
             }
 
-            items(uiState.creditCardAccounts, key = { "cc_${it.accountId}" }) { node ->
+            items(
+                items = uiState.creditCardAccounts,
+                key = { "cc_${it.accountId}" },
+                contentType = { "account_card" }
+            ) { node ->
                 CategorizedAccountCard(
                     node = node,
                     icon = AccountBalanceWallet,
@@ -254,25 +132,30 @@ fun AccountsTabContent(
             }
         }
 
-        // 3. Loans & Borrowings
-        if (uiState.loanAndDebtAccounts.isNotEmpty()) {
+        // 3. Lending & Borrowing (Loans & Debts)
+        val allDebts = uiState.loanAndDebtAccounts + uiState.lentAccounts
+        if (allDebts.isNotEmpty()) {
             item {
-                val totalLoans = uiState.loanAndDebtAccounts.sumOf { it.directBalance }
                 SectionHeader(
-                    title = "Loans & Debt",
-                    badgeText = "${uiState.loanAndDebtAccounts.size} • ${formatter.format(totalLoans)}",
+                    title = "Lending & Borrowing",
+                    badgeText = "${allDebts.size} • ${formatter.formatOverview(uiState.totalLoans)}",
                     badgeColor = finColors.expense,
-                    actionText = "Debt Hub",
+                    actionText = "Manage",
                     onActionClick = onNavigateToDebtLoans,
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
             }
 
-            items(uiState.loanAndDebtAccounts, key = { "loan_${it.accountId}" }) { node ->
+            items(
+                items = allDebts,
+                key = { "loan_${it.accountId}" },
+                contentType = { "account_card" }
+            ) { node ->
+                val isReceivable = node.subType == AccountSubType.RECEIVABLE
                 CategorizedAccountCard(
                     node = node,
                     icon = Icons.Outlined.ReceiptLong,
-                    iconTint = finColors.expense,
+                    iconTint = if (isReceivable) finColors.income else finColors.expense,
                     onClick = { onNavigateToAccountDetail(node.accountId) },
                     onEditClick = { onNavigateToEditAccount(node.accountId) },
                     onViewLedgerClick = { onNavigateToAccountDetail(node.accountId) }
@@ -285,13 +168,21 @@ fun AccountsTabContent(
             item {
                 SectionHeader(
                     title = "Investments & Other Accounts",
-                    badgeText = "${uiState.investmentAndOtherAccounts.size}",
+                    badgeText = "${uiState.investmentAndOtherAccounts.size} • ${
+                        formatter.formatOverview(
+                            uiState.totalInvestments
+                        )
+                    }",
                     badgeColor = finColors.walletBlue,
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
             }
 
-            items(uiState.investmentAndOtherAccounts, key = { "inv_${it.accountId}" }) { node ->
+            items(
+                items = uiState.investmentAndOtherAccounts,
+                key = { "inv_${it.accountId}" },
+                contentType = { "account_card" }
+            ) { node ->
                 CategorizedAccountCard(
                     node = node,
                     icon = AccountBalanceWallet,
@@ -349,12 +240,14 @@ fun CategorizedAccountCard(
                     }
                 }
 
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = node.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (formatter.wrapListItemText) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -363,7 +256,9 @@ fun CategorizedAccountCard(
                         Text(
                             text = node.subType.name.replace("_", " "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (!node.includeInNetWorth) {
                             Text(
@@ -374,7 +269,7 @@ fun CategorizedAccountCard(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (node.displayPercentage < 100.0) {
+                        if (node.displayPercentage < 100.0 && formatter.isStealthModeEnabled) {
                             Text(
                                 text = "• Stealth ${node.displayPercentage.toInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
@@ -391,10 +286,21 @@ fun CategorizedAccountCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val isStealthActive =
+                    formatter.isStealthModeEnabled && node.displayPercentage < 100.0
+                val effectiveDirectBalance = if (isStealthActive) {
+                    node.directBalance * (node.displayPercentage / 100.0)
+                } else {
+                    node.directBalance
+                }
+                val stealthPrefix = if (isStealthActive) "~" else ""
+
                 Text(
-                    text = formatter.format(node.directBalance),
+                    text = stealthPrefix + formatter.formatOverview(effectiveDirectBalance),
                     style = MaterialTheme.financialTypography.medium,
-                    color = if (node.type == AccountType.LIABILITY) finColors.expense else (if (node.directBalance >= 0) finColors.income else finColors.expense)
+                    maxLines = 1,
+                    softWrap = false,
+                    color = if (node.type == AccountType.LIABILITY) finColors.expense else (if (effectiveDirectBalance >= 0) finColors.income else finColors.expense)
                 )
 
                 if (onEditClick != null || onViewLedgerClick != null) {
@@ -410,41 +316,43 @@ fun CategorizedAccountCard(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            if (onEditClick != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Edit") },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onEditClick()
-                                    }
-                                )
-                            }
-                            if (onViewLedgerClick != null) {
-                                DropdownMenuItem(
-                                    text = { Text("View") },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.ReceiptLong,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onViewLedgerClick()
-                                    }
-                                )
+                        if (menuExpanded) {
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                if (onEditClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onEditClick()
+                                        }
+                                    )
+                                }
+                                if (onViewLedgerClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("View") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.ReceiptLong,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onViewLedgerClick()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

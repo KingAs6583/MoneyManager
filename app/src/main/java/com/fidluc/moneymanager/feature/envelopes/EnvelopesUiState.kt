@@ -1,8 +1,8 @@
 package com.fidluc.moneymanager.feature.envelopes
 
 import androidx.compose.runtime.Immutable
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 
 /**
@@ -23,6 +23,8 @@ data class EnvelopesTabUiState(
     val totalAvailable: Double = 0.0,
     val totalAllocated: Double = 0.0,
     val totalSpent: Double = 0.0,
+    val totalLiquidCash: Double = 0.0,
+    val unallocatedCash: Double = 0.0,
     val isLoading: Boolean = false
 )
 
@@ -40,6 +42,7 @@ data class RulesTabUiState(
  */
 @Immutable
 data class GoalsTabUiState(
+    val goals: List<GoalEntity> = emptyList(),
     val isLoading: Boolean = false
 )
 
@@ -51,7 +54,6 @@ data class EnvelopesUiState(
     val netWorth: Double = 0.0,
     val totalAssets: Double = 0.0,
     val totalLiabilities: Double = 0.0,
-    val privacyMode: PrivacyScalerMode = PrivacyScalerMode.NORMAL,
     val envelopes: List<EnvelopeBalanceTuple> = emptyList(),
     val totalAvailable: Double = 0.0,
     val totalAllocated: Double = 0.0,

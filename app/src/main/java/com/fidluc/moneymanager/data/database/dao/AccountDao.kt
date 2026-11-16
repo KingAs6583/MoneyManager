@@ -143,8 +143,8 @@ interface AccountDao {
     fun observeNetWorth(): Flow<Double>
 
     /**
-     * High-performance SQLite C++ aggregation for Total Liquid Cash (CASH, BANK, BROKERAGE).
-     * Excludes physical assets, loans, and categories.
+     * High-performance SQLite C++ aggregation for Total Liquid Cash (CASH, BANK).
+     * Excludes brokerage, securities, physical assets, loans, and categories.
      */
     @Query(
         """
@@ -164,7 +164,7 @@ interface AccountDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
         WHERE a.is_active = 1 
-          AND a.sub_type IN ('CASH', 'BANK', 'BROKERAGE') 
+          AND a.sub_type IN ('CASH', 'BANK') 
           AND a.include_in_net_worth = 1
     """
     )
@@ -199,4 +199,91 @@ interface AccountDao {
         ORDER BY a.name ASC
     """)
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
+
+    @Query(
+        """
+        SELECT COALESCE(
+            SUM(
+                CASE 
+                    WHEN a.type = 'INCOME' THEN 
+                        CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    ELSE 
+                        CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                END
+            ), 0.0
+        ) 
+        FROM ledger_entries l
+        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        JOIN accounts a ON l.account_id = a.id
+        WHERE (l.account_id = :categoryId OR l.account_id IN (SELECT id FROM accounts WHERE parent_id = :categoryId))
+          AND j.timestamp BETWEEN :startTime AND :endTime
+    """
+    )
+    fun observeCategorySpendingForPeriod(
+        categoryId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double>
+
+    @Query(
+        """
+        SELECT COALESCE(
+            SUM(
+                CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+            ), 0.0
+        ) 
+        FROM ledger_entries l
+        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        JOIN accounts a ON l.account_id = a.id
+        WHERE a.type = 'EXPENSE'
+          AND j.timestamp BETWEEN :startTime AND :endTime
+    """
+    )
+    fun observeTotalExpenseForPeriod(startTime: Long, endTime: Long): Flow<Double>
+
+    /**
+     * Native C++ SQLite aggregation for period-scoped subcategory balances.
+     * Computes individual subcategory spent amounts without loading transaction graphs.
+     */
+    @Query(
+        """
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN j.id IS NOT NULL THEN 
+                            CASE 
+                                WHEN a.type = 'INCOME' THEN 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                                ELSE 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                            END
+                        ELSE 0.0 
+                    END
+                ), 0.0
+            ) AS period_spent
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id 
+            AND j.is_voided = 0 
+            AND j.timestamp BETWEEN :startTime AND :endTime
+        WHERE a.parent_id = :parentId AND a.is_active = 1
+        GROUP BY a.id, a.name
+        ORDER BY period_spent DESC, a.name ASC
+    """
+    )
+    fun observeSubcategorySpendingForPeriod(
+        parentId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>>
+
+    @Query("UPDATE accounts SET default_envelope_id = NULL")
+    suspend fun clearDefaultEnvelopes()
+
+    @Query("DELETE FROM accounts")
+    suspend fun deleteAllAccounts()
 }
+

@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,20 +27,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.NetWorthSummaryCard
 import com.fidluc.moneymanager.core.ui.components.StatCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.feature.investments.InvestmentsOverviewTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -53,15 +51,16 @@ fun InvestmentsOverviewTab(
     modifier: Modifier = Modifier
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
+    val settingsActions = LocalSettingsActions.current
     val finColors = MaterialTheme.financialColors
 
     // Memoize proportional wealth distribution calculations to avoid churn on recompositions
     val (cashVal, physicalVal, portfolioVal, cashPct, physicalPct, portfolioPct) = remember(
-        state.capitalizedAssets,
+        state.totalPhysicalAssetValue,
         state.totalPortfolioValue,
         state.totalAssets
     ) {
-        val physical = state.capitalizedAssets.sumOf { it.netBookValue }
+        val physical = state.totalPhysicalAssetValue
         val portfolio = state.totalPortfolioValue
         val cash = (state.totalAssets - portfolio - physical).coerceAtLeast(0.0)
         val total = (cash + physical + portfolio).coerceAtLeast(1.0)
@@ -71,18 +70,9 @@ fun InvestmentsOverviewTab(
         Tuple6(cash, physical, portfolio, cPct, phPct, poPct)
     }
 
-    var isMaskedOverride by remember { mutableStateOf<Boolean?>(null) }
-    val effectivePrivacyMode: PrivacyScalerMode = remember(formatter.mode, isMaskedOverride) {
-        when (isMaskedOverride) {
-            true -> PrivacyScalerMode.MASKED
-            false -> PrivacyScalerMode.NORMAL
-            null -> formatter.mode
-        }
-    }
-
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
         // Hero Net Worth Card
@@ -91,9 +81,9 @@ fun InvestmentsOverviewTab(
                 netWorth = state.netWorth,
                 totalAssets = state.totalAssets,
                 totalLiabilities = state.totalLiabilities,
-                privacyMode = effectivePrivacyMode,
+                privacyMode = formatter.mode,
                 onToggleMask = {
-                    isMaskedOverride = (effectivePrivacyMode == PrivacyScalerMode.NORMAL)
+                    settingsActions.togglePrivacyMode()
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -124,9 +114,11 @@ fun InvestmentsOverviewTab(
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "${formatter.format(state.totalAssets)} total",
+                            text = "${formatter.formatOverview(state.totalAssets)} total",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -208,11 +200,13 @@ fun InvestmentsOverviewTab(
                                     )
                                 }
                                 Text(
-                                    formatter.format(cashVal),
+                                    formatter.formatOverview(cashVal),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -242,15 +236,19 @@ fun InvestmentsOverviewTab(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = finColors.gold,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Text(
-                                    formatter.format(physicalVal),
+                                    formatter.formatOverview(physicalVal),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -276,19 +274,23 @@ fun InvestmentsOverviewTab(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        "Stocks $portfolioPct%",
+                                        "Shares $portfolioPct%",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = finColors.income,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Text(
-                                    formatter.format(portfolioVal),
+                                    formatter.formatOverview(portfolioVal),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -317,6 +319,9 @@ fun InvestmentsOverviewTab(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         state.pendingDepreciationReviews.forEach { schedule ->
+                            val assetName =
+                                state.capitalizedAssets.find { it.assetId == schedule.assetId }?.name
+                                    ?: "Asset #${schedule.assetId}"
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -324,9 +329,9 @@ fun InvestmentsOverviewTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Schedule #${schedule.periodIndex}",
+                                        text = "$assetName • Month #${schedule.periodIndex}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold
@@ -366,14 +371,14 @@ fun InvestmentsOverviewTab(
             ) {
                 StatCard(
                     title = "Liquid Cash & Bank",
-                    value = formatter.format(cashVal),
+                    value = formatter.formatOverview(cashVal),
                     containerColor = finColors.walletBlue.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 StatCard(
                     title = "Physical Assets",
-                    value = formatter.format(physicalVal),
+                    value = formatter.formatOverview(physicalVal),
                     containerColor = finColors.gold.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -388,14 +393,14 @@ fun InvestmentsOverviewTab(
             ) {
                 StatCard(
                     title = "Portfolio Value",
-                    value = formatter.format(portfolioVal),
+                    value = formatter.formatOverview(portfolioVal),
                     containerColor = finColors.income.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 StatCard(
                     title = "Total Debts",
-                    value = formatter.format(state.totalLiabilities),
+                    value = formatter.formatOverview(state.totalLiabilities),
                     containerColor = finColors.expense.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)

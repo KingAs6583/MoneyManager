@@ -1,0 +1,363 @@
+package com.fidluc.moneymanager.repository
+
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.database.BaseDatabaseTest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Unit tests for TransactionRepository verifying P0 critical accounting rules:
+ * - Gross balancing of taxes and frictional fees
+ * - Net income deposition with TDS asset withholding
+ * - Liability opening balance credit direction
+ * - Atomic in-place updates preserving journalId
+ */
+class TransactionRepositoryTest : BaseDatabaseTest() {
+
+    private lateinit var transactionRepository: TransactionRepository
+
+    @Before
+    override fun setUp() {
+        super.setUp()
+        transactionRepository = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao
+        )
+    }
+
+    @Test
+    fun recordExpense_withTaxAndFees_correctlyBalancesAndCreditsGrossToPaymentAccount() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val foodCategory = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dining Out",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        // Expense: 100.0 base + 18.0 GST + 2.0 convenience fee = 120.0 gross total
+        val journalId = transactionRepository.recordExpense(
+            amount = 100.0,
+            fromAccountId = bank,
+            categoryAccountId = foodCategory,
+            description = "Dinner with Friends",
+            taxAmount = 18.0,
+            frictionalCost = 2.0
+        )
+        assertTrue(journalId > 0)
+
+        // Check journal metadata
+        val journal = ledgerDao.getJournalEntryById(journalId)
+        assertNotNull(journal)
+        assertEquals(18.0, journal!!.taxAmount, 0.001)
+        assertEquals(2.0, journal.frictionalCost, 0.001)
+
+        // Check legs: Payment account must be credited for the full 120.0 gross
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        assertEquals(2, legs.size)
+
+        val creditLeg = legs.first { it.accountId == bank }
+        val debitLeg = legs.first { it.accountId == foodCategory }
+
+        assertEquals(120.0, creditLeg.amount, 0.001)
+        assertEquals(120.0, debitLeg.amount, 0.001)
+
+        // Verify bank balance reflects exact 120.0 deduction
+        val bankBal = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(-120.0, bankBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun recordIncome_withTds_debitsNetToBankAndTdsToAsset() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val salaryCategory = accountDao.insertAccount(
+            AccountEntity(
+                name = "Monthly Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+
+        // Gross 100,000 with 10,000 TDS withheld and 50 banking fee -> Net deposit = 89,950
+        val journalId = transactionRepository.recordIncome(
+            amount = 100000.0,
+            toAccountId = bank,
+            categoryAccountId = salaryCategory,
+            description = "September Paycheck",
+            taxAmount = 10000.0,
+            frictionalCost = 50.0
+        )
+        assertTrue(journalId > 0)
+
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        // 3 debit legs (Bank: 89,950, TDS: 10,000, Fee: 50) + 1 credit leg (Salary: 100,000)
+        assertEquals(4, legs.size)
+
+        val bankLeg = legs.first { it.accountId == bank }
+        assertEquals(89950.0, bankLeg.amount, 0.001)
+
+        val tdsAccount = accountDao.getAccountByName("Tax Withholding / Receivable")
+            ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")
+        assertNotNull(tdsAccount)
+        val tdsLeg = legs.first { it.accountId == tdsAccount!!.id }
+        assertEquals(10000.0, tdsLeg.amount, 0.001)
+
+        val feeAccount = accountDao.getAccountByName("Banking & Transaction Charges")
+        assertNotNull(feeAccount)
+        val feeLeg = legs.first { it.accountId == feeAccount!!.id }
+        assertEquals(50.0, feeLeg.amount, 0.001)
+
+        val salaryLeg = legs.first { it.accountId == salaryCategory }
+        assertEquals(100000.0, salaryLeg.amount, 0.001)
+
+        // Bank balance increased by net deposit 89,950
+        val bankBal = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(89950.0, bankBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun recordOpeningBalance_liability_creditsLiabilityAndDebitsEquity() = runTest {
+        val creditCard = accountDao.insertAccount(
+            AccountEntity(
+                name = "Amazon Pay ICICI",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Balances Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+
+        val journalId = transactionRepository.recordOpeningBalance(
+            amount = 25000.0,
+            accountId = creditCard,
+            openingEquityAccountId = equity,
+            accountName = "Amazon Pay ICICI",
+            accountType = AccountType.LIABILITY
+        )
+        assertTrue(journalId > 0)
+
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        val liabilityLeg = legs.first { it.accountId == creditCard }
+        val equityLeg = legs.first { it.accountId == equity }
+
+        // Liability must be credited (credit increases liability debt)
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.EntryType.CREDIT,
+            liabilityLeg.entryType
+        )
+        assertEquals(25000.0, liabilityLeg.amount, 0.001)
+
+        // Equity must be debited (debit decreases opening equity)
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.EntryType.DEBIT,
+            equityLeg.entryType
+        )
+        assertEquals(25000.0, equityLeg.amount, 0.001)
+
+        // Balance query on liability account: credit - debit = +25,000 debt
+        val cardBal = accountDao.observeAccountBalanceById(creditCard).first()
+        assertEquals(25000.0, cardBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun recordOpeningBalance_asset_debitsAssetAndCreditsEquity() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Savings Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Balances Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+
+        val journalId = transactionRepository.recordOpeningBalance(
+            amount = 50000.0,
+            accountId = bank,
+            openingEquityAccountId = equity,
+            accountName = "Savings Bank",
+            accountType = AccountType.ASSET
+        )
+        assertTrue(journalId > 0)
+
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        val assetLeg = legs.first { it.accountId == bank }
+        val equityLeg = legs.first { it.accountId == equity }
+
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.EntryType.DEBIT,
+            assetLeg.entryType
+        )
+        assertEquals(50000.0, assetLeg.amount, 0.001)
+
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.EntryType.CREDIT,
+            equityLeg.entryType
+        )
+        assertEquals(50000.0, equityLeg.amount, 0.001)
+
+        val bankBal = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(50000.0, bankBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun updateExpense_preservesJournalId_atomicallyUpdatesLegs() = runTest {
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val dining = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dining",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envelope = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Food",
+                colorHex = "#F59E0B",
+                iconName = "restaurant"
+            )
+        )
+
+        val journalId = transactionRepository.recordExpense(
+            amount = 500.0,
+            fromAccountId = cash,
+            categoryAccountId = dining,
+            envelopeId = envelope,
+            description = "Lunch"
+        )
+
+        // Update amount from 500 to 750 with 50 tax (gross = 800)
+        val updatedJournalId = transactionRepository.updateExpense(
+            journalId = journalId,
+            amount = 750.0,
+            fromAccountId = cash,
+            categoryAccountId = dining,
+            envelopeId = envelope,
+            description = "Deluxe Lunch with GST",
+            taxAmount = 50.0
+        )
+
+        // Verify ID is identical
+        assertEquals(journalId, updatedJournalId)
+
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        assertEquals(2, legs.size)
+        assertEquals(800.0, legs[0].amount, 0.001)
+        assertEquals(800.0, legs[1].amount, 0.001)
+
+        // Verify cash balance reflects 800.0 deduction
+        val cashBal = accountDao.observeAccountBalanceById(cash).first()
+        assertEquals(-800.0, cashBal!!.currentBalance, 0.001)
+    }
+
+    @Test
+    fun setOrUpdateOpeningBalance_createsUpdatesAndDeletesCleanly() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Axis Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Balances Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+
+        // 1. Initially no opening balance
+        val initialTx = transactionRepository.getOpeningBalanceTransaction(bank)
+        org.junit.Assert.assertNull(initialTx)
+
+        // 2. Add opening balance of 10,000
+        transactionRepository.setOrUpdateOpeningBalance(
+            accountId = bank,
+            amount = 10000.0,
+            openingEquityAccountId = equity,
+            accountName = "Axis Bank",
+            accountType = AccountType.ASSET
+        )
+
+        val createdTx = transactionRepository.getOpeningBalanceTransaction(bank)
+        org.junit.Assert.assertNotNull(createdTx)
+        val bankLeg = createdTx!!.legs.first { it.accountId == bank }
+        assertEquals(10000.0, bankLeg.amount, 0.001)
+
+        val bankBal1 = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(10000.0, bankBal1!!.currentBalance, 0.001)
+
+        // 3. Update opening balance to 25,000 (in place)
+        transactionRepository.setOrUpdateOpeningBalance(
+            accountId = bank,
+            amount = 25000.0,
+            openingEquityAccountId = equity,
+            accountName = "Axis Bank",
+            accountType = AccountType.ASSET
+        )
+
+        val updatedTx = transactionRepository.getOpeningBalanceTransaction(bank)
+        org.junit.Assert.assertNotNull(updatedTx)
+        assertEquals(createdTx.journal.id, updatedTx!!.journal.id)
+        val updatedBankLeg = updatedTx.legs.first { it.accountId == bank }
+        assertEquals(25000.0, updatedBankLeg.amount, 0.001)
+
+        val bankBal2 = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(25000.0, bankBal2!!.currentBalance, 0.001)
+
+        // 4. Set to 0.0 deletes the opening balance
+        transactionRepository.setOrUpdateOpeningBalance(
+            accountId = bank,
+            amount = 0.0,
+            openingEquityAccountId = equity,
+            accountName = "Axis Bank",
+            accountType = AccountType.ASSET
+        )
+
+        val deletedTx = transactionRepository.getOpeningBalanceTransaction(bank)
+        org.junit.Assert.assertNull(deletedTx)
+
+        val bankBal3 = accountDao.observeAccountBalanceById(bank).first()
+        assertEquals(0.0, bankBal3!!.currentBalance, 0.001)
+    }
+}
+

@@ -74,8 +74,8 @@ data class CanvasPieSlice(
  */
 @Composable
 fun CustomCanvasPieChart(
-    slices: List<CanvasPieSlice>,
     modifier: Modifier = Modifier,
+    slices: List<CanvasPieSlice>,
     isDonut: Boolean = true,
     donutHoleRatio: Float = 0.60f,
     sliceSpacingDegrees: Float = 2f,
@@ -93,6 +93,7 @@ fun CustomCanvasPieChart(
         selectedIndex = selectedSliceIndex
     }
     val textMeasurer = rememberTextMeasurer()
+    val leaderPath = remember { Path() }
 
     // Sweep reveal animation
     val animProgress = remember { Animatable(0f) }
@@ -274,11 +275,10 @@ fun CustomCanvasPieChart(
                         val p3Y = p2Y
 
                         // Draw L-shaped path (P1 -> P2 -> P3)
-                        val leaderPath = Path().apply {
-                            moveTo(p1X, p1Y)
-                            lineTo(p2X, p2Y)
-                            lineTo(p3X, p3Y)
-                        }
+                        leaderPath.reset()
+                        leaderPath.moveTo(p1X, p1Y)
+                        leaderPath.lineTo(p2X, p2Y)
+                        leaderPath.lineTo(p3X, p3Y)
 
                         drawPath(
                             path = leaderPath,

@@ -43,10 +43,28 @@ class PortfolioTradingDelegate(
         _selectedPortfolioChip.value = chip
     }
 
-    // Discrete StateFlow 1: Equity Holdings (Only re-emits when holdings or selected broker change)
+    // Discrete StateFlow 1: Equity & Crypto Holdings (Only re-emits when holdings or selected broker change)
     val equityHoldings: StateFlow<List<AggregatedHolding>> = _selectedBrokerId
         .flatMapLatest { brokerId ->
-            investmentRepository.observeAggregatedHoldings(brokerId, "EQUITY")
+            investmentRepository.observeAggregatedHoldings(
+                brokerId,
+                listOf("EQUITY", "ETF", "CRYPTO")
+            )
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    // Discrete StateFlow 1B: Fixed Income Holdings (Fixed Deposits, Bonds, SGBs)
+    val fixedIncomeHoldings: StateFlow<List<AggregatedHolding>> = _selectedBrokerId
+        .flatMapLatest { brokerId ->
+            investmentRepository.observeAggregatedHoldings(
+                brokerId,
+                listOf("FIXED_DEPOSIT", "BOND", "SGB")
+            )
         }
         .flowOn(Dispatchers.Default)
         .stateIn(
@@ -163,7 +181,8 @@ class PortfolioTradingDelegate(
         gst: Double = 0.0,
         dpCharges: Double = 0.0,
         tradeDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
     ) {
         coroutineScope.launch {
             try {
@@ -183,7 +202,8 @@ class PortfolioTradingDelegate(
                     gst = gst,
                     dpCharges = dpCharges,
                     tradeDate = tradeDate,
-                    notes = notes
+                    notes = notes,
+                    sinkingFundAssetId = sinkingFundAssetId
                 )
                 onMessage("${tradeType.name} order executed for $symbol ($quantity units)")
             } catch (e: Exception) {
@@ -247,7 +267,7 @@ class PortfolioTradingDelegate(
                     exitOtherCharges = exitOtherCharges,
                     exitTimestamp = exitTimestamp
                 )
-                onMessage("Swing trade closed at price ₹$exitPrice")
+                onMessage("Swing trade closed at price $exitPrice")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to close swing trade")
             }

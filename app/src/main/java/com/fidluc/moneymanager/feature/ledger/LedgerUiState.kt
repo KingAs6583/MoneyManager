@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.ledger
 
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -16,13 +17,13 @@ enum class LedgerViewMode {
 @Immutable
 data class LedgerHeaderUiState(
     val viewMode: LedgerViewMode = LedgerViewMode.DAY,
-    val dateFormat: String = "dd MMM yyyy",
     val selectedMonthLabel: String = "21 Oct 26",
     val selectedDateMillis: Long = System.currentTimeMillis(),
     val isCalendarView: Boolean = false,
     val selectedDateKey: String = "",
     val isSearchVisible: Boolean = false,
-    val isFilterVisible: Boolean = false
+    val isFilterVisible: Boolean = false,
+    val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY
 )
 
 /**

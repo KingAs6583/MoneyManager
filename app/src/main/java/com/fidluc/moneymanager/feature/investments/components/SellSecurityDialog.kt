@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SuggestionChip
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -58,6 +58,7 @@ fun SellSecurityDialog(
         notes: String
     ) -> Unit
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     var sharesText by remember { mutableStateOf("") }
     var priceText by remember { mutableStateOf(if (position.currentPrice > 0.0) position.currentPrice.toString() else "") }
@@ -89,8 +90,8 @@ fun SellSecurityDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${position.symbol} • ${position.quantity} shares @ Avg ₹${
-                        "%.2f".format(
+                    text = "${position.symbol} • ${position.quantity} shares @ Avg ${
+                        formatter.format(
                             position.averageBuyPrice
                         )
                     }",
@@ -133,7 +134,7 @@ fun SellSecurityDialog(
                 MoneyManagerTextField(
                     value = priceText,
                     onValueChange = { priceText = it },
-                    label = "Selling Price per Share (₹)",
+                    label = "Selling Price per Share (${formatter.currencySymbol})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -145,14 +146,14 @@ fun SellSecurityDialog(
                     MoneyManagerTextField(
                         value = feeText,
                         onValueChange = { feeText = it },
-                        label = "Brokerage (₹)",
+                        label = "Brokerage (${formatter.currencySymbol})",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
                     MoneyManagerTextField(
                         value = taxText,
                         onValueChange = { taxText = it },
-                        label = "STT / Tax (₹)",
+                        label = "STT / Tax (${formatter.currencySymbol})",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
@@ -203,7 +204,7 @@ fun SellSecurityDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "₹${"%.2f".format(netProceeds)}",
+                                formatter.format(netProceeds),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -228,11 +229,9 @@ fun SellSecurityDialog(
                                 }
                             )
                             Text(
-                                text = "${if (realizedGainLoss >= 0) "+" else "-"}₹${
-                                    "%.2f".format(
-                                        abs(realizedGainLoss)
-                                    )
-                                }",
+                                text = (if (realizedGainLoss >= 0) "+" else "-") + formatter.format(
+                                    abs(realizedGainLoss)
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = when {

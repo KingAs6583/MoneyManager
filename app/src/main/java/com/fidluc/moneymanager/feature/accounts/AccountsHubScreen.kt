@@ -1,56 +1,53 @@
 package com.fidluc.moneymanager.feature.accounts
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
-import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
-import com.fidluc.moneymanager.core.ui.icons.PrivacyEyeOff
-import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
+import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
 import com.fidluc.moneymanager.feature.accounts.components.EnvelopesTabContent
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -63,12 +60,15 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountCategoryHubScreen(
+    modifier: Modifier = Modifier,
     viewModel: AccountCategoryHubViewModel,
     onNavigateBack: () -> Unit = {},
     onNavigateToFilteredLedger: (accountId: Long) -> Unit,
     onNavigateToAccountDetail: (accountId: Long) -> Unit = onNavigateToFilteredLedger,
     onNavigateToCategoryDetail: (categoryId: Long) -> Unit = onNavigateToFilteredLedger,
     onNavigateToCreateAccount: () -> Unit = {},
+    onNavigateToCreateAsset: () -> Unit = {},
+    onNavigateToCreateDebtLoan: () -> Unit = {},
     onNavigateToCreateCategory: (parentId: Long?) -> Unit = {},
     onNavigateToCreateEnvelope: () -> Unit = {},
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
@@ -79,17 +79,20 @@ fun AccountCategoryHubScreen(
     onNavigateToCreateGoal: () -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
+    onNavigateToEnvelopesHub: () -> Unit = {},
     showBackButton: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(),
-    modifier: Modifier = Modifier
+    contentPadding: PaddingValues = PaddingValues()
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
     val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
     val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
-    val privacyMode by viewModel.privacyMode.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+
+    var isSearchActive by remember { mutableStateOf(false) }
+    var showEnvelopeSpeedDial by remember { mutableStateOf(false) }
+    var showAddAccountSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -98,7 +101,9 @@ fun AccountCategoryHubScreen(
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
-    var isSearchExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.currentPage) {
+        showEnvelopeSpeedDial = false
+    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let { msg ->
@@ -107,124 +112,143 @@ fun AccountCategoryHubScreen(
         }
     }
 
-    val privacyFormatter = FinancialPrivacyFormatter(mode = privacyMode)
-
-    CompositionLocalProvider(LocalFinancialPrivacyFormatter provides privacyFormatter) {
-        Scaffold(
+    AppScreenContainer(
             topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = "Accounts & Budgets",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
+                RootHubTopBar(
+                    title = "Accounts & Budgets",
+                    navigationIcon = {
+                        if (showBackButton) {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    },
+                    isSearchActive = isSearchActive,
+                    searchQuery = searchQuery,
+                    searchPlaceholder = "Search accounts, categories...",
+                    onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                    onSearchActiveChange = { active ->
+                        isSearchActive = active
+                        if (!active) viewModel.setSearchQuery("")
+                    },
+                    showPrivacyToggle = true,
+                    actions = {
+                        IconButton(onClick = { isSearchActive = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
-                        },
-                        navigationIcon = {
-                            if (showBackButton) {
-                                IconButton(onClick = onNavigateBack) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = {
-                                isSearchExpanded = !isSearchExpanded
-                                if (!isSearchExpanded) viewModel.setSearchQuery("")
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = "Search",
-                                    tint = if (isSearchExpanded) finColors.income else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(onClick = { viewModel.toggleMaskUnmask() }) {
-                                Icon(
-                                    imageVector = if (privacyMode == PrivacyScalerMode.MASKED) Icons.Filled.PrivacyEyeOff else Icons.Filled.PrivacyEye,
-                                    contentDescription = "Toggle Privacy Masking",
-                                    tint = if (privacyMode == PrivacyScalerMode.MASKED) finColors.walletBlue else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
-                        )
-                    )
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                if (!isSearchActive) {
+                    if (pagerState.currentPage == 2) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AnimatedVisibility(visible = showEnvelopeSpeedDial) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = finColors.gold,
+                                        shadowElevation = 4.dp,
+                                        modifier = Modifier.clickable {
+                                            showEnvelopeSpeedDial = false
+                                            onNavigateToCreateGoal()
+                                        }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(
+                                                horizontal = 14.dp,
+                                                vertical = 8.dp
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "+ Goal",
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.Black,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
 
-                    AnimatedVisibility(visible = isSearchExpanded) {
-                        MoneyManagerTextField(
-                            value = searchQuery,
-                            onValueChange = { viewModel.setSearchQuery(it) },
-                            label = "",
-                            placeholder = "Filter accounts, categories, envelopes...",
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotBlank()) {
-                                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                        Icon(
-                                            Icons.Default.Clear,
-                                            contentDescription = "Clear search"
-                                        )
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = finColors.walletBlue,
+                                        shadowElevation = 4.dp,
+                                        modifier = Modifier.clickable {
+                                            showEnvelopeSpeedDial = false
+                                            onNavigateToCreateEnvelope()
+                                        }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(
+                                                horizontal = 14.dp,
+                                                vertical = 8.dp
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "+ Envelope",
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                     }
                                 }
+                            }
+
+                            FloatingActionButton(
+                                onClick = { showEnvelopeSpeedDial = !showEnvelopeSpeedDial },
+                                containerColor = finColors.walletBlue,
+                                contentColor = Color.White,
+                                shape = CircleShape
+                            ) {
+                                Icon(
+                                    imageVector = if (showEnvelopeSpeedDial) Icons.Default.Close else Icons.Default.Add,
+                                    contentDescription = "Add Budget Item"
+                                )
+                            }
+                        }
+                    } else {
+                        FloatingActionButton(
+                            onClick = {
+                                when (pagerState.currentPage) {
+                                    0 -> showAddAccountSheet = true
+                                    else -> onNavigateToCreateCategory(null)
+                                }
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
+                            containerColor = finColors.walletBlue,
+                            contentColor = Color.White,
+                            shape = CircleShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = if (pagerState.currentPage == 0) "Add Account or Asset" else "Add Category"
+                            )
+                        }
                     }
                 }
             },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        when (pagerState.currentPage) {
-                            0 -> onNavigateToCreateAccount()
-                            1 -> onNavigateToCreateCategory(null)
-                            else -> onNavigateToCreateEnvelope()
-                        }
-                    },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = {
-                        Text(
-                            text = when (pagerState.currentPage) {
-                                0 -> "Account"
-                                1 -> "Category"
-                                else -> "Envelope"
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    containerColor = finColors.walletBlue,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
-                )
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHostState = snackbarHostState,
+        contentPadding = contentPadding,
             modifier = modifier.fillMaxSize()
-        ) { innerPadding ->
+    ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        top = innerPadding.calculateTopPadding(),
-                        bottom = contentPadding.calculateBottomPadding()
-                    )
+                modifier = Modifier.fillMaxSize()
             ) {
                 Spacer(modifier = Modifier.height(2.dp))
 
@@ -262,6 +286,7 @@ fun AccountCategoryHubScreen(
 
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 0,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     when (page) {
@@ -270,8 +295,8 @@ fun AccountCategoryHubScreen(
                                 uiState = accountsState,
                                 onNavigateToAccountDetail = onNavigateToAccountDetail,
                                 onNavigateToCreateAccount = onNavigateToCreateAccount,
-                                onNavigateToDebtLoans = onNavigateToDebtLoans,
                                 onNavigateToTransfer = onNavigateToTransfer,
+                                onNavigateToDebtLoans = onNavigateToDebtLoans,
                                 onNavigateToEditAccount = onNavigateToEditAccount
                             )
                         }
@@ -297,12 +322,23 @@ fun AccountCategoryHubScreen(
                                 onNavigateToCreateGoal = onNavigateToCreateGoal,
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
-                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules
+                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
+                                onNavigateToEnvelopesHub = onNavigateToEnvelopesHub,
+                                onDeleteGoal = { viewModel.deleteGoal(it) },
+                                onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) }
                             )
                         }
                     }
                 }
             }
         }
+
+    if (showAddAccountSheet) {
+        AddAccountTypeSelectionSheet(
+            onDismissRequest = { showAddAccountSheet = false },
+            onSelectCreateAccount = onNavigateToCreateAccount,
+            onSelectCreateAsset = onNavigateToCreateAsset,
+            onSelectCreateDebtLoan = onNavigateToCreateDebtLoan
+        )
     }
 }

@@ -19,6 +19,21 @@ import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalCurrencySymbol
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
+import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
+import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
+import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
+import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+
+private object NoOpSettingsActions : SettingsActions {
+    override fun togglePrivacyMode() {}
+    override fun setPrivacyMode(mode: PrivacyScalerMode) {}
+    override fun setCurrencySymbol(symbol: String) {}
+    override fun setDateFormat(format: String) {}
+    override fun setDarkTheme(enabled: Boolean) {}
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = Emerald500,
@@ -97,6 +112,9 @@ fun MoneyManagerTheme(
     privacyFormatter: FinancialPrivacyFormatter = FinancialPrivacyFormatter(),
     dateFormat: String = "EEE, dd MMM yyyy",
     currencySymbol: String = privacyFormatter.currencySymbol,
+    fiscalYearContext: FiscalYearContext = FiscalYearContext(),
+    uiPreferences: UiPreferences = UiPreferences(),
+    settingsActions: SettingsActions = NoOpSettingsActions,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -126,7 +144,10 @@ fun MoneyManagerTheme(
         LocalFinancialTypography provides FinancialTypography(),
         LocalFinancialPrivacyFormatter provides privacyFormatter,
         LocalDateFormat provides dateFormat,
-        LocalCurrencySymbol provides currencySymbol
+        LocalCurrencySymbol provides currencySymbol,
+        LocalFiscalYearContext provides fiscalYearContext,
+        LocalUiPreferences provides uiPreferences,
+        LocalSettingsActions provides settingsActions
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

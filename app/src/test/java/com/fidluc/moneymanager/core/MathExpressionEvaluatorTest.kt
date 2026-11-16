@@ -65,4 +65,17 @@ class MathExpressionEvaluatorTest {
         assertNull(MathExpressionEvaluator.evaluate("100 + 50)"))
         assertFalse(MathExpressionEvaluator.isValidSyntax("100 + 50)"))
     }
+
+    @Test
+    fun testNegativeNumbersAndDecimals() {
+        assertEquals(-50.0, MathExpressionEvaluator.evaluate("50 - 100")!!, 0.001)
+        assertEquals(-150.0, MathExpressionEvaluator.evaluate("-100 - 50")!!, 0.001)
+        assertEquals(12.34, MathExpressionEvaluator.evaluate("10.14 + 2.20")!!, 0.001)
+    }
+
+    @Test
+    fun testDivideByZero() {
+        assertNull(MathExpressionEvaluator.evaluate("100 ÷ 0"))
+        assertNull(MathExpressionEvaluator.evaluate("100 / 0"))
+    }
 }

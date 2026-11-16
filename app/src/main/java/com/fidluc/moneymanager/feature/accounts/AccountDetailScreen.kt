@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,9 +18,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,14 +37,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,19 +55,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinancialListItem
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
@@ -85,10 +81,12 @@ fun AccountDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
-    onNavigateToCreateAsset: () -> Unit = {},
+    onNavigateToCreateAsset: (name: String, cost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
+    onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
+    val linkedAsset by viewModel.linkedAsset.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -109,20 +107,13 @@ fun AccountDetailScreen(
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        headerState.account?.name ?: "Account Details",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            DrilldownTopBar(
+                title = headerState.account?.name ?: "Account Details",
+                subtitle = headerState.account?.type?.name?.replace("_", " "),
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
                 actions = {
                     headerState.account?.let { account ->
                         IconButton(onClick = { onNavigateToEditAccount(account.id) }) {
@@ -132,8 +123,9 @@ fun AccountDetailScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        modifier = modifier
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         if (headerState.isLoading) {
             Box(
@@ -214,75 +206,41 @@ fun AccountDetailScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        }
-                    }
-                }
-
-                if (headerState.account?.subType == AccountSubType.PHYSICAL_ASSET) {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
-                                alpha = 0.5f
-                            )
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Physical Capital Asset",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                                Text(
-                                    text = "Track purchase cost, depreciation, and valuations in Investments/Assets.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(
-                                        alpha = 0.8f
-                                    )
-                                )
-                            }
-                            TextButton(onClick = onNavigateToCreateAsset) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = "Setup Asset",
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            if (headerState.account?.subType == AccountSubType.PHYSICAL_ASSET) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val asset = linkedAsset
+                                if (asset != null) {
+                                    TextButton(
+                                        onClick = { onNavigateToAssetHistory(asset.id) },
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text(
+                                            text = "View in Asset Hub",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                } else {
+                                    TextButton(
+                                        onClick = {
+                                            val acc = headerState.account
+                                            onNavigateToCreateAsset(
+                                                acc?.name ?: "",
+                                                headerState.balance.takeIf { it > 0.0 },
+                                                acc?.notes ?: "",
+                                                acc?.includeInNetWorth ?: true
+                                            )
+                                        },
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text(
+                                            text = "Setup Asset",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -349,6 +307,7 @@ fun AccountDetailScreen(
                                 transactions = txState.transactions,
                                 viewingAccountId = headerState.account?.id ?: 0L,
                                 accountEntity = headerState.account,
+                                accountMap = txState.accountMap,
                                 onNavigateToTransactionDetail = onNavigateToTransactionDetail
                             )
                         }
@@ -425,6 +384,7 @@ private fun AccountTransactionsTab(
     transactions: List<JournalWithLegs>,
     viewingAccountId: Long,
     accountEntity: AccountEntity?,
+    accountMap: Map<Long, AccountEntity> = emptyMap(),
     onNavigateToTransactionDetail: (journalId: Long) -> Unit
 ) {
     if (transactions.isEmpty()) {
@@ -441,26 +401,30 @@ private fun AccountTransactionsTab(
             )
         }
     } else {
-        val accountMap = remember(accountEntity) {
-            if (accountEntity != null) mapOf(accountEntity.id to accountEntity) else emptyMap()
+        val effectiveMap = remember(accountMap, accountEntity) {
+            if (accountMap.isNotEmpty()) accountMap
+            else if (accountEntity != null) mapOf(accountEntity.id to accountEntity)
+            else emptyMap()
         }
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = screenListContentPadding(hasFab = false),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(transactions, key = { "acc_tx_${it.journal.id}" }) { item ->
+            items(
+                items = transactions,
+                key = { "acc_tx_${it.journal.id}" },
+                contentType = { "transaction" }
+            ) { item ->
                 StandardTransactionCard(
                     transaction = item,
-                    accountMap = accountMap,
+                    accountMap = effectiveMap,
                     viewingAccountId = viewingAccountId,
                     allowExpand = true,
                     onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
                     onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                 )
             }
-            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
 }
@@ -487,9 +451,8 @@ private fun AccountCategorySlicesTab(
         }
     } else {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = screenListContentPadding(hasFab = false),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {

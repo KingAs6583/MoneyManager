@@ -4,12 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.utils.toFtsQuery
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
-import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -21,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -39,7 +39,7 @@ private data class DataQueryState(
 )
 
 /**
- * ViewModel managing double-entry ledger history, Day ↔ Month View Mode switching,
+ * ViewModel managing double-entry ledger history, Day vs Month View Mode switching,
  * user's date format preference, debounced FTS4 search, and void/delete actions.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -71,8 +71,6 @@ class LedgerViewModel(
 
     private val _userMessage = MutableStateFlow<String?>(null)
 
-    private val dateFormatFlow = appSettingsDataStore?.dateFormatFlow ?: MutableStateFlow("EEE, dd MMMM yyyy")
-
     private val debouncedSearchQuery = _searchQuery
         .debounce(300L)
         .distinctUntilChanged()
@@ -87,8 +85,24 @@ class LedgerViewModel(
         DataQueryState(query.trim(), accountId, type, cal, mode)
     }.flatMapLatest { state ->
         when {
-            state.query.isNotBlank() -> transactionRepository.searchTransactions("${state.query}*", limit = 100)
-            state.accountId != null -> transactionRepository.observeTransactionsForAccount(state.accountId, limit = 100)
+            state.query.isNotBlank() -> {
+                val ftsQuery = state.query.toFtsQuery()
+                if (ftsQuery.isNotBlank()) {
+                    transactionRepository.searchTransactions(ftsQuery, limit = 100)
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+
+            state.accountId != null -> {
+                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
+                transactionRepository.observeTransactionsForAccountInRange(
+                    accountId = state.accountId,
+                    startTime = startTime,
+                    endTime = endTime,
+                    limit = 100
+                )
+            }
             else -> {
                 val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForDateRange(startTime, endTime)
@@ -105,22 +119,25 @@ class LedgerViewModel(
 
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
+    private val firstDayOfWeekFlow =
+        appSettingsDataStore?.firstDayOfWeekFlow ?: flowOf(FirstDayOfWeek.MONDAY)
+
     val headerUiState: StateFlow<LedgerHeaderUiState> = combine(
         _calendar,
         _viewMode,
-        dateFormatFlow,
         _isSearchVisible,
         _isFilterVisible,
         _isCalendarView,
-        _selectedDateKey
+        _selectedDateKey,
+        firstDayOfWeekFlow
     ) { flows: Array<Any?> ->
         val cal = flows[0] as Calendar
         val viewMode = flows[1] as LedgerViewMode
-        val userDateFormat = flows[2] as String
-        val searchVisible = flows[3] as Boolean
-        val filterVisible = flows[4] as Boolean
-        val isCalendar = flows[5] as Boolean
-        val dateKey = flows[6] as String
+        val searchVisible = flows[2] as Boolean
+        val filterVisible = flows[3] as Boolean
+        val isCalendar = flows[4] as Boolean
+        val dateKey = flows[5] as String
+        val firstDay = flows[6] as FirstDayOfWeek
 
         val label = if (viewMode == LedgerViewMode.MONTH) {
             SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
@@ -130,13 +147,13 @@ class LedgerViewModel(
 
         LedgerHeaderUiState(
             viewMode = viewMode,
-            dateFormat = userDateFormat,
             selectedMonthLabel = label,
             selectedDateMillis = cal.timeInMillis,
             isCalendarView = isCalendar,
             selectedDateKey = dateKey,
             isSearchVisible = searchVisible,
-            isFilterVisible = filterVisible
+            isFilterVisible = filterVisible,
+            firstDayOfWeek = firstDay
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -211,6 +228,10 @@ class LedgerViewModel(
 
     fun setViewMode(mode: LedgerViewMode) {
         _viewMode.value = mode
+    }
+
+    fun toggleCalendarView() {
+        _isCalendarView.value = !_isCalendarView.value
     }
 
     fun toggleViewMode() {

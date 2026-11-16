@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,41 +12,25 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,41 +41,39 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
-import com.fidluc.moneymanager.core.ui.components.SelectionSheet
-import com.fidluc.moneymanager.core.ui.components.TaxChargesSection
-import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
-import com.fidluc.moneymanager.core.ui.icons.Calculate
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.utils.DateUtils
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
 import com.fidluc.moneymanager.feature.accounts.components.InlineCategoryCreationSheet
 import com.fidluc.moneymanager.feature.ledger.components.PostIncomeAllocationPrompt
+import com.fidluc.moneymanager.feature.ledger.components.TransactionAdditionalDetailsCard
+import com.fidluc.moneymanager.feature.ledger.components.TransactionBottomSheetSelector
+import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Full-screen transaction creation screen with:
- * - Re-ordered tabs: Income (0), Expense (1), Transfer (2)
- * - Direct inline system numeric keyboard input for Amount with intact Calculator icon
- * - Smart narrowing down of options (Default account & category pre-selected, optional fields collapsed)
- * - 1-tap DatePicker modal
+ * Screen for recording Income, Expense, or Account Transfer transactions.
+ * Decomposed into modular form components to prevent Compose compiler recomposition cascades.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTransactionScreen(
+    modifier: Modifier = Modifier,
     initialType: String = "EXPENSE",
     prefilledAssetId: Long? = null,
     prefilledTimestamp: Long? = null,
@@ -100,12 +81,17 @@ fun AddTransactionScreen(
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
+    onNavigateToDebtLoan: (() -> Unit)? = null,
     calculatorResult: Double? = null,
-    modifier: Modifier = Modifier
+    onClearCalculatorResult: () -> Unit = {}
 ) {
-    val assetAccounts by viewModel.assetAccountsState.collectAsStateWithLifecycle()
+    val paymentAccounts by viewModel.paymentAccountsState.collectAsStateWithLifecycle()
+    val depositAccounts by viewModel.depositAccountsState.collectAsStateWithLifecycle()
+    val transferAccounts by viewModel.transferAccountsState.collectAsStateWithLifecycle()
     val expenseCategories by viewModel.expenseCategoriesState.collectAsStateWithLifecycle()
     val incomeCategories by viewModel.incomeCategoriesState.collectAsStateWithLifecycle()
+    val expenseCategoryDisplayItems by viewModel.expenseCategoryDisplayItemsState.collectAsStateWithLifecycle()
+    val incomeCategoryDisplayItems by viewModel.incomeCategoryDisplayItemsState.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopesState.collectAsStateWithLifecycle()
     val activeAssets by viewModel.activeAssetsState.collectAsStateWithLifecycle()
     val finColors = MaterialTheme.financialColors
@@ -113,21 +99,25 @@ fun AddTransactionScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    // Re-ordered Tabs: Income (0), Expense (1), Transfer (2)
+    // Tabs: Income (0), Expense (1), Transfer (2)
     val tabs = listOf("Income", "Expense", "Transfer")
     val initialPageIndex = when (initialType.uppercase()) {
         "EXPENSE" -> 1
         "TRANSFER" -> 2
-        else -> 0 // INCOME
+        else -> 0
     }
-    var selectedTabTypeIndex by remember { mutableIntStateOf(initialPageIndex) }
+    var selectedTabTypeIndex by rememberSaveable { mutableIntStateOf(initialPageIndex) }
 
     // Date Picker State
-    var selectedTimestamp by remember { mutableLongStateOf(prefilledTimestamp ?: System.currentTimeMillis()) }
+    var selectedTimestamp by rememberSaveable {
+        mutableLongStateOf(
+            prefilledTimestamp ?: System.currentTimeMillis()
+        )
+    }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
-    // Amount State (Direct inline input)
-    var amountText by remember { mutableStateOf("") }
+    // Amount State - preserved across navigation/recomposition
+    var amountText by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult > 0.0) {
@@ -136,29 +126,31 @@ fun AddTransactionScreen(
             } else {
                 String.format(java.util.Locale.US, "%.2f", calculatorResult)
             }
+            onClearCalculatorResult()
         }
     }
 
-    // Text & Metadata State
-    var descriptionText by remember { mutableStateOf("") }
-    var notesText by remember { mutableStateOf("") }
+    // Submission guard to prevent rapid multi-tap duplicate entries
+    var isSubmitting by remember { mutableStateOf(false) }
 
-    // Tax & Frictional Charges State (for Expense)
-    var taxAmount by remember { mutableDoubleStateOf(0.0) }
-    var frictionalCost by remember { mutableDoubleStateOf(0.0) }
+    // Text & Metadata State - preserved across navigation/recomposition
+    var descriptionText by rememberSaveable { mutableStateOf("") }
+    var notesText by rememberSaveable { mutableStateOf("") }
 
-    // Toggle for Advanced Optional Details (Envelope, Tax, Linked Asset)
-    var showAdditionalDetails by remember { mutableStateOf(false) }
+    // Tax & Frictional Charges State
+    var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
 
-    // Account & Category selections (Start Blank)
-    var selectedAssetAccountId by remember { mutableStateOf<Long?>(null) }
-    var selectedToAssetAccountId by remember { mutableStateOf<Long?>(null) }
-    var selectedExpenseCategoryId by remember { mutableStateOf<Long?>(null) }
-    var selectedIncomeCategoryId by remember { mutableStateOf<Long?>(null) }
-    var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
-    var selectedLinkedAssetId by remember(activeAssets) {
-        mutableStateOf<Long?>(prefilledAssetId)
-    }
+    // Toggle for Advanced Details
+    var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
+
+    // Account & Category selections (null by default - blank default requirement)
+    var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedToAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedLinkedAssetId by rememberSaveable { mutableStateOf<Long?>(prefilledAssetId) }
 
     // Inline Creation Sheet State
     var showInlineAccountSheet by remember { mutableStateOf(false) }
@@ -167,67 +159,89 @@ fun AddTransactionScreen(
     var inlineCategoryType by remember { mutableStateOf(AccountType.EXPENSE) }
 
     // Prefill form for editing
-    var isPrefilled by remember { mutableStateOf(false) }
-    LaunchedEffect(prefillJournalId, assetAccounts, expenseCategories, incomeCategories) {
-        if (prefillJournalId != null && prefillJournalId > 0 && !isPrefilled && assetAccounts.isNotEmpty()) {
-            viewModel.loadTransactionForEdit(prefillJournalId).collect { journalWithLegs ->
-                if (journalWithLegs != null) {
-                    val journal = journalWithLegs.journal
-                    val legs = journalWithLegs.legs
-                    val debitLeg = legs.firstOrNull { it.entryType == EntryType.DEBIT }
-                    val creditLeg = legs.firstOrNull { it.entryType == EntryType.CREDIT }
+    var isPrefilled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(prefillJournalId) {
+        if (prefillJournalId != null && prefillJournalId > 0 && !isPrefilled) {
+            val prefill = viewModel.loadTransactionForEdit(prefillJournalId).first()
+            if (prefill != null) {
+                selectedTabTypeIndex = prefill.tabIndex
+                descriptionText = prefill.description
+                notesText = prefill.notes
+                selectedTimestamp = prefill.timestamp
+                taxAmount = prefill.taxAmount
+                frictionalCost = prefill.frictionalCost
+                selectedEnvelopeId = prefill.envelopeId
+                selectedLinkedAssetId = prefill.linkedAssetId
 
-                    descriptionText = journal.description
-                    notesText = legs.firstOrNull { it.notes.isNotBlank() }?.notes ?: ""
-                    selectedTimestamp = journal.timestamp
-                    taxAmount = journal.taxAmount
-                    frictionalCost = journal.frictionalCost
-                    if (journal.linkedAssetId != null) {
-                        selectedLinkedAssetId = journal.linkedAssetId
-                    }
-
-                    val amt = debitLeg?.amount ?: creditLeg?.amount ?: 0.0
-                    if (amt > 0.0) {
-                        amountText = if (amt % 1.0 == 0.0) {
-                            amt.toLong().toString()
-                        } else {
-                            String.format(java.util.Locale.US, "%.2f", amt)
-                        }
-                    }
-
-                    val debitAccountId = debitLeg?.accountId
-                    val creditAccountId = creditLeg?.accountId
-
-                    val isCreditAsset = assetAccounts.any { it.id == creditAccountId }
-                    val isDebitAsset = assetAccounts.any { it.id == debitAccountId }
-                    val isCreditIncome = incomeCategories.any { it.id == creditAccountId }
-
-                    if (isDebitAsset && isCreditAsset) {
-                        selectedTabTypeIndex = 2 // Transfer
-                        if (creditAccountId != null) selectedAssetAccountId = creditAccountId
-                        if (debitAccountId != null) selectedToAssetAccountId = debitAccountId
-                    } else if (isCreditIncome || isDebitAsset) {
-                        selectedTabTypeIndex = 0 // Income
-                        if (debitAccountId != null) selectedAssetAccountId = debitAccountId
-                        if (creditAccountId != null) selectedIncomeCategoryId = creditAccountId
+                if (prefill.baseAmount > 0.0) {
+                    amountText = if (prefill.baseAmount % 1.0 == 0.0) {
+                        prefill.baseAmount.toLong().toString()
                     } else {
-                        selectedTabTypeIndex = 1 // Expense
-                        if (creditAccountId != null) selectedAssetAccountId = creditAccountId
-                        if (debitAccountId != null) selectedExpenseCategoryId = debitAccountId
+                        String.format(java.util.Locale.US, "%.2f", prefill.baseAmount)
+                    }
+                }
+
+                when (prefill.tabIndex) {
+                    0 -> { // Income
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedIncomeCategoryId = prefill.secondaryAccountId
                     }
 
-                    if (taxAmount > 0.0 || frictionalCost > 0.0 || journal.linkedAssetId != null) {
-                        showAdditionalDetails = true
+                    1 -> { // Expense
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedExpenseCategoryId = prefill.secondaryAccountId
                     }
-                    isPrefilled = true
+
+                    2 -> { // Transfer
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedToAssetAccountId = prefill.secondaryAccountId
+                    }
                 }
+
+                if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
+                    showAdditionalDetails = true
+                }
+                isPrefilled = true
+            }
+        }
+    }
+
+    // Prefill form when navigating from "+ Repair" on an asset
+    var isAssetPrefilled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(prefilledAssetId, activeAssets, expenseCategories, paymentAccounts) {
+        if (prefilledAssetId != null && prefilledAssetId > 0 && !isAssetPrefilled && activeAssets.isNotEmpty()) {
+            val asset = activeAssets.find { it.id == prefilledAssetId }
+            if (asset != null) {
+                if (descriptionText.isBlank()) {
+                    descriptionText = "Repairs & Maintenance: ${asset.assetName}"
+                }
+                selectedLinkedAssetId = asset.id
+                showAdditionalDetails = true
+                selectedTabTypeIndex = 1
+
+                if (selectedExpenseCategoryId == null && expenseCategories.isNotEmpty()) {
+                    val matchingCategory = expenseCategories.find { cat ->
+                        val n = cat.name.lowercase()
+                        n.contains("repair") || n.contains("maintenance") || n.contains("service") || n.contains(
+                            "upkeep"
+                        )
+                    } ?: expenseCategories.firstOrNull()
+                    if (matchingCategory != null) {
+                        selectedExpenseCategoryId = matchingCategory.id
+                    }
+                }
+
+                if (selectedAssetAccountId == null && paymentAccounts.isNotEmpty()) {
+                    selectedAssetAccountId = paymentAccounts.first().id
+                }
+
+                isAssetPrefilled = true
             }
         }
     }
 
     var postAllocationSummary by remember { mutableStateOf<IncomeAllocationPostSaveSummary?>(null) }
 
-    // Listen to income allocation event
     LaunchedEffect(Unit) {
         viewModel.postIncomeAllocationEvent.collect { summary ->
             val allocResult = summary.allocationResult
@@ -249,24 +263,25 @@ fun AddTransactionScreen(
         }
     }
 
-    // Listen to save success for non-income transactions
     LaunchedEffect(Unit) {
         viewModel.saveSuccessEvent.collect {
-            if (selectedTabTypeIndex != 0) {
+            if (prefillJournalId != null || selectedTabTypeIndex != 0) {
                 onNavigateBack()
             }
         }
     }
 
-    // Listen to error message
     val viewModelError by viewModel.errorMessage.collectAsStateWithLifecycle()
     LaunchedEffect(viewModelError) {
         viewModelError?.let {
+            isSubmitting = false
             snackbarHostState.showSnackbar(it)
         }
     }
 
     fun submitTransaction() {
+        if (isSubmitting) return
+
         val finalAmount = amountText.toDoubleOrNull()
         if (finalAmount == null || finalAmount <= 0.0) {
             coroutineScope.launch {
@@ -275,22 +290,39 @@ fun AddTransactionScreen(
             return
         }
 
+        val resolvedDescription = descriptionText.trim().ifBlank {
+            when (selectedTabTypeIndex) {
+                0 -> "Income"
+                1 -> "Expense"
+                else -> "Transfer"
+            }
+        }
+        val resolvedNotes = notesText.trim()
+        val envId = selectedEnvelopeId
+
         when (selectedTabTypeIndex) {
-            0 -> { // Income
+            0 -> {
                 val toId = selectedAssetAccountId
                 val catId = selectedIncomeCategoryId
-                if (toId == null || catId == null) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select deposit account and category") }
+                if (toId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select a deposit account") }
                     return
                 }
+                if (catId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select an income category") }
+                    return
+                }
+                isSubmitting = true
                 if (prefillJournalId != null) {
                     viewModel.updateIncome(
                         journalId = prefillJournalId,
                         amount = finalAmount,
                         toAccountId = toId,
                         categoryAccountId = catId,
-                        description = descriptionText.ifBlank { "Income" },
-                        notes = notesText,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = selectedTimestamp
                     )
                 } else {
@@ -298,31 +330,39 @@ fun AddTransactionScreen(
                         amount = finalAmount,
                         toAccountId = toId,
                         categoryAccountId = catId,
-                        description = descriptionText.ifBlank { "Income" },
-                        notes = notesText,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = selectedTimestamp
                     )
                 }
             }
-            1 -> { // Expense
+
+            1 -> {
                 val fromId = selectedAssetAccountId
                 val catId = selectedExpenseCategoryId
-                if (fromId == null || catId == null) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select payment account and category") }
+                if (fromId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select a payment account") }
                     return
                 }
+                if (catId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select an expense category") }
+                    return
+                }
+                isSubmitting = true
                 if (prefillJournalId != null) {
                     viewModel.updateExpense(
                         journalId = prefillJournalId,
                         amount = finalAmount,
                         fromAccountId = fromId,
                         categoryAccountId = catId,
-                        envelopeId = if (showAdditionalDetails) selectedEnvelopeId else null,
-                        description = descriptionText.ifBlank { "Expense" },
-                        notes = notesText,
-                        linkedAssetId = if (showAdditionalDetails) selectedLinkedAssetId else null,
-                        taxAmount = if (showAdditionalDetails) taxAmount else 0.0,
-                        frictionalCost = if (showAdditionalDetails) frictionalCost else 0.0,
+                        envelopeId = envId,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        linkedAssetId = selectedLinkedAssetId,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = selectedTimestamp
                     )
                 } else {
@@ -330,31 +370,41 @@ fun AddTransactionScreen(
                         amount = finalAmount,
                         fromAccountId = fromId,
                         categoryAccountId = catId,
-                        envelopeId = if (showAdditionalDetails) selectedEnvelopeId else null,
-                        description = descriptionText.ifBlank { "Expense" },
-                        notes = notesText,
-                        linkedAssetId = if (showAdditionalDetails) selectedLinkedAssetId else null,
-                        taxAmount = if (showAdditionalDetails) taxAmount else 0.0,
-                        frictionalCost = if (showAdditionalDetails) frictionalCost else 0.0,
+                        envelopeId = envId,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        linkedAssetId = selectedLinkedAssetId,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = selectedTimestamp
                     )
                 }
             }
-            2 -> { // Transfer
+
+            2 -> {
                 val fromId = selectedAssetAccountId
                 val toId = selectedToAssetAccountId
-                if (fromId == null || toId == null || fromId == toId) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select distinct source and target accounts") }
+                if (fromId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select a source account") }
                     return
                 }
+                if (toId == null) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select a destination account") }
+                    return
+                }
+                if (fromId == toId) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar("Source and destination accounts must be different") }
+                    return
+                }
+                isSubmitting = true
                 if (prefillJournalId != null) {
                     viewModel.updateTransfer(
                         journalId = prefillJournalId,
                         amount = finalAmount,
                         fromAccountId = fromId,
                         toAccountId = toId,
-                        description = descriptionText.ifBlank { "Transfer" },
-                        notes = notesText,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
                         timestamp = selectedTimestamp
                     )
                 } else {
@@ -362,8 +412,8 @@ fun AddTransactionScreen(
                         amount = finalAmount,
                         fromAccountId = fromId,
                         toAccountId = toId,
-                        description = descriptionText.ifBlank { "Transfer" },
-                        notes = notesText,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
                         timestamp = selectedTimestamp
                     )
                 }
@@ -377,22 +427,12 @@ fun AddTransactionScreen(
         else -> finColors.walletBlue
     }
 
-    Scaffold(
+    AppScreenContainer(
+        isStandalone = true,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            EditorTopBar(
+                title = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
+                onDismiss = onNavigateBack
             )
         },
         bottomBar = {
@@ -412,6 +452,7 @@ fun AddTransactionScreen(
                 ) {
                     Button(
                         onClick = { submitTransaction() },
+                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = themeTabColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -419,7 +460,7 @@ fun AddTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
+                            text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -428,9 +469,9 @@ fun AddTransactionScreen(
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHostState = snackbarHostState,
         containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -440,126 +481,47 @@ fun AddTransactionScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. Transaction Type Tab Row (Income | Expense | Transfer)
-                SecondaryTabRow(
-                    selectedTabIndex = selectedTabTypeIndex,
-                    containerColor = Color.Transparent,
-                    contentColor = themeTabColor,
-                    divider = {},
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = selectedTabTypeIndex == index,
-                            onClick = { selectedTabTypeIndex = index },
-                            text = {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabTypeIndex == index) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selectedTabTypeIndex == index) themeTabColor else MaterialTheme.colorScheme.onSurfaceVariant
+            // 1. Form Header (Tabs + Date Picker + Amount Input)
+            TransactionFormHeader(
+                tabs = tabs,
+                selectedTabIndex = selectedTabTypeIndex,
+                onTabSelected = { newIndex ->
+                    if (selectedTabTypeIndex != newIndex) {
+                        selectedTabTypeIndex = newIndex
+                        // Tab isolation: sanitize tab-specific fields when switching tabs
+                        if (prefillJournalId == null) {
+                            taxAmount = 0.0
+                            frictionalCost = 0.0
+                            showAdditionalDetails = false
+                            selectedEnvelopeId = null
+                            if (newIndex == 1 && selectedExpenseCategoryId != null) {
+                                selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
+                                    selectedExpenseCategoryId!!
                                 )
                             }
-                        )
+                            if (newIndex != 1 && prefilledAssetId == null) {
+                                selectedLinkedAssetId = null
+                            }
+                        }
                     }
-                }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // SECTION 1: TRANSACTION DETAILS
-            Text(
-                text = "SECTION 1: TRANSACTION DETAILS",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = themeTabColor,
-                modifier = Modifier.fillMaxWidth()
+                },
+                selectedTimestamp = selectedTimestamp,
+                onDatePickerClick = { showDatePickerDialog = true },
+                amountText = amountText,
+                onAmountChange = { amountText = it },
+                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                currencySymbol = formatter.currencySymbol,
+                themeTabColor = themeTabColor
             )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 2. Transaction Date Field
-            PickerRow(
-                    label = "Transaction Date",
-                    value = DateUtils.formatDate(selectedTimestamp, "EEE, dd MMM yyyy"),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarMonth,
-                            contentDescription = null,
-                            tint = themeTabColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    onClick = { showDatePickerDialog = true }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 3. Amount Input (Direct Inline Input with System Keyboard + Trailing Calculator Icon)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Amount (₹)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { input ->
-                            if (input.isEmpty() || input.matches(Regex("""^\d*\.?\d{0,2}$"""))) {
-                                amountText = input
-                            }
-                        },
-                        prefix = {
-                            Text(
-                                "₹ ",
-                                fontWeight = FontWeight.Bold,
-                                color = themeTabColor,
-                                fontSize = 18.sp
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { onNavigateToCalculator(amountText) }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Calculate,
-                                    contentDescription = "Open Calculator",
-                                    tint = themeTabColor
-                                )
-                            }
-                        },
-                        placeholder = {
-                            Text(
-                                "0.00",
-                                fontSize = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 18.sp
-                        ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = themeTabColor,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(16.dp))
 
-            // SECTION 2: ACCOUNT & CATEGORY
+            // Section 2: Account & Category
             Text(
-                text = "SECTION 2: ACCOUNT & CATEGORY",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Account & Category",
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = themeTabColor,
                 modifier = Modifier.fillMaxWidth()
@@ -567,292 +529,255 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val filteredExpenseCategories = remember(expenseCategories) {
-                expenseCategories.filter { it.type == AccountType.EXPENSE }
-            }
-            val filteredIncomeCategories = remember(incomeCategories) {
-                incomeCategories.filter { it.type == AccountType.INCOME }
-            }
-            val expenseCategoryDisplayItems = remember(filteredExpenseCategories) {
-                buildCategoryDisplayItems(filteredExpenseCategories)
-            }
-            val incomeCategoryDisplayItems = remember(filteredIncomeCategories) {
-                buildCategoryDisplayItems(filteredIncomeCategories)
-            }
+            when (selectedTabTypeIndex) {
+                0 -> { // Income Mode
+                    TransactionBottomSheetSelector(
+                        label = "Deposit Account",
+                        items = depositAccounts,
+                        selectedItem = depositAccounts.find { it.id == selectedAssetAccountId },
+                        onSelect = { selectedAssetAccountId = it.id },
+                        itemLabel = { it.name },
+                        itemSecondaryLabel = { it.subType.name.replace("_", " ") },
+                        searchPlaceholder = "Search account...",
+                        onAddNewClick = {
+                            inlineAccountTargetField = "ASSET"
+                            showInlineAccountSheet = true
+                        },
+                        addNewLabel = "+ Add New Account"
+                    )
 
-                // 4. Smart Narrowed Account & Category Selectors
-                when (selectedTabTypeIndex) {
-                    0 -> { // Income Mode
-                        BottomSheetSelector(
-                            label = "Deposit To Account",
-                            items = assetAccounts,
-                            selectedItem = assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search deposit account...",
-                            onAddNewClick = {
-                                inlineAccountTargetField = "ASSET"
-                                showInlineAccountSheet = true
-                            },
-                            addNewLabel = "+ Add New Account"
-                        )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                    TransactionBottomSheetSelector(
+                        label = "Income Category",
+                        items = incomeCategoryDisplayItems,
+                        selectedItem = incomeCategoryDisplayItems.find { it.account.id == selectedIncomeCategoryId },
+                        onSelect = { selectedIncomeCategoryId = it.account.id },
+                        itemLabel = { it.displayName },
+                        isItemSelectable = { !it.isHeader },
+                        isSectionHeader = { it.isHeader },
+                        searchPlaceholder = "Search category...",
+                        onAddNewClick = {
+                            inlineCategoryType = AccountType.INCOME
+                            showInlineCategorySheet = true
+                        },
+                        addNewLabel = "+ Add New Category"
+                    )
 
-                        BottomSheetSelector(
-                            label = "Income Stream Category",
-                            items = incomeCategoryDisplayItems,
-                            selectedItem = incomeCategoryDisplayItems.find { it.account.id == selectedIncomeCategoryId },
-                            onSelect = { selectedIncomeCategoryId = it.account.id },
-                            itemLabel = { it.displayName },
-                            isItemSelectable = { !it.isHeader },
-                            isSectionHeader = { it.isHeader },
-                            searchPlaceholder = "Search income category...",
-                            onAddNewClick = {
-                                inlineCategoryType = AccountType.INCOME
-                                showInlineCategorySheet = true
-                            },
-                            addNewLabel = "+ Add New Category"
-                        )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        // Collapsible Additional Details (Unified Card Structure)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Card(
-                            onClick = { showAdditionalDetails = !showAdditionalDetails },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
+                    TransactionAdditionalDetailsCard(
+                        isIncomeMode = true,
+                        isExpanded = showAdditionalDetails,
+                        onToggleExpand = { showAdditionalDetails = !showAdditionalDetails },
+                        amountText = amountText,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
+                        onChargesChanged = { calcTax, calcFrict ->
+                            taxAmount = calcTax
+                            frictionalCost = calcFrict
+                        },
+                        envelopes = envelopes,
+                        selectedEnvelopeId = selectedEnvelopeId,
+                        onEnvelopeSelected = { selectedEnvelopeId = it },
+                        activeAssets = activeAssets,
+                        selectedLinkedAssetId = selectedLinkedAssetId,
+                        onAssetSelected = { selectedLinkedAssetId = it },
+                        formatter = formatter
+                    )
+                }
+
+                1 -> { // Expense Mode
+                    TransactionBottomSheetSelector(
+                        label = "Payment Account",
+                        items = paymentAccounts,
+                        selectedItem = paymentAccounts.find { it.id == selectedAssetAccountId },
+                        onSelect = { selectedAssetAccountId = it.id },
+                        itemLabel = { it.name },
+                        itemSecondaryLabel = {
+                            if (it.type == AccountType.LIABILITY && it.subType == AccountSubType.CREDIT_CARD) {
+                                "Credit Card"
+                            } else {
+                                it.subType.name.replace("_", " ")
+                            }
+                        },
+                        searchPlaceholder = "Search account...",
+                        onAddNewClick = {
+                            inlineAccountTargetField = "ASSET"
+                            showInlineAccountSheet = true
+                        },
+                        addNewLabel = "+ Add New Account"
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TransactionBottomSheetSelector(
+                        label = "Expense Category",
+                        items = expenseCategoryDisplayItems,
+                        selectedItem = expenseCategoryDisplayItems.find { it.account.id == selectedExpenseCategoryId },
+                        onSelect = {
+                            selectedExpenseCategoryId = it.account.id
+                            val defaultEnv =
+                                viewModel.getDefaultEnvelopeForExpenseCategory(it.account.id)
+                            if (defaultEnv != null) {
+                                selectedEnvelopeId = defaultEnv
+                            }
+                        },
+                        itemLabel = { it.displayName },
+                        isItemSelectable = { !it.isHeader },
+                        isSectionHeader = { it.isHeader },
+                        searchPlaceholder = "Search category...",
+                        onAddNewClick = {
+                            inlineCategoryType = AccountType.EXPENSE
+                            showInlineCategorySheet = true
+                        },
+                        addNewLabel = "+ Add New Category"
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TransactionAdditionalDetailsCard(
+                        isIncomeMode = false,
+                        isExpanded = showAdditionalDetails,
+                        onToggleExpand = { showAdditionalDetails = !showAdditionalDetails },
+                        amountText = amountText,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
+                        onChargesChanged = { calcTax, calcFrict ->
+                            taxAmount = calcTax
+                            frictionalCost = calcFrict
+                        },
+                        envelopes = envelopes,
+                        selectedEnvelopeId = selectedEnvelopeId,
+                        onEnvelopeSelected = { selectedEnvelopeId = it },
+                        activeAssets = activeAssets,
+                        selectedLinkedAssetId = selectedLinkedAssetId,
+                        onAssetSelected = { selectedLinkedAssetId = it },
+                        formatter = formatter
+                    )
+                }
+
+                2 -> { // Transfer Mode
+                    TransactionBottomSheetSelector(
+                        label = "From Account",
+                        items = transferAccounts,
+                        selectedItem = transferAccounts.find { it.id == selectedAssetAccountId },
+                        onSelect = {
+                            selectedAssetAccountId = it.id
+                            if (selectedToAssetAccountId == it.id) {
+                                selectedToAssetAccountId =
+                                    transferAccounts.firstOrNull { acc -> acc.id != it.id }?.id
+                            }
+                        },
+                        itemLabel = { it.name },
+                        itemSecondaryLabel = {
+                            when (it.subType) {
+                                AccountSubType.RECEIVABLE -> "Money Lent (Receivable)"
+                                AccountSubType.PAYABLE -> "Money Borrowed (Payable)"
+                                AccountSubType.LOAN -> "Loan / Debt"
+                                AccountSubType.CREDIT_CARD -> "Credit Card"
+                                AccountSubType.BANK -> "Bank Account"
+                                AccountSubType.CASH -> "Cash"
+                                else -> it.subType.name.replace("_", " ")
+                            }
+                        },
+                        searchPlaceholder = "Search account...",
+                        onAddNewClick = {
+                            inlineAccountTargetField = "ASSET"
+                            showInlineAccountSheet = true
+                        },
+                        addNewLabel = "+ Add New Account"
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TransactionBottomSheetSelector(
+                        label = "To Account",
+                        items = transferAccounts,
+                        selectedItem = transferAccounts.find { it.id == selectedToAssetAccountId },
+                        onSelect = {
+                            selectedToAssetAccountId = it.id
+                            if (selectedAssetAccountId == it.id) {
+                                selectedAssetAccountId =
+                                    transferAccounts.firstOrNull { acc -> acc.id != it.id }?.id
+                            }
+                        },
+                        itemLabel = { it.name },
+                        itemSecondaryLabel = {
+                            when (it.subType) {
+                                AccountSubType.RECEIVABLE -> "Money Lent (Receivable)"
+                                AccountSubType.PAYABLE -> "Money Borrowed (Payable)"
+                                AccountSubType.LOAN -> "Loan / Debt"
+                                AccountSubType.CREDIT_CARD -> "Credit Card"
+                                AccountSubType.BANK -> "Bank Account"
+                                AccountSubType.CASH -> "Cash"
+                                else -> it.subType.name.replace("_", " ")
+                            }
+                        },
+                        searchPlaceholder = "Search account...",
+                        onAddNewClick = {
+                            inlineAccountTargetField = "TRANSFER_TO"
+                            showInlineAccountSheet = true
+                        },
+                        addNewLabel = "+ Add New Account"
+                    )
+
+                    if (onNavigateToDebtLoan != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            onClick = onNavigateToDebtLoan,
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                             border = BorderStroke(
                                 1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (!showAdditionalDetails) {
-                                        if (taxAmount > 0.0 || frictionalCost > 0.0) {
-                                            "Paycheck Deductions (TDS/PF: ${
-                                                formatter.format(
-                                                    taxAmount + frictionalCost
-                                                )
-                                            })"
-                                        } else {
-                                            "Paycheck Deductions (TDS, PF)"
-                                        }
-                                    } else {
-                                        "Paycheck Deductions (TDS, PF)"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
                                 Icon(
-                                    imageVector = if (showAdditionalDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    imageVector = Icons.Outlined.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = finColors.walletBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Lending or Borrowing Money?",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Track loans, due dates, and repayments in Lending & Debts",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-
-                        AnimatedVisibility(visible = showAdditionalDetails) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                TaxChargesSection(
-                                    baseAmount = amountText.toDoubleOrNull() ?: 0.0,
-                                    onChargesChanged = { calcTax, calcFrict, _ ->
-                                        taxAmount = calcTax
-                                        frictionalCost = calcFrict
-                                    },
-                                    initiallyExpanded = true,
-                                    isIncomeMode = (selectedTabTypeIndex == 0)
-                                )
-                            }
-                        }
-                    }
-
-                    1 -> { // Expense Mode
-                        BottomSheetSelector(
-                            label = "Pay From Account",
-                            items = assetAccounts,
-                            selectedItem = assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search payment account...",
-                            onAddNewClick = {
-                                inlineAccountTargetField = "ASSET"
-                                showInlineAccountSheet = true
-                            },
-                            addNewLabel = "+ Add New Account"
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        BottomSheetSelector(
-                            label = "Expense Category",
-                            items = expenseCategoryDisplayItems,
-                            selectedItem = expenseCategoryDisplayItems.find { it.account.id == selectedExpenseCategoryId },
-                            onSelect = {
-                                selectedExpenseCategoryId = it.account.id
-                                val defaultEnv =
-                                    viewModel.getDefaultEnvelopeForExpenseCategory(it.account.id)
-                                if (defaultEnv != null) {
-                                    selectedEnvelopeId = defaultEnv
-                                }
-                            },
-                            itemLabel = { it.displayName },
-                            isItemSelectable = { !it.isHeader },
-                            isSectionHeader = { it.isHeader },
-                            searchPlaceholder = "Search category...",
-                            onAddNewClick = {
-                                inlineCategoryType = AccountType.EXPENSE
-                                showInlineCategorySheet = true
-                            },
-                            addNewLabel = "+ Add New Category"
-                        )
-
-                        // Collapsible Additional Details (Unified Card Structure)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Card(
-                            onClick = { showAdditionalDetails = !showAdditionalDetails },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = if (!showAdditionalDetails) {
-                                        if (taxAmount > 0.0 || frictionalCost > 0.0) {
-                                            "Advanced Options (Tax/Sunk Cost: ${
-                                                formatter.format(
-                                                    taxAmount + frictionalCost
-                                                )
-                                            })"
-                                        } else {
-                                            "Advanced Options (Budget Envelope, Tax)"
-                                        }
-                                    } else {
-                                        "Advanced Options (Budget Envelope, Tax)"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    imageVector = if (showAdditionalDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showAdditionalDetails) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                if (envelopes.isNotEmpty()) {
-                                    BottomSheetSelector(
-                                        label = "Budget Envelope (Optional)",
-                                        items = envelopes,
-                                        selectedItem = envelopes.find { it.id == selectedEnvelopeId },
-                                        onSelect = { selectedEnvelopeId = it.id },
-                                        itemLabel = { it.name },
-                                        searchPlaceholder = "Search budget envelope..."
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                if (activeAssets.isNotEmpty()) {
-                                    BottomSheetSelector(
-                                        label = "Linked Capital Asset (Optional)",
-                                        items = activeAssets,
-                                        selectedItem = activeAssets.find { it.id == selectedLinkedAssetId },
-                                        onSelect = { selectedLinkedAssetId = it.id },
-                                        itemLabel = { it.assetName },
-                                        itemSecondaryLabel = { it.category.name.replace("_", " ") },
-                                        searchPlaceholder = "Link asset maintenance / insurance..."
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                TaxChargesSection(
-                                    baseAmount = amountText.toDoubleOrNull() ?: 0.0,
-                                    onChargesChanged = { calcTax, calcFrict, _ ->
-                                        taxAmount = calcTax
-                                        frictionalCost = calcFrict
-                                    },
-                                    initiallyExpanded = true,
-                                    isIncomeMode = (selectedTabTypeIndex == 0)
-                                )
-                            }
-                        }
-                    }
-
-                    2 -> { // Transfer Mode
-                        BottomSheetSelector(
-                            label = "Transfer From Account",
-                            items = assetAccounts,
-                            selectedItem = assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search source account...",
-                            onAddNewClick = {
-                                inlineAccountTargetField = "ASSET"
-                                showInlineAccountSheet = true
-                            },
-                            addNewLabel = "+ Add New Account"
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        BottomSheetSelector(
-                            label = "Transfer To Account",
-                            items = assetAccounts,
-                            selectedItem = assetAccounts.find { it.id == selectedToAssetAccountId },
-                            onSelect = { selectedToAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search target account...",
-                            onAddNewClick = {
-                                inlineAccountTargetField = "TRANSFER_TO"
-                                showInlineAccountSheet = true
-                            },
-                            addNewLabel = "+ Add New Account"
-                        )
                     }
                 }
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(20.dp))
 
-            // SECTION 3: ADDITIONAL INFORMATION
+            // Section 3: Additional Information
             Text(
-                text = "SECTION 3: ADDITIONAL INFORMATION",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Additional Information",
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = themeTabColor,
                 modifier = Modifier.fillMaxWidth()
@@ -860,29 +785,27 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 5. Payee / Description Input
             MoneyManagerTextField(
                 value = descriptionText,
                 onValueChange = { descriptionText = it },
-                label = "Payee / Description",
-                placeholder = "e.g. Cafe Coffee / Salary / Rent",
+                label = "Description / Payee",
+                placeholder = "e.g. Coffee, Salary, Rent",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 6. Notes / Memo Input
             MoneyManagerTextField(
                 value = notesText,
                 onValueChange = { notesText = it },
-                label = "Memo / Notes (Optional)",
-                placeholder = "e.g. Invoice #1024, paid via UPI",
+                label = "Notes (Optional)",
+                placeholder = "e.g. Invoice #1024, UPI",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-                Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -972,172 +895,4 @@ fun AddTransactionScreen(
             )
         }
     }
-}
-
-@Composable
-private fun PickerRow(
-    label: String,
-    value: String,
-    placeholder: String = "",
-    enabled: Boolean = true,
-    icon: @Composable (() -> Unit)? = null,
-    onClick: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                alpha = 0.5f
-            )
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    if (icon != null) {
-                        icon()
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-                    Text(
-                        text = value.ifBlank { placeholder },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (value.isNotBlank()) FontWeight.Bold else FontWeight.Normal,
-                        color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                            alpha = 0.6f
-                        ) else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> BottomSheetSelector(
-    label: String,
-    items: List<T>,
-    selectedItem: T?,
-    onSelect: (T) -> Unit,
-    itemLabel: (T) -> String,
-    itemSecondaryLabel: ((T) -> String)? = null,
-    searchPlaceholder: String,
-    icon: @Composable (() -> Unit)? = null,
-    isItemSelectable: (T) -> Boolean = { true },
-    isSectionHeader: (T) -> Boolean = { false },
-    onAddNewClick: (() -> Unit)? = null,
-    addNewLabel: String = "+ Add New"
-) {
-    var showSheet by remember { mutableStateOf(false) }
-
-    PickerRow(
-        label = label,
-        value = selectedItem?.let { itemLabel(it) } ?: "",
-        placeholder = "Select $label",
-        icon = icon,
-        onClick = { showSheet = true }
-    )
-
-    if (showSheet) {
-        SelectionSheet(
-            title = label,
-            items = items,
-            onItemSelected = { item ->
-                onSelect(item)
-                showSheet = false
-            },
-            onDismiss = { showSheet = false },
-            itemLabel = itemLabel,
-            itemSecondaryLabel = itemSecondaryLabel,
-            searchPlaceholder = searchPlaceholder,
-            isItemSelectable = isItemSelectable,
-            isSectionHeader = isSectionHeader,
-            onAddNewClick = onAddNewClick?.let { onClick ->
-                {
-                    showSheet = false
-                    onClick()
-                }
-            },
-            addNewLabel = addNewLabel
-        )
-    }
-}
-
-private data class CategoryDisplayItem(
-    val account: AccountEntity,
-    val displayName: String,
-    val isHeader: Boolean
-)
-
-private fun buildCategoryDisplayItems(categories: List<AccountEntity>): List<CategoryDisplayItem> {
-    val parents = categories.filter { it.parentId == null }
-    val result = mutableListOf<CategoryDisplayItem>()
-    val processedChildIds = mutableSetOf<Long>()
-
-    for (parent in parents) {
-        val children = categories.filter { it.parentId == parent.id }
-        if (children.isEmpty()) {
-            result.add(
-                CategoryDisplayItem(
-                    account = parent,
-                    displayName = parent.name,
-                    isHeader = false
-                )
-            )
-        } else {
-            result.add(
-                CategoryDisplayItem(
-                    account = parent,
-                    displayName = parent.name,
-                    isHeader = true
-                )
-            )
-            for (child in children) {
-                processedChildIds.add(child.id)
-                result.add(
-                    CategoryDisplayItem(
-                        account = child,
-                        displayName = "    ${child.name}",
-                        isHeader = false
-                    )
-                )
-            }
-        }
-    }
-
-    val orphans = categories.filter { it.parentId != null && it.id !in processedChildIds }
-    for (orphan in orphans) {
-        result.add(
-            CategoryDisplayItem(
-                account = orphan,
-                displayName = orphan.name,
-                isHeader = false
-            )
-        )
-    }
-
-    return result
 }

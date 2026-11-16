@@ -4,17 +4,20 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.DatePreset
+import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.RestoreMode
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.data.database.model.AccountType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,7 +28,10 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileInputStream
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * ViewModel managing report generation, full database backup/restore,
@@ -38,10 +44,6 @@ class DataPortabilityViewModel(
     private val transactionRepository: TransactionRepository,
     private val appSettingsDataStore: AppSettingsDataStore
 ) : ViewModel() {
-
-    // Tab & Core Global State
-    private val _activeTab = MutableStateFlow(PortabilityTab.REPORTS)
-    val activeTab: StateFlow<PortabilityTab> = _activeTab.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -84,18 +86,61 @@ class DataPortabilityViewModel(
         val pendingRestoreMode: RestoreMode = RestoreMode.FULL_RESTORE
     )
 
+    private data class BackupDataTuple(
+        val config: BackupConfig,
+        val accounts: List<AccountEntity>,
+        val txCount: Int,
+        val fyMonth: String
+    )
+
     private val _backupConfig = MutableStateFlow(BackupConfig())
+    private val _localBackups = MutableStateFlow<List<LocalBackupItem>>(emptyList())
+    private val _backupProgress = MutableStateFlow(BackupProgressUiState())
+    private val _isEncryptionEnabled = MutableStateFlow(false)
 
     val backupUiState: StateFlow<PortabilityBackupUiState> = combine(
-        _backupConfig,
-        accountRepository.observeAllActiveAccounts(),
-        transactionRepository.observeTransactionCount()
-    ) { config, accounts, txCount ->
+        combine(
+            _backupConfig,
+            accountRepository.observeAllActiveAccounts(),
+            transactionRepository.observeTransactionCount(),
+            appSettingsDataStore.fiscalYearStartMonthFlow
+        ) { config, accounts, txCount, fyMonth ->
+            BackupDataTuple(config, accounts, txCount, fyMonth)
+        },
+        _localBackups,
+        _backupProgress,
+        _isEncryptionEnabled
+    ) { tuple, backups, progress, isEnc ->
+        val accounts = tuple.accounts
+        val financialAccounts =
+            accounts.count { it.type == AccountType.ASSET || it.type == AccountType.LIABILITY }
+        val categoryAccounts =
+            accounts.count { it.type == AccountType.EXPENSE || it.type == AccountType.INCOME }
+        val latestBackupTs = backups.firstOrNull()?.timestamp
+
+        val cal = Calendar.getInstance()
+        val currentYear = cal.get(Calendar.YEAR)
+        val currentMonth = cal.get(Calendar.MONTH)
+        val isAprilFy = tuple.fyMonth.equals("APRIL", ignoreCase = true)
+        val fyLabel = if (isAprilFy) {
+            val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
+            val nextYearShort = (fyStartYear + 1) % 100
+            "FY ${fyStartYear}-${String.format(Locale.getDefault(), "%02d", nextYearShort)}"
+        } else {
+            "FY $currentYear"
+        }
+
         PortabilityBackupUiState(
-            showRestoreDialog = config.showRestoreDialog,
-            pendingRestoreMode = config.pendingRestoreMode,
-            activeAccountCount = accounts.size,
-            transactionCount = txCount
+            showRestoreDialog = tuple.config.showRestoreDialog,
+            pendingRestoreMode = tuple.config.pendingRestoreMode,
+            activeAccountCount = if (financialAccounts > 0) financialAccounts else accounts.size,
+            categoryCount = categoryAccounts,
+            transactionCount = tuple.txCount,
+            lastBackupTimestamp = latestBackupTs,
+            localBackups = backups,
+            backupProgress = progress,
+            isEncryptionEnabled = isEnc,
+            fiscalYearLabel = fyLabel
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -145,10 +190,6 @@ class DataPortabilityViewModel(
         initialValue = PortabilityImportUiState()
     )
 
-
-    fun setActiveTab(tab: PortabilityTab) {
-        _activeTab.value = tab
-    }
 
     fun setReportType(type: ReportType) {
         _reportsConfig.update { it.copy(selectedReportType = type) }
@@ -338,6 +379,300 @@ class DataPortabilityViewModel(
                 _userMessage.value =
                     "Restore failed: ${e.localizedMessage ?: "Invalid backup file"}"
             }
+        }
+    }
+
+    fun setEncryptionEnabled(enabled: Boolean) {
+        _isEncryptionEnabled.value = enabled
+    }
+
+    fun loadLocalBackups(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val backups = dataPortabilityRepository.listLocalBackups(context)
+            _localBackups.value = backups
+        }
+    }
+
+    fun clearBackupProgress() {
+        _backupProgress.value = BackupProgressUiState()
+    }
+
+    /**
+     * Executes a 1-tap local database quick backup with live progress.
+     */
+    fun createQuickDatabaseBackup(context: Context, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Initializing quick backup...",
+                progress = 0.05f
+            )
+            try {
+                val item = dataPortabilityRepository.createQuickDatabaseBackup(
+                    context = context,
+                    password = password,
+                    onProgress = { step, progress ->
+                        _backupProgress.value = BackupProgressUiState(
+                            isProcessing = true,
+                            currentStep = step,
+                            progress = progress
+                        )
+                    }
+                )
+                val refreshedList = dataPortabilityRepository.listLocalBackups(context)
+                _localBackups.value = refreshedList
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = "Quick backup created: ${item.fileName}"
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Quick backup failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Exports the live database to a user-selected SAF URI with live progress.
+     */
+    fun exportDatabaseToUri(context: Context, uri: Uri, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Starting export...",
+                progress = 0.05f
+            )
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    dataPortabilityRepository.exportDatabaseToStream(
+                        context = context,
+                        outputStream = outputStream,
+                        password = password,
+                        onProgress = { step, progress ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                }
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = "Database exported successfully to destination."
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Database export failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Restores database from a selected SAF URI with verification, pre-flight safety snapshot, and progress.
+     */
+    fun restoreDatabaseFromUri(context: Context, uri: Uri, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Opening backup...",
+                progress = 0.05f
+            )
+            try {
+                val result = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    dataPortabilityRepository.restoreDatabaseFromStream(
+                        context = context,
+                        inputStream = inputStream,
+                        password = password,
+                        onProgress = { step, progress ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                } ?: throw IllegalStateException("Could not open input stream from file.")
+
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = result.message.ifBlank { "Database restored successfully. Restarting..." }
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Restore failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Restores database from a local quick backup file.
+     */
+    fun restoreLocalBackup(context: Context, file: File, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Reading local backup...",
+                progress = 0.05f
+            )
+            try {
+                val result = FileInputStream(file).use { inputStream ->
+                    dataPortabilityRepository.restoreDatabaseFromStream(
+                        context = context,
+                        inputStream = inputStream,
+                        password = password,
+                        onProgress = { step, progress ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                }
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = result.message.ifBlank { "Database restored successfully. Restarting..." }
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Restore failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Performs a smart SQLite ATTACH merge from a SAF URI.
+     * Appends missing records and accounts without closing or restarting the app.
+     */
+    fun mergeDatabaseFromUri(context: Context, uri: Uri, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Opening backup for merge...",
+                progress = 0.05f
+            )
+            try {
+                val result = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    dataPortabilityRepository.mergeDatabaseFromStream(
+                        context = context,
+                        inputStream = inputStream,
+                        password = password,
+                        onProgress = { step, progress ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                } ?: throw IllegalStateException("Could not open input stream from file.")
+
+                val refreshedList = dataPortabilityRepository.listLocalBackups(context)
+                _localBackups.value = refreshedList
+
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = result.message
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Merge failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Performs a smart SQLite ATTACH merge from a local backup file.
+     * Appends missing records and accounts without closing or restarting the app.
+     */
+    fun mergeLocalBackup(context: Context, file: File, password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Reading local backup for merge...",
+                progress = 0.05f
+            )
+            try {
+                val result = FileInputStream(file).use { inputStream ->
+                    dataPortabilityRepository.mergeDatabaseFromStream(
+                        context = context,
+                        inputStream = inputStream,
+                        password = password,
+                        onProgress = { step, progress ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                }
+                val refreshedList = dataPortabilityRepository.listLocalBackups(context)
+                _localBackups.value = refreshedList
+
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = result.message
+                )
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = e.localizedMessage ?: "Merge failed"
+                )
+            }
+        }
+    }
+
+    /**
+     * Deletes a local backup file.
+     */
+    fun deleteLocalBackup(context: Context, fileName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = dataPortabilityRepository.deleteLocalBackup(context, fileName)
+            if (deleted) {
+                _localBackups.value = dataPortabilityRepository.listLocalBackups(context)
+                _userMessage.value = "Backup deleted: $fileName"
+            } else {
+                _userMessage.value = "Failed to delete backup: $fileName"
+            }
+        }
+    }
+
+    /**
+     * Launches the system share sheet for a local backup.
+     */
+    fun shareBackup(context: Context, file: File) {
+        try {
+            val intent = dataPortabilityRepository.createShareIntent(context, file)
+            val chooser =
+                android.content.Intent.createChooser(intent, "Share or Save to Google Drive")
+            chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        } catch (e: Exception) {
+            _userMessage.value = "Sharing failed: ${e.localizedMessage}"
         }
     }
 

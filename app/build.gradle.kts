@@ -98,6 +98,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
 
     // Security & Biometrics
+    implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.process)
 

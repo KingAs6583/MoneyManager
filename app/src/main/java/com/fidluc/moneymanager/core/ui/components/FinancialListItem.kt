@@ -27,15 +27,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
 fun FinancialListItem(
+    modifier: Modifier = Modifier,
     title: String,
     subtitle: String,
     amountText: String,
     amountColor: Color,
-    modifier: Modifier = Modifier,
     isVoided: Boolean = false,
     leadingIconSlot: (@Composable () -> Unit)? = null,
     expandedContentSlot: (@Composable () -> Unit)? = null,
@@ -43,6 +45,11 @@ fun FinancialListItem(
     subtitleMaxLines: Int = 1,
     onClick: (() -> Unit)? = null
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val uiPreferences = LocalUiPreferences.current
+    val shouldWrap = uiPreferences.wrapListItemText || formatter.wrapListItemText
+    val effectiveTitleMaxLines = if (titleMaxLines == 1 && shouldWrap) 3 else titleMaxLines
+    val effectiveSubtitleMaxLines = if (subtitleMaxLines == 1 && shouldWrap) 2 else subtitleMaxLines
     var isExpanded by remember { mutableStateOf(false) }
 
     val cardModifier = modifier
@@ -91,7 +98,7 @@ fun FinancialListItem(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            maxLines = titleMaxLines,
+                            maxLines = effectiveTitleMaxLines,
                             overflow = TextOverflow.Ellipsis,
                             color = if (isVoided) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -112,13 +119,15 @@ fun FinancialListItem(
                         }
                     }
 
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = subtitleMaxLines,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = effectiveSubtitleMaxLines,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(16.dp))

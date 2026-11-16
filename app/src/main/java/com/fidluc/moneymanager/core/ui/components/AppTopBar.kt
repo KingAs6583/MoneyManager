@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 
+@Deprecated("Use RootHubTopBar, DrilldownTopBar, or EditorTopBar from MoneyManagerTopBar.kt")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppTopBar(

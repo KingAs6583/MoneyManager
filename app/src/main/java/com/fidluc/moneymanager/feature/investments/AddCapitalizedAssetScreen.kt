@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.investments
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,21 +18,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +37,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.horizontalScroll
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -58,10 +56,15 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddCapitalizedAssetScreen(
+    modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     bankAccounts: List<AccountEntity> = emptyList(),
     loanAccounts: List<AccountEntity> = emptyList(),
     envelopes: List<EnvelopeEntity> = emptyList(),
+    initialName: String = "",
+    initialCost: Double? = null,
+    initialNotes: String = "",
+    initialIncludeInNetWorth: Boolean = true,
     onConfirm: (
         name: String,
         category: AssetCategory,
@@ -79,25 +82,42 @@ fun AddCapitalizedAssetScreen(
         downPaymentAccountId: Long?,
         financedAmount: Double,
         loanAccountId: Long?,
-        loanCounterpartyName: String
-    ) -> Unit,
-    modifier: Modifier = Modifier
+        loanCounterpartyName: String,
+        depreciationMethod: DepreciationMethod,
+        expectedReturnRate: Double,
+        opportunityCostRate: Double,
+        notes: String
+    ) -> Unit
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialName) }
     var selectedCategory by remember { mutableStateOf(AssetCategory.ELECTRONICS) }
-    var costText by remember { mutableStateOf("") }
+    var costText by remember {
+        mutableStateOf(
+            if (initialCost != null && initialCost > 0.0) {
+                if (initialCost % 1.0 == 0.0) initialCost.toLong()
+                    .toString() else initialCost.toString()
+            } else ""
+        )
+    }
     var frictionalText by remember { mutableStateOf("") }
     var salvageText by remember { mutableStateOf("") }
     var monthsText by remember { mutableStateOf("36") }
+    var selectedDepreciationMethod by remember { mutableStateOf(DepreciationMethod.STRAIGHT_LINE) }
+    var expectedReturnRateText by remember { mutableStateOf("12.0") }
+    var opportunityCostRateText by remember { mutableStateOf("6.0") }
     var quantityText by remember { mutableStateOf("1.0") }
     var unitText by remember { mutableStateOf("Units") }
     var purityText by remember { mutableStateOf("") }
-    var includeInNetWorth by remember { mutableStateOf(true) }
+    var includeInNetWorth by remember { mutableStateOf(initialIncludeInNetWorth) }
+    var notes by remember { mutableStateOf(initialNotes) }
     var showQuantityDetails by remember { mutableStateOf(false) }
 
     // Financing & Sinking Fund states
-    var isOpeningBalance by remember { mutableStateOf(false) }
+    var isOpeningBalance by remember {
+        mutableStateOf(initialCost != null && initialCost > 0.0)
+    }
     var paymentOption by remember { mutableStateOf("CASH") } // "CASH", "LOAN", "SPLIT"
     var selectedBankAccountId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
     var selectedLoanAccountId by remember { mutableStateOf(loanAccounts.firstOrNull()?.id) }
@@ -107,30 +127,14 @@ fun AddCapitalizedAssetScreen(
     var enableSinkingFund by remember { mutableStateOf(false) }
     var selectedEnvelopeId by remember { mutableStateOf(envelopes.firstOrNull()?.id) }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Capitalize Physical Asset",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            EditorTopBar(
+                title = "Capitalize Physical Asset",
+                onDismiss = onNavigateBack
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
@@ -178,7 +182,7 @@ fun AddCapitalizedAssetScreen(
                 value = name,
                 onValueChange = { name = it },
                 label = "Asset Name",
-                placeholder = "e.g. MacBook Pro M3, Commercial Property, Gold Bullion",
+                placeholder = "e.g. MacBook, Gold, Property",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -186,29 +190,206 @@ fun AddCapitalizedAssetScreen(
             MoneyManagerTextField(
                 value = costText,
                 onValueChange = { costText = it },
-                label = "Purchase Cost (₹)",
+                label = "Purchase Cost (${formatter.currencySymbol})",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             if (selectedCategory == AssetCategory.GOLD) {
-                Text(
-                    text = "Bullion & Precious Metals do not depreciate (The Gold Rule).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = finColors.gold,
-                    fontWeight = FontWeight.SemiBold
-                )
+                val cost = costText.toDoubleOrNull() ?: 0.0
+                val qty = quantityText.toDoubleOrNull() ?: 1.0
+                val calculatedRate = if (qty > 0) cost / qty else 0.0
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Bullion & Precious Metals do not depreciate (The Gold Rule).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = finColors.gold,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (cost > 0.0 && qty > 0.0) {
+                        Text(
+                            text = "Initial Valuation: ${formatter.format(calculatedRate)} / $unitText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             } else {
                 MoneyManagerTextField(
                     value = monthsText,
                     onValueChange = { monthsText = it },
                     label = "Amortization Period (Months)",
-                    placeholder = "e.g. 36 for 3 years, 60 for 5 years",
+                    placeholder = "Lifespan in months (e.g. 36)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                MoneyManagerTextField(
+                    value = salvageText,
+                    onValueChange = { salvageText = it },
+                    label = "Salvage / Scrap Value (${formatter.currencySymbol}) (Optional)",
+                    placeholder = "e.g. 0",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Depreciation & Sinking Fund Hedging Method Selector
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Depreciation & Replacement Method",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            DepreciationMethod.STRAIGHT_LINE to "Straight Line (SLM)",
+                            DepreciationMethod.SINKING_FUND to "Sinking Fund (SIP Hedge)",
+                            DepreciationMethod.REDUCING_BALANCE to "Reducing Balance",
+                            DepreciationMethod.ANNUITY to "Annuity Method (TCO)"
+                        ).forEach { (method, label) ->
+                            FilterChip(
+                                selected = selectedDepreciationMethod == method,
+                                onClick = { selectedDepreciationMethod = method },
+                                label = { Text(label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
+                                    selectedLabelColor = finColors.walletBlue
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Sinking Fund Compounding Calculator Preview
+                if (selectedDepreciationMethod == DepreciationMethod.SINKING_FUND) {
+                    val cost = costText.toDoubleOrNull() ?: 0.0
+                    val salvage = salvageText.toDoubleOrNull() ?: 0.0
+                    val months = monthsText.toIntOrNull() ?: 36
+                    val returnRate = expectedReturnRateText.toDoubleOrNull() ?: 12.0
+                    val slmDeposit = if (months > 0) (cost - salvage) / months else 0.0
+                    val sfmDeposit = SinkingFundCalculator.calculateMonthlySinkingDeposit(
+                        cost = cost,
+                        salvage = salvage,
+                        usefulLifeMonths = months,
+                        annualReturnPercent = returnRate
+                    )
+                    val totalInvested = sfmDeposit * months
+                    val marketCompoundingGain = (cost - salvage) - totalInvested
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MoneyManagerTextField(
+                            value = expectedReturnRateText,
+                            onValueChange = { expectedReturnRateText = it },
+                            label = "Expected SIP Return Rate (% p.a.)",
+                            placeholder = "e.g. 12.0",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = finColors.walletBlue.copy(alpha = 0.10f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "Sinking Fund SIP Hedging Engine",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.walletBlue
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Instead of losing ${formatter.format(slmDeposit)}/mo to passive depreciation, invest ${
+                                        formatter.format(
+                                            sfmDeposit
+                                        )
+                                    }/mo in an equity/MF SIP.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Market compounding pays the remaining ${
+                                        formatter.format(
+                                            marketCompoundingGain.coerceAtLeast(0.0)
+                                        )
+                                    } to accumulate replacement cost!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = finColors.income
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Annuity Method Opportunity Cost Preview
+                if (selectedDepreciationMethod == DepreciationMethod.ANNUITY) {
+                    val cost = costText.toDoubleOrNull() ?: 0.0
+                    val salvage = salvageText.toDoubleOrNull() ?: 0.0
+                    val months = monthsText.toIntOrNull() ?: 36
+                    val oppRate = opportunityCostRateText.toDoubleOrNull() ?: 6.0
+                    val monthlyDep = if (months > 0) (cost - salvage) / months else 0.0
+                    val (monthlyOppCost, trueCost) = SinkingFundCalculator.calculateTrueCostOfOwnership(
+                        currentBookValue = cost,
+                        monthlyDepreciation = monthlyDep,
+                        annualOpportunityRate = oppRate
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MoneyManagerTextField(
+                            value = opportunityCostRateText,
+                            onValueChange = { opportunityCostRateText = it },
+                            label = "Capital Opportunity Rate (% p.a.)",
+                            placeholder = "e.g. 6.0",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = finColors.gold.copy(alpha = 0.10f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "True Cost of Ownership (Annuity Method)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.gold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Monthly Depreciation: ${formatter.format(monthlyDep)} + Opportunity Cost: ${
+                                        formatter.format(
+                                            monthlyOppCost
+                                        )
+                                    }",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "True Economic Cost: ${formatter.format(trueCost)} / month",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.expense
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Collapsible Section: Quantity, Unit & Purity (for Gold, Land, Bullion, Stock Items)
@@ -343,7 +524,7 @@ fun AddCapitalizedAssetScreen(
                                 MoneyManagerTextField(
                                     value = downPaymentText,
                                     onValueChange = { downPaymentText = it },
-                                    label = "Down Payment Amount (₹)",
+                                    label = "Down Payment Amount (${formatter.currencySymbol})",
                                     placeholder = "e.g. 50000",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.fillMaxWidth()
@@ -376,14 +557,14 @@ fun AddCapitalizedAssetScreen(
                                 value = newLoanName,
                                 onValueChange = { newLoanName = it },
                                 label = if (loanAccounts.isEmpty()) "Lender / Bank Name" else "Or New Lender / Bank Name",
-                                placeholder = "e.g. HDFC Auto Loan / SBI",
+                                placeholder = "e.g. Auto Loan, SBI",
                                 modifier = Modifier.fillMaxWidth()
                             )
                             if (paymentOption == "SPLIT") {
                                 MoneyManagerTextField(
                                     value = financedText,
                                     onValueChange = { financedText = it },
-                                    label = "Financed / Loan Principal (₹)",
+                                    label = "Financed / Loan Principal (${formatter.currencySymbol})",
                                     placeholder = "e.g. 150000",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.fillMaxWidth()
@@ -394,7 +575,7 @@ fun AddCapitalizedAssetScreen(
                         MoneyManagerTextField(
                             value = frictionalText,
                             onValueChange = { frictionalText = it },
-                            label = "Frictional Costs: GST / Registration / Delivery (₹) (Optional)",
+                            label = "Frictional Costs: GST / Registration / Delivery (${formatter.currencySymbol}) (Optional)",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -483,6 +664,14 @@ fun AddCapitalizedAssetScreen(
                 )
             }
 
+            MoneyManagerTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = "Notes & Description (Optional)",
+                placeholder = "e.g. Serial number, warranty info, purchase context",
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
@@ -526,7 +715,11 @@ fun AddCapitalizedAssetScreen(
                             if (isOpeningBalance || paymentOption == "LOAN") null else selectedBankAccountId,
                             financed,
                             if (isOpeningBalance || paymentOption == "CASH") null else selectedLoanAccountId,
-                            newLoanName
+                            newLoanName,
+                            selectedDepreciationMethod,
+                            expectedReturnRateText.toDoubleOrNull() ?: 12.0,
+                            opportunityCostRateText.toDoubleOrNull() ?: 6.0,
+                            notes
                         )
                     }
                 },

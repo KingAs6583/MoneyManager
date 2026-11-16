@@ -82,7 +82,13 @@ sealed interface AppRoutes {
     data class CalculatorRoute(val initialExpression: String = "") : AppRoutes
 
     @Serializable
-    data object DebtLoanRoute : AppRoutes
+    data class DebtLoanRoute(val autoOpenCreate: Boolean = false) : AppRoutes
+
+    @Serializable
+    data class CreateDebtLoanRoute(
+        val initialType: String = "LENT_TO_OTHER",
+        val prefilledCounterpartyName: String? = null
+    ) : AppRoutes
 
     @Serializable
     data object SavedTemplatesRoute : AppRoutes
@@ -102,8 +108,40 @@ sealed interface AppRoutes {
 
     // Full-Screen Creation Routes: Investments
     @Serializable
-    data object AddCapitalizedAssetRoute : AppRoutes
+    data class AddCapitalizedAssetRoute(
+        val initialName: String = "",
+        val initialCost: Double? = null,
+        val initialNotes: String = "",
+        val initialIncludeInNetWorth: Boolean = true
+    ) : AppRoutes
 
     @Serializable
     data object AddSecurityPositionRoute : AppRoutes
+
+    // Full-Screen Detail Route: Stock / Security
+    @Serializable
+    data class StockDetailRoute(val symbol: String) : AppRoutes
+
+    // Full-Screen Detail Routes: Physical Capital Assets
+    @Serializable
+    data class AssetHistoryRoute(val assetId: Long) : AppRoutes
+
+    @Serializable
+    data class LiquidateAssetRoute(val assetId: Long) : AppRoutes
+
+    // Full-Screen Trading History & Comprehensive P&L Route
+    @Serializable
+    data object TradingPnLRoute : AppRoutes
+
+    // Full-Screen Taxation & Annual Profit/Loss Route
+    @Serializable
+    data class TaxAndPnlRoute(val initialFiscalYear: String? = null) : AppRoutes
+
+    // Full-Screen Achievements & Milestones Trophy Cabinet Route
+    @Serializable
+    data object AchievementsRoute : AppRoutes
+
+    // Full-Screen Debug Milestone Test Lab Route (DEBUG ONLY)
+    @Serializable
+    data object AchievementTestLabRoute : AppRoutes
 }

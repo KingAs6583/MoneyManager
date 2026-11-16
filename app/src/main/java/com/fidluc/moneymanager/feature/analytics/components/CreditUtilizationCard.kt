@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.feature.analytics.components
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,22 +31,25 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
- * Credit Card Utilization Dashboard Card displaying credit limits, borrowed balances,
+ * Credit Card Utilization Card displaying aggregate limits, borrowed balances,
  * 30% credit score risk thresholds, and per-card breakdown rows.
+ * Strictly adheres to modifier-first parameter order and dynamic currency formatting.
  */
 @Composable
 fun CreditUtilizationCard(
-    cards: List<CreditCardUtilizationTuple>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cards: List<CreditCardUtilizationTuple>
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    val totalLimit = cards.sumOf { it.creditLimit }
-    val totalBalance = cards.sumOf { it.currentBalance }
-    val overallPercentage = if (totalLimit > 0.0) {
-        ((totalBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
-    } else 0.0
+    val totalLimit = remember(cards) { cards.sumOf { it.creditLimit } }
+    val totalBalance = remember(cards) { cards.sumOf { it.currentBalance } }
+    val overallPercentage = remember(totalLimit, totalBalance) {
+        if (totalLimit > 0.0) {
+            ((totalBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
+        } else 0.0
+    }
 
     val overallColor = when {
         overallPercentage < 30.0 -> finColors.income
@@ -62,13 +66,9 @@ fun CreditUtilizationCard(
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                RoundedCornerShape(18.dp)
-            )
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -78,10 +78,11 @@ fun CreditUtilizationCard(
             ) {
                 Column {
                     Text(
-                        text = "CREDIT CARD UTILIZATION",
+                        text = "REVOLVING CREDIT UTILIZATION",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = statusLabel,
@@ -125,7 +126,11 @@ fun CreditUtilizationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Total Debt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "Total Debt",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         text = formatter.format(totalBalance),
                         style = MaterialTheme.financialTypography.medium,
@@ -136,7 +141,11 @@ fun CreditUtilizationCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text("Total Credit Limit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "Total Credit Limit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         text = formatter.format(totalLimit),
                         style = MaterialTheme.financialTypography.medium,

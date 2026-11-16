@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -56,7 +57,7 @@ private data class CalendarDay(
 )
 
 /**
- * 7-column calendar month grid (Mon → Sun) with month cash flow aggregates,
+ * 7-column calendar month grid (Mon - Sun) with month cash flow aggregates,
  * today indicator, compact daily income/expense amounts, and selected day outline.
  */
 @Composable
@@ -72,7 +73,8 @@ fun CalendarMonthGrid(
     onCurrentMonth: () -> Unit,
     onSelectDate: (dateKey: String) -> Unit,
     onSelectDateAndNavigate: (year: Int, monthIndex: Int, day: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -88,8 +90,8 @@ fun CalendarMonthGrid(
         c
     }
 
-    val daysGrid = remember(selectedMonthLabel) {
-        buildCalendarGrid(cal)
+    val daysGrid = remember(selectedMonthLabel, firstDayOfWeek) {
+        buildCalendarGrid(cal, firstDayOfWeek)
     }
 
     Card(
@@ -198,9 +200,16 @@ fun CalendarMonthGrid(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Weekday Headers (Mon - Sun)
+            // Weekday Headers
+            val weekdayHeaders = remember(firstDayOfWeek) {
+                if (firstDayOfWeek == FirstDayOfWeek.SUNDAY) {
+                    listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+                } else {
+                    listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { dayName ->
+                weekdayHeaders.forEach { dayName ->
                     Text(
                         text = dayName,
                         style = MaterialTheme.typography.labelSmall,
@@ -339,15 +348,22 @@ private fun formatCompact(amount: Double): String {
     }
 }
 
-private fun buildCalendarGrid(cal: Calendar): List<CalendarDay> {
+private fun buildCalendarGrid(
+    cal: Calendar,
+    startDay: FirstDayOfWeek = FirstDayOfWeek.MONDAY
+): List<CalendarDay> {
     val year = cal.get(Calendar.YEAR)
     val month = cal.get(Calendar.MONTH)
 
     val firstDayCal = (cal.clone() as Calendar).apply {
         set(Calendar.DAY_OF_MONTH, 1)
     }
-    // Monday = 0, Tuesday = 1, ..., Sunday = 6
-    val firstDayOfWeek = (firstDayCal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    val dayOfWeekVal = firstDayCal.get(Calendar.DAY_OF_WEEK)
+    val leadingDaysCount = if (startDay == FirstDayOfWeek.SUNDAY) {
+        (dayOfWeekVal + 6) % 7
+    } else {
+        (dayOfWeekVal + 5) % 7
+    }
     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
 
     val prevMonthCal = (cal.clone() as Calendar).apply {
@@ -366,7 +382,7 @@ private fun buildCalendarGrid(cal: Calendar): List<CalendarDay> {
     val list = mutableListOf<CalendarDay>()
 
     // Leading padding days from previous month
-    for (i in (firstDayOfWeek - 1) downTo 0) {
+    for (i in (leadingDaysCount - 1) downTo 0) {
         val d = daysInPrevMonth - i
         val key = String.format(Locale.US, "%04d-%02d-%02d", prevYear, prevMonthIndex + 1, d)
         list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = prevYear, monthIndex = prevMonthIndex))

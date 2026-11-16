@@ -1,17 +1,19 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,8 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -56,6 +58,7 @@ data class AccountDetailHeaderUiState(
 @Immutable
 data class AccountTransactionsTabUiState(
     val transactions: List<JournalWithLegs> = emptyList(),
+    val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val isLoading: Boolean = false
 )
 
@@ -78,8 +81,17 @@ class AccountDetailViewModel(
     val accountId: Long,
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository,
+    private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
+
+    val linkedAsset: StateFlow<AssetHoldingEntity?> =
+        (assetRepository?.observeAssetByAccountId(accountId) ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = null
+            )
 
     private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
     private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
@@ -164,17 +176,20 @@ class AccountDetailViewModel(
         initialValue = AccountDetailHeaderUiState(isLoading = true)
     )
 
-    val transactionsTabUiState: StateFlow<AccountTransactionsTabUiState> = rangeFlow
-        .map { (_, _, _, txList, _) ->
-            AccountTransactionsTabUiState(
-                transactions = txList,
-                isLoading = false
-            )
-        }.flowOn(Dispatchers.Default).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = AccountTransactionsTabUiState(isLoading = true)
+    val transactionsTabUiState: StateFlow<AccountTransactionsTabUiState> = combine(
+        rangeFlow,
+        accountRepository.observeAllActiveAccounts()
+    ) { (_, _, _, txList, _), allAccounts ->
+        AccountTransactionsTabUiState(
+            transactions = txList,
+            accountMap = allAccounts.associateBy { it.id },
+            isLoading = false
         )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountTransactionsTabUiState(isLoading = true)
+    )
 
     val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> = combine(
         rangeFlow,
@@ -335,11 +350,18 @@ class AccountDetailViewModel(
         private val accountId: Long,
         private val accountRepository: AccountRepository,
         private val transactionRepository: TransactionRepository,
-        private val envelopeRepository: EnvelopeRepository
+        private val envelopeRepository: EnvelopeRepository,
+        private val assetRepository: AssetRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AccountDetailViewModel(accountId, accountRepository, transactionRepository, envelopeRepository) as T
+            return AccountDetailViewModel(
+                accountId,
+                accountRepository,
+                transactionRepository,
+                envelopeRepository,
+                assetRepository
+            ) as T
         }
     }
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -92,14 +93,17 @@ fun OceanWaveChartCard(
     secondaryWaveColor: Color = Color(0xFF06B6D4), // Electric Cyan
     backgroundColor: Color = Color(0xFF0F172A), // Midnight Slate
     chartHeight: Dp = 200.dp,
-    unitSuffix: String = "₹",
+    unitSuffix: String? = null,
     showGridlines: Boolean = true,
     initialSelectedIndex: Int? = points.lastIndex,
     onPointSelected: ((WavePoint) -> Unit)? = null,
 ) {
     if (points.isEmpty()) return
 
+    val resolvedUnit = unitSuffix ?: LocalFinancialPrivacyFormatter.current.currencySymbol
     val textMeasurer = rememberTextMeasurer()
+    val strokePath = remember { Path() }
+    val fillPath = remember { Path() }
 
     // Normalized touch drag X position (0f .. 1f)
     var dragProgress by remember(points) {
@@ -172,7 +176,7 @@ fun OceanWaveChartCard(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 val formattedActiveValue = formatCompactChartNumber(activePoint.value.toDouble())
-                val displayCallout = if (unitSuffix == "₹") "₹$formattedActiveValue" else "$formattedActiveValue $unitSuffix".trim()
+                val displayCallout = formatWithUnit(formattedActiveValue, resolvedUnit)
 
                 Surface(
                     color = primaryWaveColor.copy(alpha = 0.18f),
@@ -249,26 +253,24 @@ fun OceanWaveChartCard(
                     }
 
                     // Build Smooth Cubic Bezier Path
-                    val strokePath = Path().apply {
-                        moveTo(coords[0].x, coords[0].y)
-                        for (i in 0 until coords.size - 1) {
-                            val p1 = coords[i]
-                            val p2 = coords[i + 1]
-                            val controlX1 = p1.x + (p2.x - p1.x) / 2f
-                            val controlY1 = p1.y
-                            val controlX2 = p1.x + (p2.x - p1.x) / 2f
-                            val controlY2 = p2.y
-                            cubicTo(controlX1, controlY1, controlX2, controlY2, p2.x, p2.y)
-                        }
+                    strokePath.reset()
+                    strokePath.moveTo(coords[0].x, coords[0].y)
+                    for (i in 0 until coords.size - 1) {
+                        val p1 = coords[i]
+                        val p2 = coords[i + 1]
+                        val controlX1 = p1.x + (p2.x - p1.x) / 2f
+                        val controlY1 = p1.y
+                        val controlX2 = p1.x + (p2.x - p1.x) / 2f
+                        val controlY2 = p2.y
+                        strokePath.cubicTo(controlX1, controlY1, controlX2, controlY2, p2.x, p2.y)
                     }
 
                     // Build Gradient Area Fill Path (Strictly bounded by points)
-                    val fillPath = Path().apply {
-                        addPath(strokePath)
-                        lineTo(coords.last().x, usableHeight)
-                        lineTo(coords.first().x, usableHeight)
-                        close()
-                    }
+                    fillPath.reset()
+                    fillPath.addPath(strokePath)
+                    fillPath.lineTo(coords.last().x, usableHeight)
+                    fillPath.lineTo(coords.first().x, usableHeight)
+                    fillPath.close()
 
                     // 1. Draw Vertical Y-Axis Line
                     drawLine(
@@ -311,7 +313,7 @@ fun OceanWaveChartCard(
 
                             // Left-aligned Y-Axis Value Label
                             val textLayoutResult = textMeasurer.measure(
-                                text = if (unitSuffix == "₹") "₹$formattedTick" else formattedTick,
+                                text = formatWithUnit(formattedTick, resolvedUnit),
                                 style = yAxisLabelStyle
                             )
                             drawText(
@@ -415,8 +417,7 @@ fun OceanWaveChartCard(
 
                     // 7. Draw Vico-Style Floating Marker Pill Tooltip directly above the moving dot
                     val activeValFormatted = formatCompactChartNumber(activePoint.value.toDouble())
-                    val displayCallout =
-                        if (unitSuffix == "₹") "₹$activeValFormatted" else "$activeValFormatted $unitSuffix".trim()
+                    val displayCallout = formatWithUnit(activeValFormatted, resolvedUnit)
                     val pillText = "${activePoint.label}: $displayCallout"
                     val pillTextLayout = textMeasurer.measure(
                         text = pillText,
@@ -466,5 +467,13 @@ fun OceanWaveChartCard(
                 }
             }
         }
+    }
+}
+
+private fun formatWithUnit(value: String, unit: String): String {
+    return if (unit in listOf("₹", "$", "€", "£", "¥", "₩", "₽", "฿", "₫")) {
+        "$unit$value"
+    } else {
+        "$value $unit".trim()
     }
 }

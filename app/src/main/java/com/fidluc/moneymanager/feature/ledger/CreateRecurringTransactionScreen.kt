@@ -14,25 +14,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +40,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SelectionSheet
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -54,45 +58,58 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateRecurringTransactionScreen(
-    onConfirm: (title: String, amount: Double, frequency: String, autoPost: Boolean) -> Unit,
+    viewModel: CreateRecurringTransactionViewModel,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     var title by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    var selectedFromAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var selectedToAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var selectedEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedFrequencyIndex by remember { mutableIntStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly, 3: Yearly
     var autoPost by remember { mutableStateOf(true) }
 
-    Scaffold(
+    var showFromAccountSheet by remember { mutableStateOf(false) }
+    var showToAccountSheet by remember { mutableStateOf(false) }
+    var showEnvelopeSheet by remember { mutableStateOf(false) }
+
+    // Auto-select first bank/cash account when accounts load if not yet selected
+    LaunchedEffect(uiState.assetAccounts) {
+        if (selectedFromAccount == null && uiState.assetAccounts.isNotEmpty()) {
+            selectedFromAccount = uiState.assetAccounts.firstOrNull()
+        }
+    }
+
+    LaunchedEffect(uiState.isSaved) {
+        if (uiState.isSaved) {
+            onNavigateBack()
+        }
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearError()
+        }
+    }
+
+    AppScreenContainer(
+        isStandalone = true,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Create Recurring Rule",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            EditorTopBar(
+                title = "Create Recurring Rule",
+                onDismiss = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHostState = snackbarHostState,
         containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -107,8 +124,8 @@ fun CreateRecurringTransactionScreen(
             MoneyManagerTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = "Task Title",
-                placeholder = "e.g. Monthly Rent, Tech Salary, Netflix",
+                label = "Rule Title",
+                placeholder = "e.g. Rent, Monthly Salary, Netflix",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -116,11 +133,35 @@ fun CreateRecurringTransactionScreen(
             MoneyManagerTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = "Amount (₹)",
+                label = "Amount (${formatter.currencySymbol})",
                 placeholder = "e.g. 10000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            // Source Account Selector (Bank/Cash)
+            RecurringPickerField(
+                label = "Pay From (Source Account)",
+                value = selectedFromAccount?.name ?: "Select Source Account",
+                isSelected = selectedFromAccount != null,
+                onClick = { showFromAccountSheet = true }
+            )
+
+            // Destination Account / Category Selector
+            RecurringPickerField(
+                label = "Category / Destination Account",
+                value = selectedToAccount?.name ?: "Select Category or Account",
+                isSelected = selectedToAccount != null,
+                onClick = { showToAccountSheet = true }
+            )
+
+            // Optional Budget Envelope Selector
+            RecurringPickerField(
+                label = "Budget Envelope (Optional)",
+                value = selectedEnvelope?.name ?: "None (Unassigned)",
+                isSelected = selectedEnvelope != null,
+                onClick = { showEnvelopeSheet = true }
             )
 
             Column {
@@ -133,7 +174,7 @@ fun CreateRecurringTransactionScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val frequencies = listOf("Daily", "Weekly", "Monthly", "Yearly")
-                    itemsIndexed(frequencies) { idx, label ->
+                    itemsIndexed(frequencies, key = { _, label -> label }) { idx, label ->
                         FilterChip(
                             selected = selectedFrequencyIndex == idx,
                             onClick = { selectedFrequencyIndex = idx },
@@ -180,25 +221,130 @@ fun CreateRecurringTransactionScreen(
 
             Button(
                 onClick = {
-                    if (title.isNotBlank()) {
-                        val amount = amountText.toDoubleOrNull() ?: 0.0
-                        val freq = when (selectedFrequencyIndex) {
-                            0 -> "DAILY"
-                            1 -> "WEEKLY"
-                            2 -> "MONTHLY"
-                            else -> "YEARLY"
-                        }
-                        onConfirm(title, amount, freq, autoPost)
-                        onNavigateBack()
+                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val freq = when (selectedFrequencyIndex) {
+                        0 -> RecurrenceFrequency.DAILY
+                        1 -> RecurrenceFrequency.WEEKLY
+                        2 -> RecurrenceFrequency.MONTHLY
+                        else -> RecurrenceFrequency.YEARLY
                     }
+                    val fromId = selectedFromAccount?.id ?: 0L
+                    val toId = selectedToAccount?.id ?: 0L
+                    val envId = selectedEnvelope?.id
+
+                    viewModel.saveRecurringRule(
+                        title = title,
+                        amount = amount,
+                        fromAccountId = fromId,
+                        toAccountId = toId,
+                        envelopeId = envId,
+                        frequency = freq,
+                        autoPost = autoPost
+                    )
                 },
+                enabled = !uiState.isSaving,
                 colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text("Save Recurring Rule", fontWeight = FontWeight.Bold)
+                if (uiState.isSaving) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.height(24.dp)
+                    )
+                } else {
+                    Text("Save Recurring Rule", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showFromAccountSheet) {
+        SelectionSheet(
+            title = "Select Source Account",
+            items = uiState.assetAccounts,
+            onItemSelected = {
+                selectedFromAccount = it
+                showFromAccountSheet = false
+            },
+            onDismiss = { showFromAccountSheet = false },
+            itemLabel = { it.name },
+            searchPlaceholder = "Search account..."
+        )
+    }
+
+    if (showToAccountSheet) {
+        SelectionSheet(
+            title = "Select Category / Account",
+            items = uiState.categoryAccounts,
+            onItemSelected = {
+                selectedToAccount = it
+                showToAccountSheet = false
+            },
+            onDismiss = { showToAccountSheet = false },
+            itemLabel = { it.name },
+            searchPlaceholder = "Search category or account..."
+        )
+    }
+
+    if (showEnvelopeSheet) {
+        SelectionSheet(
+            title = "Select Budget Envelope",
+            items = uiState.envelopes,
+            onItemSelected = {
+                selectedEnvelope = it
+                showEnvelopeSheet = false
+            },
+            onDismiss = { showEnvelopeSheet = false },
+            itemLabel = { it.name },
+            searchPlaceholder = "Search envelope..."
+        )
+    }
+}
+
+@Composable
+private fun RecurringPickerField(
+    label: String,
+    value: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Card(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            border = CardDefaults.outlinedCardBorder()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
         }
     }

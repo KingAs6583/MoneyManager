@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.feature.investments.CapitalAssetsTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -44,7 +44,7 @@ fun InvestmentsAssetsTab(
     state: CapitalAssetsTabUiState,
     onNavigateToAddMaintenance: (assetId: Long) -> Unit,
     onViewMaintenanceHistory: (AssetBookValueTuple) -> Unit,
-    onNavigateToAccountDetail: (accountId: Long) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onLiquidateAsset: (AssetBookValueTuple) -> Unit = {},
     onNavigateToAddAsset: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -53,7 +53,7 @@ fun InvestmentsAssetsTab(
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
         item {
@@ -145,46 +145,6 @@ fun InvestmentsAssetsTab(
                     onLogMaintenanceClick = { onNavigateToAddMaintenance(asset.assetId) },
                     onViewMaintenanceHistoryClick = { onViewMaintenanceHistory(asset) },
                     onLiquidateClick = { onLiquidateAsset(asset) }
-                )
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "LIQUID BANK & CASH ACCOUNTS",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                letterSpacing = 1.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (state.assetAccounts.isEmpty()) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                            alpha = 0.35f
-                        )
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "No liquid bank or cash accounts found. Accounts added in the Accounts Hub will automatically reflect here.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            }
-        } else {
-            items(state.assetAccounts, key = { "acc_${it.accountId}" }) { account ->
-                InvestmentsAccountItemCard(
-                    account = account,
-                    isLiability = false,
-                    onClick = { onNavigateToAccountDetail(account.accountId) }
                 )
             }
         }

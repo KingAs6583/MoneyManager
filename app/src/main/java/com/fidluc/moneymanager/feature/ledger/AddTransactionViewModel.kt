@@ -1,27 +1,29 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.AssetRepository
-import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
+import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
+import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,7 +32,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,6 +44,21 @@ data class IncomeAllocationPostSaveSummary(
     val categoryName: String,
     val totalAmount: Double,
     val allocationResult: IncomeAllocationResult?
+)
+
+@Immutable
+data class TransactionEditPrefill(
+    val tabIndex: Int, // 0 = Income, 1 = Expense, 2 = Transfer
+    val baseAmount: Double,
+    val primaryAccountId: Long?, // Payment (Expense) / Deposit (Income) / From (Transfer)
+    val secondaryAccountId: Long?, // Expense Cat / Income Cat / To (Transfer)
+    val envelopeId: Long?,
+    val description: String,
+    val notes: String,
+    val taxAmount: Double,
+    val frictionalCost: Double,
+    val linkedAssetId: Long?,
+    val timestamp: Long
 )
 
 @Immutable
@@ -67,6 +86,69 @@ class AddTransactionViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val paymentAccountsState: StateFlow<List<AccountEntity>> =
+        accountRepository.observeAllActiveAccounts()
+            .map { accounts ->
+                accounts.filter { account ->
+                    (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
+                            (account.type == AccountType.LIABILITY && account.subType == AccountSubType.CREDIT_CARD)
+                }.sortedWith(
+                    compareBy<AccountEntity> {
+                        when (it.subType) {
+                            AccountSubType.CASH -> 0
+                            AccountSubType.BANK -> 1
+                            AccountSubType.CREDIT_CARD -> 2
+                            AccountSubType.BROKERAGE -> 3
+                            else -> 4
+                        }
+                    }.thenBy { it.name.lowercase() }
+                )
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val depositAccountsState: StateFlow<List<AccountEntity>> =
+        accountRepository.observeAllActiveAccounts()
+            .map { accounts ->
+                accounts.filter { account ->
+                    account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)
+                }.sortedWith(
+                    compareBy<AccountEntity> {
+                        when (it.subType) {
+                            AccountSubType.BANK -> 0
+                            AccountSubType.CASH -> 1
+                            AccountSubType.BROKERAGE -> 2
+                            else -> 3
+                        }
+                    }.thenBy { it.name.lowercase() }
+                )
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val transferAccountsState: StateFlow<List<AccountEntity>> =
+        accountRepository.observeAllActiveAccounts()
+            .map { accounts ->
+                accounts.filter { account ->
+                    (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
+                            (account.type == AccountType.LIABILITY && (account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.LOAN || account.subType == AccountSubType.PAYABLE))
+                }.sortedWith(
+                    compareBy<AccountEntity> {
+                        when (it.subType) {
+                            AccountSubType.BANK -> 0
+                            AccountSubType.CASH -> 1
+                            AccountSubType.CREDIT_CARD -> 2
+                            AccountSubType.BROKERAGE -> 3
+                            AccountSubType.LOAN -> 4
+                            AccountSubType.PAYABLE -> 5
+                            else -> 6
+                        }
+                    }.thenBy { it.name.lowercase() }
+                )
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val expenseCategoriesState: StateFlow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.EXPENSE)
             .flowOn(Dispatchers.Default)
@@ -74,6 +156,18 @@ class AddTransactionViewModel(
 
     val incomeCategoriesState: StateFlow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.INCOME)
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val expenseCategoryDisplayItemsState: StateFlow<List<CategoryDisplayItem>> =
+        expenseCategoriesState
+            .map { buildCategoryDisplayItems(it) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val incomeCategoryDisplayItemsState: StateFlow<List<CategoryDisplayItem>> =
+        incomeCategoriesState
+            .map { buildCategoryDisplayItems(it) }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -141,6 +235,8 @@ class AddTransactionViewModel(
         categoryAccountId: Long,
         description: String,
         notes: String,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch {
@@ -179,6 +275,8 @@ class AddTransactionViewModel(
                         description = description.ifBlank { "Income" },
                         allocations = allocationPairs,
                         notes = notes,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = timestamp
                     )
                     Pair(id, result)
@@ -189,6 +287,8 @@ class AddTransactionViewModel(
                         categoryAccountId = categoryAccountId,
                         description = description.ifBlank { "Income" },
                         notes = notes,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
                         timestamp = timestamp
                     )
                     Pair(id, null)
@@ -216,6 +316,8 @@ class AddTransactionViewModel(
         description: String,
         notes: String,
         allocations: List<Pair<Long, Double>>,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch {
@@ -227,6 +329,8 @@ class AddTransactionViewModel(
                     description = description.ifBlank { "Income" },
                     allocations = allocations,
                     notes = notes,
+                    taxAmount = taxAmount,
+                    frictionalCost = frictionalCost,
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
@@ -240,6 +344,7 @@ class AddTransactionViewModel(
         amount: Double,
         fromAccountId: Long,
         toAccountId: Long,
+        envelopeId: Long? = null,
         description: String,
         notes: String,
         timestamp: Long = System.currentTimeMillis()
@@ -250,7 +355,8 @@ class AddTransactionViewModel(
                     amount = amount,
                     fromAccountId = fromAccountId,
                     toAccountId = toAccountId,
-                    description = description.ifBlank { "Transfer" },
+                    envelopeId = envelopeId,
+                    description = description.trim(),
                     notes = notes,
                     timestamp = timestamp
                 )
@@ -261,8 +367,107 @@ class AddTransactionViewModel(
         }
     }
 
-    fun loadTransactionForEdit(journalId: Long): Flow<JournalWithLegs?> {
-        return transactionRepository.observeTransactionById(journalId)
+    fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> {
+        return combine(
+            transactionRepository.observeTransactionById(journalId),
+            accountRepository.observeAllActiveAccounts()
+        ) { journalWithLegs, accounts ->
+            if (journalWithLegs == null) return@combine null
+
+            val journal = journalWithLegs.journal
+            val legs = journalWithLegs.legs
+            val accountsById = accounts.associateBy { it.id }
+
+            val debitLegs = legs.filter { it.entryType == EntryType.DEBIT }
+            val creditLegs = legs.filter { it.entryType == EntryType.CREDIT }
+
+            val hasIncomeCategory =
+                creditLegs.any { accountsById[it.accountId]?.type == AccountType.INCOME }
+            val hasExpenseCategory =
+                debitLegs.any { accountsById[it.accountId]?.type == AccountType.EXPENSE }
+
+            val notes = legs.firstOrNull { it.notes.isNotBlank() }?.notes ?: ""
+            val legEnvelopeId = legs.firstOrNull { it.envelopeId != null }?.envelopeId
+
+            when {
+                hasIncomeCategory -> {
+                    val incomeCreditLeg =
+                        creditLegs.firstOrNull { accountsById[it.accountId]?.type == AccountType.INCOME }
+                            ?: creditLegs.firstOrNull()
+                    val depositDebitLeg = debitLegs.firstOrNull {
+                        val acc = accountsById[it.accountId]
+                        acc != null && acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)
+                    } ?: debitLegs.firstOrNull()
+
+                    val baseAmount = incomeCreditLeg?.amount ?: debitLegs.sumOf { it.amount }
+
+                    TransactionEditPrefill(
+                        tabIndex = 0,
+                        baseAmount = baseAmount,
+                        primaryAccountId = depositDebitLeg?.accountId,
+                        secondaryAccountId = incomeCreditLeg?.accountId,
+                        envelopeId = legEnvelopeId,
+                        description = journal.description,
+                        notes = notes,
+                        taxAmount = journal.taxAmount,
+                        frictionalCost = journal.frictionalCost,
+                        linkedAssetId = journal.linkedAssetId,
+                        timestamp = journal.timestamp
+                    )
+                }
+
+                hasExpenseCategory -> {
+                    val expenseDebitLeg =
+                        debitLegs.firstOrNull { accountsById[it.accountId]?.type == AccountType.EXPENSE }
+                            ?: debitLegs.firstOrNull()
+                    val paymentCreditLeg = creditLegs.firstOrNull {
+                        val acc = accountsById[it.accountId]
+                        acc != null && (
+                                (acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)) ||
+                                        (acc.type == AccountType.LIABILITY && acc.subType == AccountSubType.CREDIT_CARD)
+                                )
+                    } ?: creditLegs.firstOrNull()
+
+                    val grossAmount = expenseDebitLeg?.amount ?: paymentCreditLeg?.amount ?: 0.0
+                    val baseAmount =
+                        (grossAmount - journal.taxAmount - journal.frictionalCost).coerceAtLeast(0.0)
+
+                    TransactionEditPrefill(
+                        tabIndex = 1,
+                        baseAmount = baseAmount,
+                        primaryAccountId = paymentCreditLeg?.accountId,
+                        secondaryAccountId = expenseDebitLeg?.accountId,
+                        envelopeId = legEnvelopeId,
+                        description = journal.description,
+                        notes = notes,
+                        taxAmount = journal.taxAmount,
+                        frictionalCost = journal.frictionalCost,
+                        linkedAssetId = journal.linkedAssetId,
+                        timestamp = journal.timestamp
+                    )
+                }
+
+                else -> {
+                    val fromLeg = creditLegs.firstOrNull()
+                    val toLeg = debitLegs.firstOrNull()
+                    val baseAmount = fromLeg?.amount ?: toLeg?.amount ?: 0.0
+
+                    TransactionEditPrefill(
+                        tabIndex = 2,
+                        baseAmount = baseAmount,
+                        primaryAccountId = fromLeg?.accountId,
+                        secondaryAccountId = toLeg?.accountId,
+                        envelopeId = legEnvelopeId,
+                        description = journal.description,
+                        notes = notes,
+                        taxAmount = journal.taxAmount,
+                        frictionalCost = journal.frictionalCost,
+                        linkedAssetId = journal.linkedAssetId,
+                        timestamp = journal.timestamp
+                    )
+                }
+            }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun updateExpense(
@@ -307,6 +512,8 @@ class AddTransactionViewModel(
         categoryAccountId: Long,
         description: String,
         notes: String,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch {
@@ -318,6 +525,8 @@ class AddTransactionViewModel(
                     categoryAccountId = categoryAccountId,
                     description = description.ifBlank { "Income" },
                     notes = notes,
+                    taxAmount = taxAmount,
+                    frictionalCost = frictionalCost,
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
@@ -332,6 +541,7 @@ class AddTransactionViewModel(
         amount: Double,
         fromAccountId: Long,
         toAccountId: Long,
+        envelopeId: Long? = null,
         description: String,
         notes: String,
         timestamp: Long = System.currentTimeMillis()
@@ -343,7 +553,8 @@ class AddTransactionViewModel(
                     amount = amount,
                     fromAccountId = fromAccountId,
                     toAccountId = toAccountId,
-                    description = description.ifBlank { "Transfer" },
+                    envelopeId = envelopeId,
+                    description = description.trim(),
                     notes = notes,
                     timestamp = timestamp
                 )
@@ -361,8 +572,9 @@ class AddTransactionViewModel(
         initialBalance: Double
     ): Long? {
         return try {
+            val stdName = name.toStandardizedName()
             val newId = accountRepository.createAccount(
-                name = name,
+                name = stdName,
                 type = type,
                 subType = subType
             )
@@ -379,7 +591,8 @@ class AddTransactionViewModel(
                     amount = initialBalance,
                     accountId = newId,
                     openingEquityAccountId = equityId,
-                    accountName = name
+                    accountName = stdName,
+                    accountType = type
                 )
             }
             newId
@@ -395,8 +608,9 @@ class AddTransactionViewModel(
         parentId: Long?
     ): Long? {
         return try {
+            val stdName = name.toStandardizedName()
             accountRepository.createAccount(
-                name = name,
+                name = stdName,
                 type = type,
                 subType = if (type == AccountType.INCOME) AccountSubType.INCOME_CATEGORY else AccountSubType.EXPENSE_CATEGORY,
                 parentId = parentId

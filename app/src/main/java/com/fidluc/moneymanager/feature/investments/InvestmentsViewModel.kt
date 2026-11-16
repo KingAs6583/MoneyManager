@@ -3,43 +3,45 @@ package com.fidluc.moneymanager.feature.investments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.AccountTreeNode
-import com.fidluc.moneymanager.data.repository.AssetRepository
-import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.InvestmentRepository
-import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.AssetCategory
-import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SourceType
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
-import com.fidluc.moneymanager.data.database.model.AggregatedHolding
-import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
-import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.InvestmentRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -50,16 +52,29 @@ import kotlinx.coroutines.launch
  * ViewModel managing dual-intent investment portfolio holdings (LONG_TERM vs TRADING),
  * valuations, corporate actions, and capitalized asset depreciation amortization runs.
  */
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class InvestmentsViewModel(
     private val investmentRepository: InvestmentRepository,
     private val assetRepository: AssetRepository,
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val envelopeRepository: EnvelopeRepository? = null
+    private val envelopeRepository: EnvelopeRepository? = null,
+    private val debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val debouncedSearchQuery = _searchQuery
+        .debounce(250L)
+        .distinctUntilChanged()
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
 
     private data class InvestmentFlowData(
         val longTerm: List<InvestmentPositionEntity>,
@@ -78,7 +93,8 @@ class InvestmentsViewModel(
         val brokerageAccounts: List<AccountEntity>,
         val loanAccounts: List<AccountEntity>,
         val assetAccounts: List<AccountEntity>,
-        val envelopes: List<EnvelopeEntity>
+        val envelopes: List<EnvelopeEntity>,
+        val physicalAssets: List<AssetHoldingEntity>
     )
 
     private val investmentFlow = combine(
@@ -99,14 +115,16 @@ class InvestmentsViewModel(
 
     private val auxiliaryFlow = combine(
         accountRepository.observeAllActiveAccounts(),
-        envelopeRepository?.observeActiveEnvelopes() ?: flowOf(emptyList())
-    ) { accounts, envs ->
+        envelopeRepository?.observeActiveEnvelopes() ?: flowOf(emptyList()),
+        assetRepository.observeActiveAssets()
+    ) { accounts, envs, physicalAssets ->
         AuxiliaryData(
             bankAccounts = accounts.filter { it.type == AccountType.ASSET && (it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH) },
             brokerageAccounts = accounts.filter { it.type == AccountType.ASSET && it.subType == AccountSubType.BROKERAGE },
             loanAccounts = accounts.filter { it.type == AccountType.LIABILITY && (it.subType == AccountSubType.LOAN || it.subType == AccountSubType.CREDIT_CARD || it.subType == AccountSubType.PAYABLE) },
             assetAccounts = accounts.filter { it.type == AccountType.ASSET },
-            envelopes = envs
+            envelopes = envs,
+            physicalAssets = physicalAssets
         )
     }
 
@@ -140,14 +158,16 @@ class InvestmentsViewModel(
         investmentFlow,
         assetFlow
     ) { nwData, inv, ast ->
+        val physicalInNetWorth =
+            ast.assets.filter { it.includeInNetWorth }.sumOf { it.netBookValue }
         InvestmentsOverviewTabUiState(
             netWorth = nwData.netWorth,
-            totalAssets = nwData.totalAssets + ast.assets.filter { it.includeInNetWorth }
-                .sumOf { it.netBookValue } + inv.totalVal,
+            totalAssets = nwData.totalAssets,
             totalLiabilities = nwData.totalLiabilities,
             totalPortfolioValue = inv.totalVal,
             capitalizedAssets = ast.assets,
             pendingDepreciationReviews = ast.pending,
+            totalPhysicalAssetValue = physicalInNetWorth,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -158,10 +178,19 @@ class InvestmentsViewModel(
 
     val capitalAssetsTabUiState: StateFlow<CapitalAssetsTabUiState> = combine(
         assetRepository.observeAssetBookValues(),
-        accountRepository.observeHierarchicalTree(AccountType.ASSET)
-    ) { assets, assetNodes ->
+        accountRepository.observeHierarchicalTree(AccountType.ASSET),
+        debouncedSearchQuery
+    ) { assets, assetNodes, query ->
+        val filteredAssets = if (query.isBlank()) assets else {
+            assets.filter {
+                it.name.contains(query, ignoreCase = true) || it.category.name.contains(
+                    query,
+                    ignoreCase = true
+                )
+            }
+        }
         CapitalAssetsTabUiState(
-            capitalizedAssets = assets,
+            capitalizedAssets = filteredAssets,
             assetAccounts = assetNodes,
             isLoading = false
         )
@@ -173,11 +202,171 @@ class InvestmentsViewModel(
 
     val debtsTabUiState: StateFlow<DebtsTabUiState> = combine(
         accountRepository.observeCreditCardUtilization(),
-        accountRepository.observeHierarchicalTree(AccountType.LIABILITY)
-    ) { cards, liabilities ->
+        accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
+        debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()),
+        debouncedSearchQuery,
+        netWorthFlow
+    ) { cards, liabilities, debtSummaries, query, nwData ->
+        val borrowed =
+            debtSummaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER && it.status == DebtStatus.ACTIVE }
+        val lent =
+            debtSummaries.filter { it.debtType == DebtType.LENT_TO_OTHER && it.status == DebtStatus.ACTIVE }
+
+        val totalBorrowed = borrowed.sumOf { it.currentBalance }
+        val totalLent = lent.sumOf { it.currentBalance }
+        val totalCardDebt = cards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+        val totalBankLoans = liabilities.sumOf { it.directBalance }
+        val totalDebt = totalBorrowed + totalCardDebt + totalBankLoans
+
+        val filteredBorrowed = if (query.isBlank()) borrowed else borrowed.filter {
+            it.counterpartyName.contains(
+                query,
+                ignoreCase = true
+            ) || it.notes.contains(query, ignoreCase = true)
+        }
+        val filteredLent = if (query.isBlank()) lent else lent.filter {
+            it.counterpartyName.contains(
+                query,
+                ignoreCase = true
+            ) || it.notes.contains(query, ignoreCase = true)
+        }
+        val filteredCards = if (query.isBlank()) cards else cards.filter {
+            it.accountName.contains(
+                query,
+                ignoreCase = true
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        val sevenDaysMillis = java.util.concurrent.TimeUnit.DAYS.toMillis(7)
+        val urgentList = mutableListOf<UrgentObligationItem>()
+
+        // 1. Credit Cards
+        cards.forEach { card ->
+            if (card.currentBalance > 0.001 && card.paymentDueDay > 0) {
+                val daysUntilDue =
+                    com.fidluc.moneymanager.core.utils.DateUtils.daysUntilDayOfMonth(card.paymentDueDay)
+                if (daysUntilDue in 0..7) {
+                    val badge = if (daysUntilDue == 0) "Due Today" else "Due in $daysUntilDue d"
+                    urgentList.add(
+                        UrgentObligationItem(
+                            id = "card_${card.accountId}",
+                            targetId = card.accountId,
+                            type = UrgentObligationType.CREDIT_CARD,
+                            title = card.accountName,
+                            subtitle = "Credit Card Bill",
+                            amount = card.currentBalance,
+                            isOverdue = false,
+                            badgeText = badge
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Personal Borrowed (Payables)
+        borrowed.forEach { debt ->
+            if (debt.dueDate != null && debt.currentBalance > 0.001) {
+                val diff = debt.dueDate - now
+                if (diff < 0) {
+                    val daysAgo =
+                        java.util.concurrent.TimeUnit.MILLISECONDS.toDays(kotlin.math.abs(diff))
+                            .coerceAtLeast(1)
+                    urgentList.add(
+                        UrgentObligationItem(
+                            id = "borrowed_${debt.id}",
+                            targetId = debt.id,
+                            type = UrgentObligationType.BORROWED_DEBT,
+                            title = debt.counterpartyName,
+                            subtitle = "Borrowed (Payable)",
+                            amount = debt.currentBalance,
+                            isOverdue = true,
+                            badgeText = "Overdue by ${daysAgo}d"
+                        )
+                    )
+                } else if (diff <= sevenDaysMillis) {
+                    val daysRemaining = java.util.concurrent.TimeUnit.MILLISECONDS.toDays(diff)
+                    val badge = if (daysRemaining == 0L) "Due Today" else "Due in ${daysRemaining}d"
+                    urgentList.add(
+                        UrgentObligationItem(
+                            id = "borrowed_${debt.id}",
+                            targetId = debt.id,
+                            type = UrgentObligationType.BORROWED_DEBT,
+                            title = debt.counterpartyName,
+                            subtitle = "Borrowed (Payable)",
+                            amount = debt.currentBalance,
+                            isOverdue = false,
+                            badgeText = badge
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. Personal Lent (Receivables)
+        lent.forEach { debt ->
+            if (debt.dueDate != null && debt.currentBalance > 0.001) {
+                val diff = debt.dueDate - now
+                if (diff < 0) {
+                    val daysAgo =
+                        java.util.concurrent.TimeUnit.MILLISECONDS.toDays(kotlin.math.abs(diff))
+                            .coerceAtLeast(1)
+                    urgentList.add(
+                        UrgentObligationItem(
+                            id = "lent_${debt.id}",
+                            targetId = debt.id,
+                            type = UrgentObligationType.LENT_DEBT,
+                            title = debt.counterpartyName,
+                            subtitle = "Lent (Receivable)",
+                            amount = debt.currentBalance,
+                            isOverdue = true,
+                            badgeText = "Overdue by ${daysAgo}d"
+                        )
+                    )
+                } else if (diff <= sevenDaysMillis) {
+                    val daysRemaining = java.util.concurrent.TimeUnit.MILLISECONDS.toDays(diff)
+                    val badge = if (daysRemaining == 0L) "Due Today" else "Due in ${daysRemaining}d"
+                    urgentList.add(
+                        UrgentObligationItem(
+                            id = "lent_${debt.id}",
+                            targetId = debt.id,
+                            type = UrgentObligationType.LENT_DEBT,
+                            title = debt.counterpartyName,
+                            subtitle = "Lent (Receivable)",
+                            amount = debt.currentBalance,
+                            isOverdue = false,
+                            badgeText = badge
+                        )
+                    )
+                }
+            }
+        }
+
+        val sortedUrgent = urgentList.sortedWith(
+            compareByDescending<UrgentObligationItem> { it.isOverdue }
+                .thenByDescending { it.amount }
+        )
+
+        fun List<DebtLoanSummaryTuple>.sortedByUrgency(): List<DebtLoanSummaryTuple> {
+            return this.sortedWith(
+                compareBy<DebtLoanSummaryTuple>(
+                    { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && d.dueDate < now) 0 else 1 },
+                    { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && (d.dueDate - now) in 0..sevenDaysMillis) 0 else 1 },
+                    { d -> d.dueDate ?: Long.MAX_VALUE }
+                ).thenByDescending { it.currentBalance }
+            )
+        }
+
         DebtsTabUiState(
-            creditCards = cards,
+            totalDebt = totalDebt,
+            totalReceivables = totalLent,
+            netDebt = totalDebt - totalLent,
+            totalAssets = nwData.totalAssets,
+            creditCards = filteredCards,
+            borrowedDebts = filteredBorrowed.sortedByUrgency(),
+            lentDebts = filteredLent.sortedByUrgency(),
             liabilityAccounts = liabilities,
+            urgentObligations = sortedUrgent,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -199,13 +388,91 @@ class InvestmentsViewModel(
         portfolioTradingDelegate.selectedPortfolioChip
     val portfolioMetricsState: StateFlow<PortfolioMetricsUiState> =
         portfolioTradingDelegate.portfolioMetrics
-    val equityHoldingsState: StateFlow<List<AggregatedHolding>> =
-        portfolioTradingDelegate.equityHoldings
-    val mutualFundsState: StateFlow<List<AggregatedHolding>> = portfolioTradingDelegate.mutualFunds
-    val swingTradesState: StateFlow<List<InvestmentTradeEntity>> =
-        portfolioTradingDelegate.swingTrades
-    val orderBookState: StateFlow<List<InvestmentTradeEntity>> =
-        portfolioTradingDelegate.orderBookTrades
+
+    val equityHoldingsState: StateFlow<List<AggregatedHolding>> = combine(
+        portfolioTradingDelegate.equityHoldings,
+        debouncedSearchQuery
+    ) { holdings, query ->
+        if (query.isBlank()) holdings
+        else holdings.filter {
+            it.symbol.contains(query, ignoreCase = true) || it.name.contains(
+                query,
+                ignoreCase = true
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
+    val fixedIncomeHoldingsState: StateFlow<List<AggregatedHolding>> = combine(
+        portfolioTradingDelegate.fixedIncomeHoldings,
+        debouncedSearchQuery
+    ) { holdings, query ->
+        if (query.isBlank()) holdings
+        else holdings.filter {
+            it.symbol.contains(query, ignoreCase = true) || it.name.contains(
+                query,
+                ignoreCase = true
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
+    val mutualFundsState: StateFlow<List<AggregatedHolding>> = combine(
+        portfolioTradingDelegate.mutualFunds,
+        debouncedSearchQuery
+    ) { funds, query ->
+        if (query.isBlank()) funds
+        else funds.filter {
+            it.symbol.contains(query, ignoreCase = true) || it.name.contains(
+                query,
+                ignoreCase = true
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
+    val swingTradesState: StateFlow<List<InvestmentTradeEntity>> = combine(
+        portfolioTradingDelegate.swingTrades,
+        debouncedSearchQuery
+    ) { trades, query ->
+        if (query.isBlank()) trades
+        else trades.filter {
+            it.symbol.contains(
+                query,
+                ignoreCase = true
+            ) || it.companyName.contains(query, ignoreCase = true)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
+    val orderBookState: StateFlow<List<InvestmentTradeEntity>> = combine(
+        portfolioTradingDelegate.orderBookTrades,
+        debouncedSearchQuery
+    ) { orders, query ->
+        if (query.isBlank()) orders
+        else orders.filter {
+            it.symbol.contains(
+                query,
+                ignoreCase = true
+            ) || it.companyName.contains(query, ignoreCase = true)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
 
     fun selectBrokerFilter(brokerId: Long?) {
         portfolioTradingDelegate.selectBrokerFilter(brokerId)
@@ -220,14 +487,14 @@ class InvestmentsViewModel(
         portfolioMetricsState,
         equityHoldingsState,
         mutualFundsState,
-        swingTradesState,
-        orderBookState
-    ) { metrics, eq, mf, swings, orders ->
+        combine(fixedIncomeHoldingsState, swingTradesState, orderBookState, ::Triple)
+    ) { metrics, eq, mf, (fi, swings, orders) ->
         SecuritiesPortfolioTabUiState(
             selectedBrokerId = selectedBrokerId.value,
             selectedChip = selectedPortfolioChip.value,
             aggregatedHoldings = eq,
             mutualFundHoldings = mf,
+            fixedIncomeHoldings = fi,
             swingTrades = swings,
             orderBookTrades = orders,
             totalPortfolioValue = metrics.totalPortfolioValue,
@@ -253,7 +520,8 @@ class InvestmentsViewModel(
                 brokerageAccounts = aux.brokerageAccounts,
                 loanAccounts = aux.loanAccounts,
                 assetAccounts = aux.assetAccounts,
-                envelopes = aux.envelopes
+                envelopes = aux.envelopes,
+                physicalAssets = aux.physicalAssets
             )
         }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
@@ -288,15 +556,26 @@ class InvestmentsViewModel(
         brokerageAccountId: Long? = null,
         brokerageFee: Double = 0.0,
         taxes: Double = 0.0,
-        isOpeningBalance: Boolean = false
+        isOpeningBalance: Boolean = false,
+        interestRate: Double = 0.0,
+        maturityDate: Long? = null,
+        startDate: Long = System.currentTimeMillis(),
+        compoundingFrequency: String = "QUARTERLY",
+        isCumulative: Boolean = true,
+        faceValue: Double = 0.0,
+        payoutBankAccountId: Long? = null
     ) {
         viewModelScope.launch {
             try {
                 val targetBrokerAccountId = if (brokerageAccountId != null) {
                     brokerageAccountId
                 } else {
+                    val defaultVaultName =
+                        if (assetType == "FIXED_DEPOSIT") "Term Deposit Vault" else "Brokerage (${
+                            symbol.trim().uppercase()
+                        })"
                     accountRepository.createAccount(
-                        name = "Brokerage (${symbol.trim().uppercase()})",
+                        name = defaultVaultName,
                         type = AccountType.ASSET,
                         subType = AccountSubType.BROKERAGE
                     )
@@ -312,11 +591,39 @@ class InvestmentsViewModel(
                     buyPrice = buyPrice,
                     brokerageFee = brokerageFee,
                     taxes = taxes,
-                    isOpeningBalance = isOpeningBalance
+                    isOpeningBalance = isOpeningBalance,
+                    interestRate = interestRate,
+                    maturityDate = maturityDate,
+                    startDate = startDate,
+                    compoundingFrequency = compoundingFrequency,
+                    isCumulative = isCumulative,
+                    faceValue = faceValue,
+                    payoutBankAccountId = payoutBankAccountId
                 )
                 _userMessage.value = "Security $symbol added to portfolio."
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Failed to add security"
+            }
+        }
+    }
+
+    fun liquidateFixedIncomePosition(
+        positionId: Long,
+        destinationBankAccountId: Long,
+        finalSettlementAmount: Double,
+        settlementDate: Long = System.currentTimeMillis()
+    ) {
+        viewModelScope.launch {
+            try {
+                investmentRepository.liquidateFixedIncomePosition(
+                    positionId = positionId,
+                    destinationBankAccountId = destinationBankAccountId,
+                    finalSettlementAmount = finalSettlementAmount,
+                    settlementDate = settlementDate
+                )
+                _userMessage.value = "Fixed income position settled and funds credited to bank."
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to settle fixed income position"
             }
         }
     }
@@ -359,6 +666,17 @@ class InvestmentsViewModel(
         }
     }
 
+    fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) {
+        viewModelScope.launch {
+            try {
+                investmentRepository.updatePriceForSymbol(symbol, newPrice)
+                _userMessage.value = "Updated $symbol market price to $newPrice"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update price"
+            }
+        }
+    }
+
     /**
      * Capitalize a physical asset with financing options (Down payment + Loan)
      * and optional replacement reserve sinking fund envelope.
@@ -380,11 +698,16 @@ class InvestmentsViewModel(
         downPaymentAccountId: Long? = null,
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
-        loanCounterpartyName: String = ""
+        loanCounterpartyName: String = "",
+        depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+        expectedReturnRate: Double = 0.0,
+        opportunityCostRate: Double = 0.0,
+        notes: String = ""
     ) {
         viewModelScope.launch {
             try {
-                val method = if (category == AssetCategory.GOLD) DepreciationMethod.NONE else DepreciationMethod.STRAIGHT_LINE
+                val method =
+                    if (category == AssetCategory.GOLD) DepreciationMethod.NONE else depreciationMethod
                 val effectiveLife = if (category == AssetCategory.GOLD) 0 else usefulLifeMonths
 
                 assetRepository.capitalizeAssetWithFinancing(
@@ -399,7 +722,10 @@ class InvestmentsViewModel(
                     unit = unit,
                     purity = purity,
                     reserveEnvelopeId = reserveEnvelopeId,
+                    expectedReturnRate = expectedReturnRate,
+                    opportunityCostRate = opportunityCostRate,
                     includeInNetWorth = includeInNetWorth,
+                    notes = notes,
                     isOpeningBalance = isOpeningBalance,
                     downPaymentAmount = downPaymentAmount,
                     downPaymentAccountId = downPaymentAccountId,
@@ -534,7 +860,8 @@ class InvestmentsViewModel(
         gst: Double = 0.0,
         dpCharges: Double = 0.0,
         tradeDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
     ) {
         portfolioTradingDelegate.recordTrade(
             brokerAccountId = brokerAccountId,
@@ -552,7 +879,8 @@ class InvestmentsViewModel(
             gst = gst,
             dpCharges = dpCharges,
             tradeDate = tradeDate,
-            notes = notes
+            notes = notes,
+            sinkingFundAssetId = sinkingFundAssetId
         )
     }
 
@@ -629,8 +957,109 @@ class InvestmentsViewModel(
         )
     }
 
+    fun recordTradeFromMode(
+        brokerId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String,
+        mode: TradeEntryMode,
+        quantity: Double,
+        price: Double,
+        exitPrice: Double = 0.0,
+        brokerage: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
+    ) {
+        when (mode) {
+            TradeEntryMode.BUY_HOLDING -> recordTrade(
+                brokerAccountId = brokerId,
+                symbol = symbol,
+                companyName = companyName,
+                assetType = assetType,
+                intentTag = IntentTag.LONG_TERM,
+                tradeType = TradeType.BUY,
+                quantity = quantity,
+                price = price,
+                brokerageFee = brokerage,
+                stt = stt,
+                stampDuty = stampDuty,
+                exchangeCharges = exchangeCharges,
+                gst = gst,
+                dpCharges = dpCharges,
+                tradeDate = System.currentTimeMillis(),
+                notes = notes,
+                sinkingFundAssetId = sinkingFundAssetId
+            )
+
+            TradeEntryMode.SELL_HOLDING -> recordTrade(
+                brokerAccountId = brokerId,
+                symbol = symbol,
+                companyName = companyName,
+                assetType = assetType,
+                intentTag = IntentTag.LONG_TERM,
+                tradeType = TradeType.SELL,
+                quantity = quantity,
+                price = price,
+                brokerageFee = brokerage,
+                stt = stt,
+                stampDuty = stampDuty,
+                exchangeCharges = exchangeCharges,
+                gst = gst,
+                dpCharges = dpCharges,
+                tradeDate = System.currentTimeMillis(),
+                notes = notes,
+                sinkingFundAssetId = sinkingFundAssetId
+            )
+
+            TradeEntryMode.OPEN_SWING -> recordOpenSwingTrade(
+                brokerAccountId = brokerId,
+                symbol = symbol,
+                companyName = companyName,
+                quantity = quantity,
+                entryPrice = price,
+                brokerageFee = brokerage,
+                stt = stt,
+                stampDuty = stampDuty,
+                exchangeCharges = exchangeCharges,
+                gst = gst,
+                tradeDate = System.currentTimeMillis(),
+                notes = notes
+            )
+
+            TradeEntryMode.COMPLETED_SWING -> {
+                val totalCharges = brokerage + stt + stampDuty + exchangeCharges + gst + dpCharges
+                recordCompletedSwingTrade(
+                    brokerAccountId = brokerId,
+                    symbol = symbol,
+                    companyName = companyName,
+                    quantity = quantity,
+                    entryPrice = price,
+                    exitPrice = exitPrice,
+                    entryTimestamp = System.currentTimeMillis() - 86400000L,
+                    exitTimestamp = System.currentTimeMillis(),
+                    totalCharges = totalCharges,
+                    notes = notes
+                )
+            }
+        }
+    }
+
     fun observeAssetMaintenanceHistory(assetId: Long): Flow<List<JournalWithLegs>> =
         transactionRepository.observeTransactionsForAsset(assetId)
+
+    fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
+        assetRepository.observeAssetWithSchedules(assetId)
+
+    fun observeSinkingFundBasket(assetId: Long) =
+        assetRepository.observeSinkingFundBasket(assetId)
+
+    fun observeSinkingFundPositions(assetId: Long) =
+        assetRepository.observeSinkingFundPositions(assetId)
 
     fun clearMessage() {
         _userMessage.value = null
@@ -641,7 +1070,8 @@ class InvestmentsViewModel(
         private val assetRepository: AssetRepository,
         private val accountRepository: AccountRepository,
         private val transactionRepository: TransactionRepository,
-        private val envelopeRepository: EnvelopeRepository? = null
+        private val envelopeRepository: EnvelopeRepository? = null,
+        private val debtLoanRepository: DebtLoanRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -650,7 +1080,8 @@ class InvestmentsViewModel(
                 assetRepository,
                 accountRepository,
                 transactionRepository,
-                envelopeRepository
+                envelopeRepository,
+                debtLoanRepository
             ) as T
         }
     }
