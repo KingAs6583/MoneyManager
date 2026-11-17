@@ -10,12 +10,11 @@ import java.util.Calendar
 enum class FiscalYearStartMonth(
     val calendarMonth: Int,
     val displayName: String,
-    val regionSummary: String
 ) {
-    APRIL(Calendar.APRIL, "April 1st", "India, UK, Japan, Canada"),
-    JANUARY(Calendar.JANUARY, "January 1st", "Calendar Year, USA (Personal), Global"),
-    JULY(Calendar.JULY, "July 1st", "Australia, New Zealand, Egypt"),
-    OCTOBER(Calendar.OCTOBER, "October 1st", "US Federal, Thailand");
+    APRIL(Calendar.APRIL, "April 1st"),
+    JANUARY(Calendar.JANUARY, "January 1st"),
+    JULY(Calendar.JULY, "July 1st"),
+    OCTOBER(Calendar.OCTOBER, "October 1st");
 
     companion object {
         fun fromName(name: String?): FiscalYearStartMonth {
@@ -91,16 +90,6 @@ data class FiscalYearContext(
         }
 
         return Pair(startCal.timeInMillis, endCal.timeInMillis)
-    }
-
-    /**
-     * Calculates the fiscal quarter (1, 2, 3, or 4) for a given timestamp.
-     */
-    fun getQuarter(timestamp: Long = System.currentTimeMillis()): Int {
-        val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
-        val month = cal.get(Calendar.MONTH)
-        val offset = (month - startMonth.calendarMonth + 12) % 12
-        return (offset / 3) + 1
     }
 
     /**

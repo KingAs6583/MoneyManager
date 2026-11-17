@@ -75,11 +75,11 @@ fun LiquidReconciliationHeroCard(
     totalLiquidCash: Double,
     totalAllocated: Double,
     unallocatedCash: Double,
+    modifier: Modifier = Modifier,
     envelopes: List<EnvelopeBalanceTuple> = emptyList(),
     onDistributeCashClick: (() -> Unit)? = null,
     onTransferClick: (() -> Unit)? = null,
-    onRulesClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onRulesClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

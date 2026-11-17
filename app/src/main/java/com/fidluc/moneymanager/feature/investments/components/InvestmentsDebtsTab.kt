@@ -71,9 +71,9 @@ import kotlin.math.abs
 fun InvestmentsDebtsTab(
     state: DebtsTabUiState,
     onNavigateToAccountDetail: (accountId: Long) -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToDebtLoan: () -> Unit = {},
-    onNavigateToCreateDebtLoan: () -> Unit = onNavigateToDebtLoan,
-    modifier: Modifier = Modifier
+    onNavigateToCreateDebtLoan: () -> Unit = onNavigateToDebtLoan
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -362,10 +362,10 @@ fun DebtAndLeverageHeroCard(
     totalDebt: Double,
     totalReceivables: Double,
     netDebt: Double,
-    totalAssets: Double = 0.0,
-    leverageRatio: Double = 0.0,
     onManageHub: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    totalAssets: Double = 0.0,
+    leverageRatio: Double = 0.0
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

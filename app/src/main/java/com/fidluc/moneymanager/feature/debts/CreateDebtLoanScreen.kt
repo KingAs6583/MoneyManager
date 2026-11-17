@@ -74,10 +74,10 @@ import java.util.concurrent.TimeUnit
 @Composable
 fun CreateDebtLoanScreen(
     viewModel: DebtLoanViewModel,
-    initialType: String = "LENT_TO_OTHER",
-    prefilledCounterpartyName: String? = null,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialType: String = "LENT_TO_OTHER",
+    prefilledCounterpartyName: String? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

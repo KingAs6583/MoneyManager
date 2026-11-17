@@ -16,9 +16,14 @@ import java.util.Locale
  */
 object CsvReportGenerator {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    private val displayDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private fun getDateFormat(): SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+    private fun getTimeFormat(): SimpleDateFormat =
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    private fun getDisplayDateFormat(): SimpleDateFormat =
+        SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
 
     /**
      * Generates a formal Profit & Loss (Income & Expense) Statement CSV.
@@ -31,6 +36,8 @@ object CsvReportGenerator {
         expenseCategories: List<CategorySpendingTuple>
     ): String {
         val sb = StringBuilder()
+        val displayDateFormat = getDisplayDateFormat()
+        val timeFormat = getTimeFormat()
 
         // 1. Title & Metadata Header
         sb.appendLine("MONEY MANAGER - PROFIT & LOSS STATEMENT")
@@ -91,6 +98,8 @@ object CsvReportGenerator {
     ): String {
         val sb = StringBuilder()
         val balanceMap = balances.associateBy { it.accountId }
+        val displayDateFormat = getDisplayDateFormat()
+        val timeFormat = getTimeFormat()
 
         sb.appendLine("MONEY MANAGER - BALANCE SHEET STATEMENT")
         sb.appendLine("As of Date,${displayDateFormat.format(Date(asOfTimestamp))}")
@@ -143,6 +152,8 @@ object CsvReportGenerator {
         currencySymbol: String
     ): String {
         val sb = StringBuilder()
+        val dateFormat = getDateFormat()
+        val timeFormat = getTimeFormat()
 
         // Header
         sb.appendLine("Transaction ID,Date,Time,Description,Transaction Type,Debit Account (Receiver/Expense),Credit Account (Giver/Funding),Amount ($currencySymbol),Tax Amount,Frictional Cost,Reference No,Linked Asset ID,Notes")

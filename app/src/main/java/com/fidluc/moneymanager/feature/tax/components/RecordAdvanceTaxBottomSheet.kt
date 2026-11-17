@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +56,7 @@ fun RecordAdvanceTaxBottomSheet(
             ) else ""
         )
     }
-    var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var challanRef by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 

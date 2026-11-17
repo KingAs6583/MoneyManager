@@ -81,8 +81,8 @@ data class OnboardingStep(
 @Composable
 fun OnboardingScreen(
     onFinish: () -> Unit,
-    onCompleteSetup: ((currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCompleteSetup: ((currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     var currentStage by remember { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup

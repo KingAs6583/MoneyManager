@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
-import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -53,13 +52,8 @@ class TaxAndPnlViewModel(
 ) : ViewModel() {
 
     private val _fiscalYearOffset = MutableStateFlow(0)
-    val fiscalYearOffset: StateFlow<Int> = _fiscalYearOffset.asStateFlow()
-
     private val _selectedRegime = MutableStateFlow(TaxRegime.NEW)
-    val selectedRegime: StateFlow<TaxRegime> = _selectedRegime.asStateFlow()
-
     private val _userDeductions = MutableStateFlow<TaxDeductions?>(null)
-    val userDeductions: StateFlow<TaxDeductions?> = _userDeductions.asStateFlow()
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
@@ -84,12 +78,7 @@ class TaxAndPnlViewModel(
         val targetTimestamp = cal.timeInMillis
         val (start, end) = fyContext.getFiscalYearRange(targetTimestamp)
         val label = fyContext.getFiscalYearLabel(targetTimestamp)
-        val periodDesc = "${DateUtils.formatDate(start, "dd MMM yyyy")} — ${
-            DateUtils.formatDate(
-                end,
-                "dd MMM yyyy"
-            )
-        }"
+        val periodDesc = fyContext.getFiscalYearPeriodDescription(targetTimestamp)
         FyBoundary(start, end, label, periodDesc, fyContext)
     }
 
@@ -224,7 +213,7 @@ class TaxAndPnlViewModel(
             }
 
         val taxSavings = FinancialMathUtils.roundTo(
-            Math.abs(newRegimeResult.totalTaxLiability - oldRegimeResult.totalTaxLiability),
+            kotlin.math.abs(newRegimeResult.totalTaxLiability - oldRegimeResult.totalTaxLiability),
             2
         )
 
@@ -351,10 +340,6 @@ class TaxAndPnlViewModel(
 
     fun onNextFiscalYear() {
         _fiscalYearOffset.update { it + 1 }
-    }
-
-    fun onCurrentFiscalYear() {
-        _fiscalYearOffset.value = 0
     }
 
     fun selectRegime(regime: TaxRegime) {

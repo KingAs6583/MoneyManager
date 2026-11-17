@@ -59,11 +59,11 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateCategoryScreen(
-    parentId: Long? = null,
-    categoryId: Long? = null,
     viewModel: AccountCategoryHubViewModel,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    parentId: Long? = null,
+    categoryId: Long? = null
 ) {
     val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()

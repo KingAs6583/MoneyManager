@@ -44,10 +44,10 @@ fun InvestmentsAssetsTab(
     state: CapitalAssetsTabUiState,
     onNavigateToAddMaintenance: (assetId: Long) -> Unit,
     onViewMaintenanceHistory: (AssetBookValueTuple) -> Unit,
+    modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onLiquidateAsset: (AssetBookValueTuple) -> Unit = {},
-    onNavigateToAddAsset: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToAddAsset: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
 

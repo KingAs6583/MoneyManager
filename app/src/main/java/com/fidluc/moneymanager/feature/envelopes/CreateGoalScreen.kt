@@ -56,11 +56,11 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateGoalScreen(
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
     envelopes: List<EnvelopeEntity> = emptyList(),
     onConfirmGoal: ((goal: GoalEntity) -> Unit)? = null,
-    onConfirm: ((name: String, targetAmount: Double) -> Unit)? = null,
-    onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    onConfirm: ((name: String, targetAmount: Double) -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }

@@ -56,10 +56,10 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateEnvelopeScreen(
-    envelopeId: Long? = null,
     viewModel: AccountCategoryHubViewModel,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    envelopeId: Long? = null
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }

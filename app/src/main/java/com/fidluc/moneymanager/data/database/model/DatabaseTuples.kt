@@ -92,16 +92,6 @@ data class AssetWithSchedules(
     val schedules: List<DepreciationScheduleEntity>
 )
 
-/**
- * Lightweight transaction summary for high-performance list rendering.
- */
-data class TransactionSummaryTuple(
-    @ColumnInfo(name = "id") val journalId: Long,
-    @ColumnInfo(name = "timestamp") val timestamp: Long,
-    @ColumnInfo(name = "description") val description: String,
-    @ColumnInfo(name = "source_type") val sourceType: SourceType,
-    @ColumnInfo(name = "total_amount") val totalAmount: Double
-)
 
 /**
  * Net book value tuple for capitalized physical assets.
@@ -141,7 +131,6 @@ data class CreditCardUtilizationTuple(
     @ColumnInfo(name = "billing_cycle_day") val billingCycleDay: Int,
     @ColumnInfo(name = "payment_due_day") val paymentDueDay: Int
 ) {
-    val availableCredit: Double get() = (creditLimit - currentBalance).coerceAtLeast(0.0)
     val utilizationPercentage: Double
         get() = if (creditLimit > 0.0) ((currentBalance / creditLimit) * 100.0).coerceAtLeast(0.0) else 0.0
 }

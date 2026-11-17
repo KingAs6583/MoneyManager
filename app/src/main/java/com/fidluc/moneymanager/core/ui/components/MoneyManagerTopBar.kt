@@ -119,11 +119,11 @@ fun RootHubTopBar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DrilldownTopBar(
-    title: String = "",
+    onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "",
     subtitle: String? = null,
     titleContent: (@Composable () -> Unit)? = null,
-    onNavigateBack: () -> Unit,
     showPrivacyToggle: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,

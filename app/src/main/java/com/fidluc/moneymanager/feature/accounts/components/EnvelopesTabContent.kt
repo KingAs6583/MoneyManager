@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,18 +88,18 @@ fun EnvelopesTabContent(
     onTransferFunds: (fromId: Long, toId: Long, amount: Double, notes: String) -> Unit,
     onFundEnvelope: (envelopeId: Long, amount: Double, notes: String) -> Unit,
     onNavigateToCreateGoal: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
     onNavigateToEnvelopesHub: () -> Unit = {},
     onDeleteGoal: (GoalEntity) -> Unit = {},
-    onToggleGoalCompleted: (GoalEntity) -> Unit = {},
-    modifier: Modifier = Modifier
+    onToggleGoalCompleted: (GoalEntity) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    var selectedSegment by remember { mutableStateOf(0) } // 0: Envelopes, 1: Goals
+    var selectedSegment by remember { mutableIntStateOf(0) } // 0: Envelopes, 1: Goals
     var showTransferDialog by remember { mutableStateOf(false) }
     var showDistributeSheet by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
@@ -600,10 +601,10 @@ fun InterEnvelopeTransferSheet(
     envelopes: List<EnvelopeBalanceTuple>,
     onDismiss: () -> Unit,
     onConfirm: (fromId: Long, toId: Long, amount: Double, notes: String) -> Unit,
+    modifier: Modifier = Modifier,
     initialFromId: Long? = null,
     initialToId: Long? = null,
-    initialAmount: Double? = null,
-    modifier: Modifier = Modifier
+    initialAmount: Double? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

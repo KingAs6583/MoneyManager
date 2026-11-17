@@ -380,7 +380,7 @@ class StatsViewModel(
         val list = mutableListOf<MonthWindow>()
         val cal = Calendar.getInstance()
         cal.add(Calendar.MONTH, -5)
-        for (i in 0 until 6) {
+        repeat(6) {
             list.add(
                 MonthWindow(
                     key = keyFormat.format(cal.time),

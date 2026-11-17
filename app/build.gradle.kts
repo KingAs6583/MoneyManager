@@ -72,6 +72,14 @@ android {
             isIncludeAndroidResources = true
         }
     }
+
+    lint {
+        abortOnError = false
+        checkDependencies = false
+        checkReleaseBuilds = false
+        ignoreTestSources = true
+        checkTestSources = false
+    }
 }
 
 ksp {

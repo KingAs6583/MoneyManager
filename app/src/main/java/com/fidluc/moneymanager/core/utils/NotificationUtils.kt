@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.core.utils
 
-import android.R
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -44,7 +43,7 @@ object NotificationUtils {
      * Firebase Cloud Messaging (FCM) campaign payloads. When FCM is integrated, 
      * remote message data (title, body, extras) can be passed directly into this function.
      */
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission", "NotificationPermission")
     fun showNotification(
         context: Context,
         notificationId: Int,
@@ -73,7 +72,7 @@ object NotificationUtils {
 
         val builder = NotificationCompat.Builder(context, channelId)
             // Uses standard Android info icon as fallback placeholder
-            .setSmallIcon(R.drawable.ic_dialog_info)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))

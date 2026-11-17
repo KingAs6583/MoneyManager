@@ -896,7 +896,6 @@ private fun EmptyStateView(
 fun InvestmentsPortfolioTab(
     state: SecuritiesPortfolioTabUiState,
     brokerAccounts: List<AccountEntity>,
-    physicalAssets: List<AssetHoldingEntity> = emptyList(),
     onSelectBroker: (accountId: Long?) -> Unit,
     onSelectChip: (PortfolioChip) -> Unit,
     onRecordTrade: (
@@ -918,8 +917,9 @@ fun InvestmentsPortfolioTab(
         sinkingFundAssetId: Long?
     ) -> Unit,
     onCloseSwingTrade: (tradeId: Long, exitPrice: Double, brokerage: Double, stt: Double, otherCharges: Double) -> Unit,
-    onNavigateToStockDetail: (symbol: String) -> Unit = {},
     modifier: Modifier = Modifier,
+    physicalAssets: List<AssetHoldingEntity> = emptyList(),
+    onNavigateToStockDetail: (symbol: String) -> Unit = {},
     onUpdateSecurityPriceForSymbol: (symbol: String, newPrice: Double) -> Unit = { _, _ -> }
 ) {
     val metrics = PortfolioMetricsUiState(

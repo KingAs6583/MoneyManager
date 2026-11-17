@@ -63,9 +63,9 @@ import kotlin.math.abs
 fun TransactionDetailScreen(
     viewModel: TransactionDetailViewModel,
     onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onSaveAsTemplate: (Long) -> Unit = {},
-    onEditClick: (Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onEditClick: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }

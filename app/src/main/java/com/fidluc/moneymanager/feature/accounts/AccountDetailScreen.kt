@@ -46,6 +46,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,10 +81,10 @@ fun AccountDetailScreen(
     viewModel: AccountDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
     onNavigateToCreateAsset: (name: String, cost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
-    onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToAssetHistory: (assetId: Long) -> Unit = {}
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
     val linkedAsset by viewModel.linkedAsset.collectAsStateWithLifecycle()
@@ -504,8 +505,8 @@ private fun MoveToEnvelopeSheet(
     onDismiss: () -> Unit,
     onConfirm: (envelopeId: Long, categoryId: Long, amount: Double, notes: String) -> Unit
 ) {
-    var selectedEnvelopeId by remember { mutableStateOf(envelopes.firstOrNull()?.id ?: 0L) }
-    var selectedCategoryId by remember { mutableStateOf(categories.firstOrNull()?.id ?: 0L) }
+    var selectedEnvelopeId by remember { mutableLongStateOf(envelopes.firstOrNull()?.id ?: 0L) }
+    var selectedCategoryId by remember { mutableLongStateOf(categories.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
     var envelopeExpanded by remember { mutableStateOf(false) }
@@ -637,7 +638,7 @@ private fun TransferToAccountSheet(
     onDismiss: () -> Unit,
     onConfirm: (targetId: Long, amount: Double, notes: String) -> Unit
 ) {
-    var selectedTargetId by remember { mutableStateOf(otherAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedTargetId by remember { mutableLongStateOf(otherAccounts.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
     var accountExpanded by remember { mutableStateOf(false) }

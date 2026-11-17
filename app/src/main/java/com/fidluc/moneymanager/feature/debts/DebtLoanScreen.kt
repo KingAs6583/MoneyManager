@@ -51,6 +51,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,9 +97,9 @@ import java.util.Locale
 fun DebtLoanScreen(
     viewModel: DebtLoanViewModel,
     onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToCreateDebtLoan: () -> Unit = {},
-    autoOpenCreate: Boolean = false,
-    modifier: Modifier = Modifier
+    autoOpenCreate: Boolean = false
 ) {
     val kpiState by viewModel.kpiUiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -712,7 +713,7 @@ private fun RecordRepaymentModalBottomSheet(
     val isLent = debt.debtType == DebtType.LENT_TO_OTHER
 
     var amountText by remember { mutableStateOf(debt.currentBalance.toString()) }
-    var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var notes by remember { mutableStateOf("") }
 
     ModalBottomSheet(

@@ -64,8 +64,8 @@ fun CategoriesTabContent(
     uiState: CategoriesTabUiState,
     onNavigateToCreateCategory: (parentId: Long?) -> Unit,
     onNavigateToCategoryDetail: (categoryId: Long) -> Unit,
-    onNavigateToEditCategory: (categoryId: Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToEditCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income

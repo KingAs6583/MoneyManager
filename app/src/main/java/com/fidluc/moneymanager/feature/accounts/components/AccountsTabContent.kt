@@ -56,9 +56,9 @@ fun AccountsTabContent(
     onNavigateToAccountDetail: (accountId: Long) -> Unit,
     onNavigateToCreateAccount: () -> Unit,
     onNavigateToTransfer: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToDebtLoans: () -> Unit = {},
-    onNavigateToEditAccount: (accountId: Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToEditAccount: (accountId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

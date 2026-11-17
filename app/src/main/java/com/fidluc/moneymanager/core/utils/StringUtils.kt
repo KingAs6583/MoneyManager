@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Patterns
 import androidx.annotation.StringRes
+import androidx.core.net.toUri
 import java.util.Locale
 
 object StringUtils {
@@ -69,7 +70,7 @@ object StringUtils {
      */
     fun parseUri(uriString: String?): Uri? {
         return try {
-            if (!uriString.isNullOrBlank()) Uri.parse(uriString) else null
+            if (!uriString.isNullOrBlank()) uriString.toUri() else null
         } catch (e: Exception) {
             AppLogger.e("StringUtils", "Error parsing URI: $uriString", e)
             null

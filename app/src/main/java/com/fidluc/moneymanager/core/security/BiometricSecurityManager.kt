@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.security
 import android.app.Activity
 import android.content.Context
 import android.view.WindowManager
+import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -43,7 +44,7 @@ class BiometricSecurityManager(
         scope.launch {
             appSettingsDataStore.biometricLockFlow.collect { enabled ->
                 isBiometricEnabledCached = enabled
-                prefs?.edit()?.putBoolean("biometric_enabled", enabled)?.apply()
+                prefs?.edit { putBoolean("biometric_enabled", enabled) }
                 if (!enabled) {
                     _isAppLocked.value = false
                 }
@@ -52,7 +53,7 @@ class BiometricSecurityManager(
         scope.launch {
             appSettingsDataStore.autoLockTimeoutFlow.collect { timeout ->
                 autoLockTimeoutCached = timeout.millis
-                prefs?.edit()?.putLong("auto_lock_timeout_ms", timeout.millis)?.apply()
+                prefs?.edit { putLong("auto_lock_timeout_ms", timeout.millis) }
             }
         }
         try {
