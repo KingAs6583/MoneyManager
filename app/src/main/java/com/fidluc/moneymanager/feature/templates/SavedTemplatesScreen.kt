@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -29,10 +31,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -40,7 +42,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,10 +56,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -89,21 +97,50 @@ fun SavedTemplatesScreen(
         }
     }
 
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
     AppScreenContainer(
         modifier = modifier.fillMaxSize(),
         topBar = {
             DrilldownTopBar(
                 title = "Saved Templates",
                 onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
                 actions = {
-                    IconButton(onClick = onNavigateToCreateTemplate) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "New Template"
-                        )
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TopBarOverflowMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            TopBarOverflowMenuItem(
+                                text = "New Template",
+                                icon = Icons.Default.Add,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToCreateTemplate()
+                                }
+                            )
+                        }
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onNavigateToCreateTemplate,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = CircleShape
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "New Template")
+            }
         },
         snackbarHostState = snackbarHostState,
         isStandalone = true
@@ -184,7 +221,7 @@ fun SavedTemplatesScreen(
                 accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
             val toAccount = accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"
 
-            ModalBottomSheet(
+            MoneyManagerModalBottomSheet(
                 onDismissRequest = { viewModel.onDismissBookingSheet() },
                 sheetState = sheetState
             ) {
@@ -230,14 +267,44 @@ fun SavedTemplatesScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Debit:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                            Text(toAccount, style = MaterialTheme.typography.bodySmall, color = finColors.expense)
+                            Text(
+                                toAccount,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Credit:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                            Text(fromAccount, style = MaterialTheme.typography.bodySmall, color = finColors.income)
+                            Text(
+                                fromAccount,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (template.hasTax) {
+                            val taxAccount =
+                                template.taxAccountId?.let { accountsMap[it] } ?: "Tax Account"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Tax Split (${template.taxRate}%):",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    taxAccount,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
 
@@ -250,6 +317,28 @@ fun SavedTemplatesScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (template.hasTax) {
+                        val bookingAmt =
+                            templatesUiState.bookingAmountInput.toDoubleOrNull() ?: template.amount
+                        val isInc = template.taxMode.equals("INCLUSIVE", ignoreCase = true)
+                        val breakdown = if (isInc) {
+                            FinancialMathUtils.extractInclusiveGst(bookingAmt, template.taxRate)
+                        } else {
+                            FinancialMathUtils.calculateGstAddition(bookingAmt, template.taxRate)
+                        }
+
+                        Text(
+                            text = "Split Preview: Net ${formatter.formatOverview(breakdown.baseAmount)} + Tax ${
+                                formatter.formatOverview(
+                                    breakdown.gstAmount
+                                )
+                            } = Total ${formatter.formatOverview(breakdown.totalAmount)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
                     // Confirm Action Button
                     Button(
@@ -340,6 +429,21 @@ private fun TemplateItemCard(
                             fontWeight = FontWeight.Bold,
                             color = badgeColor
                         )
+                    }
+                    if (template.hasTax) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${template.taxRate}% Tax",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     Text(
                         text = template.title,

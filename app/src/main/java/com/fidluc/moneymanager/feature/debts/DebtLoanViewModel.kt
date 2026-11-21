@@ -28,6 +28,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
+data class CounterpartyOption(
+    val accountId: Long,
+    val name: String,
+    val debtType: DebtType,
+    val currentBalance: Double
+)
+
 /**
  * ViewModel orchestrating Personal Lending & Borrowing workflows,
  * ensuring automatic double-entry journal creation and native balance aggregation.
@@ -46,6 +53,75 @@ class DebtLoanViewModel(
     private val _archiveFilter = MutableStateFlow(DebtArchiveFilter.ACTIVE)
     val archiveFilter: StateFlow<DebtArchiveFilter> = _archiveFilter.asStateFlow()
 
+    val counterpartyOptions: StateFlow<List<CounterpartyOption>> = combine(
+        debtLoanRepository.observeDebtLoanSummaries(),
+        accountRepository.observeAllActiveAccounts()
+    ) { summaries, accounts ->
+        val options = mutableListOf<CounterpartyOption>()
+        val seenAccountIds = mutableSetOf<Long>()
+
+        for (s in summaries) {
+            options.add(
+                CounterpartyOption(
+                    accountId = s.accountId,
+                    name = s.counterpartyName,
+                    debtType = s.debtType,
+                    currentBalance = s.currentBalance
+                )
+            )
+            seenAccountIds.add(s.accountId)
+        }
+
+        for (a in accounts) {
+            if (a.id !in seenAccountIds) {
+                when (a.subType) {
+                    AccountSubType.RECEIVABLE -> {
+                        val cleanName = a.name.removePrefix("Receivable: ").trim()
+                        options.add(
+                            CounterpartyOption(
+                                accountId = a.id,
+                                name = cleanName,
+                                debtType = DebtType.LENT_TO_OTHER,
+                                currentBalance = 0.0
+                            )
+                        )
+                    }
+
+                    AccountSubType.PAYABLE -> {
+                        val cleanName = a.name.removePrefix("Payable: ").trim()
+                        options.add(
+                            CounterpartyOption(
+                                accountId = a.id,
+                                name = cleanName,
+                                debtType = DebtType.BORROWED_FROM_OTHER,
+                                currentBalance = 0.0
+                            )
+                        )
+                    }
+
+                    AccountSubType.LOAN -> {
+                        val cleanName = a.name.removePrefix("Loan: ").trim()
+                        options.add(
+                            CounterpartyOption(
+                                accountId = a.id,
+                                name = cleanName,
+                                debtType = DebtType.FORMAL_LOAN,
+                                currentBalance = 0.0
+                            )
+                        )
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+        options.distinctBy { "${it.debtType}_${it.name.lowercase()}" }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
     @OptIn(FlowPreview::class)
     private val debouncedSearchQuery = _searchQuery
         .debounce(250L)
@@ -61,9 +137,9 @@ class DebtLoanViewModel(
             val settledLent =
                 summaries.filter { it.debtType == DebtType.LENT_TO_OTHER && (it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001) }
             val activeBorrowed =
-                summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER && it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
+                summaries.filter { (it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN) && it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
             val settledBorrowed =
-                summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER && (it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001) }
+                summaries.filter { (it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN) && (it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001) }
 
             val totalLent = activeLent.sumOf { it.currentBalance }
             val totalBorrowed = activeBorrowed.sumOf { it.currentBalance }
@@ -146,7 +222,9 @@ class DebtLoanViewModel(
         val now = System.currentTimeMillis()
         val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
 
-        val filteredByType = summaries.filter { it.debtType == DebtType.BORROWED_FROM_OTHER }
+        val filteredByType = summaries.filter {
+            it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN
+        }
         val filteredByArchive = when (filter) {
             DebtArchiveFilter.ACTIVE -> filteredByType.filter { it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
             DebtArchiveFilter.SETTLED -> filteredByType.filter { it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001 }
@@ -208,6 +286,7 @@ class DebtLoanViewModel(
         dueDate: Long? = null,
         interestRate: Double = 0.0,
         notes: String = "",
+        existingAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -220,16 +299,47 @@ class DebtLoanViewModel(
                     startDate = startDate,
                     dueDate = dueDate,
                     interestRate = interestRate,
-                    notes = notes
+                    notes = notes,
+                    existingAccountId = existingAccountId
                 )
-                _userMessage.value = if (debtType == DebtType.LENT_TO_OTHER) {
-                    "Lent to $counterpartyName recorded."
-                } else {
-                    "Borrowed from $counterpartyName recorded."
+                _userMessage.value = when (debtType) {
+                    DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
+                    DebtType.FORMAL_LOAN -> "Loan from $counterpartyName recorded."
+                    else -> "Borrowed from $counterpartyName recorded."
                 }
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Failed to record loan"
+            }
+        }
+    }
+
+    suspend fun getDebtLoanById(id: Long) = debtLoanRepository.getDebtLoanById(id)
+
+    suspend fun getDebtLoanByAccountId(accountId: Long) =
+        debtLoanRepository.getDebtLoanByAccountId(accountId)
+
+    fun updateLoan(
+        debtId: Long,
+        counterpartyName: String,
+        dueDate: Long?,
+        interestRate: Double,
+        notes: String,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.updateDebtLoanDetails(
+                    debtId = debtId,
+                    counterpartyName = counterpartyName,
+                    dueDate = dueDate,
+                    interestRate = interestRate,
+                    notes = notes
+                )
+                _userMessage.value = "Loan for $counterpartyName updated successfully."
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update loan"
             }
         }
     }

@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,8 +80,8 @@ fun ScheduledRulesScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToCreateRule,
-                containerColor = finColors.walletBlue,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = CircleShape
             ) {
                 Icon(Icons.Default.Add, contentDescription = "New Rule")
@@ -99,7 +98,7 @@ fun ScheduledRulesScreen(
             ) {
                 EmptyStateView(
                     title = "No Scheduled Rules",
-                    subtitle = "Automate recurring salaries, rents, and utility bills without any cloud server.",
+                    subtitle = "Automate recurring salaries, rents, and utility bills seamlessly on-device.",
                     ctaLabel = "+ Create Rule",
                     onCtaClick = onNavigateToCreateRule
                 )
@@ -207,7 +206,7 @@ fun ScheduledRuleCard(
                         onCheckedChange = { onToggleActive() },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.surface,
-                            checkedTrackColor = finColors.income
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
                         ),
                         modifier = Modifier.size(36.dp)
                     )
@@ -216,7 +215,7 @@ fun ScheduledRuleCard(
                         text = if (rule.isActive) "Active" else "Paused",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (rule.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ fun MilestoneCelebrationDialog(
     onDismiss: () -> Unit
 ) {
     val tier = badge.tier
+    val isDarkTheme = isSystemInDarkTheme()
 
     val scaleAnim = remember { Animatable(0.5f) }
     val glowAnim = remember { Animatable(0.3f) }
@@ -153,7 +155,7 @@ fun MilestoneCelebrationDialog(
                             // Gleaming Inner Medallion Surface
                             Surface(
                                 shape = CircleShape,
-                                color = tier.containerColor,
+                                color = tier.containerColor(isDarkTheme),
                                 border = BorderStroke(
                                     width = 1.5.dp,
                                     brush = Brush.linearGradient(tier.borderGradientColors)
@@ -164,7 +166,7 @@ fun MilestoneCelebrationDialog(
                                     Icon(
                                         imageVector = badge.icon,
                                         contentDescription = badge.title,
-                                        tint = tier.onContainerColor,
+                                        tint = tier.onContainerColor(isDarkTheme),
                                         modifier = Modifier.size(38.dp)
                                     )
                                 }

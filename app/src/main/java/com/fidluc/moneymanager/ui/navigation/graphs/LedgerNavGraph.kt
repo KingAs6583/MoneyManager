@@ -43,8 +43,27 @@ fun NavGraphBuilder.ledgerNavGraph(
                 appSettingsDataStore = app.appSettingsDataStore
             )
         )
+        val streakDays by app.appConfigDataStore.currentStreakDaysFlow
+            .collectAsStateWithLifecycle(initialValue = 1)
+        val isTodayLogged by app.achievementEngine.isTodayLoggedFlow
+            .collectAsStateWithLifecycle(initialValue = false)
+
         LedgerScreen(
             viewModel = ledgerViewModel,
+            streakDays = streakDays,
+            isTodayLogged = isTodayLogged,
+            onNavigateToAchievements = {
+                navController.navigate(AppRoutes.AchievementsRoute)
+            },
+            onNavigateToTemplates = {
+                navController.navigate(AppRoutes.SavedTemplatesRoute)
+            },
+            onNavigateToScheduledRules = {
+                navController.navigate(AppRoutes.ScheduledRulesRoute)
+            },
+            onNavigateToImportStatement = {
+                navController.navigate(AppRoutes.StatementImportRoute())
+            },
             onNavigateToAddTransaction = { type, timestamp ->
                 navController.navigate(
                     AppRoutes.AddTransactionRoute(
@@ -76,7 +95,9 @@ fun NavGraphBuilder.ledgerNavGraph(
                 accountRepository = app.accountRepository,
                 envelopeRepository = app.envelopeRepository,
                 assetRepository = app.assetRepository,
-                bookmarkRepository = app.transactionBookmarkRepository
+                bookmarkRepository = app.transactionBookmarkRepository,
+                achievementEngine = app.achievementEngine,
+                taxTemplateRepository = app.taxTemplateRepository
             )
         )
         AddTransactionScreen(
@@ -95,6 +116,9 @@ fun NavGraphBuilder.ledgerNavGraph(
             },
             onNavigateToDebtLoan = {
                 navController.navigate(AppRoutes.CreateDebtLoanRoute())
+            },
+            onNavigateToSavedTemplates = {
+                navController.navigate(AppRoutes.SavedTemplatesRoute)
             }
         )
     }
@@ -177,7 +201,8 @@ fun NavGraphBuilder.ledgerNavGraph(
             factory = SavedTemplatesViewModel.provideFactory(
                 bookmarkRepository = app.transactionBookmarkRepository,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                achievementEngine = app.achievementEngine
             )
         )
         SavedTemplatesScreen(
@@ -204,7 +229,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 bookmarkRepository = app.transactionBookmarkRepository,
                 accountRepository = app.accountRepository,
                 envelopeRepository = app.envelopeRepository,
-                ledgerDao = app.database.ledgerDao()
+                ledgerDao = app.database.ledgerDao(),
+                taxTemplateRepository = app.taxTemplateRepository
             )
         )
         CreateTemplateScreen(

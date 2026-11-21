@@ -130,6 +130,7 @@ class TransactionRepository(
         linkedAssetId: Long? = null,
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Expense amount must be positive: $amount" }
@@ -148,23 +149,50 @@ class TransactionRepository(
             frictionalCost = frictionalCost
         )
 
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = categoryAccountId,
-                envelopeId = envelopeId,
-                amount = grossTotal,
-                entryType = EntryType.DEBIT,
-                notes = sanitizedNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = fromAccountId,
-                amount = grossTotal,
-                entryType = EntryType.CREDIT,
-                notes = sanitizedNotes
+        val legs = if (taxAccountId != null && taxAmount > 0.0) {
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = categoryAccountId,
+                    envelopeId = envelopeId,
+                    amount = amount,
+                    entryType = EntryType.DEBIT,
+                    notes = sanitizedNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = taxAccountId,
+                    amount = taxAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = "Tax split"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = fromAccountId,
+                    amount = grossTotal,
+                    entryType = EntryType.CREDIT,
+                    notes = sanitizedNotes
+                )
             )
-        )
+        } else {
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = categoryAccountId,
+                    envelopeId = envelopeId,
+                    amount = grossTotal,
+                    entryType = EntryType.DEBIT,
+                    notes = sanitizedNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = fromAccountId,
+                    amount = grossTotal,
+                    entryType = EntryType.CREDIT,
+                    notes = sanitizedNotes
+                )
+            )
+        }
 
         val envelopeAllocations = if (envelopeId != null) {
             listOf(
@@ -198,6 +226,7 @@ class TransactionRepository(
         referenceNo: String = "",
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Income amount must be positive: $amount" }
@@ -231,27 +260,30 @@ class TransactionRepository(
             )
         )
 
-        if (roundedTax > 0.0 && accountDao != null) {
-            val tdsAccountId = accountDao.getAccountById(9L)?.id
-                ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
-                ?: accountDao.getAccountByName("TDS Receivable")?.id
-                ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
-                ?: accountDao.insertAccount(
+        if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
+            val targetTaxAccountId = taxAccountId
+                ?: accountDao?.getAccountById(9L)?.id
+                ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao?.getAccountByName("TDS Receivable")?.id
+                ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
+                ?: accountDao?.insertAccount(
                     AccountEntity(
                         name = "Tax Withholding / Receivable",
                         type = AccountType.ASSET,
                         subType = AccountSubType.RECEIVABLE
                     )
                 )
-            legs.add(
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = tdsAccountId,
-                    amount = roundedTax,
-                    entryType = EntryType.DEBIT,
-                    notes = "TDS / Advance Tax Withholding"
+            if (targetTaxAccountId != null) {
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = targetTaxAccountId,
+                        amount = roundedTax,
+                        entryType = EntryType.DEBIT,
+                        notes = "TDS / Advance Tax Withholding"
+                    )
                 )
-            )
+            }
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {
@@ -301,6 +333,7 @@ class TransactionRepository(
         notes: String = "",
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Income amount must be positive: $amount" }
@@ -332,27 +365,30 @@ class TransactionRepository(
             )
         )
 
-        if (roundedTax > 0.0 && accountDao != null) {
-            val tdsAccountId = accountDao.getAccountById(9L)?.id
-                ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
-                ?: accountDao.getAccountByName("TDS Receivable")?.id
-                ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
-                ?: accountDao.insertAccount(
+        if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
+            val targetTaxAccountId = taxAccountId
+                ?: accountDao?.getAccountById(9L)?.id
+                ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao?.getAccountByName("TDS Receivable")?.id
+                ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
+                ?: accountDao?.insertAccount(
                     AccountEntity(
                         name = "Tax Withholding / Receivable",
                         type = AccountType.ASSET,
                         subType = AccountSubType.RECEIVABLE
                     )
                 )
-            legs.add(
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = tdsAccountId,
-                    amount = roundedTax,
-                    entryType = EntryType.DEBIT,
-                    notes = "TDS / Advance Tax Withholding"
+            if (targetTaxAccountId != null) {
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = targetTaxAccountId,
+                        amount = roundedTax,
+                        entryType = EntryType.DEBIT,
+                        notes = "TDS / Advance Tax Withholding"
+                    )
                 )
-            )
+            }
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {

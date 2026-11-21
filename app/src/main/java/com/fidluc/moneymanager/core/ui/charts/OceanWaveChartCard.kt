@@ -89,9 +89,9 @@ fun OceanWaveChartCard(
         WavePoint("Sat", 9500f),
         WavePoint("Sun", 7800f),
     ),
-    primaryWaveColor: Color = Color(0xFF10B981), // Neon Emerald
-    secondaryWaveColor: Color = Color(0xFF06B6D4), // Electric Cyan
-    backgroundColor: Color = Color(0xFF0F172A), // Midnight Slate
+    primaryWaveColor: Color = MaterialTheme.colorScheme.primary,
+    secondaryWaveColor: Color = MaterialTheme.colorScheme.secondary,
+    backgroundColor: Color = MaterialTheme.colorScheme.surface,
     chartHeight: Dp = 200.dp,
     unitSuffix: String? = null,
     showGridlines: Boolean = true,
@@ -137,6 +137,13 @@ fun OceanWaveChartCard(
         label = "PulseRadius",
     )
 
+    val axisLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val gridlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)
+    val tooltipBgColor = MaterialTheme.colorScheme.surfaceVariant
+    val tooltipTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dotInnerColor = MaterialTheme.colorScheme.surface
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -159,7 +166,7 @@ fun OceanWaveChartCard(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -167,7 +174,7 @@ fun OceanWaveChartCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -274,7 +281,7 @@ fun OceanWaveChartCard(
 
                     // 1. Draw Vertical Y-Axis Line
                     drawLine(
-                        color = Color.White.copy(alpha = 0.15f),
+                        color = axisLineColor,
                         start = Offset(leftPadding, topPadding / 2f),
                         end = Offset(leftPadding, usableHeight),
                         strokeWidth = 1.dp.toPx(),
@@ -282,7 +289,7 @@ fun OceanWaveChartCard(
 
                     // Draw Horizontal Baseline (X-Axis)
                     drawLine(
-                        color = Color.White.copy(alpha = 0.15f),
+                        color = axisLineColor,
                         start = Offset(leftPadding, usableHeight),
                         end = Offset(totalW - rightPadding, usableHeight),
                         strokeWidth = 1.dp.toPx(),
@@ -292,7 +299,7 @@ fun OceanWaveChartCard(
                     if (showGridlines) {
                         val gridSteps = 3
                         val yAxisLabelStyle = TextStyle(
-                            color = Color.White.copy(alpha = 0.45f),
+                            color = axisLabelColor,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -305,7 +312,7 @@ fun OceanWaveChartCard(
 
                             // Horizontal Gridline
                             drawLine(
-                                color = Color.White.copy(alpha = 0.06f),
+                                color = gridlineColor,
                                 start = Offset(leftPadding, gy),
                                 end = Offset(totalW - rightPadding, gy),
                                 strokeWidth = 1.dp.toPx(),
@@ -351,7 +358,7 @@ fun OceanWaveChartCard(
 
                     // 5. Draw Synchronized X-Axis Labels directly aligned with coords[i].x
                     val xAxisLabelStyle = TextStyle(
-                        color = Color.White.copy(alpha = 0.5f),
+                        color = axisLabelColor.copy(alpha = 0.7f),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Normal
                     )
@@ -405,7 +412,7 @@ fun OceanWaveChartCard(
 
                     // Draw Inner Solid Moving Dot
                     drawCircle(
-                        color = Color.White,
+                        color = dotInnerColor,
                         radius = 5.dp.toPx(),
                         center = movingDotCenter,
                     )
@@ -422,7 +429,7 @@ fun OceanWaveChartCard(
                     val pillTextLayout = textMeasurer.measure(
                         text = pillText,
                         style = TextStyle(
-                            color = Color.White,
+                            color = tooltipTextColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -441,7 +448,7 @@ fun OceanWaveChartCard(
 
                     // Pill container background
                     drawRoundRect(
-                        color = Color(0xFF1E293B),
+                        color = tooltipBgColor,
                         topLeft = Offset(clampedPillX, pillY),
                         size = Size(pillW, pillH),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())

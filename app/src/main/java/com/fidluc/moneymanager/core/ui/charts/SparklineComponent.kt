@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Highly Customizable, Reusable, High-Performance Canvas Sparkline Component.
@@ -40,8 +41,8 @@ fun SparklineComponent(
     showEndDot: Boolean = true,
     isCurved: Boolean = true,
     autoTrendColor: Boolean = false,
-    positiveColor: Color = Color(0xFF10B981), // Emerald Green
-    negativeColor: Color = Color(0xFFEF4444), // Rose Red
+    positiveColor: Color = MaterialTheme.financialColors.income,
+    negativeColor: Color = MaterialTheme.financialColors.expense,
     onScrubValueChange: ((Float?, Int?) -> Unit)? = null
 ) {
     if (data.isEmpty()) return

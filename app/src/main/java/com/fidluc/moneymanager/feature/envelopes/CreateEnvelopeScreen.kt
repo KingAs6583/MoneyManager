@@ -376,7 +376,7 @@ fun CreateEnvelopeScreen(
                     }
                     onNavigateBack()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

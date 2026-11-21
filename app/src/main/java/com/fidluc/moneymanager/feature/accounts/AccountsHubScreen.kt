@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.accounts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -46,6 +51,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.Envelope
+import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
@@ -81,6 +90,7 @@ fun AccountCategoryHubScreen(
     onNavigateToTransfer: () -> Unit = {},
     onNavigateToEnvelopesHub: () -> Unit = {},
     showBackButton: Boolean = false,
+    onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
@@ -114,6 +124,8 @@ fun AccountCategoryHubScreen(
 
     AppScreenContainer(
             topBar = {
+                var showOverflowMenu by remember { mutableStateOf(false) }
+
                 RootHubTopBar(
                     title = "Accounts & Budgets",
                     navigationIcon = {
@@ -143,6 +155,60 @@ fun AccountCategoryHubScreen(
                                 contentDescription = "Search",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Budget & Envelope Rules",
+                                    icon = Icons.Outlined.FilterList,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEnvelopeRules()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Transfer Funds",
+                                    icon = Icons.Default.DateRange,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToTransfer()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Personal Lending & Debts",
+                                    icon = Icons.Default.ThumbUp,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToDebtLoans()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Envelopes Hub",
+                                    icon = Icons.Filled.Envelope,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEnvelopesHub()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Trophy Cabinet",
+                                    icon = Icons.Default.Star,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToAchievements()
+                                    }
+                                )
+                            }
                         }
                     }
                 )
@@ -213,8 +279,8 @@ fun AccountCategoryHubScreen(
 
                             FloatingActionButton(
                                 onClick = { showEnvelopeSpeedDial = !showEnvelopeSpeedDial },
-                                containerColor = finColors.walletBlue,
-                                contentColor = Color.White,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 shape = CircleShape
                             ) {
                                 Icon(
@@ -231,8 +297,8 @@ fun AccountCategoryHubScreen(
                                     else -> onNavigateToCreateCategory(null)
                                 }
                             },
-                            containerColor = finColors.walletBlue,
-                            contentColor = Color.White,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             shape = CircleShape
                         ) {
                             Icon(
@@ -256,7 +322,7 @@ fun AccountCategoryHubScreen(
                 SecondaryTabRow(
                     selectedTabIndex = pagerState.currentPage,
                     containerColor = Color.Transparent,
-                    contentColor = finColors.income,
+                    contentColor = MaterialTheme.colorScheme.primary,
                     divider = {},
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -275,7 +341,7 @@ fun AccountCategoryHubScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
-                                    color = if (pagerState.currentPage == index) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         )

@@ -76,12 +76,12 @@ fun BreakdownTabContent(
             finColors.walletBlue,
             finColors.gold,
             finColors.income,
-            Color(0xFF8B5CF6),
-            Color(0xFFEC4899),
-            Color(0xFF06B6D4),
-            Color(0xFFF97316),
-            Color(0xFF14B8A6),
-            Color(0xFFA855F7)
+            finColors.transfer,
+            finColors.coral,
+            finColors.liability,
+            Color(0xFF00BCD4),
+            Color(0xFF0D9488),
+            Color(0xFFD97706)
         )
     }
 
@@ -190,8 +190,8 @@ fun BreakdownTabContent(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                        selectedLabelColor = finColors.income
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)

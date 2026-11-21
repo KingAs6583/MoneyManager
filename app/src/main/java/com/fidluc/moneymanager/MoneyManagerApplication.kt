@@ -16,10 +16,12 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
+import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +38,7 @@ interface AppContainer {
     val recurringTransactionRepository: RecurringTransactionRepository
     val goalRepository: GoalRepository
     val transactionBookmarkRepository: TransactionBookmarkRepository
+    val taxTemplateRepository: TaxTemplateRepository
     val dataPortabilityRepository: DataPortabilityRepository
     val appSettingsDataStore: AppSettingsDataStore
     val appConfigDataStore: AppConfigDataStore
@@ -43,6 +46,7 @@ interface AppContainer {
     val biometricSecurityManager: BiometricSecurityManager
     val startupCatchUpEngine: StartupCatchUpEngine
     val achievementEngine: AchievementEngine
+    val googleDriveBackupManager: com.fidluc.moneymanager.core.cloud.GoogleDriveBackupManager
 }
 
 /**
@@ -99,10 +103,18 @@ class MoneyManagerApplication : Application(), AppContainer {
         GoalRepository(database.goalDao())
     }
 
+    override val taxTemplateRepository: TaxTemplateRepository by lazy {
+        TaxTemplateRepository(
+            database.taxTemplateDao(),
+            appSettingsDataStore
+        )
+    }
+
     override val transactionBookmarkRepository: TransactionBookmarkRepository by lazy {
         TransactionBookmarkRepository(
             database.transactionBookmarkDao(),
-            database.ledgerDao()
+            database.ledgerDao(),
+            taxTemplateRepository = taxTemplateRepository
         )
     }
 
@@ -142,11 +154,14 @@ class MoneyManagerApplication : Application(), AppContainer {
             appSettingsDataStore = appSettingsDataStore,
             accountDao = database.accountDao(),
             debtLoanDao = database.debtLoanDao(),
-            envelopeDao = database.envelopeDao(),
             investmentTradeDao = database.investmentTradeDao(),
             assetDao = database.assetDao(),
             ledgerDao = database.ledgerDao()
         )
+    }
+
+    override val googleDriveBackupManager: com.fidluc.moneymanager.core.cloud.GoogleDriveBackupManager by lazy {
+        com.fidluc.moneymanager.core.cloud.GoogleDriveBackupManager(this)
     }
 
     override fun onCreate() {
@@ -157,6 +172,11 @@ class MoneyManagerApplication : Application(), AppContainer {
                     startupCatchUpEngine.catchUpIfNecessary()
                     achievementEngine.evaluateDailyStreak()
                     achievementEngine.evaluateFinancialMilestones()
+                    if (appSettingsDataStore.autoDriveBackupEnabledFlow.first()) {
+                        com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler.schedule(
+                            this@MoneyManagerApplication
+                        )
+                    }
                 }
             }
         }

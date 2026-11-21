@@ -28,8 +28,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -38,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,11 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -77,19 +76,26 @@ fun CreateDebtLoanScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialType: String = "LENT_TO_OTHER",
-    prefilledCounterpartyName: String? = null
+    prefilledCounterpartyName: String? = null,
+    debtLoanId: Long? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
+    val isEditMode = debtLoanId != null && debtLoanId > 0L
+
     var debtType by remember {
         mutableStateOf(
-            if (initialType.equals("BORROWED_FROM_OTHER", ignoreCase = true)) {
-                DebtType.BORROWED_FROM_OTHER
-            } else {
-                DebtType.LENT_TO_OTHER
+            when {
+                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN
+                initialType.equals(
+                    "BORROWED_FROM_OTHER",
+                    ignoreCase = true
+                ) -> DebtType.BORROWED_FROM_OTHER
+
+                else -> DebtType.LENT_TO_OTHER
             }
         )
     }
@@ -98,6 +104,37 @@ fun CreateDebtLoanScreen(
     var nameError by remember { mutableStateOf<String?>(null) }
     var amountText by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
+    var bankError by remember { mutableStateOf<String?>(null) }
+
+    val counterpartyOptions by viewModel.counterpartyOptions.collectAsStateWithLifecycle()
+    var selectedContactAccountId by remember { mutableStateOf<Long?>(null) }
+    var isNewContactMode by remember { mutableStateOf(false) }
+
+    val availableContacts = remember(counterpartyOptions, debtType) {
+        counterpartyOptions.filter {
+            if (debtType == DebtType.LENT_TO_OTHER) {
+                it.debtType == DebtType.LENT_TO_OTHER
+            } else {
+                it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN
+            }
+        }
+    }
+
+    LaunchedEffect(availableContacts) {
+        if (!isEditMode && selectedContactAccountId == null && availableContacts.isNotEmpty() && !isNewContactMode) {
+            val prefilled = availableContacts.firstOrNull {
+                it.name.equals(
+                    prefilledCounterpartyName,
+                    ignoreCase = true
+                )
+            }
+                ?: availableContacts.first()
+            selectedContactAccountId = prefilled.accountId
+            counterpartyName = prefilled.name
+        } else if (availableContacts.isEmpty()) {
+            isNewContactMode = true
+        }
+    }
 
     val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
     var selectedBankId by remember { mutableLongStateOf(0L) }
@@ -118,6 +155,27 @@ fun CreateDebtLoanScreen(
     var notes by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
+    LaunchedEffect(debtLoanId) {
+        if (debtLoanId != null && debtLoanId > 0L) {
+            val existing = viewModel.getDebtLoanById(debtLoanId)
+                ?: viewModel.getDebtLoanByAccountId(debtLoanId)
+            if (existing != null) {
+                counterpartyName = existing.counterpartyName
+                debtType = existing.debtType
+                amountText = if (existing.principalAmount % 1.0 == 0.0) {
+                    existing.principalAmount.toLong().toString()
+                } else {
+                    existing.principalAmount.toString()
+                }
+                startTimestamp = existing.startDate
+                dueTimestamp = existing.dueDate
+                interestRateText =
+                    if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
+                notes = existing.notes
+            }
+        }
+    }
+
     val isLent = debtType == DebtType.LENT_TO_OTHER
 
     LaunchedEffect(userMessage) {
@@ -130,7 +188,19 @@ fun CreateDebtLoanScreen(
     AppScreenContainer(
         topBar = {
             EditorTopBar(
-                title = if (isLent) "Record Loan Given" else "Record Debt Borrowed",
+                title = if (isEditMode) {
+                    when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Edit Loan Given"
+                        DebtType.FORMAL_LOAN -> "Edit Bank Loan"
+                        else -> "Edit Debt Borrowed"
+                    }
+                } else {
+                    when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Record Loan Given"
+                        DebtType.FORMAL_LOAN -> "Record Bank Loan"
+                        else -> "Record Debt Borrowed"
+                    }
+                },
                 onDismiss = onNavigateBack
             )
         },
@@ -153,19 +223,34 @@ fun CreateDebtLoanScreen(
                         onClick = {
                             val trimmedName = counterpartyName.trim()
                             if (trimmedName.isEmpty()) {
-                                nameError = "Please enter person or counterparty name"
+                                nameError = "Please enter contact or lender name"
                                 return@Button
                             }
+                            val parsedInterest = interestRateText.toDoubleOrNull() ?: 0.0
+
+                            if (debtLoanId != null && debtLoanId > 0L) {
+                                isSubmitting = true
+                                viewModel.updateLoan(
+                                    debtId = debtLoanId,
+                                    counterpartyName = trimmedName,
+                                    dueDate = dueTimestamp,
+                                    interestRate = parsedInterest,
+                                    notes = notes.trim(),
+                                    onSuccess = onNavigateBack
+                                )
+                                return@Button
+                            }
+
                             val parsedAmount = amountText.toDoubleOrNull()
                             if (parsedAmount == null || parsedAmount <= 0.0) {
                                 amountError = "Please enter a valid positive amount"
                                 return@Button
                             }
                             if (selectedBankId == 0L) {
+                                bankError = "Please select a funding account (Bank or Cash)"
                                 return@Button
                             }
 
-                            val parsedInterest = interestRateText.toDoubleOrNull() ?: 0.0
                             isSubmitting = true
                             viewModel.createLoan(
                                 counterpartyName = trimmedName,
@@ -176,12 +261,17 @@ fun CreateDebtLoanScreen(
                                 dueDate = dueTimestamp,
                                 interestRate = parsedInterest,
                                 notes = notes.trim(),
+                                existingAccountId = if (!isNewContactMode) selectedContactAccountId else null,
                                 onSuccess = onNavigateBack
                             )
                         },
                         enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isLent) finColors.income else finColors.rose,
+                            containerColor = when (debtType) {
+                                DebtType.LENT_TO_OTHER -> finColors.income
+                                DebtType.FORMAL_LOAN -> finColors.walletBlue
+                                else -> finColors.rose
+                            },
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -190,7 +280,11 @@ fun CreateDebtLoanScreen(
                             .height(50.dp)
                     ) {
                         Text(
-                            text = if (isLent) "Create & Record Loan" else "Create & Record Debt",
+                            text = if (isEditMode) "Save Changes" else when (debtType) {
+                                DebtType.LENT_TO_OTHER -> "Create & Record Loan"
+                                DebtType.FORMAL_LOAN -> "Create & Record Bank Loan"
+                                else -> "Create & Record Debt"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -211,7 +305,7 @@ fun CreateDebtLoanScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Direction Selector: Lent vs Borrowed
+            // 1. Direction Selector: Lent vs Borrowed vs Bank Loan
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -236,10 +330,16 @@ fun CreateDebtLoanScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { debtType = DebtType.LENT_TO_OTHER },
+                            onClick = {
+                                if (!isEditMode) {
+                                    debtType = DebtType.LENT_TO_OTHER
+                                    selectedContactAccountId = null
+                                }
+                            },
+                            enabled = !isEditMode,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isLent) finColors.income else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (isLent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = if (debtType == DebtType.LENT_TO_OTHER) finColors.income else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (debtType == DebtType.LENT_TO_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
@@ -248,19 +348,25 @@ fun CreateDebtLoanScreen(
                                 .height(44.dp)
                         ) {
                             Text(
-                                text = "I Lent Money",
-                                fontSize = 13.sp,
-                                fontWeight = if (isLent) FontWeight.Bold else FontWeight.Medium,
+                                text = "I Lent",
+                                fontSize = 12.sp,
+                                fontWeight = if (debtType == DebtType.LENT_TO_OTHER) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
 
                         Button(
-                            onClick = { debtType = DebtType.BORROWED_FROM_OTHER },
+                            onClick = {
+                                if (!isEditMode) {
+                                    debtType = DebtType.BORROWED_FROM_OTHER
+                                    selectedContactAccountId = null
+                                }
+                            },
+                            enabled = !isEditMode,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (!isLent) finColors.rose else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (!isLent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = if (debtType == DebtType.BORROWED_FROM_OTHER) finColors.rose else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (debtType == DebtType.BORROWED_FROM_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
@@ -269,9 +375,36 @@ fun CreateDebtLoanScreen(
                                 .height(44.dp)
                         ) {
                             Text(
-                                text = "I Borrowed Money",
-                                fontSize = 13.sp,
-                                fontWeight = if (!isLent) FontWeight.Bold else FontWeight.Medium,
+                                text = "I Borrowed",
+                                fontSize = 12.sp,
+                                fontWeight = if (debtType == DebtType.BORROWED_FROM_OTHER) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                if (!isEditMode) {
+                                    debtType = DebtType.FORMAL_LOAN
+                                    selectedContactAccountId = null
+                                }
+                            },
+                            enabled = !isEditMode,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (debtType == DebtType.FORMAL_LOAN) finColors.walletBlue else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (debtType == DebtType.FORMAL_LOAN) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                        ) {
+                            Text(
+                                text = "Bank Loan",
+                                fontSize = 12.sp,
+                                fontWeight = if (debtType == DebtType.FORMAL_LOAN) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -280,10 +413,10 @@ fun CreateDebtLoanScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = if (isLent) {
-                            "Creates a Person account under Receivables (Asset) and transfers money from your bank to them without distorting Net Worth."
-                        } else {
-                            "Creates a Person account under Payables (Liability) and deposits money into your bank to be tracked for repayment."
+                        text = when (debtType) {
+                            DebtType.LENT_TO_OTHER -> "Creates a Contact account under Receivables (Asset) and transfers money from your bank to them without distorting Net Worth."
+                            DebtType.FORMAL_LOAN -> "Creates a Bank Loan account under Liabilities and deposits loan principal into your bank to be tracked for EMI repayment."
+                            else -> "Creates a Contact account under Payables (Liability) and deposits money into your bank to be tracked for repayment."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,7 +424,7 @@ fun CreateDebtLoanScreen(
                 }
             }
 
-            // 2. Counterparty Name & Principal Amount
+            // 2. Counterparty Selection vs Creation & Principal Amount
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -304,80 +437,112 @@ fun CreateDebtLoanScreen(
                     )
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    MoneyManagerTextField(
-                        value = counterpartyName,
-                        onValueChange = {
-                            counterpartyName = it
-                            nameError = null
-                        },
-                        label = "Person Name (Creates Account)",
-                        placeholder = "e.g., Rahul Sharma, Landlord, Colleague",
-                        isError = nameError != null,
-                        supportingText = nameError?.let { { Text(it, color = finColors.coral) } },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val entityLabel = when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Friend / Debtor"
+                        DebtType.FORMAL_LOAN -> "Bank / Institution"
+                        else -> "Friend / Creditor"
+                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    if (!isEditMode && availableContacts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !isNewContactMode,
+                                onClick = {
+                                    isNewContactMode = false
+                                    nameError = null
+                                    if (selectedContactAccountId == null && availableContacts.isNotEmpty()) {
+                                        selectedContactAccountId =
+                                            availableContacts.first().accountId
+                                        counterpartyName = availableContacts.first().name
+                                    }
+                                },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Existing (${availableContacts.size})",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (!isNewContactMode) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = finColors.walletBlue,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = isNewContactMode,
+                                onClick = {
+                                    isNewContactMode = true
+                                    selectedContactAccountId = null
+                                    counterpartyName = ""
+                                    nameError = null
+                                },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "+ Add New",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isNewContactMode) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = finColors.walletBlue,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
-                    MoneyManagerTextField(
-                        value = amountText,
-                        onValueChange = {
-                            amountText = it
-                            amountError = null
-                        },
-                        label = "Principal Amount (${formatter.currencySymbol})",
-                        placeholder = "0.00",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = amountError != null,
-                        supportingText = amountError?.let { { Text(it, color = finColors.coral) } },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
 
-            // 3. Settlement Account Selector (Paid From / Deposited To)
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                        RoundedCornerShape(16.dp)
-                    )
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = if (isLent) "PAID FROM (SOURCE ACCOUNT)" else "DEPOSITED TO (DESTINATION ACCOUNT)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (bankAccountsState.bankAccounts.isEmpty()) {
+                    if (!isEditMode && !isNewContactMode && availableContacts.isNotEmpty()) {
                         Text(
-                            text = "No liquid bank or cash accounts found.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "SELECT CONTACT ACCOUNT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
                         )
-                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            bankAccountsState.bankAccounts.forEach { acc ->
-                                val isSelected = selectedBankId == acc.id
+                            availableContacts.forEach { contact ->
+                                val isSelected = selectedContactAccountId == contact.accountId
                                 FilterChip(
                                     selected = isSelected,
-                                    onClick = { selectedBankId = acc.id },
+                                    onClick = {
+                                        selectedContactAccountId = contact.accountId
+                                        counterpartyName = contact.name
+                                        nameError = null
+                                    },
                                     label = {
                                         Text(
-                                            text = acc.name,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            text = "${contact.name} (${formatter.format(contact.currentBalance)})",
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     leadingIcon = if (isSelected) {
@@ -390,11 +555,185 @@ fun CreateDebtLoanScreen(
                                         }
                                     } else null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = finColors.walletBlue,
+                                        selectedContainerColor = if (isLent) finColors.income else finColors.rose,
                                         selectedLabelColor = Color.White
                                     )
                                 )
                             }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    } else {
+                        MoneyManagerTextField(
+                            value = counterpartyName,
+                            onValueChange = {
+                                counterpartyName = it
+                                nameError = null
+                            },
+                            readOnly = isEditMode,
+                            label = "$entityLabel Name",
+                            placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., HDFC Bank, Chase Auto" else "e.g., Rahul Sharma, Landlord, Colleague",
+                            isError = nameError != null,
+                            supportingText = nameError?.let {
+                                {
+                                    Text(
+                                        it,
+                                        color = finColors.coral
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Duplicate detection alert if in new contact mode
+                        if (!isEditMode && isNewContactMode && counterpartyName.trim()
+                                .isNotEmpty()
+                        ) {
+                            val matchingExisting = availableContacts.firstOrNull {
+                                it.name.equals(counterpartyName.trim(), ignoreCase = true)
+                            }
+                            if (matchingExisting != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Card(
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = finColors.coral.copy(alpha = 0.12f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            isNewContactMode = false
+                                            selectedContactAccountId = matchingExisting.accountId
+                                            counterpartyName = matchingExisting.name
+                                            nameError = null
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = finColors.coral,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "A contact named '${matchingExisting.name}' already exists. Tap here to select them and avoid duplicate accounts.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    MoneyManagerTextField(
+                        value = amountText,
+                        onValueChange = {
+                            if (!isEditMode) {
+                                amountText = it
+                                amountError = null
+                            }
+                        },
+                        readOnly = isEditMode,
+                        label = "Principal Amount (${formatter.currencySymbol})",
+                        placeholder = "0.00",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = amountError != null,
+                        supportingText = if (isEditMode) {
+                            {
+                                Text(
+                                    "Principal is locked to maintain double-entry balance.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            amountError?.let { { Text(it, color = finColors.coral) } }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // 3. Settlement Account Selector (Paid From / Deposited To) - only needed on initial creation
+            if (!isEditMode) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                            RoundedCornerShape(16.dp)
+                        )
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = if (isLent) "PAID FROM (SOURCE ACCOUNT)" else "DEPOSITED TO (DESTINATION ACCOUNT)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (bankAccountsState.bankAccounts.isEmpty()) {
+                            Text(
+                                text = "No liquid bank or cash accounts found.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                bankAccountsState.bankAccounts.forEach { acc ->
+                                    val isSelected = selectedBankId == acc.id
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            selectedBankId = acc.id
+                                            bankError = null
+                                        },
+                                        label = {
+                                            Text(
+                                                text = acc.name,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        leadingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = finColors.walletBlue,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        if (bankError != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = bankError!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.coral
+                            )
                         }
                     }
                 }
@@ -601,24 +940,14 @@ fun CreateDebtLoanScreen(
     // Date Pickers
     if (showStartDatePicker) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = startTimestamp)
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showStartDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { startTimestamp = it }
-                    showStartDatePicker = false
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStartDatePicker = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { startTimestamp = it }
+                showStartDatePicker = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     if (showDueDatePicker) {
@@ -626,23 +955,13 @@ fun CreateDebtLoanScreen(
             initialSelectedDateMillis = dueTimestamp
                 ?: (startTimestamp + TimeUnit.DAYS.toMillis(30))
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showDueDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { dueTimestamp = it }
-                    showDueDatePicker = false
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDueDatePicker = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { dueTimestamp = it }
+                showDueDatePicker = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 }

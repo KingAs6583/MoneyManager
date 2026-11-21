@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.portability.components
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -23,7 +24,7 @@ fun RestoreConfirmationDialog(
 ) {
     val finColors = MaterialTheme.financialColors
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text(text = title.ifBlank { "Confirm Database Action" }) },
@@ -37,6 +38,7 @@ fun RestoreConfirmationDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                shape = MoneyManagerDialogDefaults.ButtonShape,
                 colors = ButtonDefaults.buttonColors(containerColor = finColors.rose)
             ) {
                 Text("Proceed")
@@ -44,7 +46,7 @@ fun RestoreConfirmationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
@@ -60,9 +62,7 @@ fun DeleteLocalBackupDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val finColors = MaterialTheme.financialColors
-
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text("Delete Local Backup") },
@@ -72,14 +72,15 @@ fun DeleteLocalBackupDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.rose)
+                shape = MoneyManagerDialogDefaults.ButtonShape,
+                colors = MoneyManagerDialogDefaults.destructiveButtonColors()
             ) {
                 Text("Delete")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

@@ -40,7 +40,7 @@ fun InvestmentsSpeedDialFab(
     onToggleSpeedDial: () -> Unit,
     onDismissSpeedDial: () -> Unit,
     onAddAsset: () -> Unit,
-    onAddDebtLoan: () -> Unit,
+    onAddDebtLoan: (initialType: String) -> Unit,
     onRecordTrade: () -> Unit,
     onAddPosition: () -> Unit
 ) {
@@ -63,13 +63,95 @@ fun InvestmentsSpeedDialFab(
         }
 
         2 -> {
-            FloatingActionButton(
-                onClick = onAddDebtLoan,
-                containerColor = finColors.coral,
-                contentColor = Color.White,
-                modifier = modifier
+            Column(
+                modifier = modifier,
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Debt / Loan")
+                AnimatedVisibility(visible = isSpeedDialExpanded) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.income,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.clickable {
+                                onDismissSpeedDial()
+                                onAddDebtLoan("LENT_TO_OTHER")
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "+ I Lent Money",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.rose,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.clickable {
+                                onDismissSpeedDial()
+                                onAddDebtLoan("BORROWED_FROM_OTHER")
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "+ I Borrowed Money",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.walletBlue,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.clickable {
+                                onDismissSpeedDial()
+                                onAddDebtLoan("FORMAL_LOAN")
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "+ Bank Loan",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                FloatingActionButton(
+                    onClick = onToggleSpeedDial,
+                    containerColor = finColors.rose,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = if (isSpeedDialExpanded) Icons.Default.Close else Icons.Default.Add,
+                        contentDescription = if (isSpeedDialExpanded) "Close Options" else "Add Debt / Loan"
+                    )
+                }
             }
         }
 
@@ -86,7 +168,7 @@ fun InvestmentsSpeedDialFab(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = finColors.income,
+                            color = MaterialTheme.colorScheme.primary,
                             shadowElevation = 3.dp,
                             modifier = Modifier.clickable {
                                 onDismissSpeedDial()
@@ -108,7 +190,7 @@ fun InvestmentsSpeedDialFab(
 
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = finColors.gold,
+                            color = finColors.walletBlue,
                             shadowElevation = 3.dp,
                             modifier = Modifier.clickable {
                                 onDismissSpeedDial()
@@ -132,8 +214,8 @@ fun InvestmentsSpeedDialFab(
 
                 FloatingActionButton(
                     onClick = onToggleSpeedDial,
-                    containerColor = finColors.income,
-                    contentColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     shape = CircleShape
                 ) {
                     Icon(

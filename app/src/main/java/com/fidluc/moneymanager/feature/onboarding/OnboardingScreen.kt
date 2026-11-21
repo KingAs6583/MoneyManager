@@ -82,16 +82,22 @@ data class OnboardingStep(
 fun OnboardingScreen(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
-    onCompleteSetup: ((currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit)? = null
+    onCompleteSetup: ((
+        currencySymbol: String,
+        bankAccountName: String,
+        bankBalance: Double,
+        cashBalance: Double,
+        enableBiometrics: Boolean
+    ) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     var currentStage by remember { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
 
     val steps = listOf(
         OnboardingStep(
-            title = "Double-Entry Accounting",
-            subtitle = "Bank-Grade Financial Ledger",
-            description = "Every transaction records perfectly balanced ledger entries behind the scenes, ensuring your accounts never drift while keeping input frictionless and simple.",
+            title = "Double-Entry Bookkeeping",
+            subtitle = "Balanced Financial Ledger",
+            description = "Every transaction records perfectly balanced debit and credit entries behind the scenes, ensuring your accounts never drift while keeping daily input frictionless and simple.",
             badge = "Ledger Engine",
             formulaHighlight = "Assets = Liabilities + Equity + (Income - Expense)",
             icon = Icons.Default.Lock,
@@ -111,18 +117,18 @@ fun OnboardingScreen(
             subtitle = "Capitalization & Sunk Cost Splits",
             description = "Durable purchases (gadgets, gold, vehicles) are capitalized as Assets reflecting real liquidation value, while frictional taxes and charges post immediately to Expenses.",
             badge = "Asset Capitalization",
-            formulaHighlight = "Debit Asset (Base Value) + Debit Expense (Taxes/Fees) = Credit Bank",
+            formulaHighlight = "Debit Asset (Base Value) + Debit Expense (Taxes/Fees) = Credit Liquid Account",
             icon = Icons.Default.Star,
             accentColor = finColors.gold
         ),
         OnboardingStep(
-            title = "100% Offline & Private",
-            subtitle = "Zero Telemetry - Bank-Grade Lock",
-            description = "Money Manager has zero network permissions. No cloud servers, no analytics, no tracking. Instant biometric authentication and public privacy masking protect your balances.",
-            badge = "Bank-Grade Privacy",
-            formulaHighlight = "Zero Internet Permission - Encrypted Data - On-Device Only",
+            title = "Private Vault & Cloud Backup",
+            subtitle = "Local-First Ledger - Google Drive Sync",
+            description = "Your financial data stays securely on your device with biometric lock. Connect your personal Google Drive to safely back up encrypted snapshots for seamless multi-device recovery without tracking.",
+            badge = "Private Cloud Backup",
+            formulaHighlight = "Local-First Storage - Hardware Biometrics - Google Drive Sync",
             icon = Icons.Default.Check,
-            accentColor = finColors.liability
+            accentColor = MaterialTheme.colorScheme.primary
         )
     )
 
@@ -222,7 +228,7 @@ fun OnboardingScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = activeStep.accentColor,
-                            contentColor = Color.White
+                            contentColor = if (activeStep.accentColor == finColors.gold) Color.Black else Color.White
                         )
                     ) {
                         Row(
@@ -264,16 +270,23 @@ fun OnboardingScreen(
 private fun QuickSetupContent(
     onBack: () -> Unit,
     onSkip: () -> Unit,
-    onComplete: (currencySymbol: String, bankName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
+    onComplete: (currencySymbol: String, bankAccountName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
 ) {
     val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
-    val commonCurrencies = remember {
-        val list = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF")
-        if (list.contains(detectedSymbol)) list else listOf(detectedSymbol) + list
+    val commonCurrencies = remember(detectedSymbol) {
+        val baseList = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF", "¤")
+        val result = LinkedHashSet<String>()
+        if (detectedSymbol.isNotBlank()) {
+            result.add(detectedSymbol)
+        }
+        result.addAll(baseList)
+        result.toList()
     }
 
-    var selectedCurrency by remember { mutableStateOf(detectedSymbol) }
-    var bankName by remember { mutableStateOf("Primary Bank Account") }
+    var selectedCurrency by remember {
+        mutableStateOf(if (detectedSymbol.isNotBlank()) detectedSymbol else "₹")
+    }
+    var bankNameText by remember { mutableStateOf("") }
     var bankBalanceText by remember { mutableStateOf("") }
     var cashBalanceText by remember { mutableStateOf("") }
     var enableBiometrics by remember { mutableStateOf(false) }
@@ -326,7 +339,7 @@ private fun QuickSetupContent(
             )
 
             Text(
-                text = "Personalize your vault. All opening balances are strictly optional and can be adjusted anytime in Settings.",
+                text = "Personalize your vault. All opening balances are strictly optional and can be adjusted anytime in Settings or Accounts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 20.sp
@@ -344,7 +357,7 @@ private fun QuickSetupContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(commonCurrencies) { symbol ->
+                    items(commonCurrencies, key = { it }) { symbol ->
                         val isSelected = symbol == selectedCurrency
                         FilterChip(
                             selected = isSelected,
@@ -364,41 +377,56 @@ private fun QuickSetupContent(
                 }
             }
 
-            // Primary Bank Name
-            OutlinedTextField(
-                value = bankName,
-                onValueChange = { bankName = it },
-                label = { Text("Primary Bank Account Name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
+            // Primary Bank Account
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Primary Bank Account (Optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                OutlinedTextField(
+                    value = bankNameText,
+                    onValueChange = { bankNameText = it },
+                    label = { Text("Bank Name") },
+                    placeholder = { Text("e.g., Checking Account, Chase, HDFC") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = bankBalanceText,
+                    onValueChange = { bankBalanceText = it },
+                    label = { Text("Opening Bank Balance") },
+                    placeholder = { Text("0.00") },
+                    prefix = { Text(selectedCurrency + " ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
 
-            // Optional Bank Opening Balance
-            OutlinedTextField(
-                value = bankBalanceText,
-                onValueChange = { bankBalanceText = it },
-                label = { Text("Bank Opening Balance (Optional)") },
-                placeholder = { Text("0.00") },
-                prefix = { Text(selectedCurrency + " ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            // Optional Cash in Hand Opening Balance
-            OutlinedTextField(
-                value = cashBalanceText,
-                onValueChange = { cashBalanceText = it },
-                label = { Text("Cash in Hand (Optional)") },
-                placeholder = { Text("0.00") },
-                prefix = { Text(selectedCurrency + " ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
+            // Physical Cash in Hand (Optional)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Cash in Hand (Optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                OutlinedTextField(
+                    value = cashBalanceText,
+                    onValueChange = { cashBalanceText = it },
+                    label = { Text("Physical Cash Amount") },
+                    placeholder = { Text("0.00") },
+                    prefix = { Text(selectedCurrency + " ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
 
             // Biometric Switch
             Card(
@@ -445,7 +473,14 @@ private fun QuickSetupContent(
             onClick = {
                 val bankBal = bankBalanceText.toDoubleOrNull() ?: 0.0
                 val cashBal = cashBalanceText.toDoubleOrNull() ?: 0.0
-                onComplete(selectedCurrency, bankName.trim(), bankBal, cashBal, enableBiometrics)
+                val finalBankName = bankNameText.trim()
+                onComplete(
+                    selectedCurrency.ifBlank { "$" },
+                    finalBankName,
+                    bankBal,
+                    cashBal,
+                    enableBiometrics
+                )
             },
             modifier = Modifier
                 .fillMaxWidth()

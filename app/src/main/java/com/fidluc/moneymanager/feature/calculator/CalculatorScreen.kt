@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +50,8 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinancialCalculatorKeypad
 import com.fidluc.moneymanager.core.ui.components.MathExpressionEvaluator
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -98,17 +102,34 @@ fun CalculatorScreen(
     AppScreenContainer(
         isStandalone = true,
         topBar = {
+            var showOverflowMenu by remember { mutableStateOf(false) }
             DrilldownTopBar(
                 title = "Financial Calculator",
                 onNavigateBack = onNavigateBack,
                 actions = {
                     if (historyTape.isNotEmpty()) {
-                        IconButton(onClick = { historyTape.clear() }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Clear Tape",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Clear Tape",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        historyTape.clear()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -330,7 +351,7 @@ fun CalculatorScreen(
                         onConfirmResult(result)
                     }
                 },
-                actionButtonColor = finColors.income,
+                actionButtonColor = MaterialTheme.colorScheme.primary,
                 showPreviewDisplay = false,
                 buttonHeight = 56.dp,
                 onEqualsEvaluated = { exp, res ->

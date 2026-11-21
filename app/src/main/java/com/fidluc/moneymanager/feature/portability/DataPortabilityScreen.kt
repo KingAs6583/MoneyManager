@@ -1,54 +1,46 @@
 package com.fidluc.moneymanager.feature.portability
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
 import com.fidluc.moneymanager.feature.portability.components.DeleteLocalBackupDialog
-import com.fidluc.moneymanager.feature.portability.components.JsonRestoreModeBottomSheet
 import com.fidluc.moneymanager.feature.portability.components.PortabilityProgressDialog
-import com.fidluc.moneymanager.feature.portability.components.ReportsExportTabContent
 import com.fidluc.moneymanager.feature.portability.components.RestoreConfirmationDialog
-import com.fidluc.moneymanager.feature.portability.components.StatementImportWizardTabContent
-import com.fidluc.moneymanager.ui.theme.financialColors
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Data Portability Hub Screen:
- * Orchestrates offline reports export, encrypted SQLite backups, and statement ingestion wizard.
- * Decomposed into modular components to avoid Compose nesting overhead.
+ * Dedicated Data Portability & Disaster Recovery Screen.
+ * Anti-God Object: strictly manages AES-256 encrypted SQLite backups, Google Drive cloud sync, and SAF export/restore.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,17 +49,11 @@ fun DataPortabilityScreen(
     viewModel: DataPortabilityViewModel,
     onNavigateBack: () -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(PortabilityTab.REPORTS) }
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val backupState by viewModel.backupUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
-
-    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
-    var showRestoreModeSheet by remember { mutableStateOf(false) }
-    var statementFileUri by remember { mutableStateOf<Uri?>(null) }
 
     // Dialog & Interaction States for Quick Backup, DB Export/Restore
     var showPasswordPromptDialog by remember { mutableStateOf(false) }
@@ -86,6 +72,7 @@ fun DataPortabilityScreen(
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var targetDeleteFileName by remember { mutableStateOf("") }
+    var pendingDriveBackupItem by remember { mutableStateOf<DriveBackupMetadata?>(null) }
 
     val triggerDatabaseAction: (Boolean, Uri?, File?) -> Unit = { isMerge, uri, file ->
         val isEncrypted = if (uri != null) {
@@ -96,10 +83,10 @@ fun DataPortabilityScreen(
             } catch (_: Exception) {
                 uri.path?.endsWith(".enc", ignoreCase = true) == true
             }
-        } else if (file != null) {
-            file.extension.equals("enc", ignoreCase = true) ||
-                    DatabaseBackupEngine.isEncryptedArchive(file)
-        } else false
+        } else {
+            file != null && (file.extension.equals("enc", ignoreCase = true) ||
+                    DatabaseBackupEngine.isEncryptedArchive(file))
+        }
 
         if (isEncrypted) {
             targetSafUri = uri
@@ -107,7 +94,7 @@ fun DataPortabilityScreen(
             passwordPromptPurpose = when {
                 uri != null && isMerge -> "MERGE_URI"
                 uri != null -> "RESTORE_URI"
-                file != null && isMerge -> "MERGE_LOCAL"
+                isMerge -> "MERGE_LOCAL"
                 else -> "RESTORE_LOCAL"
             }
             showPasswordPromptDialog = true
@@ -122,18 +109,10 @@ fun DataPortabilityScreen(
             pendingRestoreAction = {
                 if (isMerge) {
                     if (uri != null) viewModel.mergeDatabaseFromUri(context, uri, password = null)
-                    else if (file != null) viewModel.mergeLocalBackup(
-                        context,
-                        file,
-                        password = null
-                    )
+                    else file?.let { viewModel.mergeLocalBackup(context, it, password = null) }
                 } else {
                     if (uri != null) viewModel.restoreDatabaseFromUri(context, uri, password = null)
-                    else if (file != null) viewModel.restoreLocalBackup(
-                        context,
-                        file,
-                        password = null
-                    )
+                    else file?.let { viewModel.restoreLocalBackup(context, it, password = null) }
                 }
             }
             showRestoreConfirmDialog = true
@@ -147,32 +126,8 @@ fun DataPortabilityScreen(
         }
     }
 
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == PortabilityTab.BACKUP) {
-            viewModel.loadLocalBackups(context)
-        }
-    }
-
-    // SAF Activity Result Launchers
-    val exportReportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        uri?.let { viewModel.exportReportToUri(context, it) }
-    }
-
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        uri?.let { viewModel.exportBackupToUri(context, it) }
-    }
-
-    val restoreBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let {
-            pendingRestoreUri = it
-            showRestoreModeSheet = true
-        }
+    LaunchedEffect(Unit) {
+        viewModel.loadLocalBackups(context)
     }
 
     val exportDbLauncher = rememberLauncherForActivityResult(
@@ -192,186 +147,128 @@ fun DataPortabilityScreen(
     val restoreDbLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let { selectedUri ->
-            pendingRestoreDbUri = selectedUri
+        uri?.let {
+            pendingRestoreDbUri = it
             pendingRestoreDbFile = null
             showDbRestoreModeSheet = true
         }
     }
 
-    val statementFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let {
-            statementFileUri = it
-            viewModel.onStatementFileSelected(context, it)
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.handleGoogleDriveAuthorizationResult(result.data)
         }
     }
 
     Scaffold(
+        modifier = modifier.fillMaxSize(),
         topBar = {
             DrilldownTopBar(
-                title = "Data Portability Hub",
-                subtitle = "Offline reports, full backup & statement ingestion",
+                title = "Data Portability & Backup",
                 onNavigateBack = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Segmented Tab Row
-            SecondaryTabRow(
-                selectedTabIndex = selectedTab.ordinal,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = finColors.income
-            ) {
-                PortabilityTab.entries.forEach { tab ->
-                    Tab(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        text = {
-                            Text(
-                                text = tab.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
+            BackupRestoreTabContent(
+                uiState = backupState,
+                onQuickBackupClick = {
+                    if (backupState.isEncryptionEnabled) {
+                        passwordPromptPurpose = "QUICK_BACKUP"
+                        showPasswordPromptDialog = true
+                    } else {
+                        viewModel.createQuickDatabaseBackup(context, password = null)
+                    }
+                },
+                onExportDbClick = {
+                    val timestamp =
+                        SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                    val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                    val defaultName = "money_manager_db_$timestamp.$ext"
+                    exportDbLauncher.launch(defaultName)
+                },
+                onExportFyDbClick = {
+                    val timestamp =
+                        SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                    val fyLabelClean = backupState.fiscalYearLabel.replace(" ", "_")
+                    val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                    val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
+                    exportDbLauncher.launch(defaultName)
+                },
+                onRestoreDbClick = {
+                    restoreDbLauncher.launch(
+                        arrayOf(
+                            "*/*",
+                            "application/octet-stream",
+                            "application/x-sqlite3"
+                        )
+                    )
+                },
+                onRestoreLocalClick = { backupItem ->
+                    pendingRestoreDbFile = backupItem.file
+                    pendingRestoreDbUri = null
+                    showDbRestoreModeSheet = true
+                },
+                onShareLocalClick = { backupItem ->
+                    viewModel.shareBackup(context, backupItem.file)
+                },
+                onDeleteLocalClick = { backupItem ->
+                    targetDeleteFileName = backupItem.fileName
+                    showDeleteConfirmDialog = true
+                },
+                onRefreshBackupsClick = {
+                    viewModel.loadLocalBackups(context)
+                },
+                onEncryptionToggle = {
+                    viewModel.setEncryptionEnabled(it)
+                },
+                onConnectGoogleDriveClick = {
+                    viewModel.startGoogleDriveAuthorization(
+                        onResolutionRequired = { pendingIntent ->
+                            googleAuthLauncher.launch(
+                                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
                             )
                         }
                     )
-                }
-            }
-
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = finColors.income)
-                }
-            } else {
-                when (selectedTab) {
-                    PortabilityTab.REPORTS -> {
-                        val reportsState by viewModel.reportsUiState.collectAsStateWithLifecycle()
-                        ReportsExportTabContent(
-                            uiState = reportsState,
-                            onReportTypeChange = { viewModel.setReportType(it) },
-                            onDatePresetChange = { viewModel.setDatePreset(it) },
-                            computeDateRange = { viewModel.computeDateRange() },
-                            onExportClick = {
-                                val timestamp =
-                                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(
-                                        Date()
-                                    )
-                                val defaultName =
-                                    "${reportsState.selectedReportType.filenamePrefix}_$timestamp.csv"
-                                exportReportLauncher.launch(defaultName)
-                            }
-                        )
+                },
+                onDisconnectGoogleDriveClick = {
+                    viewModel.disconnectGoogleDrive()
+                },
+                onBackupToGoogleDriveClick = {
+                    if (backupState.isEncryptionEnabled) {
+                        passwordPromptPurpose = "DRIVE_BACKUP"
+                        showPasswordPromptDialog = true
+                    } else {
+                        viewModel.backupToGoogleDrive(context, password = null)
                     }
-
-                    PortabilityTab.BACKUP -> {
-                        BackupRestoreTabContent(
-                            uiState = backupState,
-                            onQuickBackupClick = {
-                                if (backupState.isEncryptionEnabled) {
-                                    passwordPromptPurpose = "QUICK_BACKUP"
-                                    showPasswordPromptDialog = true
-                                } else {
-                                    viewModel.createQuickDatabaseBackup(context, password = null)
-                                }
-                            },
-                            onExportDbClick = {
-                                val timestamp =
-                                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(
-                                        Date()
-                                    )
-                                val ext = if (backupState.isEncryptionEnabled) "db.enc" else "db"
-                                exportDbLauncher.launch("MoneyManager_Backup_$timestamp.$ext")
-                            },
-                            onExportFyDbClick = {
-                                val fyClean =
-                                    backupState.fiscalYearLabel.ifBlank { "FY" }.replace(" ", "_")
-                                val ext = if (backupState.isEncryptionEnabled) "db.enc" else "db"
-                                exportDbLauncher.launch("MoneyManager_${fyClean}_Archive.$ext")
-                            },
-                            onRestoreDbClick = {
-                                restoreDbLauncher.launch(arrayOf("*/*"))
-                            },
-                            onRestoreLocalClick = { backupItem ->
-                                pendingRestoreDbFile = backupItem.file
-                                pendingRestoreDbUri = null
-                                showDbRestoreModeSheet = true
-                            },
-                            onShareLocalClick = { backupItem ->
-                                viewModel.shareBackup(context, backupItem.file)
-                            },
-                            onDeleteLocalClick = { backupItem ->
-                                targetDeleteFileName = backupItem.fileName
-                                showDeleteConfirmDialog = true
-                            },
-                            onRefreshBackupsClick = {
-                                viewModel.loadLocalBackups(context)
-                            },
-                            onEncryptionToggle = {
-                                viewModel.setEncryptionEnabled(it)
-                            },
-                            onExportLegacyJsonClick = {
-                                val timestamp =
-                                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(
-                                        Date()
-                                    )
-                                val defaultName = "money_manager_backup_$timestamp.json"
-                                exportBackupLauncher.launch(defaultName)
-                            },
-                            onRestoreLegacyJsonClick = {
-                                restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                            }
-                        )
+                },
+                onRestoreGoogleDriveClick = { driveItem ->
+                    pendingDriveBackupItem = driveItem
+                    if (driveItem.isEncrypted) {
+                        passwordPromptPurpose = "DRIVE_RESTORE"
+                        showPasswordPromptDialog = true
+                    } else {
+                        viewModel.restoreFromGoogleDrive(context, driveItem, password = null)
                     }
-
-                    PortabilityTab.IMPORT -> {
-                        val importState by viewModel.importUiState.collectAsStateWithLifecycle()
-                        StatementImportWizardTabContent(
-                            uiState = importState,
-                            onSelectFileClick = {
-                                statementFileLauncher.launch(
-                                    arrayOf(
-                                        "text/comma-separated-values",
-                                        "text/csv",
-                                        "*/*"
-                                    )
-                                )
-                            },
-                            onTargetAccountChange = { viewModel.setSelectedTargetAccount(it) },
-                            onFallbackCategoryChange = { viewModel.setSelectedFallbackCategory(it) },
-                            onMappingChange = { viewModel.updateColumnMapping(it) },
-                            onGeneratePreview = {
-                                statementFileUri?.let {
-                                    viewModel.generateImportPreview(context, it)
-                                }
-                            },
-                            onCommitImport = { viewModel.commitImportedTransactions() },
-                            onCancelWizard = { viewModel.setImportStep(1) }
-                        )
-                    }
+                },
+                onDeleteGoogleDriveClick = { driveItem ->
+                    viewModel.deleteFromGoogleDrive(driveItem)
+                },
+                onRefreshGoogleDriveClick = {
+                    viewModel.refreshGoogleDriveBackups()
+                },
+                onAutoDriveBackupToggle = { enabled ->
+                    viewModel.setAutoDriveBackupEnabled(context, enabled)
                 }
-            }
+            )
         }
-    }
-
-    // Modal Bottom Sheets
-    if (showRestoreModeSheet && pendingRestoreUri != null) {
-        JsonRestoreModeBottomSheet(
-            onDismissRequest = { showRestoreModeSheet = false },
-            onModeSelected = { mode ->
-                showRestoreModeSheet = false
-                pendingRestoreUri?.let {
-                    viewModel.restoreBackupFromUri(context, it, mode)
-                }
-            }
-        )
     }
 
     if (showDbRestoreModeSheet && (pendingRestoreDbUri != null || pendingRestoreDbFile != null)) {
@@ -384,7 +281,6 @@ fun DataPortabilityScreen(
         )
     }
 
-    // Dialogs
     if (showRestoreConfirmDialog) {
         RestoreConfirmationDialog(
             title = pendingRestoreTitle,
@@ -393,59 +289,10 @@ fun DataPortabilityScreen(
                 showRestoreConfirmDialog = false
                 pendingRestoreAction?.invoke()
             },
-            onDismiss = { showRestoreConfirmDialog = false }
-        )
-    }
-
-    if (showPasswordPromptDialog) {
-        BackupPasswordDialog(
-            purpose = passwordPromptPurpose,
-            onConfirm = { pass ->
-                showPasswordPromptDialog = false
-                when (passwordPromptPurpose) {
-                    "QUICK_BACKUP" -> viewModel.createQuickDatabaseBackup(context, password = pass)
-                    "EXPORT_DB" -> targetSafUri?.let {
-                        viewModel.exportDatabaseToUri(
-                            context,
-                            it,
-                            password = pass
-                        )
-                    }
-
-                    "RESTORE_URI" -> targetSafUri?.let {
-                        viewModel.restoreDatabaseFromUri(
-                            context,
-                            it,
-                            password = pass
-                        )
-                    }
-
-                    "RESTORE_LOCAL" -> targetLocalBackupFile?.let {
-                        viewModel.restoreLocalBackup(
-                            context,
-                            it,
-                            password = pass
-                        )
-                    }
-
-                    "MERGE_URI" -> targetSafUri?.let {
-                        viewModel.mergeDatabaseFromUri(
-                            context,
-                            it,
-                            password = pass
-                        )
-                    }
-
-                    "MERGE_LOCAL" -> targetLocalBackupFile?.let {
-                        viewModel.mergeLocalBackup(
-                            context,
-                            it,
-                            password = pass
-                        )
-                    }
-                }
-            },
-            onDismiss = { showPasswordPromptDialog = false }
+            onDismiss = {
+                showRestoreConfirmDialog = false
+                pendingRestoreAction = null
+            }
         )
     }
 
@@ -460,11 +307,90 @@ fun DataPortabilityScreen(
         )
     }
 
-    val progress = backupState.backupProgress
-    if (progress.isProcessing || progress.isSuccess || progress.isError) {
+    if (showPasswordPromptDialog) {
+        BackupPasswordDialog(
+            purpose = passwordPromptPurpose,
+            onDismiss = {
+                showPasswordPromptDialog = false
+                passwordPromptPurpose = null
+                targetSafUri = null
+                targetLocalBackupFile = null
+                pendingDriveBackupItem = null
+            },
+            onConfirm = { password ->
+                showPasswordPromptDialog = false
+                when (passwordPromptPurpose) {
+                    "QUICK_BACKUP" -> viewModel.createQuickDatabaseBackup(context, password)
+                    "EXPORT_DB" -> targetSafUri?.let {
+                        viewModel.exportDatabaseToUri(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+
+                    "DRIVE_BACKUP" -> viewModel.backupToGoogleDrive(context, password)
+                    "RESTORE_URI" -> targetSafUri?.let {
+                        viewModel.restoreDatabaseFromUri(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+
+                    "MERGE_URI" -> targetSafUri?.let {
+                        viewModel.mergeDatabaseFromUri(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+
+                    "RESTORE_LOCAL" -> targetLocalBackupFile?.let {
+                        viewModel.restoreLocalBackup(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+
+                    "MERGE_LOCAL" -> targetLocalBackupFile?.let {
+                        viewModel.mergeLocalBackup(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+
+                    "DRIVE_RESTORE" -> pendingDriveBackupItem?.let {
+                        viewModel.restoreFromGoogleDrive(
+                            context,
+                            it,
+                            password
+                        )
+                    }
+                }
+                passwordPromptPurpose = null
+                targetSafUri = null
+                targetLocalBackupFile = null
+                pendingDriveBackupItem = null
+            }
+        )
+    }
+
+    if (backupState.backupProgress.isProcessing || backupState.backupProgress.isSuccess || backupState.backupProgress.isError) {
         PortabilityProgressDialog(
-            progress = progress,
+            progress = backupState.backupProgress,
             onDismiss = { viewModel.clearBackupProgress() }
         )
+    }
+
+    if (isLoading) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
     }
 }

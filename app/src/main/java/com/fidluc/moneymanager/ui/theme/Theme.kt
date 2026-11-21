@@ -36,10 +36,10 @@ private object NoOpSettingsActions : SettingsActions {
 }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Emerald500,
-    onPrimary = Color.Black,
-    primaryContainer = EmeraldDarkContainer,
-    onPrimaryContainer = EmeraldOnContainerDark,
+    primary = Petrol500,
+    onPrimary = Color(0xFF001F24),
+    primaryContainer = PetrolDarkContainer,
+    onPrimaryContainer = PetrolOnContainerDark,
 
     secondary = WalletBlue500,
     onSecondary = Color.White,
@@ -56,21 +56,21 @@ private val DarkColorScheme = darkColorScheme(
     errorContainer = RoseDarkContainer,
     onErrorContainer = RoseOnContainerDark,
 
-    background = ForestDarkBackground,
-    onBackground = ForestDarkOnSurface,
-    surface = ForestDarkSurface,
-    onSurface = ForestDarkOnSurface,
-    surfaceVariant = ForestDarkSurfaceVariant,
-    onSurfaceVariant = ForestDarkOnSurfaceVariant,
-    surfaceContainer = ForestDarkSurfaceContainer,
-    outline = ForestDarkOutline
+    background = PetrolDarkBackground,
+    onBackground = PetrolDarkOnSurface,
+    surface = PetrolDarkSurface,
+    onSurface = PetrolDarkOnSurface,
+    surfaceVariant = PetrolDarkSurfaceVariant,
+    onSurfaceVariant = PetrolDarkOnSurfaceVariant,
+    surfaceContainer = PetrolDarkSurfaceContainer,
+    outline = PetrolDarkOutline
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Emerald600,
+    primary = Petrol600,
     onPrimary = Color.White,
-    primaryContainer = EmeraldLightContainer,
-    onPrimaryContainer = EmeraldOnContainerLight,
+    primaryContainer = PetrolLightContainer,
+    onPrimaryContainer = PetrolOnContainerLight,
 
     secondary = WalletBlue600,
     onSecondary = Color.White,
@@ -87,20 +87,21 @@ private val LightColorScheme = lightColorScheme(
     errorContainer = RoseLightContainer,
     onErrorContainer = RoseOnContainerLight,
 
-    background = ForestLightBackground,
-    onBackground = ForestLightOnSurface,
-    surface = ForestLightSurface,
-    onSurface = ForestLightOnSurface,
-    surfaceVariant = ForestLightSurfaceVariant,
-    onSurfaceVariant = ForestLightOnSurfaceVariant,
-    surfaceContainer = ForestLightSurfaceContainer,
-    outline = ForestLightOutline
+    background = PetrolLightBackground,
+    onBackground = PetrolLightOnSurface,
+    surface = PetrolLightSurface,
+    onSurface = PetrolLightOnSurface,
+    surfaceVariant = PetrolLightSurfaceVariant,
+    onSurfaceVariant = PetrolLightOnSurfaceVariant,
+    surfaceContainer = PetrolLightSurfaceContainer,
+    outline = PetrolLightOutline
 )
 
 /**
- * MoneyManagerTheme provides Material 3 theming harmonized with the app icon & color theory:
- * - Cream / Warm Ivory surfaces in Light Mode (`#FAF7F2` background, `#FFFFFF` surface)
- * - Obsidian & Satin Gold surfaces in Dark Mode (`#0A0D0C` background, `#121B19` surface)
+ * MoneyManagerTheme provides Material 3 theming harmonized with color theory (Deep Petrol / Peacock Teal):
+ * - Glacial Mist & Pure White surfaces in Light Mode (`#FFFFFF` background, `#F5FBFC` surface, `#00838F` primary)
+ * - Deep Petrol Abyss surfaces in Dark Mode (`#060E11` background, `#0B171B` surface, `#00BCD4` primary)
+ * - Decoupled primary brand action color from financial income green (#10B981)
  * - [LocalFinancialColors] for domain semantics (income/emerald, expense/rose, alert/coral, asset/gold, bank/walletBlue, transfer, debt, chartLine)
  * - [LocalFinancialTypography] for tabular lining figures
  * - [LocalFinancialPrivacyFormatter] for dynamic public privacy scaling & masking

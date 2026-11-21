@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -26,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
@@ -62,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +72,7 @@ import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.ObligationAlertData
 import com.fidluc.moneymanager.core.ui.components.UpcomingObligationsBanner
@@ -98,7 +102,8 @@ fun DebtLoanScreen(
     viewModel: DebtLoanViewModel,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onNavigateToCreateDebtLoan: () -> Unit = {},
+    onNavigateToCreateDebtLoan: (initialType: String) -> Unit = {},
+    onNavigateToEditDebtLoan: (debtLoanId: Long) -> Unit = {},
     autoOpenCreate: Boolean = false
 ) {
     val kpiState by viewModel.kpiUiState.collectAsStateWithLifecycle()
@@ -124,6 +129,14 @@ fun DebtLoanScreen(
         }
     }
 
+    LaunchedEffect(autoOpenCreate) {
+        if (autoOpenCreate) {
+            val targetType =
+                if (pagerState.currentPage == 0) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER"
+            onNavigateToCreateDebtLoan(targetType)
+        }
+    }
+
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
@@ -138,7 +151,7 @@ fun DebtLoanScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = if (isSearchVisible || searchQuery.isNotBlank()) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isSearchVisible || searchQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -146,13 +159,18 @@ fun DebtLoanScreen(
         },
         snackbarHostState = snackbarHostState,
         floatingActionButton = {
+            val isLent = pagerState.currentPage == 0
+            val targetType = if (isLent) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER"
             FloatingActionButton(
-                onClick = onNavigateToCreateDebtLoan,
-                containerColor = finColors.walletBlue,
+                onClick = { onNavigateToCreateDebtLoan(targetType) },
+                containerColor = if (isLent) finColors.income else finColors.rose,
                 contentColor = Color.White,
                 shape = CircleShape
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Debt / Loan")
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = if (isLent) "Record Loan Given" else "Record Debt Borrowed"
+                )
             }
         },
         isStandalone = true,
@@ -316,7 +334,7 @@ fun DebtLoanScreen(
             SecondaryTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = MaterialTheme.colorScheme.background,
-                contentColor = finColors.income,
+                contentColor = MaterialTheme.colorScheme.primary,
                 divider = {},
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -331,7 +349,7 @@ fun DebtLoanScreen(
                                 text = title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
-                                color = if (pagerState.currentPage == index) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     )
@@ -377,8 +395,8 @@ fun DebtLoanScreen(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                        selectedLabelColor = finColors.income
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 )
             }
@@ -420,7 +438,8 @@ fun DebtLoanScreen(
                                     DebtCard(
                                         debt = debt,
                                         onRepayClick = { selectedDebtForRepayment = debt },
-                                        onCardClick = { selectedDebtForHistory = debt }
+                                        onCardClick = { selectedDebtForHistory = debt },
+                                        onEditClick = { onNavigateToEditDebtLoan(debt.id) }
                                     )
                                 }
                             }
@@ -456,7 +475,8 @@ fun DebtLoanScreen(
                                     DebtCard(
                                         debt = debt,
                                         onRepayClick = { selectedDebtForRepayment = debt },
-                                        onCardClick = { selectedDebtForHistory = debt }
+                                        onCardClick = { selectedDebtForHistory = debt },
+                                        onEditClick = { onNavigateToEditDebtLoan(debt.id) }
                                     )
                                 }
                             }
@@ -509,7 +529,8 @@ fun DebtLoanScreen(
 private fun DebtCard(
     debt: DebtLoanSummaryTuple,
     onRepayClick: () -> Unit,
-    onCardClick: () -> Unit
+    onCardClick: () -> Unit,
+    onEditClick: () -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -648,18 +669,35 @@ private fun DebtCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = onCardClick,
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                    modifier = Modifier.height(30.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "History ›",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    TextButton(
+                        onClick = onCardClick,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text(
+                            text = "History ›",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onEditClick,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Loan",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
 
                 if (!isSettled) {
@@ -670,13 +708,15 @@ private fun DebtCard(
                             containerColor = if (isLent) finColors.income else finColors.rose
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.defaultMinSize(minHeight = 32.dp)
                     ) {
                         Text(
                             text = if (isLent) "Receive Payment" else "Make Payment",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
@@ -716,7 +756,7 @@ private fun RecordRepaymentModalBottomSheet(
     var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var notes by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -833,9 +873,13 @@ private fun RecordRepaymentModalBottomSheet(
                 onClick = {
                     val amount = amountText.toDoubleOrNull() ?: return@Button
                     if (amount <= 0.0 || selectedBankId == 0L) return@Button
-                    onConfirm(amount, selectedBankId, notes)
+                    val cappedAmount = if (debt.currentBalance > 0.001) minOf(
+                        amount,
+                        debt.currentBalance
+                    ) else amount
+                    onConfirm(cappedAmount, selectedBankId, notes)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -859,7 +903,7 @@ private fun DebtHistoryModalBottomSheet(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -902,6 +946,8 @@ private fun DebtHistoryModalBottomSheet(
                         val relevantLeg = item.legs.firstOrNull { it.accountId == debt.accountId }
                         val amount = relevantLeg?.amount ?: 0.0
                         val isDebit = relevantLeg?.entryType == EntryType.DEBIT
+                        val isLent = debt.debtType == DebtType.LENT_TO_OTHER
+                        val isPositive = if (isLent) !isDebit else isDebit
 
                         Card(
                             shape = RoundedCornerShape(10.dp),
@@ -929,10 +975,10 @@ private fun DebtHistoryModalBottomSheet(
                                 }
 
                                 Text(
-                                    text = (if (isDebit) "+" else "-") + formatter.format(amount),
+                                    text = (if (isPositive) "+" else "-") + formatter.format(amount),
                                     style = MaterialTheme.financialTypography.small,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isDebit) finColors.income else finColors.rose
+                                    color = if (isPositive) finColors.income else finColors.rose
                                 )
                             }
                         }

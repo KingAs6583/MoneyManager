@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +55,8 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -86,6 +91,8 @@ fun CategoryDetailScreen(
         }
     }
 
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
@@ -94,8 +101,35 @@ fun CategoryDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     summaryState.category?.let { category ->
-                        IconButton(onClick = { onNavigateToEditCategory(category.id) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit Category")
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Category",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditCategory(category.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Add Subcategory",
+                                    icon = Icons.Default.Add,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToCreateSubcategory(category.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 }

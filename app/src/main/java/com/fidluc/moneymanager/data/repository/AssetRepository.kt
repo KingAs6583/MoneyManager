@@ -161,12 +161,23 @@ class AssetRepository(
     }
 
     suspend fun updateAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
+        val stdName = asset.assetName.toStandardizedName()
         assetDao.updateAsset(
             asset.copy(
-                assetName = asset.assetName.toStandardizedName(),
+                assetName = stdName,
                 notes = asset.notes.trim()
             )
         )
+        val account = accountDao?.getAccountById(asset.accountId)
+        if (account != null) {
+            accountDao.updateAccount(
+                account.copy(
+                    name = stdName,
+                    notes = asset.notes.trim(),
+                    includeInNetWorth = asset.includeInNetWorth
+                )
+            )
+        }
     }
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {

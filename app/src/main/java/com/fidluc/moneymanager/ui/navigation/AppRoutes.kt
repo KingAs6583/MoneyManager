@@ -87,7 +87,8 @@ sealed interface AppRoutes {
     @Serializable
     data class CreateDebtLoanRoute(
         val initialType: String = "LENT_TO_OTHER",
-        val prefilledCounterpartyName: String? = null
+        val prefilledCounterpartyName: String? = null,
+        val debtLoanId: Long? = null
     ) : AppRoutes
 
     @Serializable
@@ -102,6 +103,12 @@ sealed interface AppRoutes {
     @Serializable
     data object DataPortabilityRoute : AppRoutes
 
+    @Serializable
+    data object FinancialReportsRoute : AppRoutes
+
+    @Serializable
+    data class StatementImportRoute(val targetAccountId: Long? = null) : AppRoutes
+
     // First-Run Multi-Step Onboarding Walkthrough
     @Serializable
     data object OnboardingRoute : AppRoutes
@@ -112,7 +119,8 @@ sealed interface AppRoutes {
         val initialName: String = "",
         val initialCost: Double? = null,
         val initialNotes: String = "",
-        val initialIncludeInNetWorth: Boolean = true
+        val initialIncludeInNetWorth: Boolean = true,
+        val assetId: Long? = null
     ) : AppRoutes
 
     @Serializable
@@ -144,4 +152,8 @@ sealed interface AppRoutes {
     // Full-Screen Debug Milestone Test Lab Route (DEBUG ONLY)
     @Serializable
     data object AchievementTestLabRoute : AppRoutes
+
+    // Full-Screen Developer & QA Test Settings Route (DEBUG ONLY)
+    @Serializable
+    data object TestSettingsRoute : AppRoutes
 }

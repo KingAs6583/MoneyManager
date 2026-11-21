@@ -33,7 +33,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -230,10 +230,9 @@ fun RecordTradeSheet(
     val finalTotalCharges =
         finalBrokerage + finalStt + finalStampDuty + finalExchange + finalGst + finalDpCharges
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
     ) {
         Column(
@@ -303,8 +302,8 @@ fun RecordTradeSheet(
                         onClick = { assetType = typeKey },
                         label = { Text(typeLabel, fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.walletBlue
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     )
                 }
@@ -829,7 +828,7 @@ fun RecordTradeSheet(
                     }
                 },
                 enabled = selectedBrokerId > 0L && symbol.isNotBlank() && qty > 0.0 && entryPrice > 0.0,
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()

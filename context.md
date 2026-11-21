@@ -276,18 +276,18 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 All repositories are lazily instantiated in `MoneyManagerApplication` via the `AppContainer` DI
 contract:
 
-| Repository                           | DAO Dependencies                         | Key Responsibilities                                                                                                                                                         |
-|:-------------------------------------|:-----------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`AccountRepository`**              | `AccountDao`                             | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                     |
-| **`TransactionRepository`**          | `LedgerDao`                              | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows. |
-| **`EnvelopeRepository`**             | `EnvelopeDao`                            | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                   |
-| **`AssetRepository`**                | `AssetDao`                               | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs.                                                                                     |
-| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao` | Personal loans, auto-provisioned counterparty accounts, 1-tap partial repayments with double-entry legs.                                                                     |
-| **`InvestmentRepository`**           | `InvestmentDao`                          | Investment positions, dual-intent tracking, dividends, and corporate actions.                                                                                                |
-| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                       |
-| **`GoalRepository`**                 | `GoalDao`                                | Target savings goals, progress tracking, envelope synchronization.                                                                                                           |
-| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`    | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                               |
-| **`DataPortabilityRepository`**      | All Room DAOs                            | Formal CSV reports (P&L, Balance Sheet, Ledger Log), full JSON database backup/restore (with auto-rollback snapshot), streaming bank statement CSV parser.                   |
+| Repository                           | DAO Dependencies                         | Key Responsibilities                                                                                                                                                                     |
+|:-------------------------------------|:-----------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`AccountRepository`**              | `AccountDao`                             | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                                 |
+| **`TransactionRepository`**          | `LedgerDao`                              | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows.             |
+| **`EnvelopeRepository`**             | `EnvelopeDao`                            | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                               |
+| **`AssetRepository`**                | `AssetDao`                               | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs.                                                                                                 |
+| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao` | Personal loans, auto-provisioned counterparty accounts, 1-tap partial repayments with double-entry legs.                                                                                 |
+| **`InvestmentRepository`**           | `InvestmentDao`                          | Investment positions, dual-intent tracking, dividends, and corporate actions.                                                                                                            |
+| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                   |
+| **`GoalRepository`**                 | `GoalDao`                                | Target savings goals, progress tracking, envelope synchronization.                                                                                                                       |
+| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`    | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                           |
+| **`DataPortabilityRepository`**      | All Room DAOs                            | Formal CSV reports (P&L, Balance Sheet, Ledger Log), full AES-256 SQLite snapshots, quick rolling backups, SAF export/restore, SQLite ATTACH merge, streaming bank statement CSV parser. |
 
 ---
 
@@ -351,11 +351,12 @@ contract:
       notes.
     - **Configurable Fiscal Year Scoping**: Supports `April 1st` (India/UK) and `January 1st`
       (Calendar/US) presets alongside `This Month`, `Last Month`, and `Custom Range`.
-- **Full Database Backup & Restore**:
-    - Complete loss-free JSON export of all 17 Room entities via Android Storage Access Framework
-      (SAF) `CreateDocument("application/json")`.
-    - **Dual Restore Flow**: Full Restore (with automatic safety rollback snapshot) vs Merge &
-      Append Records (skips duplicate transactions based on fingerprint).
+- **Full SQLite Database Backup & Restore**:
+    - Complete loss-free AES-256-GCM encrypted and unencrypted SQLite database snapshots via Android
+      Storage Access Framework (SAF).
+    - **Dual Restore Flow**: Full Restore (with automatic safety rollback snapshot) vs Smart Merge &
+      Append Records (diffs accounts and deduplicates transactions using SQLite with zero app
+      restart).
 - **Bank Statement CSV Ingestion Wizard**:
     - 100% on-device streaming parser (`BufferedReader.lineSequence()`) with SHA-256 fingerprint
       deduplication.
@@ -442,6 +443,34 @@ contract:
       System**,
       and **Fiscal Year Start Month** with live active-period preview badges.
 
+### Phase 9: Domain Separation & Remediation of Reports, Statements & Encrypted Portability
+
+- **Separation of Concerns**: Deconstructed monolithic `DataPortabilityViewModel` (992 lines) and
+  composite screen into 3 clean, independent domain modules:
+    - **Financial Reports & Tax Statements (`feature/reports`)**: P&L, Balance Sheet, Trial Balance,
+      Cash Flow, Tax Schedule PDF/CSV export. Navigable directly from Analytics (`StatsScreen.kt`
+      TopBar) and Settings. Features interactive Material 3 `DateRangePicker` modal for custom
+      scoping periods.
+    - **Bank Statement Ingestion (`feature/statements`)**: CSV/OFX/QIF bank statement parsing,
+      column auto-mapping with interactive manual dropdown overrides, SHA-256 fingerprint
+      deduplication, and atomic double-entry batch import. Modularized into 3 distinct step
+      components (`StatementTargetFileStep`, `StatementColumnMappingStep`,
+      `StatementPreviewCommitStep`). Navigable from Ledger (`LedgerScreen.kt`), Account Detail
+      (`AccountDetailScreen.kt`), and Settings with prefilled `targetAccountId`.
+    - **Data Portability & Encrypted Cloud Backup (`feature/portability`)**: Streamlined to strictly
+      handle AES-256-GCM database backups, Google Drive auto-sync, SAF snapshot export/restore, and
+      SQLite vacuum/defrag. Cloud sync is cleanly delegated to `GoogleDriveSyncCoordinator.kt`.
+      Modularized into standalone cards (`VaultOverviewCard`, `QuickBackupCard`,
+      `LocalBackupsListCard`, `ExternalFileBackupCard`, `GoogleDriveBackupCard`).
+- **Anti-God Object & File Size Guardrail**: Every single file strictly capped under 300-350 lines;
+  single-responsibility ViewModels exposing sliced, lifecycle-bound StateFlows
+  (`WhileSubscribed(5000L)`).
+- **Stream I/O & Memory Safety**: Line-by-line buffered stream parsing (`BufferedReader.useLines`),
+  eliminating giant heap allocations. Reusable date formatters pre-instantiated per parse run,
+  achieving zero allocations in hot row loops.
+- **Security Hardening**: Formula injection sanitization (stripping leading `=`, `+`, `-`, `@`) on
+  imported statements; cryptographic keys and cloud tokens isolated strictly to portability.
+
 ---
 
 ## 6. Security, Biometrics & Privacy
@@ -492,8 +521,10 @@ com.fidluc.moneymanager/
 │   ├── investments/                   # Securities, Bullion, Capital Assets, Portfolio (InvestmentsScreen)
 │   ├── ledger/                        # LedgerScreen (Daily ↔ Calendar), AddTransactionScreen, Detail
 │   ├── onboarding/                    # Multi-step first-run walkthrough
-│   ├── portability/                   # DataPortabilityScreen & DataPortabilityViewModel
+│   ├── portability/                   # DataPortabilityScreen & DataPortabilityViewModel (Encrypted Backup & Cloud Sync)
+│   ├── reports/                       # FinancialReportsScreen & FinancialReportsViewModel (P&L, Balance Sheet, Tax PDF/CSV)
 │   ├── settings/                      # Preferences, Biometrics, Fiscal Year & Hub Links
+│   ├── statements/                    # StatementImportScreen & StatementImportViewModel (Stream-based CSV/OFX Ingestion)
 │   └── templates/                     # SavedTemplatesScreen & CreateTemplateScreen
 └── ui/
     ├── navigation/                    # Type-Safe Compose Navigation (AppRoutes.kt & AppBottomNavBar.kt)
@@ -617,5 +648,18 @@ com.fidluc.moneymanager/
       exceeds liquid cash. One-tap deficit coverage is hosted inside the full `EnvelopeDetailScreen`
       with pre-filled deficit amounts
       to keep the primary tab list fast, minimal, and focused.
+16. **Anti-God Object, Domain Separation & Stream Parsing Invariant**:
+    - Every source file must strictly remain under 300-350 lines. ViewModels must have a single
+      clear domain responsibility.
+    - Financial Reports, Bank Statement Ingestion, and System Data Portability/Backup must remain
+      strictly decoupled across distinct feature packages (`feature/reports`, `feature/statements`,
+      `feature/portability`).
+    - File ingestion (CSV/OFX) must always use line-by-line streaming (`BufferedReader.useLines` /
+      `lineSequence()`) and limit file sizes (<15MB) to prevent heap spikes and GC stalls.
+    - All external text descriptions from statement files must be sanitized of formula triggers
+      (`=`, `+`, `-`, `@`) prior to database insertion.
+    - Exported PDF documents must be generated to cache files deterministically and shared via
+      `FileProvider` with native `PdfDocument` page recycling.
+
 
 

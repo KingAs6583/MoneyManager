@@ -1,7 +1,11 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -10,6 +14,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.feature.debts.CreateDebtLoanScreen
 import com.fidluc.moneymanager.feature.debts.DebtLoanScreen
 import com.fidluc.moneymanager.feature.debts.DebtLoanViewModel
@@ -46,6 +51,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
         InvestmentsScreen(
             viewModel = investmentsViewModel,
+            onNavigateToAchievements = { navController.navigate(AppRoutes.AchievementsRoute) },
             onNavigateToAddMaintenance = { assetId ->
                 navController.navigate(
                     AppRoutes.AddTransactionRoute(
@@ -69,14 +75,17 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToAddAsset = {
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute())
             },
+            onNavigateToEditAsset = { assetId ->
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
+            },
             onNavigateToAddSecurity = {
                 navController.navigate(AppRoutes.AddSecurityPositionRoute)
             },
             onNavigateToDebtLoan = {
                 navController.navigate(AppRoutes.DebtLoanRoute())
             },
-            onNavigateToCreateDebtLoan = {
-                navController.navigate(AppRoutes.CreateDebtLoanRoute())
+            onNavigateToCreateDebtLoan = { initialType ->
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = initialType))
             },
             onNavigateToStockDetail = { symbol ->
                 navController.navigate(AppRoutes.StockDetailRoute(symbol))
@@ -100,12 +109,17 @@ fun NavGraphBuilder.investmentsNavGraph(
         DebtLoanScreen(
             viewModel = debtViewModel,
             onNavigateBack = { navController.popBackStack() },
-            onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
+            onNavigateToCreateDebtLoan = { initialType ->
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = initialType))
+            },
+            onNavigateToEditDebtLoan = { debtId ->
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debtId))
+            },
             autoOpenCreate = route.autoOpenCreate
         )
     }
 
-    // 3. Create Personal Loan / Debt
+    // 3. Create / Edit Personal Loan or Debt
     composable<AppRoutes.CreateDebtLoanRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.CreateDebtLoanRoute>()
         val debtViewModel: DebtLoanViewModel = viewModel(
@@ -118,11 +132,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             viewModel = debtViewModel,
             initialType = route.initialType,
             prefilledCounterpartyName = route.prefilledCounterpartyName,
+            debtLoanId = route.debtLoanId,
             onNavigateBack = { navController.popBackStack() }
         )
     }
 
-    // 4. Capitalize Physical Asset
+    // 4. Capitalize / Edit Physical Asset
     composable<AppRoutes.AddCapitalizedAssetRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.AddCapitalizedAssetRoute>()
         val investmentsViewModel: InvestmentsViewModel = viewModel(
@@ -136,14 +151,43 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
+        LaunchedEffect(route.assetId) {
+            if (route.assetId != null && route.assetId > 0L) {
+                existingAsset = investmentsViewModel.getAssetById(route.assetId)
+                    ?: investmentsViewModel.getAssetByAccountId(route.assetId)
+            }
+        }
+
         AddCapitalizedAssetScreen(
             initialName = route.initialName,
             initialCost = route.initialCost,
             initialNotes = route.initialNotes,
             initialIncludeInNetWorth = route.initialIncludeInNetWorth,
+            assetId = route.assetId,
+            existingAsset = existingAsset,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
+            onUpdate = { name, category, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes ->
+                if (route.assetId != null) {
+                    investmentsViewModel.updateCapitalizedAsset(
+                        assetId = route.assetId,
+                        name = name,
+                        category = category,
+                        salvageValue = salvage,
+                        usefulLifeMonths = months,
+                        depreciationMethod = method,
+                        quantity = qty,
+                        unit = unit,
+                        purity = purity,
+                        includeInNetWorth = incInNetWorth,
+                        reserveEnvelopeId = reserveEnvId,
+                        notes = notes,
+                        onSuccess = { navController.popBackStack() }
+                    )
+                }
+            },
             onConfirm = { name, category, baseCost, frictional, months, salvage, quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance, downPayment, downPaymentAccId, financed, loanAccId, loanName, depreciationMethod, expectedReturnRate, opportunityCostRate, notes ->
                 investmentsViewModel.registerCapitalizedAsset(
                     name = name,
@@ -268,6 +312,9 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateBack = { navController.popBackStack() },
             onNavigateToTransactionDetail = { journalId ->
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+            },
+            onNavigateToEditAsset = { assetId ->
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
             }
         )
     }

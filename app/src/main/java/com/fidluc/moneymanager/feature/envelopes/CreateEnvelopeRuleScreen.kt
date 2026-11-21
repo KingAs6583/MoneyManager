@@ -345,7 +345,7 @@ fun CreateEnvelopeRuleScreen(
                 enabled = selectedCategory != null &&
                         selectedTargetEnvelope != null &&
                         (valueText.toDoubleOrNull() ?: 0.0) > 0.0,
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

@@ -5,6 +5,8 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
@@ -25,54 +27,106 @@ fun NavGraphBuilder.onboardingNavGraph(
                     popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
                 }
                 scope.launch {
+                    val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()
+                    val detectedCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
+                    app.appSettingsDataStore.setCurrencySymbol(detectedSymbol)
+                    app.database.openHelper.writableDatabase.execSQL(
+                        "UPDATE accounts SET currency = ?",
+                        arrayOf(detectedCode)
+                    )
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    app.achievementEngine.evaluateDailyStreak()
-                    app.achievementEngine.evaluateFinancialMilestones()
                 }
             },
-            onCompleteSetup = { currencySymbol, bankName, bankBalance, cashBalance, enableBiometrics ->
+            onCompleteSetup = { currencySymbol, bankAccountName, bankBalance, cashBalance, enableBiometrics ->
                 navController.navigate(AppRoutes.LedgerRoute) {
                     popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
                 }
                 scope.launch {
-                    if (currencySymbol.isNotBlank()) {
-                        app.appSettingsDataStore.setCurrencySymbol(currencySymbol)
-                    }
+                    val resolvedSymbol =
+                        currencySymbol.ifBlank { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
+                    val resolvedCurrencyCode =
+                        LocaleCurrencyHelper.getCurrencyCodeForSymbol(resolvedSymbol)
+                    app.appSettingsDataStore.setCurrencySymbol(resolvedSymbol)
                     if (enableBiometrics) {
                         app.appSettingsDataStore.setBiometricLockEnabled(true)
                     }
-                    if (bankName.isNotBlank() && bankName != "Primary Bank Account") {
-                        val existingBank = app.accountRepository.getAccountById(10)
-                        if (existingBank != null) {
-                            app.accountRepository.updateAccount(existingBank.copy(name = bankName.trim()))
+
+                    // Synchronize default accounts with user-selected currency
+                    app.database.openHelper.writableDatabase.execSQL(
+                        "UPDATE accounts SET currency = ?",
+                        arrayOf(resolvedCurrencyCode)
+                    )
+
+                    // Dynamically resolve accounts without hardcoded magic IDs
+                    val allAccounts = app.database.accountDao().getAllAccounts()
+                    val openingEquity = allAccounts.firstOrNull {
+                        it.type == AccountType.EQUITY && it.subType == AccountSubType.CAPITAL
+                    } ?: app.accountRepository.getAccountById(1)
+
+                    val openingEquityId = openingEquity?.id ?: 1L
+
+                    // 1. Process Bank Account ONLY IF user entered a bank name or entered a bank balance
+                    val trimmedBankName = bankAccountName.trim()
+                    val hasBank = trimmedBankName.isNotBlank() || bankBalance > 0.0
+                    if (hasBank) {
+                        val finalBankName = trimmedBankName.ifBlank { "Bank Account" }
+                        val existingBank = allAccounts.firstOrNull {
+                            it.type == AccountType.ASSET && it.subType == AccountSubType.BANK
+                        }
+
+                        val targetBankId = if (existingBank != null) {
+                            if (existingBank.name != finalBankName) {
+                                app.accountRepository.updateAccount(
+                                    existingBank.copy(
+                                        name = finalBankName,
+                                        currency = resolvedCurrencyCode
+                                    )
+                                )
+                            }
+                            existingBank.id
+                        } else {
+                            app.accountRepository.createAccount(
+                                name = finalBankName,
+                                type = AccountType.ASSET,
+                                subType = AccountSubType.BANK,
+                                currency = resolvedCurrencyCode
+                            )
+                        }
+
+                        if (bankBalance > 0.0) {
+                            app.transactionRepository.setOrUpdateOpeningBalance(
+                                accountId = targetBankId,
+                                amount = bankBalance,
+                                openingEquityAccountId = openingEquityId,
+                                accountName = finalBankName,
+                                accountType = AccountType.ASSET
+                            )
                         }
                     }
-                    if (bankBalance > 0.0) {
-                        val bankAccount = app.accountRepository.getAccountById(10)
-                        val resolvedBankName =
-                            bankAccount?.name ?: bankName.ifBlank { "Primary Bank Account" }
-                        app.transactionRepository.setOrUpdateOpeningBalance(
-                            accountId = 10,
-                            amount = bankBalance,
-                            openingEquityAccountId = 1,
-                            accountName = resolvedBankName,
-                            accountType = AccountType.ASSET
-                        )
+
+                    // 2. Process Cash in Hand Account
+                    val existingCash = allAccounts.firstOrNull {
+                        it.type == AccountType.ASSET && it.subType == AccountSubType.CASH
                     }
+                    val resolvedCashName = existingCash?.name ?: "Cash Wallet"
+                    val targetCashId = existingCash?.id ?: app.accountRepository.createAccount(
+                        name = resolvedCashName,
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.CASH,
+                        currency = resolvedCurrencyCode
+                    )
+
                     if (cashBalance > 0.0) {
-                        val cashAccount = app.accountRepository.getAccountById(7)
-                        val resolvedCashName = cashAccount?.name ?: "Cash Wallet"
                         app.transactionRepository.setOrUpdateOpeningBalance(
-                            accountId = 7,
+                            accountId = targetCashId,
                             amount = cashBalance,
-                            openingEquityAccountId = 1,
+                            openingEquityAccountId = openingEquityId,
                             accountName = resolvedCashName,
                             accountType = AccountType.ASSET
                         )
                     }
+
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    app.achievementEngine.evaluateDailyStreak()
-                    app.achievementEngine.evaluateFinancialMilestones()
                 }
             }
         )

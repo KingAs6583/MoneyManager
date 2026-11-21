@@ -65,6 +65,9 @@ class AppSettingsDataStore(context: Context) {
         private val STEALTH_MODE_ENABLED_KEY = booleanPreferencesKey("stealth_mode_enabled")
         private val MILESTONE_CELEBRATIONS_ENABLED_KEY =
             booleanPreferencesKey("milestone_celebrations_enabled")
+        private val AUTO_DRIVE_BACKUP_ENABLED_KEY =
+            booleanPreferencesKey("auto_drive_backup_enabled")
+        private val ACTIVE_TAX_TEMPLATE_ID_KEY = stringPreferencesKey("active_tax_template_id")
 
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
@@ -326,6 +329,30 @@ class AppSettingsDataStore(context: Context) {
             prefs.remove(TAX_80CCD1B_CAP_KEY)
             prefs.remove(TAX_24B_CAP_KEY)
             prefs.remove(TAX_80TTA_CAP_KEY)
+        }
+    }
+
+    val autoDriveBackupEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[AUTO_DRIVE_BACKUP_ENABLED_KEY] ?: false
+    }
+
+    suspend fun setAutoDriveBackupEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[AUTO_DRIVE_BACKUP_ENABLED_KEY] = enabled
+        }
+    }
+
+    val activeTaxTemplateIdFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[ACTIVE_TAX_TEMPLATE_ID_KEY]
+    }
+
+    suspend fun setActiveTaxTemplateId(id: String?) {
+        dataStore.edit { prefs ->
+            if (id != null) {
+                prefs[ACTIVE_TAX_TEMPLATE_ID_KEY] = id
+            } else {
+                prefs.remove(ACTIVE_TAX_TEMPLATE_ID_KEY)
+            }
         }
     }
 

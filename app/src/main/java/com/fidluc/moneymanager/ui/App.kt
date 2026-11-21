@@ -4,18 +4,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
@@ -25,12 +21,11 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.achievements.components.MilestoneCelebrationDialog
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
-import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.ui.navigation.AppBottomNavBar
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.navigation.graphs.accountsNavGraph
@@ -84,13 +79,13 @@ fun App(
         .collectAsStateWithLifecycle(initialValue = PrivacyScalerMode.NORMAL)
 
     val currencySymbol by app.appSettingsDataStore.currencySymbolFlow
-        .collectAsStateWithLifecycle(initialValue = "₹")
+        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultCurrencySymbol())
 
     val dateFormat by app.appSettingsDataStore.dateFormatFlow
         .collectAsStateWithLifecycle(initialValue = "EEE, dd MMM yyyy")
 
     val numberScaleSystem by app.appSettingsDataStore.numberScaleSystemFlow
-        .collectAsStateWithLifecycle(initialValue = NumberScaleSystem.INDIAN)
+        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultNumberScaleSystem())
 
     val compactCardNumbers by app.appSettingsDataStore.compactCardNumbersFlow
         .collectAsStateWithLifecycle(initialValue = true)
@@ -102,7 +97,7 @@ fun App(
         .collectAsStateWithLifecycle(initialValue = true)
 
     val fiscalYearStartMonth by app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
-        .collectAsStateWithLifecycle(initialValue = FiscalYearStartMonth.APRIL)
+        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultFiscalYearStartMonth())
 
     val pendingCelebration by app.achievementEngine.pendingCelebrationState
         .collectAsStateWithLifecycle()
@@ -218,7 +213,8 @@ fun App(
                     !dest.hasRoute<AppRoutes.CreateEnvelopeRuleRoute>() &&
                     !dest.hasRoute<AppRoutes.TaxAndPnlRoute>() &&
                     !dest.hasRoute<AppRoutes.AchievementsRoute>() &&
-                    !dest.hasRoute<AppRoutes.AchievementTestLabRoute>()
+                    !dest.hasRoute<AppRoutes.AchievementTestLabRoute>() &&
+                    !dest.hasRoute<AppRoutes.TestSettingsRoute>()
         } ?: false
 
         val startDestination: AppRoutes = remember {
@@ -297,24 +293,5 @@ fun App(
                 )
             }
         }
-    }
-}
-
-@Composable
-fun PlaceholderScreen(
-    modifier: Modifier = Modifier,
-    title: String
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "$title Coming Soon",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

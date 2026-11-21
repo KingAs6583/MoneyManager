@@ -4,11 +4,11 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -16,12 +16,14 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
+import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -61,25 +64,23 @@ data class TransactionEditPrefill(
     val timestamp: Long
 )
 
-@Immutable
-data class AddTransactionUiState(
-    val assetAccounts: List<AccountEntity> = emptyList(),
-    val expenseCategories: List<AccountEntity> = emptyList(),
-    val incomeCategories: List<AccountEntity> = emptyList(),
-    val envelopes: List<EnvelopeEntity> = emptyList(),
-    val envelopeRules: List<EnvelopeRuleEntity> = emptyList(),
-    val activeAssets: List<AssetHoldingEntity> = emptyList(),
-    val bookmarks: List<TransactionBookmarkEntity> = emptyList(),
-    val isLoading: Boolean = true
-)
-
 class AddTransactionViewModel(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
     private val envelopeRepository: EnvelopeRepository,
     private val assetRepository: AssetRepository,
-    private val bookmarkRepository: TransactionBookmarkRepository
+    private val bookmarkRepository: TransactionBookmarkRepository,
+    private val achievementEngine: AchievementEngine? = null,
+    private val taxTemplateRepository: TaxTemplateRepository? = null
 ) : ViewModel() {
+
+    val activeTaxProfile: StateFlow<TaxProfileModel?> =
+        (taxTemplateRepository?.activeProfileFlow ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = null
+            )
 
     val assetAccountsState: StateFlow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.ASSET)
@@ -181,6 +182,11 @@ class AddTransactionViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val bookmarksState: StateFlow<List<TransactionBookmarkEntity>> =
+        bookmarkRepository.observeAllBookmarks()
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     private val _saveSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val saveSuccessEvent: SharedFlow<Unit> = _saveSuccessEvent.asSharedFlow()
 
@@ -191,6 +197,16 @@ class AddTransactionViewModel(
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private fun triggerAchievementCheck() {
+        val engine = achievementEngine ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching {
+                engine.evaluateDailyStreak()
+                engine.evaluateFinancialMilestones()
+            }
+        }
+    }
 
     fun getDefaultEnvelopeForExpenseCategory(categoryId: Long): Long? {
         return expenseCategoriesState.value.firstOrNull { it.id == categoryId }?.defaultEnvelopeId
@@ -206,9 +222,10 @@ class AddTransactionViewModel(
         linkedAssetId: Long? = null,
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 transactionRepository.recordExpense(
                     amount = amount,
@@ -220,9 +237,11 @@ class AddTransactionViewModel(
                     linkedAssetId = linkedAssetId,
                     taxAmount = taxAmount,
                     frictionalCost = frictionalCost,
+                    taxAccountId = taxAccountId,
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to save transaction"
             }
@@ -237,9 +256,10 @@ class AddTransactionViewModel(
         notes: String,
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 val categoryRules =
                     envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
@@ -277,6 +297,7 @@ class AddTransactionViewModel(
                         notes = notes,
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
+                        taxAccountId = taxAccountId,
                         timestamp = timestamp
                     )
                     Pair(id, result)
@@ -289,6 +310,7 @@ class AddTransactionViewModel(
                         notes = notes,
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
+                        taxAccountId = taxAccountId,
                         timestamp = timestamp
                     )
                     Pair(id, null)
@@ -303,6 +325,7 @@ class AddTransactionViewModel(
                     )
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to save income"
             }
@@ -318,9 +341,10 @@ class AddTransactionViewModel(
         allocations: List<Pair<Long, Double>>,
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 transactionRepository.recordIncomeWithAllocations(
                     amount = amount,
@@ -331,9 +355,11 @@ class AddTransactionViewModel(
                     notes = notes,
                     taxAmount = taxAmount,
                     frictionalCost = frictionalCost,
+                    taxAccountId = taxAccountId,
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to save income with allocations"
             }
@@ -361,6 +387,7 @@ class AddTransactionViewModel(
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to save transfer"
             }
@@ -499,6 +526,7 @@ class AddTransactionViewModel(
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to update transaction"
             }
@@ -530,6 +558,7 @@ class AddTransactionViewModel(
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to update income"
             }
@@ -559,6 +588,7 @@ class AddTransactionViewModel(
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to update transfer"
             }
@@ -630,11 +660,21 @@ class AddTransactionViewModel(
         private val accountRepository: AccountRepository,
         private val envelopeRepository: EnvelopeRepository,
         private val assetRepository: AssetRepository,
-        private val bookmarkRepository: TransactionBookmarkRepository
+        private val bookmarkRepository: TransactionBookmarkRepository,
+        private val achievementEngine: AchievementEngine? = null,
+        private val taxTemplateRepository: TaxTemplateRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AddTransactionViewModel(transactionRepository, accountRepository, envelopeRepository, assetRepository, bookmarkRepository) as T
+            return AddTransactionViewModel(
+                transactionRepository,
+                accountRepository,
+                envelopeRepository,
+                assetRepository,
+                bookmarkRepository,
+                achievementEngine,
+                taxTemplateRepository
+            ) as T
         }
     }
 }

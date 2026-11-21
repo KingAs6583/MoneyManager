@@ -18,13 +18,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -35,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
@@ -63,14 +63,20 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinancialListItem
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
@@ -84,7 +90,8 @@ fun AccountDetailScreen(
     modifier: Modifier = Modifier,
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
     onNavigateToCreateAsset: (name: String, cost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
-    onNavigateToAssetHistory: (assetId: Long) -> Unit = {}
+    onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
+    onNavigateToImportStatement: (accountId: Long) -> Unit = {}
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
     val linkedAsset by viewModel.linkedAsset.collectAsStateWithLifecycle()
@@ -117,8 +124,62 @@ fun AccountDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     headerState.account?.let { account ->
-                        IconButton(onClick = { onNavigateToEditAccount(account.id) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit Account")
+                        var showOverflowMenu by remember { mutableStateOf(false) }
+
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Account",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditAccount(account.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Transfer to Account",
+                                    icon = Icons.Default.DateRange,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showAccountTransferSheet = true
+                                    }
+                                )
+                                if (account.type == AccountType.ASSET && account.subType != AccountSubType.PHYSICAL_ASSET) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Capitalize as Asset",
+                                        icon = Icons.Default.Add,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onNavigateToCreateAsset(
+                                                account.name,
+                                                headerState.balance,
+                                                account.notes,
+                                                account.includeInNetWorth
+                                            )
+                                        }
+                                    )
+                                }
+                                if (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.CASH) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Import Statement",
+                                        icon = Icons.Filled.FileUpload,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onNavigateToImportStatement(account.id)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -330,26 +391,14 @@ fun AccountDetailScreen(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = headerState.selectedDateMillis
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { viewModel.onSelectDate(it) }
-                        showDatePickerDialog = false
-                    }
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { viewModel.onSelectDate(it) }
+                showDatePickerDialog = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     // Modal: Move to Envelope
@@ -512,7 +561,9 @@ private fun MoveToEnvelopeSheet(
     var envelopeExpanded by remember { mutableStateOf(false) }
     var categoryExpanded by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = onDismiss
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -643,7 +694,9 @@ private fun TransferToAccountSheet(
     var notesText by remember { mutableStateOf("") }
     var accountExpanded by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = onDismiss
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

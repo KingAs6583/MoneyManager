@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.investments
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,9 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -175,10 +176,10 @@ fun AddSecurityPositionScreen(
                                 onClick = { selectedIntent = intent },
                                 label = { Text(if (intent == IntentTag.LONG_TERM) "Long-Term" else "Trading") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = if (intent == IntentTag.LONG_TERM) finColors.income.copy(
+                                    selectedContainerColor = if (intent == IntentTag.LONG_TERM) MaterialTheme.colorScheme.primaryContainer else finColors.gold.copy(
                                         alpha = 0.2f
-                                    ) else finColors.gold.copy(alpha = 0.2f),
-                                    selectedLabelColor = if (intent == IntentTag.LONG_TERM) finColors.income else finColors.gold
+                                    ),
+                                    selectedLabelColor = if (intent == IntentTag.LONG_TERM) MaterialTheme.colorScheme.onPrimaryContainer else finColors.gold
                                 )
                             )
                         }
@@ -201,8 +202,8 @@ fun AddSecurityPositionScreen(
                             onClick = { selectedAssetType = type },
                             label = { Text(type.replace("_", " ")) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.walletBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -289,16 +290,47 @@ fun AddSecurityPositionScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = isCumulative,
                             onClick = { isCumulative = true },
-                            label = { Text("Cumulative (Reinvested)") }
+                            label = {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Cumulative",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = !isCumulative,
                             onClick = { isCumulative = false },
-                            label = { Text("Periodic Payout") }
+                            label = {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Periodic Payout",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -710,13 +742,13 @@ fun AddSecurityPositionScreen(
                                             }
                                         },
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = finColors.gold),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
                                             "+ Create Demat Account",
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = MaterialTheme.colorScheme.onPrimary
                                         )
                                     }
                                 }

@@ -212,10 +212,14 @@ class InvestmentsViewModel(
         val lent =
             debtSummaries.filter { it.debtType == DebtType.LENT_TO_OTHER && it.status == DebtStatus.ACTIVE }
 
+        val bankLoans = liabilities.filter {
+            it.subType != AccountSubType.CREDIT_CARD && it.subType != AccountSubType.PAYABLE
+        }
+
         val totalBorrowed = borrowed.sumOf { it.currentBalance }
         val totalLent = lent.sumOf { it.currentBalance }
         val totalCardDebt = cards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
-        val totalBankLoans = liabilities.sumOf { it.directBalance }
+        val totalBankLoans = bankLoans.sumOf { it.directBalance }
         val totalDebt = totalBorrowed + totalCardDebt + totalBankLoans
 
         val filteredBorrowed = if (query.isBlank()) borrowed else borrowed.filter {
@@ -232,6 +236,12 @@ class InvestmentsViewModel(
         }
         val filteredCards = if (query.isBlank()) cards else cards.filter {
             it.accountName.contains(
+                query,
+                ignoreCase = true
+            )
+        }
+        val filteredBankLoans = if (query.isBlank()) bankLoans else bankLoans.filter {
+            it.name.contains(
                 query,
                 ignoreCase = true
             )
@@ -365,7 +375,7 @@ class InvestmentsViewModel(
             creditCards = filteredCards,
             borrowedDebts = filteredBorrowed.sortedByUrgency(),
             lentDebts = filteredLent.sortedByUrgency(),
-            liabilityAccounts = liabilities,
+            liabilityAccounts = filteredBankLoans,
             urgentObligations = sortedUrgent,
             isLoading = false
         )
@@ -768,6 +778,51 @@ class InvestmentsViewModel(
             downPaymentAmount = baseCost + frictionalCost,
             downPaymentAccountId = accountId
         )
+    }
+
+    suspend fun getAssetById(assetId: Long) = assetRepository.getAssetById(assetId)
+
+    suspend fun getAssetByAccountId(accountId: Long) =
+        assetRepository.getAssetByAccountId(accountId)
+
+    fun updateCapitalizedAsset(
+        assetId: Long,
+        name: String,
+        category: AssetCategory,
+        salvageValue: Double,
+        usefulLifeMonths: Int,
+        depreciationMethod: DepreciationMethod,
+        quantity: Double,
+        unit: String,
+        purity: String,
+        includeInNetWorth: Boolean,
+        reserveEnvelopeId: Long?,
+        notes: String,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val existing = assetRepository.getAssetById(assetId) ?: return@launch
+                val updated = existing.copy(
+                    assetName = name.trim(),
+                    category = category,
+                    salvageValue = salvageValue,
+                    usefulLifeMonths = usefulLifeMonths,
+                    depreciationMethod = depreciationMethod,
+                    quantity = quantity,
+                    unit = unit,
+                    purity = purity,
+                    includeInNetWorth = includeInNetWorth,
+                    reserveEnvelopeId = reserveEnvelopeId,
+                    notes = notes.trim()
+                )
+                assetRepository.updateAsset(updated)
+                _userMessage.value = "Asset \"$name\" updated successfully."
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update asset"
+            }
+        }
     }
 
     fun disposeAsset(

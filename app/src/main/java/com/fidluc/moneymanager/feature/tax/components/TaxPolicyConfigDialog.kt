@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
 
@@ -53,13 +53,14 @@ fun TaxPolicyConfigDialog(
     var cap24b by remember { mutableStateOf(currentConfig.cap24b.toString()) }
     var cap80TTA by remember { mutableStateOf(currentConfig.cap80TTA.toString()) }
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
                 text = "Tax Policy & Statutory Limits",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -258,18 +259,19 @@ fun TaxPolicyConfigDialog(
                     )
                     onConfirm(parsedConfig)
                 },
-                shape = RoundedCornerShape(10.dp)
+                shape = MoneyManagerDialogDefaults.ButtonShape,
+                colors = MoneyManagerDialogDefaults.confirmButtonColors()
             ) {
-                Text("Save Policy")
+                Text("Save Policy", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = onResetToDefaults) {
-                    Text("Reset Defaults")
+                    Text("Reset Defaults", color = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

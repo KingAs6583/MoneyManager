@@ -135,8 +135,8 @@ fun LiquidateAssetScreen(
                             onClick = { selectedType = type },
                             label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.walletBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -282,7 +282,7 @@ fun LiquidateAssetScreen(
                     enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && selectedAccountId != null)),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedType == "SOLD") finColors.income else finColors.expense
+                        containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense
                     ),
                     modifier = Modifier
                         .weight(1f)

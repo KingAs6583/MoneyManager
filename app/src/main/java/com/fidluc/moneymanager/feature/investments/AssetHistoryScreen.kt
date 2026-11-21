@@ -18,7 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,8 +53,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
+import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
@@ -72,7 +79,8 @@ fun AssetHistoryScreen(
     assetId: Long,
     viewModel: InvestmentsViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToTransactionDetail: (journalId: Long) -> Unit
+    onNavigateToTransactionDetail: (journalId: Long) -> Unit,
+    onNavigateToEditAsset: (assetId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -116,13 +124,39 @@ fun AssetHistoryScreen(
         assetBookValue?.purchaseCost ?: assetWithSchedules?.asset?.purchaseCost ?: 0.0
     val accumulatedDeprec = assetBookValue?.accumulatedDepreciation ?: 0.0
 
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
                 title = assetName,
                 subtitle = "History & Depreciation Schedule",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TopBarOverflowMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            TopBarOverflowMenuItem(
+                                text = "Edit Asset",
+                                icon = Icons.Default.Edit,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToEditAsset(assetId)
+                                }
+                            )
+                        }
+                    }
+                }
             )
         },
         snackbarHostState = snackbarHostState,
@@ -161,7 +195,7 @@ fun AssetHistoryScreen(
                                 text = formatter.formatOverview(netBookValue),
                                 style = MaterialTheme.financialTypography.large,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.gold
+                                color = if (assetWithSchedules?.asset?.category == AssetCategory.GOLD) finColors.gold else MaterialTheme.colorScheme.primary
                             )
                         }
 
@@ -295,7 +329,7 @@ fun AssetHistoryScreen(
                                     text = "Next SIP: ${formatter.format(rebalancedSip)}/mo",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.gold
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -633,7 +667,7 @@ fun AssetHistoryScreen(
                                                         )
                                                     },
                                                     colors = ButtonDefaults.buttonColors(
-                                                        containerColor = finColors.income
+                                                        containerColor = MaterialTheme.colorScheme.primary
                                                     ),
                                                     shape = RoundedCornerShape(6.dp),
                                                     contentPadding = PaddingValues(

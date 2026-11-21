@@ -27,8 +27,7 @@ import com.fidluc.moneymanager.data.database.model.DebtType
         Index(value = ["account_id"], name = "index_debt_account"),
         Index(
             value = ["counterparty_name"],
-            unique = true,
-            name = "index_debt_counterparty_unique"
+            name = "index_debt_counterparty"
         ),
         Index(value = ["status"], name = "index_debt_status")
     ]

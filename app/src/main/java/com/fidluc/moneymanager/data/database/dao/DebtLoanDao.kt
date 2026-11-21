@@ -54,10 +54,11 @@ interface DebtLoanDao {
         SELECT COALESCE(
             SUM(
                 CASE 
-                    WHEN a.type = 'ASSET' THEN 
+                    WHEN j.id IS NOT NULL AND a.type = 'ASSET' THEN 
                         CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                    ELSE 
+                    WHEN j.id IS NOT NULL THEN 
                         CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    ELSE 0.0
                 END
             ), 0.0
         )
@@ -72,10 +73,11 @@ interface DebtLoanDao {
         SELECT COALESCE(
             SUM(
                 CASE 
-                    WHEN a.type = 'ASSET' THEN 
+                    WHEN j.id IS NOT NULL AND a.type = 'ASSET' THEN 
                         CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                    ELSE 
+                    WHEN j.id IS NOT NULL THEN 
                         CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    ELSE 0.0
                 END
             ), 0.0
         )
@@ -104,10 +106,11 @@ interface DebtLoanDao {
             COALESCE(
                 SUM(
                     CASE 
-                        WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
+                        WHEN j.id IS NOT NULL AND a.type IN ('ASSET', 'EXPENSE') THEN 
                             CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                        ELSE 
+                        WHEN j.id IS NOT NULL THEN 
                             CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        ELSE 0.0
                     END
                 ), 0.0
             ) AS current_balance
@@ -118,7 +121,6 @@ interface DebtLoanDao {
         GROUP BY d.id
         ORDER BY d.start_date DESC
     """)
-
     fun observeDebtLoanSummaries(): Flow<List<DebtLoanSummaryTuple>>
 
     @Query("SELECT * FROM debt_loans ORDER BY start_date DESC")

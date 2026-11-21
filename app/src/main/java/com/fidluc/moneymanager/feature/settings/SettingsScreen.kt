@@ -23,9 +23,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +59,7 @@ import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.FormatListBulleted
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Palette
@@ -97,6 +94,8 @@ fun SettingsScreen(
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToScheduledRules: () -> Unit = {},
     onNavigateToSavedTemplates: () -> Unit = {},
+    onNavigateToFinancialReports: () -> Unit = {},
+    onNavigateToStatementImport: () -> Unit = {},
     onNavigateToDataPortability: () -> Unit = {},
     onNavigateToOnboarding: () -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
@@ -105,11 +104,11 @@ fun SettingsScreen(
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     onNavigateToTestLab: () -> Unit = {},
+    onNavigateToTestSettings: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val preferencesState by viewModel.preferencesUiState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
-    val showResetConfirmDialog by viewModel.showResetConfirmDialog.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val finColors = MaterialTheme.financialColors
@@ -270,8 +269,8 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Offline Privacy Policy",
-                        subtitle = "100% offline, zero tracking privacy guarantee",
+                        title = "Privacy Policy",
+                        subtitle = "Zero tracking, local-first privacy with Google Drive backup",
                         icon = Icons.Default.Info,
                         onClick = {
                             try {
@@ -322,10 +321,24 @@ fun SettingsScreen(
 
             // Tier 4: Data Portability & Storage Maintenance
             item(key = "tier_4_storage") {
-                SettingsGroup(title = "Data Portability & Storage") {
+                SettingsGroup(title = "Data Portability & Accounting") {
                     SettingsNavigationItem(
-                        title = "Data Management Hub",
-                        subtitle = "Full encrypted backups, CSV export, statement import",
+                        title = "Financial Reports & Tax Statements",
+                        subtitle = "P&L, Balance Sheet, Trial Balance, Ledger Audit CSV",
+                        icon = Icons.Outlined.ReceiptLong,
+                        onClick = onNavigateToFinancialReports
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Import Bank Statement",
+                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
+                        icon = Icons.Filled.FileUpload,
+                        onClick = onNavigateToStatementImport
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Backup & Cloud Sync",
+                        subtitle = "AES-256 encrypted SQLite snapshots & Google Drive auto-sync",
                         icon = Icons.Filled.Storage,
                         onClick = onNavigateToDataPortability
                     )
@@ -338,8 +351,8 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Transaction Templates",
-                        subtitle = "1-tap quick entry vouchers",
+                        title = "Transaction & Tax Templates",
+                        subtitle = "1-tap fast blueprints with automated tax splits & advance tax linking",
                         icon = Icons.Filled.Bookmark,
                         onClick = onNavigateToSavedTemplates
                     )
@@ -400,15 +413,6 @@ fun SettingsScreen(
                         onClick = onNavigateToOnboarding
                     )
 
-                    if (BuildConfig.DEBUG) {
-                        SettingsNavigationItem(
-                            title = "Milestone Test Lab (Debug)",
-                            subtitle = "Simulate streaks & test all celebration popups",
-                            icon = Icons.Default.PlayArrow,
-                            onClick = onNavigateToTestLab
-                        )
-                    }
-
                     SettingsNavigationItem(
                         title = "Money Manager",
                         subtitle = "v2.0 • Offline Double-Entry Engine",
@@ -419,51 +423,52 @@ fun SettingsScreen(
                 }
             }
 
-            // Tier 6: Danger Zone
-            item(key = "tier_6_danger_zone") {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = finColors.expense.copy(alpha = 0.08f)
-                    ),
-                    border = BorderStroke(1.dp, finColors.expense.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Developer & QA Testing Hub (Exclusively visible in Debug Mode)
+            if (BuildConfig.DEBUG) {
+                item(key = "developer_testing_hub_card") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = finColors.gold.copy(alpha = 0.10f)
+                        ),
+                        border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "Danger Zone",
-                                tint = finColors.expense,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Developer Lab",
+                                    tint = finColors.gold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "DEVELOPER & QA TESTING HUB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = finColors.gold
+                                )
+                            }
                             Text(
-                                text = "DANGER ZONE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
-                                color = finColors.expense
+                                text = "Access live database metrics, seed multi-scenario demo ledgers, fast-forward gamification streaks, and 1-tap launch all app screens.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(color = finColors.gold.copy(alpha = 0.2f))
+                            SettingsNavigationItem(
+                                title = "Open Developer & QA Hub",
+                                subtitle = "Diagnostics, database operations, streak simulator & screen launchpad",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = onNavigateToTestSettings
                             )
                         }
-                        Text(
-                            text = "Actions here can permanently alter or overwrite custom financial ledger data. Proceed with caution.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(color = finColors.expense.copy(alpha = 0.2f))
-                        SettingsNavigationItem(
-                            title = "Reset & Reseed Demo Data",
-                            subtitle = "Wipe custom transactions and repopulate sample demo ledger",
-                            icon = Icons.Default.Refresh,
-                            showArrow = false,
-                            onClick = { viewModel.setShowResetConfirmDialog(true) }
-                        )
                     }
                 }
             }
@@ -633,30 +638,6 @@ fun SettingsScreen(
         null -> {
             // No active dialog
         }
-    }
-
-    // Reset Database Confirmation Dialog
-    if (showResetConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.setShowResetConfirmDialog(false) },
-            title = { Text("Reset & Reseed Database?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("This will wipe custom test entries and repopulate all multi-scenario financial demo data. This action is irreversible.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { viewModel.resetDatabase() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Reset & Reseed", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.setShowResetConfirmDialog(false) }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }
 

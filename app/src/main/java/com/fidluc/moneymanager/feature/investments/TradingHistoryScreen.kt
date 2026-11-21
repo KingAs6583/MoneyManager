@@ -293,8 +293,8 @@ fun TradingHistoryScreen(
                             onClick = { selectedTimeframe = tf },
                             label = { Text(tf.label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.18f),
-                                selectedLabelColor = finColors.walletBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -656,8 +656,8 @@ fun TradingHistoryScreen(
                                 onClick = { selectedBrokerId = null },
                                 label = { Text("All Demats") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                                    selectedLabelColor = finColors.walletBlue
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             )
                         }
@@ -667,8 +667,8 @@ fun TradingHistoryScreen(
                                 onClick = { selectedBrokerId = acc.id },
                                 label = { Text(acc.name) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                                    selectedLabelColor = finColors.walletBlue
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             )
                         }
@@ -794,7 +794,7 @@ fun TradingHistoryScreen(
                                     shape = RoundedCornerShape(6.dp),
                                     color = when {
                                         !isClosed -> finColors.gold.copy(alpha = 0.15f)
-                                        isBuy -> finColors.walletBlue.copy(alpha = 0.12f)
+                                        isBuy -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                         isProfTrade -> finColors.income.copy(alpha = 0.12f)
                                         else -> finColors.expense.copy(alpha = 0.12f)
                                     }
@@ -816,7 +816,7 @@ fun TradingHistoryScreen(
                                             contentDescription = null,
                                             tint = when {
                                                 !isClosed -> finColors.gold
-                                                isBuy -> finColors.walletBlue
+                                                isBuy -> MaterialTheme.colorScheme.primary
                                                 isProfTrade -> finColors.income
                                                 else -> finColors.expense
                                             },
@@ -834,7 +834,7 @@ fun TradingHistoryScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = when {
                                                 !isClosed -> finColors.gold
-                                                isBuy -> finColors.walletBlue
+                                                isBuy -> MaterialTheme.colorScheme.primary
                                                 isProfTrade -> finColors.income
                                                 else -> finColors.expense
                                             }

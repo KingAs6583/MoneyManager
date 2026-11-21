@@ -6,10 +6,13 @@ import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -24,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -47,7 +51,6 @@ class AchievementEngineTest : BaseDatabaseTest() {
             appSettingsDataStore = appSettingsDataStore,
             accountDao = accountDao,
             debtLoanDao = debtLoanDao,
-            envelopeDao = envelopeDao,
             investmentTradeDao = investmentTradeDao,
             assetDao = assetDao,
             ledgerDao = ledgerDao,
@@ -61,9 +64,57 @@ class AchievementEngineTest : BaseDatabaseTest() {
         }
     }
 
+    private suspend fun insertTestTransaction(): Long {
+        val assetAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val expenseAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val journalId = ledgerDao.insertJournalEntry(
+            JournalEntryEntity(
+                description = "Groceries",
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        ledgerDao.insertLedgerEntries(
+            listOf(
+                LedgerEntryEntity(
+                    journalId = journalId,
+                    accountId = expenseAccId,
+                    entryType = EntryType.DEBIT,
+                    amount = 100.0
+                ),
+                LedgerEntryEntity(
+                    journalId = journalId,
+                    accountId = assetAccId,
+                    entryType = EntryType.CREDIT,
+                    amount = 100.0
+                )
+            )
+        )
+        return journalId
+    }
+
+    @Test
+    fun evaluateDailyStreak_whenNoTransactionsRecorded_doesNotUnlockOrCelebrate() =
+        runTest(testDispatcher) {
+            val unlocked = engine.evaluateDailyStreak()
+
+            assertNull(unlocked)
+            assertNull(engine.pendingCelebrationState.value)
+            assertEquals(0, appConfigDataStore.currentStreakDaysFlow.first())
+            assertTrue(appConfigDataStore.unlockedBadgesFlow.first().isEmpty())
+        }
+
     @Test
     fun evaluateDailyStreak_whenOnboardingNotCompleted_doesNotUnlockOrCelebrate() =
         runTest(testDispatcher) {
+            insertTestTransaction()
             appConfigDataStore.setOnboardingCompleted(false)
 
             val unlocked = engine.evaluateDailyStreak()
@@ -77,6 +128,8 @@ class AchievementEngineTest : BaseDatabaseTest() {
     @Test
     fun evaluateDailyStreak_firstRun_initializesStreakAndUnlocksFirstStep() =
         runTest(testDispatcher) {
+            insertTestTransaction()
+
             val unlockedBadge = engine.evaluateDailyStreak()
 
             assertEquals(AchievementBadge.FIRST_STEP, unlockedBadge)
@@ -90,12 +143,49 @@ class AchievementEngineTest : BaseDatabaseTest() {
 
     @Test
     fun evaluateDailyStreak_sameDay_keepsStreak() = runTest(testDispatcher) {
+        insertTestTransaction()
         engine.evaluateDailyStreak()
         val currentStreak = appConfigDataStore.currentStreakDaysFlow.first()
 
         val secondRunBadge = engine.evaluateDailyStreak()
         assertNull(secondRunBadge)
         assertEquals(currentStreak, appConfigDataStore.currentStreakDaysFlow.first())
+    }
+
+    @Test
+    fun evaluateDailyStreak_yesterday_incrementsStreak() = runTest(testDispatcher) {
+        insertTestTransaction()
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        appConfigDataStore.updateStreak(
+            currentStreak = 3,
+            longestStreak = 5,
+            date = yesterday,
+            timestamp = System.currentTimeMillis() - 86400000L
+        )
+
+        engine.evaluateDailyStreak()
+
+        assertEquals(4, appConfigDataStore.currentStreakDaysFlow.first())
+        assertEquals(5, appConfigDataStore.longestStreakDaysFlow.first())
+        assertTrue(engine.isTodayLoggedFlow.first())
+    }
+
+    @Test
+    fun evaluateDailyStreak_twoDaysAgo_resetsStreakToOne() = runTest(testDispatcher) {
+        insertTestTransaction()
+        val twoDaysAgo = LocalDate.now().minusDays(2).toString()
+        appConfigDataStore.updateStreak(
+            currentStreak = 10,
+            longestStreak = 15,
+            date = twoDaysAgo,
+            timestamp = System.currentTimeMillis() - 172800000L
+        )
+
+        engine.evaluateDailyStreak()
+
+        assertEquals(1, appConfigDataStore.currentStreakDaysFlow.first())
+        assertEquals(15, appConfigDataStore.longestStreakDaysFlow.first())
+        assertTrue(engine.isTodayLoggedFlow.first())
     }
 
     @Test

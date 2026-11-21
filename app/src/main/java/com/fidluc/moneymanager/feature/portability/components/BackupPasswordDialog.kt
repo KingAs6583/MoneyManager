@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.PrivacyEyeOff
 
@@ -39,7 +40,7 @@ fun BackupPasswordDialog(
 
     val isSettingPassword = purpose == "QUICK_BACKUP" || purpose == "EXPORT_DB"
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = {
@@ -83,14 +84,16 @@ fun BackupPasswordDialog(
                         onConfirm(passwordText)
                     }
                 },
-                enabled = passwordText.isNotBlank()
+                enabled = passwordText.isNotBlank(),
+                shape = MoneyManagerDialogDefaults.ButtonShape,
+                colors = MoneyManagerDialogDefaults.confirmButtonColors()
             ) {
                 Text("Confirm")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

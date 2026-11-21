@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Clean card container for grouped settings items, inspired by TimeSheet.
@@ -48,7 +47,7 @@ fun SettingsGroup(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             ),
-            color = MaterialTheme.financialColors.income,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
         )
         Card(
@@ -88,7 +87,7 @@ fun SettingsNavigationItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.financialColors.income,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -117,7 +116,7 @@ fun SettingsNavigationItem(
                 text = trailingText,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.financialColors.income,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }
@@ -160,7 +159,7 @@ fun SettingsSwitchItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.financialColors.income,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -189,7 +188,7 @@ fun SettingsSwitchItem(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.surface,
-                checkedTrackColor = MaterialTheme.financialColors.income
+                checkedTrackColor = MaterialTheme.colorScheme.primary
             )
         )
     }

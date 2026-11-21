@@ -30,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -295,7 +294,7 @@ fun DistributeFreeCashSheet(
     var allocateAmountText by remember { mutableStateOf("") }
     var allocationNotes by remember { mutableStateOf("Allocated from free liquid cash") }
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
@@ -441,7 +440,7 @@ fun DistributeFreeCashSheet(
                                     }
                                 },
                                 enabled = (allocateAmountText.toDoubleOrNull() ?: 0.0) > 0.0,
-                                colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -546,7 +545,7 @@ fun DistributeFreeCashSheet(
                                     }
                                 },
                                 shape = RoundedCornerShape(6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {

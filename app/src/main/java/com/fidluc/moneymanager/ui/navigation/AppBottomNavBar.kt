@@ -28,7 +28,6 @@ import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.BarChart
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Timeline
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Top-level destination item data for the bottom navigation bar.
@@ -58,7 +57,6 @@ fun AppBottomNavBar(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val finColors = MaterialTheme.financialColors
 
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -103,13 +101,13 @@ fun AppBottomNavBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = finColors.income,
-                    selectedTextColor = finColors.income,
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     disabledIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                     disabledTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                    indicatorColor = finColors.income.copy(alpha = 0.15f)
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                 )
             )
         }

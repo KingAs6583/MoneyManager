@@ -150,8 +150,8 @@ fun InvestmentsDebtsTab(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.walletBlue
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     )
 
@@ -167,8 +167,8 @@ fun InvestmentsDebtsTab(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.expense
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -186,8 +186,8 @@ fun InvestmentsDebtsTab(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.income
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -204,8 +204,8 @@ fun InvestmentsDebtsTab(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.rose.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.rose
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }

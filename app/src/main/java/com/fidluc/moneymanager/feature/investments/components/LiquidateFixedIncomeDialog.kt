@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -65,14 +65,16 @@ fun LiquidateFixedIncomeDialog(
     val selectedBankName =
         bankAccounts.find { it.id == selectedBankAccountId }?.name ?: "Selected Bank"
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
+        modifier = modifier,
         title = {
             Column {
                 Text(
                     text = "Settle / Liquidate",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = holding.name.ifBlank { holding.symbol },
@@ -252,7 +254,6 @@ fun LiquidateFixedIncomeDialog(
             ) {
                 Text("Cancel")
             }
-        },
-        modifier = modifier
+        }
     )
 }

@@ -15,6 +15,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.ui.theme.Amber500
+import com.fidluc.moneymanager.ui.theme.Petrol500
+import com.fidluc.moneymanager.ui.theme.Rose500
+import com.fidluc.moneymanager.ui.theme.WalletBlue500
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
@@ -45,8 +49,8 @@ fun VisoThresholdLineChart(
     chartHeight: Dp = 240.dp,
     thresholdValue: Double = 0.0,
     thresholdLabel: String = "Threshold",
-    thresholdColor: Color = Color(0xFFFDC8C4),
-    lineColors: List<Color> = listOf(Color(0xFF916CDA), Color(0xFFD877D8), Color(0xFFF094BB)),
+    thresholdColor: Color = Rose500,
+    lineColors: List<Color> = listOf(Petrol500, Amber500, WalletBlue500),
     marker: CartesianMarker = rememberVisoMarker(),
     markerController: CartesianMarkerController = rememberVisoMarkerController(),
 ) {

@@ -246,12 +246,12 @@ fun InvestmentsPortfolioTab(
                 val isOrderBookActive = selectedChip == PortfolioChip.ORDER_BOOK
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (isOrderBookActive) finColors.income.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                    color = if (isOrderBookActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                         alpha = 0.4f
                     ),
                     border = BorderStroke(
                         1.dp,
-                        if (isOrderBookActive) finColors.income else MaterialTheme.colorScheme.outlineVariant.copy(
+                        if (isOrderBookActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(
                             alpha = 0.4f
                         )
                     ),
@@ -268,14 +268,14 @@ fun InvestmentsPortfolioTab(
                             imageVector = Icons.Outlined.ReceiptLong,
                             contentDescription = "Order Book",
                             modifier = Modifier.size(14.dp),
-                            tint = if (isOrderBookActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isOrderBookActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Orders (${orderBookTrades.size})",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isOrderBookActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isOrderBookActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -342,7 +342,7 @@ fun InvestmentsPortfolioTab(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                         alpha = 0.7f
                                     ),
                                     maxLines = 1
@@ -661,7 +661,7 @@ fun InvestmentsPortfolioTab(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = if (trade.tradeType.name.startsWith("BUY")) finColors.income.copy(
+                                            color = if (trade.tradeType.name.startsWith("BUY")) MaterialTheme.colorScheme.primary.copy(
                                                 alpha = 0.12f
                                             ) else finColors.expense.copy(alpha = 0.12f)
                                         ) {
@@ -670,7 +670,7 @@ fun InvestmentsPortfolioTab(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (trade.tradeType.name.startsWith("BUY")) finColors.income else finColors.expense,
+                                                color = if (trade.tradeType.name.startsWith("BUY")) MaterialTheme.colorScheme.primary else finColors.expense,
                                                 modifier = Modifier.padding(
                                                     horizontal = 5.dp,
                                                     vertical = 2.dp
@@ -839,14 +839,14 @@ private fun EmptyStateView(
         ) {
             Surface(
                 shape = CircleShape,
-                color = finColors.income.copy(alpha = 0.12f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                 modifier = Modifier.size(52.dp)
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
                         imageVector = Icons.Default.Star,
                         contentDescription = null,
-                        tint = finColors.income,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -868,7 +868,7 @@ private fun EmptyStateView(
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(

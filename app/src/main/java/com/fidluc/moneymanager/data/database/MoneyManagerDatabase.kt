@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
+import com.fidluc.moneymanager.data.database.dao.TaxTemplateDao
 import com.fidluc.moneymanager.data.database.dao.TransactionBookmarkDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity
@@ -36,11 +37,28 @@ import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
 import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * Data holder for database metrics displayed in Developer & QA settings.
+ */
+data class DatabaseStats(
+    val accountsCount: Int = 0,
+    val journalEntriesCount: Int = 0,
+    val ledgerLegsCount: Int = 0,
+    val assetHoldingsCount: Int = 0,
+    val investmentPositionsCount: Int = 0,
+    val investmentTradesCount: Int = 0,
+    val envelopesCount: Int = 0,
+    val debtLoansCount: Int = 0,
+    val goalsCount: Int = 0,
+    val recurringCount: Int = 0
+)
 
 /**
  * MoneyManager Room Database holding all 16 double-entry financial, envelope budgeting,
@@ -65,7 +83,8 @@ import kotlinx.coroutines.withContext
         GoalEntity::class,
         TransactionBookmarkEntity::class,
         AccountFiscalSnapshotEntity::class,
-        InvestmentTradeEntity::class
+        InvestmentTradeEntity::class,
+        TaxTemplateEntity::class
     ],
     version = 1,
     exportSchema = true
@@ -85,8 +104,13 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
     abstract fun recurringTransactionDao(): RecurringTransactionDao
     abstract fun goalDao(): GoalDao
     abstract fun transactionBookmarkDao(): TransactionBookmarkDao
+    abstract fun taxTemplateDao(): TaxTemplateDao
 
     suspend fun resetDatabase() {
+        seedDemoData()
+    }
+
+    suspend fun seedDemoData() {
         withContext(Dispatchers.IO) {
             val db = openHelper.writableDatabase
             db.execSQL("PRAGMA foreign_keys = OFF;")
@@ -97,6 +121,41 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             }
             seedMinimalistAccounts(db)
         }
+    }
+
+    suspend fun resetToProductionDefaults() {
+        withContext(Dispatchers.IO) {
+            val db = openHelper.writableDatabase
+            db.execSQL("PRAGMA foreign_keys = OFF;")
+            try {
+                clearAllTables()
+            } finally {
+                db.execSQL("PRAGMA foreign_keys = ON;")
+            }
+            DefaultDataSeeder.injectProductionDefaults(db)
+        }
+    }
+
+    suspend fun getDatabaseStats(): DatabaseStats = withContext(Dispatchers.IO) {
+        val db = openHelper.readableDatabase
+        fun count(table: String): Int = runCatching {
+            db.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        }.getOrDefault(0)
+
+        DatabaseStats(
+            accountsCount = count("accounts"),
+            journalEntriesCount = count("journal_entries"),
+            ledgerLegsCount = count("ledger_entries"),
+            assetHoldingsCount = count("asset_holdings"),
+            investmentPositionsCount = count("investment_positions"),
+            investmentTradesCount = count("investment_trades"),
+            envelopesCount = count("envelopes"),
+            debtLoansCount = count("debt_loans"),
+            goalsCount = count("financial_goals"),
+            recurringCount = count("recurring_transactions")
+        )
     }
 
     /**

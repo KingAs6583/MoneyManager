@@ -1,23 +1,25 @@
 package com.fidluc.moneymanager.database
 
 import com.fidluc.moneymanager.data.database.DatabaseSeeder
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
+import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 /**
  * Verification test suite for [DatabaseSeeder] asserting complete database integrity,
  * multi-broker portfolio aggregation, swing trade metrics, and double-entry ledger balance.
  */
-@Ignore("Seeder test ignored per user instruction")
 class DatabaseSeederTest : BaseDatabaseTest() {
 
     private lateinit var investmentRepository: InvestmentRepository
@@ -138,5 +140,242 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val reseededAccounts = accountDao.getAllAccounts().size
 
         assertEquals(initialAccounts, reseededAccounts)
+    }
+
+    @Test
+    fun seedDatabase_populatesTemplatesAndValidatesTaxConfigurations() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+
+        val bookmarks: List<TransactionBookmarkEntity> = transactionBookmarkDao.getAllBookmarks()
+        assertTrue("Expected at least 14 bookmark templates seeded", bookmarks.size >= 14)
+
+        // 1. Verify Expense with 18% GST Exclusive Tax
+        val gstExclusiveTemplate = bookmarks.find { it.title.contains("18% GST") }
+        assertNotNull("18% GST Exclusive template must exist", gstExclusiveTemplate)
+        assertEquals("EXPENSE", gstExclusiveTemplate!!.transactionType)
+        assertTrue(gstExclusiveTemplate.hasTax)
+        assertEquals(18.0, gstExclusiveTemplate.taxRate, 0.001)
+        assertEquals("EXCLUSIVE", gstExclusiveTemplate.taxMode)
+        assertEquals(8L, gstExclusiveTemplate.taxAccountId)
+
+        // 2. Verify Expense with 5% GST Inclusive Tax
+        val gstInclusiveTemplate = bookmarks.find { it.title.contains("5% GST") }
+        assertNotNull("5% GST Inclusive template must exist", gstInclusiveTemplate)
+        assertEquals("EXPENSE", gstInclusiveTemplate!!.transactionType)
+        assertTrue(gstInclusiveTemplate.hasTax)
+        assertEquals(5.0, gstInclusiveTemplate.taxRate, 0.001)
+        assertEquals("INCLUSIVE", gstInclusiveTemplate.taxMode)
+        assertEquals(11L, gstInclusiveTemplate.taxAccountId)
+
+        // 3. Verify Income with 10% TDS Withholding Asset
+        val tdsIncomeTemplate = bookmarks.find { it.title.contains("10% TDS") }
+        assertNotNull("10% TDS Income template must exist", tdsIncomeTemplate)
+        assertEquals("INCOME", tdsIncomeTemplate!!.transactionType)
+        assertTrue(tdsIncomeTemplate.hasTax)
+        assertEquals(10.0, tdsIncomeTemplate.taxRate, 0.001)
+        assertEquals("INCLUSIVE", tdsIncomeTemplate.taxMode)
+        assertEquals(9L, tdsIncomeTemplate.taxAccountId)
+
+        // 4. Verify Transfer template (ATM Cash Withdrawal)
+        val transferTemplate =
+            bookmarks.find { it.transactionType == "TRANSFER" && it.title.contains("ATM") }
+        assertNotNull("ATM transfer template must exist", transferTemplate)
+        assertEquals(10L, transferTemplate!!.fromAccountId)
+        assertEquals(7L, transferTemplate.toAccountId)
+
+        // 5. Verify Credit Card Bill Settlement Transfer
+        val ccTemplate = bookmarks.find { it.title.contains("Credit Card Bill") }
+        assertNotNull("Credit card settlement template must exist", ccTemplate)
+        assertEquals("TRANSFER", ccTemplate!!.transactionType)
+        assertEquals(10L, ccTemplate.fromAccountId)
+        assertEquals(22L, ccTemplate.toAccountId)
+
+        // 6. Verify Mutual Fund SIP Allocation Transfer
+        val sipTemplate = bookmarks.find { it.title.contains("Mutual Fund SIP") }
+        assertNotNull("Mutual Fund SIP template must exist", sipTemplate)
+        assertEquals("TRANSFER", sipTemplate!!.transactionType)
+        assertEquals(10L, sipTemplate.fromAccountId)
+        assertEquals(14L, sipTemplate.toAccountId)
+        assertEquals(6L, sipTemplate.envelopeId)
+    }
+
+    @Test
+    fun seedDatabase_templatesBookCleanlyWithStrictDoubleEntryBalance() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+
+        val repository = TransactionBookmarkRepository(
+            bookmarkDao = transactionBookmarkDao,
+            ledgerDao = ledgerDao,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        val bookmarks: List<TransactionBookmarkEntity> = transactionBookmarkDao.getAllBookmarks()
+
+        // 1. Book the 18% GST Exclusive Template (₹50,000 base + 18% GST = ₹59,000 total)
+        val gstTemplate = bookmarks.first { it.title.contains("18% GST") }
+        val bookedGstJournalId = repository.bookTemplate(gstTemplate.id)
+        assertTrue(bookedGstJournalId > 0)
+
+        val gstEntries: List<LedgerEntryEntity> =
+            ledgerDao.getLedgerEntriesByJournalId(bookedGstJournalId)
+        assertEquals("Expected 3 balanced legs for exclusive tax expense", 3, gstEntries.size)
+
+        val gstDebitSum = gstEntries.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+        val gstCreditSum =
+            gstEntries.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+        assertEquals(
+            "Double-entry balance violated for exclusive GST",
+            gstDebitSum,
+            gstCreditSum,
+            0.01
+        )
+        assertEquals(59000.0, gstCreditSum, 0.01)
+
+        // Verify tax leg posted to Advance Tax Account (ID 8)
+        val taxLeg = gstEntries.find { it.accountId == 8L }
+        assertNotNull("Tax split must post to tax account 8", taxLeg)
+        assertEquals(9000.0, taxLeg!!.amount, 0.01)
+
+        // 2. Book the 10% TDS Withholding Income Template (₹50,000 total: ₹45,454.55 net cash + ₹4,545.45 TDS)
+        val tdsTemplate = bookmarks.first { it.title.contains("10% TDS") }
+        val bookedTdsJournalId = repository.bookTemplate(tdsTemplate.id)
+        assertTrue(bookedTdsJournalId > 0)
+
+        val tdsEntries: List<LedgerEntryEntity> =
+            ledgerDao.getLedgerEntriesByJournalId(bookedTdsJournalId)
+        assertEquals("Expected 3 balanced legs for TDS income", 3, tdsEntries.size)
+
+        val tdsDebitSum = tdsEntries.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+        val tdsCreditSum =
+            tdsEntries.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+        assertEquals(
+            "Double-entry balance violated for TDS income",
+            tdsDebitSum,
+            tdsCreditSum,
+            0.01
+        )
+        assertEquals(50000.0, tdsCreditSum, 0.01)
+
+        // 3. Book the ATM Transfer Template
+        val transferTemplate =
+            bookmarks.first { it.transactionType == "TRANSFER" && it.title.contains("ATM") }
+        val bookedTransferId = repository.bookTemplate(transferTemplate.id)
+        assertTrue(bookedTransferId > 0)
+
+        val transferEntries: List<LedgerEntryEntity> =
+            ledgerDao.getLedgerEntriesByJournalId(bookedTransferId)
+        assertEquals("Expected 2 balanced contra legs for transfer", 2, transferEntries.size)
+        val transferDebit = transferEntries.first { it.entryType == EntryType.DEBIT }.amount
+        val transferCredit = transferEntries.first { it.entryType == EntryType.CREDIT }.amount
+        assertEquals(transferDebit, transferCredit, 0.01)
+    }
+
+    @Test
+    fun seedDatabase_booksCreditCardSettlementAndSipTemplatesCleanly() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+
+        val repository = TransactionBookmarkRepository(
+            bookmarkDao = transactionBookmarkDao,
+            ledgerDao = ledgerDao,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        val bookmarks: List<TransactionBookmarkEntity> = transactionBookmarkDao.getAllBookmarks()
+
+        // 1. Book Credit Card Bill Settlement Template (₹18,450.50 Bank -> ICICI Credit Card)
+        val ccTemplate = bookmarks.first { it.title.contains("Credit Card Bill") }
+        val ccJournalId = repository.bookTemplate(ccTemplate.id)
+        assertTrue(ccJournalId > 0)
+
+        val ccEntries = ledgerDao.getLedgerEntriesByJournalId(ccJournalId)
+        assertEquals("Expected 2 balanced legs for credit card transfer", 2, ccEntries.size)
+        val ccDebitLeg = ccEntries.first { it.entryType == EntryType.DEBIT }
+        val ccCreditLeg = ccEntries.first { it.entryType == EntryType.CREDIT }
+        assertEquals(22L, ccDebitLeg.accountId) // ICICI Credit Card liability reduced
+        assertEquals(10L, ccCreditLeg.accountId) // Bank liquid asset reduced
+        assertEquals(18450.50, ccDebitLeg.amount, 0.01)
+        assertEquals(18450.50, ccCreditLeg.amount, 0.01)
+
+        // 2. Book Mutual Fund SIP Allocation Template (₹5,000 Bank -> Groww Brokerage with Envelope 6)
+        val sipTemplate = bookmarks.first { it.title.contains("Mutual Fund SIP") }
+        val sipJournalId = repository.bookTemplate(sipTemplate.id)
+        assertTrue(sipJournalId > 0)
+
+        val sipEntries = ledgerDao.getLedgerEntriesByJournalId(sipJournalId)
+        assertEquals("Expected 2 balanced legs for SIP transfer", 2, sipEntries.size)
+        val sipDebit = sipEntries.first { it.entryType == EntryType.DEBIT }
+        val sipCredit = sipEntries.first { it.entryType == EntryType.CREDIT }
+        assertEquals(14L, sipDebit.accountId) // Groww Brokerage asset increased
+        assertEquals(10L, sipCredit.accountId) // Bank liquid asset reduced
+        assertEquals(5000.0, sipDebit.amount, 0.01)
+        assertEquals(5000.0, sipCredit.amount, 0.01)
+
+        // 3. Book Weekend Dining 5% GST Inclusive Template (₹2,625 total: ₹2,500 base + ₹125 tax)
+        val diningTemplate = bookmarks.first { it.title.contains("Weekend Dining") }
+        val diningJournalId = repository.bookTemplate(diningTemplate.id)
+        assertTrue(diningJournalId > 0)
+
+        val diningEntries = ledgerDao.getLedgerEntriesByJournalId(diningJournalId)
+        assertEquals("Expected 3 balanced legs for inclusive GST dining", 3, diningEntries.size)
+        val diningDebitSum =
+            diningEntries.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+        val diningCreditSum =
+            diningEntries.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+        assertEquals(
+            "Double-entry balance violated for inclusive dining",
+            diningDebitSum,
+            diningCreditSum,
+            0.01
+        )
+        assertEquals(2625.0, diningCreditSum, 0.01)
+
+        val diningExpenseLeg = diningEntries.find { it.accountId == 34L }
+        assertNotNull(diningExpenseLeg)
+        assertEquals(2500.0, diningExpenseLeg!!.amount, 0.01)
+
+        val diningTaxLeg = diningEntries.find { it.accountId == 11L }
+        assertNotNull(diningTaxLeg)
+        assertEquals(125.0, diningTaxLeg!!.amount, 0.01)
+    }
+
+    @Test
+    fun seedDatabase_populatesCorporateActionsAndDepreciationSchedules() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+
+        val sqliteDb = db.openHelper.writableDatabase
+
+        // 1. Verify Corporate Actions
+        val corpCursor = sqliteDb.query("SELECT action_type FROM corporate_actions")
+        val corpActions = mutableListOf<String>()
+        while (corpCursor.moveToNext()) {
+            corpActions.add(corpCursor.getString(0))
+        }
+        corpCursor.close()
+
+        assertTrue("Expected at least 3 corporate actions", corpActions.size >= 3)
+        assertTrue(corpActions.contains("DIVIDEND"))
+        assertTrue(corpActions.contains("STOCK_SPLIT"))
+        assertTrue(corpActions.contains("BONUS_SHARES"))
+
+        // 2. Verify Depreciation Schedules
+        val depCursor = sqliteDb.query("SELECT COUNT(*) FROM depreciation_schedules")
+        depCursor.moveToFirst()
+        val depCount = depCursor.getInt(0)
+        depCursor.close()
+        assertTrue("Expected at least 4 depreciation schedules", depCount >= 4)
+
+        // 3. Verify Debt & Loans
+        val debtCursor = sqliteDb.query("SELECT COUNT(*) FROM debt_loans")
+        debtCursor.moveToFirst()
+        val debtCount = debtCursor.getInt(0)
+        debtCursor.close()
+        assertTrue("Expected at least 4 debt/loan records", debtCount >= 4)
+
+        // 4. Verify Financial Goals
+        val goalsCursor = sqliteDb.query("SELECT COUNT(*) FROM financial_goals")
+        goalsCursor.moveToFirst()
+        val goalsCount = goalsCursor.getInt(0)
+        goalsCursor.close()
+        assertTrue("Expected at least 2 financial goals", goalsCount >= 2)
     }
 }

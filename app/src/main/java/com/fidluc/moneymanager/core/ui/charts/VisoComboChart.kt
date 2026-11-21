@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.Amber500
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
@@ -38,7 +39,7 @@ fun VisoComboChart(
     modifier: Modifier = Modifier,
     chartHeight: Dp = 240.dp,
     columnColor: Color = MaterialTheme.colorScheme.primary,
-    lineColor: Color = Color(0xFFF59E0B), // Contrasting Amber / Orange for Line
+    lineColor: Color = Amber500, // Contrasting Amber / Orange for Line
     columnLayer: ColumnCartesianLayer? = null,
     lineLayer: LineCartesianLayer? = null,
     marker: CartesianMarker = rememberVisoMarker(),

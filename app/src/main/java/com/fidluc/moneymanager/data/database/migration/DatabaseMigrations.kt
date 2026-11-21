@@ -4,7 +4,7 @@ import androidx.room.migration.Migration
 
 /**
  * Schema migrations holder for MoneyManager Room database.
- * App is in pre-release development; database version is pinned to 1 with zero migrations.
+ * Baseline schema initialized at Version 1 for clean fresh installations.
  */
 object DatabaseMigrations {
 

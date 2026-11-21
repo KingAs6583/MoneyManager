@@ -6,7 +6,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.fidluc.moneymanager.ui.App
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Main Activity extending FragmentActivity for AndroidX BiometricPrompt support.
@@ -33,6 +36,12 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         securityManager.updateWindowSecurity(this, isForeground = true)
+        lifecycleScope.launch(Dispatchers.Default) {
+            runCatching {
+                app.achievementEngine.evaluateDailyStreak()
+                app.achievementEngine.evaluateFinancialMilestones()
+            }
+        }
     }
 
     override fun onPause() {

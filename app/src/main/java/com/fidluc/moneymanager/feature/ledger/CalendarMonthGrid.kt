@@ -74,19 +74,26 @@ fun CalendarMonthGrid(
     onSelectDate: (dateKey: String) -> Unit,
     onSelectDateAndNavigate: (year: Int, monthIndex: Int, day: Int) -> Unit,
     modifier: Modifier = Modifier,
-    firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY
+    firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
+    selectedDateMillis: Long = 0L
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
 
-    // Parse month label to reconstruct Calendar
-    val cal = remember(selectedMonthLabel) {
+    // Reconstruct Calendar from selected timestamp (or fallback parse of label)
+    val cal = remember(selectedDateMillis, selectedMonthLabel) {
         val c = Calendar.getInstance()
-        try {
-            val sdf = SimpleDateFormat("MMM yyyy", Locale.getDefault())
-            sdf.parse(selectedMonthLabel)?.let { c.time = it }
-        } catch (_: Exception) {}
+        if (selectedDateMillis > 0L) {
+            c.timeInMillis = selectedDateMillis
+        } else {
+            val parsed = runCatching {
+                SimpleDateFormat("MMMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
+            }.getOrNull() ?: runCatching {
+                SimpleDateFormat("MMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
+            }.getOrNull()
+            parsed?.let { c.time = it }
+        }
         c
     }
 

@@ -14,6 +14,8 @@ import com.fidluc.moneymanager.feature.analytics.DashboardScreen
 import com.fidluc.moneymanager.feature.analytics.StatsViewModel
 import com.fidluc.moneymanager.feature.settings.SettingsScreen
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel
+import com.fidluc.moneymanager.feature.settings.TestSettingsScreen
+import com.fidluc.moneymanager.feature.settings.TestSettingsViewModel
 import com.fidluc.moneymanager.feature.tax.TaxAndPnlScreen
 import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
@@ -48,6 +50,12 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToSavedTemplates = {
                 navController.navigate(AppRoutes.SavedTemplatesRoute)
             },
+            onNavigateToFinancialReports = {
+                navController.navigate(AppRoutes.FinancialReportsRoute)
+            },
+            onNavigateToStatementImport = {
+                navController.navigate(AppRoutes.StatementImportRoute())
+            },
             onNavigateToDataPortability = {
                 navController.navigate(AppRoutes.DataPortabilityRoute)
             },
@@ -71,6 +79,9 @@ fun NavGraphBuilder.settingsNavGraph(
             },
             onNavigateToTestLab = {
                 navController.navigate(AppRoutes.AchievementTestLabRoute)
+            },
+            onNavigateToTestSettings = {
+                navController.navigate(AppRoutes.TestSettingsRoute)
             },
             contentPadding = innerPadding
         )
@@ -107,6 +118,9 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToTradingPnL = {
                 navController.navigate(AppRoutes.TradingPnLRoute)
             },
+            onNavigateToFinancialReports = {
+                navController.navigate(AppRoutes.FinancialReportsRoute)
+            },
             contentPadding = innerPadding
         )
     }
@@ -119,7 +133,8 @@ fun NavGraphBuilder.settingsNavGraph(
                 accountRepository = app.accountRepository,
                 investmentRepository = app.investmentRepository,
                 assetRepository = app.assetRepository,
-                appSettingsDataStore = app.appSettingsDataStore
+                appSettingsDataStore = app.appSettingsDataStore,
+                taxTemplateRepository = app.taxTemplateRepository
             )
         )
         TaxAndPnlScreen(
@@ -149,6 +164,37 @@ fun NavGraphBuilder.settingsNavGraph(
         AchievementTestLabScreen(
             achievementEngine = app.achievementEngine,
             onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 6. Developer & Testing Lab (Debug Only)
+    composable<AppRoutes.TestSettingsRoute> {
+        val testViewModel: TestSettingsViewModel = viewModel(
+            factory = TestSettingsViewModel.Factory(
+                database = app.database,
+                appConfigDataStore = app.appConfigDataStore,
+                appSettingsDataStore = app.appSettingsDataStore,
+                achievementEngine = app.achievementEngine,
+                startupCatchUpEngine = app.startupCatchUpEngine
+            )
+        )
+        TestSettingsScreen(
+            viewModel = testViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToTestLab = { navController.navigate(AppRoutes.AchievementTestLabRoute) },
+            onNavigateToOnboarding = { navController.navigate(AppRoutes.OnboardingRoute) },
+            onNavigateToAchievements = { navController.navigate(AppRoutes.AchievementsRoute) },
+            onNavigateToDebtLoans = { navController.navigate(AppRoutes.DebtLoanRoute()) },
+            onNavigateToCalculator = { navController.navigate(AppRoutes.CalculatorRoute()) },
+            onNavigateToTaxAndPnl = { navController.navigate(AppRoutes.TaxAndPnlRoute()) },
+            onNavigateToTradingPnL = { navController.navigate(AppRoutes.TradingPnLRoute) },
+            onNavigateToDataPortability = { navController.navigate(AppRoutes.DataPortabilityRoute) },
+            onNavigateToCreateAccount = { navController.navigate(AppRoutes.CreateAccountRoute()) },
+            onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
+            onNavigateToCreateAsset = { navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) },
+            onNavigateToScheduledRules = { navController.navigate(AppRoutes.ScheduledRulesRoute) },
+            onNavigateToSavedTemplates = { navController.navigate(AppRoutes.SavedTemplatesRoute) },
+            onNavigateToEnvelopeRules = { navController.navigate(AppRoutes.EnvelopeRulesRoute) }
         )
     }
 }

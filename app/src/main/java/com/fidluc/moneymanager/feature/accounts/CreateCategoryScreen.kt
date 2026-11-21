@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,12 +49,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -133,6 +138,7 @@ fun CreateCategoryScreen(
 
     AppScreenContainer(
         topBar = {
+            var showOverflowMenu by remember { mutableStateOf(false) }
             EditorTopBar(
                 title = when {
                     isEditMode -> "Edit Category"
@@ -142,15 +148,29 @@ fun CreateCategoryScreen(
                 onDismiss = onNavigateBack,
                 actions = {
                     if (isEditMode) {
-                        IconButton(onClick = {
-                            viewModel.archiveCategory(categoryId)
-                            onNavigateBack()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Archive Category",
-                                tint = finColors.expense
-                            )
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Archive Category",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.archiveCategory(categoryId)
+                                        onNavigateBack()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -219,8 +239,8 @@ fun CreateCategoryScreen(
                             },
                             label = { Text(suggestion, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.walletBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -237,18 +257,35 @@ fun CreateCategoryScreen(
                     letterSpacing = 0.8.sp
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = !isSubcategoryMode,
                         onClick = {
                             isSubcategoryMode = false
                             activeParentId = null
                         },
-                        label = { Text("Top-level Category") },
+                        label = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Top-level Category",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.walletBlue
-                        )
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = isSubcategoryMode,
@@ -258,11 +295,25 @@ fun CreateCategoryScreen(
                                 activeParentId = eligibleParents.first().accountId
                             }
                         },
-                        label = { Text("Subcategory") },
+                        label = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Subcategory",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.walletBlue
-                        )
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -350,18 +401,35 @@ fun CreateCategoryScreen(
                         letterSpacing = 0.8.sp
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = isExpense,
                             onClick = {
                                 isExpense = true
                                 activeParentId = null
                             },
-                            label = { Text("Expense Category") },
+                            label = {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Expense",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
                                 selectedLabelColor = finColors.expense
-                            )
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = !isExpense,
@@ -369,11 +437,25 @@ fun CreateCategoryScreen(
                                 isExpense = false
                                 activeParentId = null
                             },
-                            label = { Text("Income Category") },
+                            label = {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Income",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = finColors.income.copy(alpha = 0.15f),
                                 selectedLabelColor = finColors.income
-                            )
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -474,7 +556,7 @@ fun CreateCategoryScreen(
                     }
                     onNavigateBack()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()

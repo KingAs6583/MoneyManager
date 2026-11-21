@@ -594,15 +594,11 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
 
 ### UI Screens & Decomposed Components
 
-- **Primary Screen**: [
-  `EnvelopesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesScreen.kt)
+- **Primary Screen Tab**: [
+  `EnvelopesTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/EnvelopesTabContent.kt)
     - Privacy Eye toggle button wired to `LocalSettingsActions.current.togglePrivacyMode()`.
-    - Nested redundant local providers purged.
+  - Hosted within `AccountsHubScreen` as the Virtual Envelopes tab.
 - **Decomposed Components & Dialogs (`feature/envelopes/components/`)**:
-    - [
-      `DetailedEnvelopeCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/DetailedEnvelopeCard.kt) —
-      Envelope progress bar and overspending alert card.
-    - [
       `GoalItemCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/GoalItemCard.kt) —
       Savings target card with progress bar.
     - [
@@ -1158,7 +1154,7 @@ Cross-cutting infrastructure supporting all feature domains.
 | **Portfolio & Stocks**    | `InvestmentsScreen`, `StockDetailScreen`                   | `InvestmentsViewModel`, `StockDetailViewModel`           | `InvestmentRepository`                          | `InvestmentTradingEngine`, `CorporateActionProcessor`, `InvestmentDao`                      | `InvestmentPositionEntity`, `InvestmentTradeEntity`               | `InvestmentsNavGraph.kt` |
 | **Trading & P&L**         | `TradingHistoryScreen`                                     | `InvestmentsViewModel`                                   | `InvestmentRepository`                          | `InvestmentTradingEngine`, `InvestmentTradeDao`                                             | `InvestmentTradeEntity`                                           | `InvestmentsNavGraph.kt` |
 | **Fixed Income**          | `InvestmentsOverviewTab`                                   | `InvestmentsViewModel`                                   | `InvestmentRepository`                          | `FixedIncomeSettlementEngine`, `InvestmentDao`                                              | `InvestmentPositionEntity`                                        | `InvestmentsNavGraph.kt` |
-| **Virtual Envelopes**     | `EnvelopesScreen`, `EnvelopeDetailScreen`                  | `EnvelopesViewModel`, `EnvelopeDetailViewModel`          | `EnvelopeRepository`                            | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                   | `EnvelopeEntity`, `EnvelopeTransactionEntity`                     | `EnvelopesNavGraph.kt`   |
+| **Virtual Envelopes**     | `EnvelopesTabContent`, `EnvelopeDetailScreen`              | `AccountCategoryHubViewModel`, `EnvelopeDetailViewModel` | `EnvelopeRepository`                            | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                   | `EnvelopeEntity`, `EnvelopeTransactionEntity`                     | `EnvelopesNavGraph.kt`   |
 | **Envelope Rules**        | `EnvelopeRulesScreen`, `CreateEnvelopeRuleScreen`          | `EnvelopeRulesViewModel`, `CreateEnvelopeRuleViewModel`  | `EnvelopeRepository`                            | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                   | `EnvelopeRuleEntity`                                              | `EnvelopesNavGraph.kt`   |
 | **Savings Goals**         | `CreateGoalScreen`                                         | `EnvelopesViewModel`                                     | `GoalRepository`                                | `GoalDao`                                                                                   | `GoalEntity`                                                      | `EnvelopesNavGraph.kt`   |
 | **Analytics & Stats**     | `StatsScreen` (`DashboardScreen`)                          | `StatsViewModel`                                         | `AccountRepository`, `TransactionRepository`    | `AccountDao`, `LedgerDao`                                                                   | `AccountEntity`, `LedgerEntryEntity`                              | `SettingsNavGraph.kt`    |
@@ -1269,14 +1265,13 @@ When you receive a specific task, follow these direct jump recipes:
 1. Pure allocation algorithms: [
    `EnvelopeAllocationEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/envelope/EnvelopeAllocationEngine.kt).
 2. Liquid cash reconciliation invariant: [
-   `EnvelopesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesViewModel.kt) & [
+   `AccountCategoryHubViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountCategoryHubViewModel.kt) & [
    `LiquidReconciliationHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/LiquidReconciliationHeroCard.kt).
 3. Envelope database operations: [
    `EnvelopeDao.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/EnvelopeDao.kt) & [
    `EnvelopeRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/EnvelopeRepository.kt).
 4. Envelope UI & dialogs: [
-   `EnvelopesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesScreen.kt), [
-   `DetailedEnvelopeCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/DetailedEnvelopeCard.kt), [
+   `EnvelopesTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/EnvelopesTabContent.kt), [
    `EnhancedFundEnvelopeDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/EnhancedFundEnvelopeDialog.kt).
 5. Routing: [
    `EnvelopesNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/EnvelopesNavGraph.kt).

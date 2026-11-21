@@ -243,15 +243,18 @@ fun AggregatedHoldingCard(
                     if (onBuyMoreClick != null) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = finColors.income.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, finColors.income.copy(alpha = 0.35f)),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            ),
                             modifier = Modifier.clickable { onBuyMoreClick(holding) }
                         ) {
                             Text(
                                 text = "+ Buy More",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.income,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }

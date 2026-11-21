@@ -118,8 +118,8 @@ fun CategoriesTabContent(
                         }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                        selectedLabelColor = finColors.income
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
                     modifier = Modifier.weight(1f)
                 )

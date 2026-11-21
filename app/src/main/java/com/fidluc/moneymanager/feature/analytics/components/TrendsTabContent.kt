@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.charts.VisoColumnChart
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
+import com.fidluc.moneymanager.core.ui.privacy.LocalCurrencySymbol
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.feature.analytics.StatsTrendsUiState
@@ -52,7 +53,7 @@ import java.util.Locale
  * Features:
  * - Vico Grouped Bar Chart: Income (green) vs Expenses (rose) side-by-side across 6 months
  * - Color-coded series legend
- * - 6-Month Savings Rate History breakdown with 🏆 Best and 🔴 Watch month badges
+ * - 6-Month Savings Rate History breakdown with Best and Watch month badges
  */
 @Composable
 fun TrendsTabContent(
@@ -96,13 +97,21 @@ fun TrendsTabContent(
         }
     }
 
-    val verticalAxisFormatter = remember {
+    val currencySymbol = LocalCurrencySymbol.current
+    val verticalAxisFormatter = remember(currencySymbol) {
         CartesianValueFormatter { _, y, _ ->
             when {
-                y >= 1_000_000 -> "₹${String.format(Locale.US, "%.1fM", y / 1_000_000.0)}"
-                y >= 1_000 -> "₹${(y / 1_000).toInt()}k"
-                y == 0.0 -> "₹0"
-                else -> "₹${y.toInt()}"
+                y >= 1_000_000 -> "$currencySymbol${
+                    String.format(
+                        Locale.US,
+                        "%.1fM",
+                        y / 1_000_000.0
+                    )
+                }"
+
+                y >= 1_000 -> "$currencySymbol${(y / 1_000).toInt()}k"
+                y == 0.0 -> "${currencySymbol}0"
+                else -> "$currencySymbol${y.toInt()}"
             }
         }
     }
@@ -276,7 +285,7 @@ fun TrendsTabContent(
                                         color = finColors.gold.copy(alpha = 0.15f)
                                     ) {
                                         Text(
-                                            text = "🏆 Best",
+                                            text = "Best",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = finColors.gold,
@@ -294,7 +303,7 @@ fun TrendsTabContent(
                                         color = finColors.expense.copy(alpha = 0.15f)
                                     ) {
                                         Text(
-                                            text = "🔴 Lowest",
+                                            text = "Lowest",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = finColors.expense,

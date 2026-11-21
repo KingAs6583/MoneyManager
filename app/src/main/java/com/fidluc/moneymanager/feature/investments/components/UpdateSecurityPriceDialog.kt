@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -20,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
 /**
@@ -35,14 +36,15 @@ fun UpdateSecurityPriceDialog(
 ) {
     var newPriceInput by remember(holding) { mutableStateOf(holding.currentPrice.toString()) }
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = {
             Text(
                 text = "Update Current Price",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -72,7 +74,9 @@ fun UpdateSecurityPriceDialog(
                         onConfirm(parsed)
                     }
                     onDismiss()
-                }
+                },
+                shape = MoneyManagerDialogDefaults.ButtonShape,
+                colors = MoneyManagerDialogDefaults.confirmButtonColors()
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
             }

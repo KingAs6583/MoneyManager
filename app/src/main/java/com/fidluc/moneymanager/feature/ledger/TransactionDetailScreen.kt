@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
@@ -73,6 +76,7 @@ fun TransactionDetailScreen(
     val finColors = MaterialTheme.financialColors
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showTopOverflowMenu by remember { mutableStateOf(false) }
     var showVoidConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.userMessage) {
@@ -123,19 +127,44 @@ fun TransactionDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     if (transaction != null) {
-                        IconButton(onClick = { onEditClick(transaction.journal.id) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Transaction",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        IconButton(onClick = { onSaveAsTemplate(transaction.journal.id) }) {
-                            Icon(
-                                imageVector = Icons.Default.Bookmark,
-                                contentDescription = "Save as Template",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                        Box {
+                            IconButton(onClick = { showTopOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showTopOverflowMenu,
+                                onDismissRequest = { showTopOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Transaction",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        onEditClick(transaction.journal.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Save as Template",
+                                    icon = Icons.Default.Bookmark,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        onSaveAsTemplate(transaction.journal.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Delete Transaction",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        showDeleteConfirmDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }

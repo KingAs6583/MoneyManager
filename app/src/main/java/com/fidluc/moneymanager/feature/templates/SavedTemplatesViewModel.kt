@@ -3,10 +3,11 @@ package com.fidluc.moneymanager.feature.templates
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,7 +25,8 @@ import kotlinx.coroutines.launch
 class SavedTemplatesViewModel(
     private val bookmarkRepository: TransactionBookmarkRepository,
     private val accountRepository: AccountRepository,
-    private val envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository,
+    private val achievementEngine: AchievementEngine? = null
 ) : ViewModel() {
 
     private data class TemplateInteractiveState(
@@ -128,6 +130,14 @@ class SavedTemplatesViewModel(
                         userMessage = "Booked '${template.title}'"
                     )
                 }
+                achievementEngine?.let { engine ->
+                    viewModelScope.launch(Dispatchers.Default) {
+                        runCatching {
+                            engine.evaluateDailyStreak()
+                            engine.evaluateFinancialMilestones()
+                        }
+                    }
+                }
             } catch (e: Exception) {
                 _interactiveState.update {
                     it.copy(
@@ -182,14 +192,16 @@ class SavedTemplatesViewModel(
         fun provideFactory(
             bookmarkRepository: TransactionBookmarkRepository,
             accountRepository: AccountRepository,
-            envelopeRepository: EnvelopeRepository
+            envelopeRepository: EnvelopeRepository,
+            achievementEngine: AchievementEngine? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return SavedTemplatesViewModel(
                     bookmarkRepository,
                     accountRepository,
-                    envelopeRepository
+                    envelopeRepository,
+                    achievementEngine
                 ) as T
             }
         }

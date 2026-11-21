@@ -27,44 +27,65 @@ enum class BadgeTier(
     val displayName: String,
     val borderGradientColors: List<Color>,
     val badgeGlowColor: Color,
-    val containerColor: Color,
-    val onContainerColor: Color
+    val darkContainerColor: Color,
+    val lightContainerColor: Color,
+    val onContainerDark: Color,
+    val onContainerLight: Color
 ) {
     STARTER(
         displayName = "Starter",
-        borderGradientColors = listOf(Color(0xFF64748B), Color(0xFF475569)),
-        badgeGlowColor = Color(0xFF94A3B8),
-        containerColor = Color(0xFF1E293B),
-        onContainerColor = Color(0xFFE2E8F0)
+        borderGradientColors = listOf(Color(0xFF10B981), Color(0xFF00BCD4)),
+        badgeGlowColor = Color(0xFF34D399),
+        darkContainerColor = Color(0xFF064E3B),
+        lightContainerColor = Color(0xFFD1FAE5),
+        onContainerDark = Color(0xFFA7F3D0),
+        onContainerLight = Color(0xFF065F46)
     ),
     BRONZE(
         displayName = "Bronze",
         borderGradientColors = listOf(Color(0xFFCD7F32), Color(0xFF8D5524)),
         badgeGlowColor = Color(0xFFD7CCC8),
-        containerColor = Color(0xFF3E2723),
-        onContainerColor = Color(0xFFFFCCBC)
+        darkContainerColor = Color(0xFF3E2723),
+        lightContainerColor = Color(0xFFFFE4E6),
+        onContainerDark = Color(0xFFFFCCBC),
+        onContainerLight = Color(0xFF7E2A1B)
     ),
     SILVER(
         displayName = "Silver",
         borderGradientColors = listOf(Color(0xFFE0E0E0), Color(0xFF9E9E9E)),
         badgeGlowColor = Color(0xFFB0BEC5),
-        containerColor = Color(0xFF263238),
-        onContainerColor = Color(0xFFECEFF1)
+        darkContainerColor = Color(0xFF263238),
+        lightContainerColor = Color(0xFFF1F5F9),
+        onContainerDark = Color(0xFFECEFF1),
+        onContainerLight = Color(0xFF334155)
     ),
     TITANIUM(
         displayName = "Titanium",
         borderGradientColors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7)),
         badgeGlowColor = Color(0xFFBAE6FD),
-        containerColor = Color(0xFF0C4A6E),
-        onContainerColor = Color(0xFFE0F2FE)
+        darkContainerColor = Color(0xFF0C4A6E),
+        lightContainerColor = Color(0xFFE0F2FE),
+        onContainerDark = Color(0xFFBAE6FD),
+        onContainerLight = Color(0xFF0369A1)
     ),
     GOLD(
         displayName = "Gold",
-        borderGradientColors = listOf(Color(0xFFFFD700), Color(0xFFFFA000)),
-        badgeGlowColor = Color(0xFFFFE082),
-        containerColor = Color(0xFF422006),
-        onContainerColor = Color(0xFFFEF3C7)
-    )
+        borderGradientColors = listOf(Color(0xFFF59E0B), Color(0xFFD97706)),
+        badgeGlowColor = Color(0xFFFBBF24),
+        darkContainerColor = Color(0xFF3B2000),
+        lightContainerColor = Color(0xFFFEF3C7),
+        onContainerDark = Color(0xFFFDE68A),
+        onContainerLight = Color(0xFF78350F)
+    );
+
+    val containerColor: Color get() = darkContainerColor
+    val onContainerColor: Color get() = onContainerDark
+
+    fun containerColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) darkContainerColor else lightContainerColor
+
+    fun onContainerColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) onContainerDark else onContainerLight
 }
 
 /**

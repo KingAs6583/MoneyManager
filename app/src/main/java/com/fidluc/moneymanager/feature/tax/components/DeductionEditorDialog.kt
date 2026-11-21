@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
@@ -47,13 +48,14 @@ fun DeductionEditorDialog(
     var sec24b by remember { mutableStateOf(if (initialDeductions.section24b > 0) initialDeductions.section24b.toString() else "") }
     var sec80TTA by remember { mutableStateOf(if (initialDeductions.section80TTA > 0) initialDeductions.section80TTA.toString() else "") }
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
                 text = "Adjust Chapter VI-A Deductions",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -167,18 +169,19 @@ fun DeductionEditorDialog(
                     )
                     onConfirm(updated)
                 },
-                shape = RoundedCornerShape(10.dp)
+                shape = MoneyManagerDialogDefaults.ButtonShape,
+                colors = MoneyManagerDialogDefaults.confirmButtonColors()
             ) {
-                Text("Save")
+                Text("Save", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = onResetToAuto) {
-                    Text("Auto-Detect")
+                    Text("Auto-Detect", color = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

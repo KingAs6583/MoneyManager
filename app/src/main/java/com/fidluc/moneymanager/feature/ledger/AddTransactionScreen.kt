@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.ledger
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,18 +21,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,13 +48,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
@@ -62,6 +69,7 @@ import com.fidluc.moneymanager.feature.ledger.components.PostIncomeAllocationPro
 import com.fidluc.moneymanager.feature.ledger.components.TransactionAdditionalDetailsCard
 import com.fidluc.moneymanager.feature.ledger.components.TransactionBottomSheetSelector
 import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
+import com.fidluc.moneymanager.feature.templates.components.TemplateDrawerBottomSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -82,6 +90,7 @@ fun AddTransactionScreen(
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
     onNavigateToDebtLoan: (() -> Unit)? = null,
+    onNavigateToSavedTemplates: () -> Unit = {},
     calculatorResult: Double? = null,
     onClearCalculatorResult: () -> Unit = {}
 ) {
@@ -94,6 +103,8 @@ fun AddTransactionScreen(
     val incomeCategoryDisplayItems by viewModel.incomeCategoryDisplayItemsState.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopesState.collectAsStateWithLifecycle()
     val activeAssets by viewModel.activeAssetsState.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarksState.collectAsStateWithLifecycle()
+    val activeTaxProfile by viewModel.activeTaxProfile.collectAsStateWithLifecycle()
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -140,6 +151,7 @@ fun AddTransactionScreen(
     // Tax & Frictional Charges State
     var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
     var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // Toggle for Advanced Details
     var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
@@ -334,6 +346,7 @@ fun AddTransactionScreen(
                         notes = resolvedNotes,
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
+                        taxAccountId = selectedTaxAccountId,
                         timestamp = selectedTimestamp
                     )
                 }
@@ -376,6 +389,7 @@ fun AddTransactionScreen(
                         linkedAssetId = selectedLinkedAssetId,
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
+                        taxAccountId = selectedTaxAccountId,
                         timestamp = selectedTimestamp
                     )
                 }
@@ -492,6 +506,7 @@ fun AddTransactionScreen(
                         if (prefillJournalId == null) {
                             taxAmount = 0.0
                             frictionalCost = 0.0
+                            selectedTaxAccountId = null
                             showAdditionalDetails = false
                             selectedEnvelopeId = null
                             if (newIndex == 1 && selectedExpenseCategoryId != null) {
@@ -513,6 +528,184 @@ fun AddTransactionScreen(
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = themeTabColor
             )
+
+            val currentTabType = when (selectedTabTypeIndex) {
+                0 -> "INCOME"
+                1 -> "EXPENSE"
+                else -> "TRANSFER"
+            }
+            val matchingTemplates = remember(bookmarks, currentTabType) {
+                bookmarks.filter { it.transactionType.equals(currentTabType, ignoreCase = true) }
+            }
+            var showTemplateDrawer by rememberSaveable { mutableStateOf(false) }
+
+            val allActiveAccounts =
+                remember(paymentAccounts, depositAccounts, expenseCategories, incomeCategories) {
+                    (paymentAccounts + depositAccounts + expenseCategories + incomeCategories).distinctBy { it.id }
+                }
+
+            val applyTemplate: (TransactionBookmarkEntity) -> Unit = { template ->
+                if (amountText.isBlank() || amountText == "0" || amountText.toDoubleOrNull() == null) {
+                    if (template.amount > 0.0) {
+                        amountText = if (template.amount % 1.0 == 0.0) {
+                            template.amount.toLong().toString()
+                        } else {
+                            String.format(java.util.Locale.US, "%.2f", template.amount)
+                        }
+                    }
+                }
+                descriptionText = template.title
+                notesText = template.notes
+                selectedEnvelopeId = template.envelopeId
+                selectedTaxAccountId =
+                    if (template.hasTax || template.inheritTaxFromProfile) template.taxAccountId else null
+                val effectiveRate = if (template.inheritTaxFromProfile) {
+                    if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+                        activeTaxProfile?.defaultWithholdingRate ?: 10.0
+                    } else {
+                        activeTaxProfile?.defaultIndirectTaxRate ?: 18.0
+                    }
+                } else {
+                    template.taxRate
+                }
+                val effectiveTaxMode = if (template.inheritTaxFromProfile) {
+                    activeTaxProfile?.defaultIndirectTaxMode ?: template.taxMode
+                } else {
+                    template.taxMode
+                }
+                if ((template.hasTax || template.inheritTaxFromProfile) && effectiveRate > 0.0) {
+                    val baseAmt =
+                        amountText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: template.amount
+                    if (baseAmt > 0.0) {
+                        val breakdown =
+                            if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                                FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate)
+                            } else {
+                                FinancialMathUtils.calculateGstAddition(baseAmt, effectiveRate)
+                            }
+                        taxAmount = breakdown.gstAmount
+                        showAdditionalDetails = true
+                    }
+                }
+                when (template.transactionType.uppercase()) {
+                    "INCOME" -> {
+                        selectedTabTypeIndex = 0
+                        selectedIncomeCategoryId = template.fromAccountId
+                        selectedAssetAccountId = template.toAccountId
+                    }
+
+                    "EXPENSE" -> {
+                        selectedTabTypeIndex = 1
+                        selectedAssetAccountId = template.fromAccountId
+                        selectedExpenseCategoryId = template.toAccountId
+                    }
+
+                    "TRANSFER" -> {
+                        selectedTabTypeIndex = 2
+                        selectedAssetAccountId = template.fromAccountId
+                        selectedToAssetAccountId = template.toAccountId
+                    }
+                }
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Loaded '${template.title}'")
+                }
+            }
+
+            // Quick Blueprint Action Bar (Replaces horizontal scroll row)
+            if (bookmarks.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                if (matchingTemplates.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val quickPills = matchingTemplates.take(2)
+                            quickPills.forEach { template ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { applyTemplate(template) },
+                                    label = {
+                                        Text(
+                                            template.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showTemplateDrawer = true },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bookmark,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "Blueprints (${matchingTemplates.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "No $currentTabType blueprints saved",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { showTemplateDrawer = true },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bookmark,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "Browse All (${bookmarks.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showTemplateDrawer) {
+                TemplateDrawerBottomSheet(
+                    templates = bookmarks,
+                    accounts = allActiveAccounts,
+                    envelopes = envelopes,
+                    initialTabType = currentTabType,
+                    onSelectTemplate = { applyTemplate(it) },
+                    onManageTemplates = { onNavigateToSavedTemplates() },
+                    onDismiss = { showTemplateDrawer = false }
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -814,26 +1007,14 @@ fun AddTransactionScreen(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = selectedTimestamp
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { selectedTimestamp = it }
-                        showDatePickerDialog = false
-                    }
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { selectedTimestamp = it }
+                showDatePickerDialog = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     if (showInlineAccountSheet) {

@@ -47,7 +47,8 @@ fun InvestmentsAssetsTab(
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onLiquidateAsset: (AssetBookValueTuple) -> Unit = {},
-    onNavigateToAddAsset: () -> Unit = {}
+    onNavigateToAddAsset: () -> Unit = {},
+    onEditAsset: (AssetBookValueTuple) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
 
@@ -144,7 +145,8 @@ fun InvestmentsAssetsTab(
                     asset = asset,
                     onLogMaintenanceClick = { onNavigateToAddMaintenance(asset.assetId) },
                     onViewMaintenanceHistoryClick = { onViewMaintenanceHistory(asset) },
-                    onLiquidateClick = { onLiquidateAsset(asset) }
+                    onLiquidateClick = { onLiquidateAsset(asset) },
+                    onEditClick = { onEditAsset(asset) }
                 )
             }
         }

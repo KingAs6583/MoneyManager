@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +42,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
- * Capitalized Asset Card matching the sleek DetailedEnvelopeCard architecture.
+ * Capitalized Asset Card matching the sleek design system architecture.
  *
  * Invariants:
  * - Replaces arbitrary random placeholder icons with clean AccountAvatar (letter initials).
@@ -53,7 +55,8 @@ fun CapitalizedAssetCard(
     asset: AssetBookValueTuple,
     onLogMaintenanceClick: () -> Unit = {},
     onViewMaintenanceHistoryClick: () -> Unit = {},
-    onLiquidateClick: () -> Unit = {}
+    onLiquidateClick: () -> Unit = {},
+    onEditClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -104,15 +107,16 @@ fun CapitalizedAssetCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val isGoldCategory = asset.category == AssetCategory.GOLD
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = finColors.gold.copy(alpha = 0.12f)
+                                color = if (isGoldCategory) finColors.gold.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
                                     text = categoryLabel,
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.gold,
+                                    color = if (isGoldCategory) finColors.gold else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(
                                         horizontal = 5.dp,
                                         vertical = 1.5.dp
@@ -266,7 +270,7 @@ fun CapitalizedAssetCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Row 3: Action Buttons [+ Service / Repair] [Liquidate] [History ›]
+            // Row 3: Action Buttons [+ Service] [Liquidate] [History]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -280,9 +284,9 @@ fun CapitalizedAssetCard(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .height(34.dp)
+                        .defaultMinSize(minHeight = 34.dp)
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -291,31 +295,63 @@ fun CapitalizedAssetCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Repair / Service",
+                        text = "Service",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 OutlinedButton(
                     onClick = onLiquidateClick,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = finColors.income),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .height(34.dp)
+                        .defaultMinSize(minHeight = 34.dp)
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("Liquidate", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Liquidate",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (onEditClick != null) {
+                    Surface(
+                        onClick = onEditClick,
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.defaultMinSize(minHeight = 34.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit Asset",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
                 }
 
                 Surface(
+                    onClick = onViewMaintenanceHistoryClick,
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 34.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(

@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.achievements
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,6 +61,8 @@ import com.fidluc.moneymanager.core.achievements.AchievementItem
 import com.fidluc.moneymanager.core.achievements.BadgeTier
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -98,35 +102,31 @@ fun AchievementsScreen(
 
     AppScreenContainer(
         topBar = {
+            var showOverflowMenu by remember { mutableStateOf(false) }
             DrilldownTopBar(
                 title = "Trophy Cabinet",
                 onNavigateBack = onNavigateBack,
                 actions = {
                     if (BuildConfig.DEBUG) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = finColors.gold.copy(alpha = 0.15f),
-                            border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .padding(end = 12.dp)
-                                .clickable(onClick = onNavigateToTestLab)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
                                 Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Test Lab",
-                                    tint = finColors.gold,
-                                    modifier = Modifier.size(14.dp)
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "TEST LAB",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.gold
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Milestone Test Lab",
+                                    icon = Icons.Default.PlayArrow,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToTestLab()
+                                    }
                                 )
                             }
                         }
@@ -168,8 +168,8 @@ fun AchievementsScreen(
                             onClick = { selectedCategory = null },
                             label = { Text("All (${achievements.size})", fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.gold.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.gold
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -184,8 +184,8 @@ fun AchievementsScreen(
                             },
                             label = { Text("${category.displayName} ($count)", fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.walletBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -374,13 +374,14 @@ private fun LadderCheckpointItem(
     isReached: Boolean,
     badgeTier: BadgeTier
 ) {
+    val isDarkTheme = isSystemInDarkTheme()
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = CircleShape,
-            color = if (isReached) badgeTier.containerColor else MaterialTheme.colorScheme.surfaceVariant,
+            color = if (isReached) badgeTier.containerColor(isDarkTheme) else MaterialTheme.colorScheme.surfaceVariant,
             border = BorderStroke(
                 width = 1.5.dp,
                 brush = if (isReached) Brush.linearGradient(badgeTier.borderGradientColors) else Brush.linearGradient(
@@ -394,7 +395,7 @@ private fun LadderCheckpointItem(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Cleared",
-                        tint = badgeTier.onContainerColor,
+                        tint = badgeTier.onContainerColor(isDarkTheme),
                         modifier = Modifier.size(16.dp)
                     )
                 } else {
@@ -431,6 +432,7 @@ private fun GamifiedBadgeCard(
     val tier = item.tier
     val isUnlocked = item.isUnlocked
     val finColors = MaterialTheme.financialColors
+    val isDarkTheme = isSystemInDarkTheme()
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -517,7 +519,7 @@ private fun GamifiedBadgeCard(
             // Metallic Center Shield
             Surface(
                 shape = CircleShape,
-                color = if (isUnlocked) tier.containerColor else MaterialTheme.colorScheme.surfaceVariant,
+                color = if (isUnlocked) tier.containerColor(isDarkTheme) else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
                     width = 2.dp,
                     brush = if (isUnlocked) Brush.linearGradient(tier.borderGradientColors) else Brush.linearGradient(
@@ -530,7 +532,7 @@ private fun GamifiedBadgeCard(
                     Icon(
                         imageVector = item.badge.icon,
                         contentDescription = item.title,
-                        tint = if (isUnlocked) tier.onContainerColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        tint = if (isUnlocked) tier.onContainerColor(isDarkTheme) else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                             alpha = 0.45f
                         ),
                         modifier = Modifier.size(26.dp)

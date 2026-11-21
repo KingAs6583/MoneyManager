@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
@@ -65,6 +67,21 @@ fun AddCapitalizedAssetScreen(
     initialCost: Double? = null,
     initialNotes: String = "",
     initialIncludeInNetWorth: Boolean = true,
+    assetId: Long? = null,
+    existingAsset: AssetHoldingEntity? = null,
+    onUpdate: ((
+        name: String,
+        category: AssetCategory,
+        salvageValue: Double,
+        usefulLifeMonths: Int,
+        depreciationMethod: DepreciationMethod,
+        quantity: Double,
+        unit: String,
+        purity: String,
+        includeInNetWorth: Boolean,
+        reserveEnvelopeId: Long?,
+        notes: String
+    ) -> Unit)? = null,
     onConfirm: (
         name: String,
         category: AssetCategory,
@@ -91,6 +108,8 @@ fun AddCapitalizedAssetScreen(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val isEditMode = assetId != null && assetId > 0L
+
     var name by remember { mutableStateOf(initialName) }
     var selectedCategory by remember { mutableStateOf(AssetCategory.ELECTRONICS) }
     var costText by remember {
@@ -127,10 +146,34 @@ fun AddCapitalizedAssetScreen(
     var enableSinkingFund by remember { mutableStateOf(false) }
     var selectedEnvelopeId by remember { mutableStateOf(envelopes.firstOrNull()?.id) }
 
+    LaunchedEffect(existingAsset) {
+        existingAsset?.let { asset ->
+            name = asset.assetName
+            selectedCategory = asset.category
+            costText = if (asset.purchaseCost % 1.0 == 0.0) asset.purchaseCost.toLong()
+                .toString() else asset.purchaseCost.toString()
+            frictionalText = if (asset.frictionalCost > 0.0) asset.frictionalCost.toString() else ""
+            salvageText = if (asset.salvageValue > 0.0) asset.salvageValue.toString() else ""
+            monthsText = asset.usefulLifeMonths.toString()
+            selectedDepreciationMethod = asset.depreciationMethod
+            expectedReturnRateText = asset.expectedReturnRate.toString()
+            opportunityCostRateText = asset.opportunityCostRate.toString()
+            quantityText = asset.quantity.toString()
+            unitText = asset.unit
+            purityText = asset.purity
+            includeInNetWorth = asset.includeInNetWorth
+            notes = asset.notes
+            if (asset.reserveEnvelopeId != null) {
+                enableSinkingFund = true
+                selectedEnvelopeId = asset.reserveEnvelopeId
+            }
+        }
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
-                title = "Capitalize Physical Asset",
+                title = if (isEditMode) "Edit Physical Asset" else "Capitalize Physical Asset",
                 onDismiss = onNavigateBack
             )
         },
@@ -170,8 +213,8 @@ fun AddCapitalizedAssetScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = if (category == AssetCategory.GOLD) finColors.gold.copy(
                                     alpha = 0.2f
-                                ) else finColors.income.copy(alpha = 0.2f),
-                                selectedLabelColor = if (category == AssetCategory.GOLD) finColors.gold else finColors.income
+                                ) else MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = if (category == AssetCategory.GOLD) finColors.gold else MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -189,10 +232,20 @@ fun AddCapitalizedAssetScreen(
 
             MoneyManagerTextField(
                 value = costText,
-                onValueChange = { costText = it },
+                onValueChange = { if (!isEditMode) costText = it },
+                readOnly = isEditMode,
                 label = "Purchase Cost (${formatter.currencySymbol})",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
+                supportingText = if (isEditMode) {
+                    {
+                        Text(
+                            "Purchase cost is locked to preserve double-entry balance.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else null,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -260,8 +313,8 @@ fun AddCapitalizedAssetScreen(
                                 onClick = { selectedDepreciationMethod = method },
                                 label = { Text(label, fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.walletBlue.copy(alpha = 0.2f),
-                                    selectedLabelColor = finColors.walletBlue
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             )
                         }
@@ -359,7 +412,7 @@ fun AddCapitalizedAssetScreen(
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = finColors.gold.copy(alpha = 0.10f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
@@ -367,7 +420,7 @@ fun AddCapitalizedAssetScreen(
                                     text = "True Cost of Ownership (Annuity Method)",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.gold
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -446,139 +499,144 @@ fun AddCapitalizedAssetScreen(
                 }
             }
 
-            // Financing & Payment Source Section
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Financing & Payment Source Section (Creation only)
+            if (!isEditMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Pre-Owned / Opening Balance",
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                "Already owned before app. Zero cash outflow from accounts.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = isOpeningBalance,
-                            onCheckedChange = { isOpeningBalance = it }
-                        )
-                    }
-
-                    if (!isOpeningBalance) {
-                        Text(
-                            "Payment / Financing Method",
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelMedium
-                        )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            listOf(
-                                "CASH" to "100% Cash / Bank",
-                                "LOAN" to "100% Loan / Debt",
-                                "SPLIT" to "Down Payment + Loan"
-                            ).forEach { (opt, label) ->
-                                FilterChip(
-                                    selected = paymentOption == opt,
-                                    onClick = { paymentOption = opt },
-                                    label = { Text(label, fontSize = 12.sp) }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Pre-Owned / Opening Balance",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    "Already owned before app. Zero cash outflow from accounts.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Switch(
+                                checked = isOpeningBalance,
+                                onCheckedChange = { isOpeningBalance = it }
+                            )
                         }
 
-                        if (paymentOption == "CASH" || paymentOption == "SPLIT") {
-                            Text("Bank / Cash Source", style = MaterialTheme.typography.labelSmall)
+                        if (!isOpeningBalance) {
+                            Text(
+                                "Payment / Financing Method",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelMedium
+                            )
                             Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .horizontalScroll(rememberScrollState())
                             ) {
-                                bankAccounts.forEach { acc ->
+                                listOf(
+                                    "CASH" to "100% Cash / Bank",
+                                    "LOAN" to "100% Loan / Debt",
+                                    "SPLIT" to "Down Payment + Loan"
+                                ).forEach { (opt, label) ->
                                     FilterChip(
-                                        selected = selectedBankAccountId == acc.id,
-                                        onClick = { selectedBankAccountId = acc.id },
-                                        label = { Text(acc.name, fontSize = 12.sp) }
+                                        selected = paymentOption == opt,
+                                        onClick = { paymentOption = opt },
+                                        label = { Text(label, fontSize = 12.sp) }
                                     )
                                 }
                             }
-                            if (paymentOption == "SPLIT") {
-                                MoneyManagerTextField(
-                                    value = downPaymentText,
-                                    onValueChange = { downPaymentText = it },
-                                    label = "Down Payment Amount (${formatter.currencySymbol})",
-                                    placeholder = "e.g. 50000",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
 
-                        if (paymentOption == "LOAN" || paymentOption == "SPLIT") {
-                            Text(
-                                "Loan / Debt Obligation",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            if (loanAccounts.isNotEmpty()) {
+                            if (paymentOption == "CASH" || paymentOption == "SPLIT") {
+                                Text(
+                                    "Bank / Cash Source",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    loanAccounts.forEach { acc ->
+                                    bankAccounts.forEach { acc ->
                                         FilterChip(
-                                            selected = selectedLoanAccountId == acc.id,
-                                            onClick = { selectedLoanAccountId = acc.id },
+                                            selected = selectedBankAccountId == acc.id,
+                                            onClick = { selectedBankAccountId = acc.id },
                                             label = { Text(acc.name, fontSize = 12.sp) }
                                         )
                                     }
                                 }
+                                if (paymentOption == "SPLIT") {
+                                    MoneyManagerTextField(
+                                        value = downPaymentText,
+                                        onValueChange = { downPaymentText = it },
+                                        label = "Down Payment Amount (${formatter.currencySymbol})",
+                                        placeholder = "e.g. 50000",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
-                            MoneyManagerTextField(
-                                value = newLoanName,
-                                onValueChange = { newLoanName = it },
-                                label = if (loanAccounts.isEmpty()) "Lender / Bank Name" else "Or New Lender / Bank Name",
-                                placeholder = "e.g. Auto Loan, SBI",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            if (paymentOption == "SPLIT") {
+
+                            if (paymentOption == "LOAN" || paymentOption == "SPLIT") {
+                                Text(
+                                    "Loan / Debt Obligation",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                if (loanAccounts.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        loanAccounts.forEach { acc ->
+                                            FilterChip(
+                                                selected = selectedLoanAccountId == acc.id,
+                                                onClick = { selectedLoanAccountId = acc.id },
+                                                label = { Text(acc.name, fontSize = 12.sp) }
+                                            )
+                                        }
+                                    }
+                                }
                                 MoneyManagerTextField(
-                                    value = financedText,
-                                    onValueChange = { financedText = it },
-                                    label = "Financed / Loan Principal (${formatter.currencySymbol})",
-                                    placeholder = "e.g. 150000",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    value = newLoanName,
+                                    onValueChange = { newLoanName = it },
+                                    label = if (loanAccounts.isEmpty()) "Lender / Bank Name" else "Or New Lender / Bank Name",
+                                    placeholder = "e.g. Auto Loan, SBI",
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                if (paymentOption == "SPLIT") {
+                                    MoneyManagerTextField(
+                                        value = financedText,
+                                        onValueChange = { financedText = it },
+                                        label = "Financed / Loan Principal (${formatter.currencySymbol})",
+                                        placeholder = "e.g. 150000",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
-                        }
 
-                        MoneyManagerTextField(
-                            value = frictionalText,
-                            onValueChange = { frictionalText = it },
-                            label = "Frictional Costs: GST / Registration / Delivery (${formatter.currencySymbol}) (Optional)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            MoneyManagerTextField(
+                                value = frictionalText,
+                                onValueChange = { frictionalText = it },
+                                label = "Frictional Costs: GST / Registration / Delivery (${formatter.currencySymbol}) (Optional)",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -676,14 +734,33 @@ fun AddCapitalizedAssetScreen(
 
             Button(
                 onClick = {
-                    val cost = costText.toDoubleOrNull() ?: 0.0
-                    val frictional = frictionalText.toDoubleOrNull() ?: 0.0
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
                     val months =
                         if (selectedCategory == AssetCategory.GOLD) 0 else (monthsText.toIntOrNull()
                             ?: 36)
                     val qty = quantityText.toDoubleOrNull() ?: 1.0
 
+                    if (isEditMode) {
+                        if (name.isNotBlank()) {
+                            onUpdate?.invoke(
+                                name,
+                                selectedCategory,
+                                salvage,
+                                months,
+                                selectedDepreciationMethod,
+                                qty,
+                                unitText.ifBlank { "Units" },
+                                purityText,
+                                includeInNetWorth,
+                                if (enableSinkingFund) selectedEnvelopeId else null,
+                                notes
+                            )
+                        }
+                        return@Button
+                    }
+
+                    val cost = costText.toDoubleOrNull() ?: 0.0
+                    val frictional = frictionalText.toDoubleOrNull() ?: 0.0
                     val downPayment = when (paymentOption) {
                         "CASH" -> cost + frictional
                         "LOAN" -> 0.0
@@ -723,13 +800,18 @@ fun AddCapitalizedAssetScreen(
                         )
                     }
                 },
-                enabled = name.isNotBlank() && (costText.toDoubleOrNull() ?: 0.0) > 0.0,
+                enabled = name.isNotBlank() && (isEditMode || (costText.toDoubleOrNull()
+                    ?: 0.0) > 0.0),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                Text("Capitalize Physical Asset", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                    text = if (isEditMode) "Save Changes" else "Capitalize Physical Asset",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))

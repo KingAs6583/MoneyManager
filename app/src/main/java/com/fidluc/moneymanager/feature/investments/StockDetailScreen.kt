@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,6 +56,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.CorporateActionType
@@ -152,7 +156,49 @@ fun StockDetailScreen(
                     }
                 },
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    var showOverflowMenu by remember { mutableStateOf(false) }
+
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TopBarOverflowMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            TopBarOverflowMenuItem(
+                                text = "Record Trade",
+                                icon = Icons.Default.Add,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showRecordTradeSheet = true
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Corporate Action",
+                                icon = Icons.AutoMirrored.Filled.ListAlt,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showCorporateActionSheet = true
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Update Current Price",
+                                icon = Icons.Default.Edit,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    isEditingLtp = true
+                                }
+                            )
+                        }
+                    }
+                }
             )
         },
         snackbarHostState = snackbarHostState,
@@ -658,7 +704,7 @@ fun StockDetailScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = (if (isBuy) finColors.income else finColors.expense).copy(
+                                                color = (if (isBuy) MaterialTheme.colorScheme.primary else finColors.expense).copy(
                                                     alpha = 0.12f
                                                 )
                                             ) {
@@ -667,7 +713,7 @@ fun StockDetailScreen(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (isBuy) finColors.income else finColors.expense,
+                                                    color = if (isBuy) MaterialTheme.colorScheme.primary else finColors.expense,
                                                     modifier = Modifier.padding(
                                                         horizontal = 5.dp,
                                                         vertical = 2.dp

@@ -23,9 +23,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -36,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,13 +56,19 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.OptionSelectionSheet
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.SelectionOption
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
+import com.fidluc.moneymanager.core.ui.components.StreakFlamePill
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -99,6 +105,12 @@ private data class DayGroupData(
 fun LedgerScreen(
     modifier: Modifier = Modifier,
     viewModel: LedgerViewModel,
+    streakDays: Int = 1,
+    isTodayLogged: Boolean = false,
+    onNavigateToAchievements: () -> Unit = {},
+    onNavigateToTemplates: () -> Unit = {},
+    onNavigateToScheduledRules: () -> Unit = {},
+    onNavigateToImportStatement: () -> Unit = {},
     onNavigateToAddTransaction: (transactionType: String, timestamp: Long?) -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit = {},
     onNavigateToCreateRecurring: () -> Unit = {},
@@ -116,6 +128,7 @@ fun LedgerScreen(
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showSpeedDialFab by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -128,6 +141,13 @@ fun LedgerScreen(
         topBar = {
             RootHubTopBar(
                 title = "Transactions",
+                streakPill = {
+                    StreakFlamePill(
+                        streakCount = streakDays,
+                        isTodayActive = isTodayLogged,
+                        onClick = onNavigateToAchievements
+                    )
+                },
                 showPrivacyToggle = true,
                 actions = {
                     // Search Action
@@ -135,26 +155,73 @@ fun LedgerScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = if (headerState.isSearchVisible || filterState.searchQuery.isNotBlank()) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (headerState.isSearchVisible || filterState.searchQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    // Calendar View Action
-                    IconButton(onClick = { viewModel.toggleCalendarView() }) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarMonth,
-                            contentDescription = "Calendar View",
-                            tint = if (headerState.isCalendarView) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    // 3-Dot Overflow Menu
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
 
-                    // Filter Action
-                    IconButton(onClick = { viewModel.toggleFilter() }) {
-                        Icon(
-                            imageVector = Icons.Outlined.FilterList,
-                            contentDescription = "Filter",
-                            tint = if (headerState.isFilterVisible || filterState.selectedAccountId != null || filterState.selectedTransactionType != null) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        TopBarOverflowMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            TopBarOverflowMenuItem(
+                                text = if (headerState.isCalendarView) "List View" else "Calendar View",
+                                icon = Icons.Outlined.CalendarMonth,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.toggleCalendarView()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Filter Transactions",
+                                icon = Icons.Outlined.FilterList,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.toggleFilter()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Transaction Templates",
+                                icon = Icons.Default.Bookmark,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToTemplates()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Import Bank Statement",
+                                icon = Icons.Filled.FileUpload,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToImportStatement()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Recurring Rules",
+                                icon = Icons.Default.DateRange,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToScheduledRules()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Trophy Cabinet",
+                                icon = Icons.Default.Star,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToAchievements()
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -246,8 +313,8 @@ fun LedgerScreen(
 
                 FloatingActionButton(
                     onClick = { showSpeedDialFab = !showSpeedDialFab },
-                    containerColor = finColors.walletBlue,
-                    contentColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     shape = CircleShape
                 ) {
                     Icon(
@@ -297,6 +364,7 @@ fun LedgerScreen(
             AnimatedVisibility(visible = headerState.isCalendarView) {
                 CalendarMonthGrid(
                     selectedMonthLabel = headerState.selectedMonthLabel,
+                    selectedDateMillis = headerState.selectedDateMillis,
                     selectedDateKey = headerState.selectedDateKey,
                     dailyCashFlow = kpiState.dailyCashFlow,
                     monthTotalIncome = kpiState.monthTotalIncome,
@@ -373,8 +441,8 @@ fun LedgerScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.income
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
                             modifier = Modifier.height(30.dp)
                         )
@@ -402,8 +470,8 @@ fun LedgerScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                                selectedLabelColor = finColors.income,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
@@ -560,26 +628,14 @@ fun LedgerScreen(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = headerState.selectedDateMillis
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { viewModel.onSelectDateMillis(it) }
-                        showDatePickerDialog = false
-                    }
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { viewModel.onSelectDateMillis(it) }
+                showDatePickerDialog = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     if (showAccountSheet) {

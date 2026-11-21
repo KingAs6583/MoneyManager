@@ -235,7 +235,7 @@ fun PortfolioHeroCard(
                                 modifier = Modifier
                                     .weight(stockPct.toFloat())
                                     .fillMaxSize()
-                                    .background(finColors.income)
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                         if (mfPct > 0) {
@@ -270,7 +270,7 @@ fun PortfolioHeroCard(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(finColors.income)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(

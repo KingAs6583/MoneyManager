@@ -59,11 +59,13 @@ fun InvestmentsScreen(
     onNavigateToTransactionDetail: (journalId: Long) -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onNavigateToAddAsset: () -> Unit = {},
+    onNavigateToEditAsset: (assetId: Long) -> Unit = {},
     onNavigateToAddSecurity: () -> Unit = {},
     onNavigateToDebtLoan: () -> Unit = {},
-    onNavigateToCreateDebtLoan: () -> Unit = {},
+    onNavigateToCreateDebtLoan: (initialType: String) -> Unit = {},
     onNavigateToStockDetail: (symbol: String) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
+    onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle(initialValue = null)
@@ -103,11 +105,15 @@ fun InvestmentsScreen(
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
                 isPrivacyActive = isPrivacyActive,
+                onNavigateToAchievements = onNavigateToAchievements,
                 onSearchQueryChange = { viewModel.setSearchQuery(it) },
                 onSearchActiveChange = { isSearchActive = it },
                 onClearSearch = { viewModel.setSearchQuery("") },
                 onTogglePrivacy = { settingsActions.togglePrivacyMode() },
-                onNavigateToTradingPnL = onNavigateToTradingPnL
+                onNavigateToTradingPnL = onNavigateToTradingPnL,
+                onNavigateToDebtLoan = onNavigateToDebtLoan,
+                onNavigateToAddAsset = onNavigateToAddAsset,
+                onNavigateToAddSecurity = onNavigateToAddSecurity
             )
         },
         snackbarHostState = snackbarHostState,
@@ -119,7 +125,7 @@ fun InvestmentsScreen(
                     onToggleSpeedDial = { showSecuritySpeedDial = !showSecuritySpeedDial },
                     onDismissSpeedDial = { showSecuritySpeedDial = false },
                     onAddAsset = onNavigateToAddAsset,
-                    onAddDebtLoan = onNavigateToDebtLoan,
+                    onAddDebtLoan = onNavigateToCreateDebtLoan,
                     onRecordTrade = {
                         recordTradeInitialAssetType = when (viewModel.selectedPortfolioChip.value) {
                             PortfolioChip.MUTUAL_FUNDS -> "MUTUAL_FUND"
@@ -139,7 +145,7 @@ fun InvestmentsScreen(
             SecondaryTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = Color.Transparent,
-                contentColor = finColors.income,
+                contentColor = MaterialTheme.colorScheme.primary,
                 divider = {},
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -158,7 +164,7 @@ fun InvestmentsScreen(
                                 fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
                                 softWrap = false,
-                                color = if (pagerState.currentPage == index) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     )
@@ -189,7 +195,8 @@ fun InvestmentsScreen(
                             onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
                             onNavigateToAccountDetail = onNavigateToAccountDetail,
                             onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
-                            onNavigateToAddAsset = onNavigateToAddAsset
+                            onNavigateToAddAsset = onNavigateToAddAsset,
+                            onEditAsset = { onNavigateToEditAsset(it.assetId) }
                         )
                     }
 
@@ -199,7 +206,7 @@ fun InvestmentsScreen(
                             state = debtsState,
                             onNavigateToAccountDetail = onNavigateToAccountDetail,
                             onNavigateToDebtLoan = onNavigateToDebtLoan,
-                            onNavigateToCreateDebtLoan = onNavigateToCreateDebtLoan
+                            onNavigateToCreateDebtLoan = { onNavigateToCreateDebtLoan("BORROWED_FROM_OTHER") }
                         )
                     }
 

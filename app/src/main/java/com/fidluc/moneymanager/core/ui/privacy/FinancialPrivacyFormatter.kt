@@ -48,7 +48,7 @@ enum class NumberScaleSystem(val displayName: String, val example: String) {
 data class FinancialPrivacyFormatter(
     val mode: PrivacyScalerMode = PrivacyScalerMode.NORMAL,
     val locale: Locale = Locale.getDefault(),
-    val currencySymbol: String = LocaleCurrencyHelper.getDefaultCurrencySymbol(),
+    val currencySymbol: String = "¤",
     val numberScaleSystem: NumberScaleSystem = LocaleCurrencyHelper.getDefaultNumberScaleSystem(),
     val useCompactOnCards: Boolean = true,
     val wrapListItemText: Boolean = false,
@@ -196,5 +196,5 @@ val LocalDateFormat = staticCompositionLocalOf {
  * Global CompositionLocal holding the active base Currency Symbol (e.g. "₹", "$").
  */
 val LocalCurrencySymbol = staticCompositionLocalOf {
-    "₹"
+    LocaleCurrencyHelper.getDefaultCurrencySymbol()
 }

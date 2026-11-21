@@ -280,7 +280,7 @@ fun EnvelopeHeroCard(
 
                 Button(
                     onClick = onFundClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)

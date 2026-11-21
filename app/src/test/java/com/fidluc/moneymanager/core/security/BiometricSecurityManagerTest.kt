@@ -38,9 +38,10 @@ class BiometricSecurityManagerTest {
 
     @Test
     fun coldStart_whenBiometricEnabledInSyncPrefs_immediatelyStartsLocked() = runTest {
-        // Pre-set biometric enabled in synchronous shared preferences
+        // Pre-set biometric enabled in synchronous shared preferences and datastore
         val prefs = context.getSharedPreferences("security_sync", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("biometric_enabled", true).commit()
+        appSettingsDataStore.setBiometricLockEnabled(true)
 
         val securityManager = BiometricSecurityManager(
             context = context,

@@ -15,11 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,9 +42,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.accounts.components.InterEnvelopeTransferDialog
 import com.fidluc.moneymanager.feature.envelopes.components.EnhancedFundEnvelopeDialog
@@ -108,19 +110,54 @@ fun EnvelopeDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     envelopeBalance?.let { env ->
-                        IconButton(onClick = { onNavigateToEditEnvelope(env.envelopeId) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Envelope",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        IconButton(onClick = { showArchiveConfirmDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Archive Envelope",
-                                tint = finColors.expense
-                            )
+                        var showOverflowMenu by remember { mutableStateOf(false) }
+
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Envelope",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditEnvelope(env.envelopeId)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Fund Envelope",
+                                    icon = Icons.Default.Add,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showFundDialog = true
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Transfer to Another Envelope",
+                                    icon = Icons.Default.DateRange,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showTransferDialog = true
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Archive Envelope",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showArchiveConfirmDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -137,7 +174,7 @@ fun EnvelopeDetailScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = finColors.walletBlue)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
             val env = envelopeBalance!!
@@ -300,26 +337,13 @@ fun EnvelopeDetailScreen(
 
     // Modal: Confirm Archive
     if (showArchiveConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showArchiveConfirmDialog = false },
-            title = { Text("Archive Envelope?", fontWeight = FontWeight.Bold) },
-            text = { Text("Archiving will hide this envelope from the active list. Historical transactions remain preserved.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.archiveEnvelope(onSuccess = onNavigateBack)
-                        showArchiveConfirmDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = finColors.expense)
-                ) {
-                    Text("Archive")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showArchiveConfirmDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+        ConfirmationDialog(
+            title = "Archive Envelope?",
+            message = "Archiving will hide this envelope from the active list. Historical transactions remain preserved.",
+            confirmButtonText = "Archive",
+            isDestructive = true,
+            onConfirm = { viewModel.archiveEnvelope(onSuccess = onNavigateBack) },
+            onDismiss = { showArchiveConfirmDialog = false }
         )
     }
 }

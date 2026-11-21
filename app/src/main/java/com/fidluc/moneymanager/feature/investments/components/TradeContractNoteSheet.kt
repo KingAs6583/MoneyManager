@@ -12,7 +12,6 @@ import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -53,10 +53,9 @@ fun TradeContractNoteSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
     ) {
         Column(
@@ -86,7 +85,7 @@ fun TradeContractNoteSheet(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (trade.intentTag == IntentTag.TRADING) finColors.gold.copy(alpha = 0.15f) else finColors.income.copy(
+                    color = if (trade.intentTag == IntentTag.TRADING) finColors.gold.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(
                         alpha = 0.15f
                     )
                 ) {
@@ -95,7 +94,7 @@ fun TradeContractNoteSheet(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (trade.intentTag == IntentTag.TRADING) finColors.gold else finColors.income
+                        color = if (trade.intentTag == IntentTag.TRADING) finColors.gold else MaterialTheme.colorScheme.primary
                     )
                 }
             }

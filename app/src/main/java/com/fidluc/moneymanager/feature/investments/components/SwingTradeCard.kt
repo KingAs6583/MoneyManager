@@ -109,7 +109,7 @@ fun SwingTradeCard(
 
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (isClosed) finColors.income.copy(alpha = 0.12f) else finColors.gold.copy(
+                    color = if (isClosed) MaterialTheme.colorScheme.surfaceVariant else finColors.gold.copy(
                         alpha = 0.15f
                     )
                 ) {
@@ -118,7 +118,7 @@ fun SwingTradeCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isClosed) finColors.income else finColors.gold,
+                        color = if (isClosed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         maxLines = 1
                     )
@@ -210,7 +210,7 @@ fun SwingTradeCard(
                     } else {
                         OutlinedButton(
                             onClick = onCloseTrade,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = finColors.income),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)

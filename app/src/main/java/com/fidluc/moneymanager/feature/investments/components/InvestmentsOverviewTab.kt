@@ -157,7 +157,7 @@ fun InvestmentsOverviewTab(
                                 .weight(portfolioPct.toFloat())
                                 .fillMaxSize()) {
                                 Surface(
-                                    color = finColors.income,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.fillMaxSize()
                                 ) {}
                             }
@@ -256,7 +256,7 @@ fun InvestmentsOverviewTab(
                         // Stocks Badge
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = finColors.income.copy(alpha = 0.10f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(
@@ -270,13 +270,13 @@ fun InvestmentsOverviewTab(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(RoundedCornerShape(3.dp))
-                                            .background(finColors.income)
+                                            .background(MaterialTheme.colorScheme.primary)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         "Shares $portfolioPct%",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = finColors.income,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                         maxLines = 1,
@@ -394,14 +394,14 @@ fun InvestmentsOverviewTab(
                 StatCard(
                     title = "Portfolio Value",
                     value = formatter.formatOverview(portfolioVal),
-                    containerColor = finColors.income.copy(alpha = 0.12f),
+                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 StatCard(
                     title = "Total Debts",
                     value = formatter.formatOverview(state.totalLiabilities),
-                    containerColor = finColors.expense.copy(alpha = 0.12f),
+                    containerColor = finColors.rose.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )

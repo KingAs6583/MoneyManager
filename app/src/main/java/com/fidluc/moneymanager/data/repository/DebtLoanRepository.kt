@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
+import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
@@ -15,7 +16,6 @@ import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SourceType
-import com.fidluc.moneymanager.core.utils.toStandardizedName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -63,29 +63,59 @@ class DebtLoanRepository(
         startDate: Long = System.currentTimeMillis(),
         dueDate: Long? = null,
         interestRate: Double = 0.0,
-        notes: String = ""
+        notes: String = "",
+        existingAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Loan amount must be positive: $amount" }
         val nameTrimmed = counterpartyName.toStandardizedName()
         require(nameTrimmed.isNotEmpty()) { "Counterparty name must not be blank" }
 
-        val accountType = if (debtType == DebtType.LENT_TO_OTHER) AccountType.ASSET else AccountType.LIABILITY
-        val accountSubType = if (debtType == DebtType.LENT_TO_OTHER) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
-        val prefix = if (debtType == DebtType.LENT_TO_OTHER) "Receivable: " else "Payable: "
+        val accountType = when (debtType) {
+            DebtType.LENT_TO_OTHER -> AccountType.ASSET
+            DebtType.BORROWED_FROM_OTHER, DebtType.FORMAL_LOAN, DebtType.CREDIT_CARD -> AccountType.LIABILITY
+        }
+        val accountSubType = when (debtType) {
+            DebtType.LENT_TO_OTHER -> AccountSubType.RECEIVABLE
+            DebtType.BORROWED_FROM_OTHER -> AccountSubType.PAYABLE
+            DebtType.FORMAL_LOAN -> AccountSubType.LOAN
+            DebtType.CREDIT_CARD -> AccountSubType.CREDIT_CARD
+        }
+        val prefix = when (debtType) {
+            DebtType.LENT_TO_OTHER -> "Receivable: "
+            DebtType.BORROWED_FROM_OTHER -> "Payable: "
+            DebtType.FORMAL_LOAN -> "Loan: "
+            DebtType.CREDIT_CARD -> "Card: "
+        }
 
-        val counterpartyAccountId = try {
-            accountDao.insertAccount(
+        val accountName = "$prefix$nameTrimmed"
+
+        // Reuse existing account or provision a new one
+        val counterpartyAccountId = if (existingAccountId != null && existingAccountId > 0L) {
+            existingAccountId
+        } else {
+            val existingAccount = accountDao.getAccountByName(accountName)
+            existingAccount?.id ?: accountDao.insertAccount(
                 AccountEntity(
-                    name = "$prefix$nameTrimmed",
+                    name = accountName,
                     type = accountType,
                     subType = accountSubType
                 )
             )
-        } catch (_: android.database.sqlite.SQLiteConstraintException) {
-            throw IllegalArgumentException("A record for this counterparty already exists.")
         }
 
-        val debtId = try {
+        // Reuse existing debt loan record or insert new one
+        val existingDebt = debtLoanDao.getDebtLoanByAccountId(counterpartyAccountId)
+        val debtId = if (existingDebt != null) {
+            val updated = existingDebt.copy(
+                principalAmount = existingDebt.principalAmount + amount,
+                status = DebtStatus.ACTIVE,
+                dueDate = dueDate ?: existingDebt.dueDate,
+                interestRate = if (interestRate > 0.0) interestRate else existingDebt.interestRate,
+                notes = if (notes.isNotBlank()) notes.trim() else existingDebt.notes
+            )
+            debtLoanDao.updateDebtLoan(updated)
+            existingDebt.id
+        } else {
             debtLoanDao.insertDebtLoan(
                 DebtLoanEntity(
                     accountId = counterpartyAccountId,
@@ -99,17 +129,15 @@ class DebtLoanRepository(
                     notes = notes.trim()
                 )
             )
-        } catch (_: android.database.sqlite.SQLiteConstraintException) {
-            throw IllegalArgumentException("A record for this counterparty already exists.")
         }
 
         // Post balanced initial funding transaction:
         // LENT_TO_OTHER: Debit Counterparty (Receivable Asset increases), Credit Bank (Bank Asset decreases)
-        // BORROWED_FROM_OTHER: Debit Bank (Bank Asset increases), Credit Counterparty (Payable Liability increases)
-        val description = if (debtType == DebtType.LENT_TO_OTHER) {
-            "Lent to $nameTrimmed"
-        } else {
-            "Borrowed from $nameTrimmed"
+        // BORROWED_FROM_OTHER / FORMAL_LOAN: Debit Bank (Bank Asset increases), Credit Counterparty (Liability increases)
+        val description = when (debtType) {
+            DebtType.LENT_TO_OTHER -> "Lent to $nameTrimmed"
+            DebtType.FORMAL_LOAN -> "Loan disbursed from $nameTrimmed"
+            else -> "Borrowed from $nameTrimmed"
         }
 
         val journal = JournalEntryEntity(
@@ -189,5 +217,46 @@ class DebtLoanRepository(
 
     suspend fun updateDebtStatus(debtId: Long, status: DebtStatus) = withContext(ioDispatcher) {
         debtLoanDao.updateDebtStatus(debtId, status)
+    }
+
+    suspend fun getDebtLoanById(id: Long): DebtLoanEntity? = withContext(ioDispatcher) {
+        debtLoanDao.getDebtLoanById(id)
+    }
+
+    suspend fun getDebtLoanByAccountId(accountId: Long): DebtLoanEntity? =
+        withContext(ioDispatcher) {
+            debtLoanDao.getDebtLoanByAccountId(accountId)
+        }
+
+    suspend fun updateDebtLoanDetails(
+        debtId: Long,
+        counterpartyName: String,
+        dueDate: Long?,
+        interestRate: Double,
+        notes: String
+    ) = withContext(ioDispatcher) {
+        val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext
+        val nameTrimmed = counterpartyName.toStandardizedName()
+        require(nameTrimmed.isNotEmpty()) { "Counterparty name must not be blank" }
+
+        val updatedDebt = existing.copy(
+            counterpartyName = nameTrimmed,
+            dueDate = dueDate,
+            interestRate = interestRate,
+            notes = notes.trim()
+        )
+        debtLoanDao.updateDebtLoan(updatedDebt)
+
+        val account = accountDao.getAccountById(existing.accountId)
+        if (account != null) {
+            val prefix =
+                if (existing.debtType == DebtType.LENT_TO_OTHER) "Receivable: " else "Payable: "
+            accountDao.updateAccount(
+                account.copy(
+                    name = "$prefix$nameTrimmed",
+                    notes = notes.trim()
+                )
+            )
+        }
     }
 }

@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.feature.analytics.components.BreakdownTabContent
 import com.fidluc.moneymanager.feature.analytics.components.CategoryTransactionSheet
 import com.fidluc.moneymanager.feature.analytics.components.StatsOverviewTabContent
@@ -39,7 +43,7 @@ import kotlinx.coroutines.launch
 /**
  * Dedicated Stats & Financial Position Hub screen.
  * Rebuilt completely into a modular coordinator shell (< 140 lines):
- * - TopAppBar: Title "Stats" + universal PrivacyEye toggle (tax button removed).
+ * - TopAppBar: Title "Stats" + universal PrivacyEye toggle + Financial Reports action button.
  * - Short & Sweet 2 Tabs:
  *   1. "Overview" (Real-time balance sheet glance: Net worth, assets, liabilities, shares P&L, total depreciation, action strips)
  *   2. "Breakdown" (Local month stepper < Previous | Month | Next >, Expenses vs Income streams, linear progress bars)
@@ -56,6 +60,7 @@ fun DashboardScreen(
     onNavigateToCreateAccount: () -> Unit = {},
     onNavigateToTaxAndPnl: () -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
+    onNavigateToFinancialReports: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
@@ -77,7 +82,15 @@ fun DashboardScreen(
         topBar = {
             RootHubTopBar(
                 title = "Stats",
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    IconButton(onClick = onNavigateToFinancialReports) {
+                        Icon(
+                            imageVector = Icons.Outlined.ReceiptLong,
+                            contentDescription = "Financial Reports & Tax Statements"
+                        )
+                    }
+                }
             )
         },
         snackbarHostState = snackbarHostState,
@@ -89,7 +102,7 @@ fun DashboardScreen(
             SecondaryTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = Color.Transparent,
-                contentColor = finColors.walletBlue,
+                contentColor = MaterialTheme.colorScheme.primary,
                 divider = {},
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -106,7 +119,7 @@ fun DashboardScreen(
                                 text = title,
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                                 fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Medium,
-                                color = if (pagerState.currentPage == index) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

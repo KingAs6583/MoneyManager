@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -24,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -38,7 +39,7 @@ fun PortabilityProgressDialog(
 ) {
     val finColors = MaterialTheme.financialColors
 
-    AlertDialog(
+    MoneyManagerAlertDialog(
         onDismissRequest = {
             if (!progress.isProcessing) {
                 onDismiss()
@@ -132,6 +133,7 @@ fun PortabilityProgressDialog(
             if (!progress.isProcessing) {
                 Button(
                     onClick = onDismiss,
+                    shape = MoneyManagerDialogDefaults.ButtonShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (progress.isError) finColors.rose else finColors.income
                     )

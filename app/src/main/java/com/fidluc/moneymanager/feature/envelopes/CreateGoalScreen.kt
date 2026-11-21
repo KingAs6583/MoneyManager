@@ -17,8 +17,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
@@ -253,7 +252,7 @@ fun CreateGoalScreen(
                     }
                     onNavigateBack()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -268,24 +267,14 @@ fun CreateGoalScreen(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = targetDate ?: System.currentTimeMillis()
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
             onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    targetDate = datePickerState.selectedDateMillis
-                    showDatePickerDialog = false
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
+            onConfirm = { selectedMillis ->
+                targetDate = selectedMillis
+                showDatePickerDialog = false
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        )
     }
 
     if (showEnvelopeSheet) {

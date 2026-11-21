@@ -1,17 +1,23 @@
 package com.fidluc.moneymanager.core.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +40,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.PrivacyEyeOff
@@ -49,6 +56,7 @@ fun RootHubTopBar(
     title: String,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
+    streakPill: @Composable (() -> Unit)? = null,
     isSearchActive: Boolean = false,
     searchQuery: String = "",
     searchPlaceholder: String = "Search...",
@@ -90,6 +98,10 @@ fun RootHubTopBar(
             },
             navigationIcon = navigationIcon,
             actions = {
+                if (streakPill != null) {
+                    streakPill()
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 if (showPrivacyToggle) {
                     val settingsActions = LocalSettingsActions.current
                     val privacyFormatter = LocalFinancialPrivacyFormatter.current
@@ -310,3 +322,54 @@ fun InlineSearchTopBar(
         modifier = modifier
     )
 }
+
+/**
+ * 4. Standard 3-Dot Overflow Menu for Top Bars.
+ */
+@Composable
+fun TopBarOverflowMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.background(MaterialTheme.colorScheme.surface)
+    ) {
+        content()
+    }
+}
+
+/**
+ * Individual item in TopBarOverflowMenu with optional icon and destructive coloring.
+ */
+@Composable
+fun TopBarOverflowMenuItem(
+    text: String,
+    icon: ImageVector? = null,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = text,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (isDestructive) FontWeight.Bold else FontWeight.Normal
+            )
+        },
+        leadingIcon = if (icon != null) {
+            {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = text,
+                    tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else null,
+        onClick = onClick
+    )
+}
+

@@ -211,8 +211,8 @@ fun CreateRecurringTransactionScreen(
                     checked = autoPost,
                     onCheckedChange = { autoPost = it },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = finColors.income
+                        checkedThumbColor = MaterialTheme.colorScheme.surface,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }
@@ -243,7 +243,7 @@ fun CreateRecurringTransactionScreen(
                     )
                 },
                 enabled = !uiState.isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

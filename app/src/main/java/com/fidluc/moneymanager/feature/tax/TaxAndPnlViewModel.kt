@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
@@ -16,6 +18,7 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
+import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxEngine
 import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
@@ -25,7 +28,12 @@ import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine
 import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
+import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
+import com.fidluc.moneymanager.feature.tax.engine.UniversalAdvanceTaxEngine
+import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxAssessment
+import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +56,8 @@ class TaxAndPnlViewModel(
     val accountRepository: AccountRepository,
     private val investmentRepository: InvestmentRepository,
     val assetRepository: AssetRepository,
-    val appSettingsDataStore: AppSettingsDataStore
+    val appSettingsDataStore: AppSettingsDataStore,
+    val taxTemplateRepository: TaxTemplateRepository
 ) : ViewModel() {
 
     private val _fiscalYearOffset = MutableStateFlow(0)
@@ -68,8 +77,9 @@ class TaxAndPnlViewModel(
 
     private val fyBoundaryFlow = combine(
         _fiscalYearOffset,
-        appSettingsDataStore.fiscalYearStartMonthEnumFlow
-    ) { offset, startMonth ->
+        taxTemplateRepository.activeProfileFlow
+    ) { offset, profile ->
+        val startMonth = FiscalYearStartMonth.fromMonthNumber(profile.fiscalYearStartMonth)
         val fyContext = FiscalYearContext(startMonth = startMonth)
         val cal = Calendar.getInstance()
         if (offset != 0) {
@@ -102,6 +112,44 @@ class TaxAndPnlViewModel(
 
     // --- Sliced Tab & Card StateFlows (Option B Architecture) ---
 
+    val activeTaxProfile: StateFlow<TaxProfileModel> =
+        taxTemplateRepository.activeProfileFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = TaxProfileModel(
+                id = "in_new_2024",
+                displayName = "India - New Regime (Sec 115BAC)",
+                countryCode = "IN",
+                currencyCode = "INR",
+                isCustom = false,
+                isDefault = true,
+                fiscalYearStartMonth = 4,
+                standardDeduction = 75000.0,
+                brackets = emptyList(),
+                zeroTaxRebateLimit = 700000.0,
+                cessOrSurtaxPct = 4.0,
+                equityHoldingPeriodDays = 365,
+                otherAssetHoldingPeriodDays = 730,
+                stcgRate = 0.20,
+                ltcgRate = 0.125,
+                ltcgAnnualExemption = 125000.0,
+                advanceTaxThreshold = 10000.0,
+                advanceTaxSchedule = emptyList(),
+                defaultIndirectTaxRate = 18.0,
+                defaultIndirectTaxMode = "EXCLUSIVE",
+                indirectTaxName = "GST",
+                defaultWithholdingRate = 10.0,
+                withholdingTaxName = "TDS"
+            )
+        )
+
+    val allTaxTemplates: StateFlow<List<TaxTemplateEntity>> =
+        taxTemplateRepository.observeAllTemplates().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
     val taxPolicyConfig: StateFlow<TaxPolicyConfig> =
         appSettingsDataStore.taxPolicyConfigFlow.stateIn(
             scope = viewModelScope,
@@ -111,9 +159,14 @@ class TaxAndPnlViewModel(
 
     val capitalGainsUiState: StateFlow<CapitalGainsUiState> = combine(
         activeFyTradesFlow,
+        activeTaxProfile,
         taxPolicyConfig
-    ) { trades, config ->
-        val summary = CapitalGainsTaxEngine.computeCapitalGains(trades, config = config)
+    ) { trades, profile, config ->
+        val summary = if (profile.id.startsWith("in_")) {
+            CapitalGainsTaxEngine.computeCapitalGains(trades, config = config)
+        } else {
+            UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
+        }
         val closedCount = trades.count { it.tradeStatus.name == "CLOSED" }
         CapitalGainsUiState(
             summary = summary,
@@ -281,12 +334,10 @@ class TaxAndPnlViewModel(
     )
 
     val advanceTaxUiState: StateFlow<AdvanceTaxUiState> = combine(
-        fyBoundaryFlow,
-        activeFyTransactionsFlow,
-        assetAccountsFlow,
-        regimeComparisonUiState,
-        taxPolicyConfig
-    ) { boundary, txs, assetAccounts, regimeState, config ->
+        combine(fyBoundaryFlow, activeFyTransactionsFlow, ::Pair),
+        combine(assetAccountsFlow, regimeComparisonUiState, ::Pair),
+        combine(activeTaxProfile, taxPolicyConfig, ::Pair)
+    ) { (boundary, txs), (assetAccounts, regimeState), (profile, config) ->
         val chosenAssessment = when (regimeState.selectedRegime) {
             TaxRegime.NEW -> regimeState.comparison?.newRegime
             TaxRegime.OLD -> regimeState.comparison?.oldRegime
@@ -295,14 +346,23 @@ class TaxAndPnlViewModel(
         val (tdsWithheld, advanceTaxPaid) = extractPrepaidTaxes(txs, assetAccounts)
         val liability = chosenAssessment?.totalTaxLiability ?: 0.0
 
-        val milestones = AdvanceTaxEngine.evaluateMilestones(
-            totalTaxLiability = liability,
-            tdsWithheld = tdsWithheld,
-            advanceTaxPaid = advanceTaxPaid,
-            currentTimestamp = System.currentTimeMillis(),
-            fyContext = boundary.fyContext,
-            config = config
-        )
+        val milestones = if (profile.id.startsWith("in_")) {
+            AdvanceTaxEngine.evaluateMilestones(
+                totalTaxLiability = liability,
+                tdsWithheld = tdsWithheld,
+                advanceTaxPaid = advanceTaxPaid,
+                currentTimestamp = System.currentTimeMillis(),
+                fyContext = boundary.fyContext,
+                config = config
+            )
+        } else {
+            UniversalAdvanceTaxEngine.computeMilestones(
+                netEstimatedTaxLiability = (liability - tdsWithheld).coerceAtLeast(0.0),
+                cumulativeAdvanceTaxPaidSoFar = advanceTaxPaid,
+                fiscalYearStartMillis = boundary.startTime,
+                profile = profile
+            )
+        }
 
         val nextDue = milestones.firstOrNull { !it.isFulfilled }
         val daysUntil =
@@ -332,6 +392,28 @@ class TaxAndPnlViewModel(
         initialValue = AdvanceTaxUiState(isLoading = true)
     )
 
+    val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> = combine(
+        combine(activeFyIncomeCategoriesFlow, activeFySpendingCategoriesFlow, ::Pair),
+        combine(capitalGainsUiState, activeFyTransactionsFlow, ::Pair),
+        combine(assetAccountsFlow, activeTaxProfile, ::Pair)
+    ) { (incomeCats, spendingCats), (cgState, txs), (assetAccounts, profile) ->
+        val grossOperating = incomeCats.sumOf { it.totalAmount }
+        val operatingExpenses = spendingCats.sumOf { it.totalAmount }
+        val (tdsWithheld, advanceTaxPaid) = extractPrepaidTaxes(txs, assetAccounts)
+        val totalPrepaid = tdsWithheld + advanceTaxPaid
+        UniversalTaxEngine.calculateTax(
+            grossIncome = grossOperating,
+            allowableDeductions = operatingExpenses,
+            capitalGainsTax = cgState.summary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = profile
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = null
+    )
+
     // --- Interactive User Actions ---
 
     fun onPreviousFiscalYear() {
@@ -344,6 +426,13 @@ class TaxAndPnlViewModel(
 
     fun selectRegime(regime: TaxRegime) {
         _selectedRegime.value = regime
+    }
+
+    fun onSelectTaxProfile(id: String) {
+        viewModelScope.launch {
+            taxTemplateRepository.setActiveTemplateId(id)
+            _userMessage.value = "Active tax profile updated"
+        }
     }
 
     fun updateDeductions(deductions: TaxDeductions) {
@@ -536,7 +625,8 @@ class TaxAndPnlViewModel(
         private val accountRepository: AccountRepository,
         private val investmentRepository: InvestmentRepository,
         private val assetRepository: AssetRepository,
-        private val appSettingsDataStore: AppSettingsDataStore
+        private val appSettingsDataStore: AppSettingsDataStore,
+        private val taxTemplateRepository: TaxTemplateRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -545,7 +635,8 @@ class TaxAndPnlViewModel(
                 accountRepository,
                 investmentRepository,
                 assetRepository,
-                appSettingsDataStore
+                appSettingsDataStore,
+                taxTemplateRepository
             ) as T
         }
     }

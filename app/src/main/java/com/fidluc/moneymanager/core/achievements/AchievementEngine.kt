@@ -5,7 +5,6 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
-import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -19,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,7 +34,6 @@ class AchievementEngine(
     private val appSettingsDataStore: AppSettingsDataStore,
     private val accountDao: AccountDao,
     private val debtLoanDao: DebtLoanDao,
-    private val envelopeDao: EnvelopeDao,
     private val investmentTradeDao: InvestmentTradeDao,
     private val assetDao: AssetDao,
     private val ledgerDao: LedgerDao,
@@ -42,9 +41,21 @@ class AchievementEngine(
 ) {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
+    private fun getTodayDateString(): String = synchronized(dateFormat) {
+        dateFormat.format(Date())
+    }
+
+    private fun parseDateSafe(dateStr: String): Date? = synchronized(dateFormat) {
+        runCatching { dateFormat.parse(dateStr) }.getOrNull()
+    }
+
     private val _pendingCelebrationState = MutableStateFlow<AchievementBadge?>(null)
     val pendingCelebrationState: StateFlow<AchievementBadge?> =
         _pendingCelebrationState.asStateFlow()
+
+    val isTodayLoggedFlow: Flow<Boolean> = appConfigDataStore.lastStreakDateFlow.map { lastDate ->
+        lastDate != null && lastDate == getTodayDateString()
+    }
 
     /**
      * Evaluates daily active tracking streak with a 36-hour grace period.
@@ -56,36 +67,60 @@ class AchievementEngine(
             return@withContext null
         }
 
-        val today = dateFormat.format(Date())
+        // Streak requires active financial tracking: at least 1 non-voided transaction in the ledger
+        val txCount = runCatching { ledgerDao.getTransactionCount() }.getOrDefault(0)
+        if (txCount == 0) {
+            return@withContext null
+        }
+
+        val todayStr = getTodayDateString()
         val nowMs = System.currentTimeMillis()
 
-        val lastDate = appConfigDataStore.lastStreakDateFlow.first()
-        val lastTimestamp = appConfigDataStore.lastStreakTimestampFlow.first()
+        val lastDateStr = appConfigDataStore.lastStreakDateFlow.first()
         val currentStreak = appConfigDataStore.currentStreakDaysFlow.first()
         val longestStreak = appConfigDataStore.longestStreakDaysFlow.first()
 
         var newStreak = currentStreak
         var newLongest = longestStreak
 
-        if (lastDate == null) {
-            // Day 1 First Run: initialize streak and unlock FIRST_STEP
+        if (lastDateStr == null) {
+            // Day 1 First Run with actual transactions: initialize streak and unlock FIRST_STEP
             newStreak = 1
-            newLongest = 1
-            appConfigDataStore.updateStreak(1, 1, today, nowMs)
+            newLongest = maxOf(1, longestStreak)
+            appConfigDataStore.updateStreak(1, newLongest, todayStr, nowMs)
             return@withContext unlockAndQueueCelebration(AchievementBadge.FIRST_STEP)
-        } else if (today == lastDate) {
+        } else if (todayStr == lastDateStr) {
             // Already counted for today; update timestamp
-            appConfigDataStore.updateStreak(currentStreak, longestStreak, today, nowMs)
+            appConfigDataStore.updateStreak(currentStreak, longestStreak, todayStr, nowMs)
         } else {
-            // New day: evaluate grace window (36 hours)
-            val diffHours = (nowMs - lastTimestamp) / (1000 * 60 * 60)
-            if (diffHours <= 36) {
+            // New day: evaluate consecutive calendar days
+            val daysBetween = runCatching {
+                val tDate = parseDateSafe(todayStr)
+                val lDate = lastDateStr.let { parseDateSafe(it) }
+                if (tDate != null && lDate != null) {
+                    Math.round((tDate.time - lDate.time).toDouble() / (1000.0 * 60 * 60 * 24))
+                } else null
+            }.getOrNull()
+
+            if (daysBetween == 1L) {
+                // Exactly yesterday: consecutive streak continues!
                 newStreak = currentStreak + 1
                 newLongest = maxOf(newStreak, longestStreak)
-            } else {
+            } else if (daysBetween != null && daysBetween > 1L) {
+                // Missed one or more calendar days: reset to 1
                 newStreak = 1
+            } else {
+                // Fallback to grace window if date parsing fails
+                val lastTimestamp = appConfigDataStore.lastStreakTimestampFlow.first()
+                val diffHours = (nowMs - lastTimestamp) / (1000 * 60 * 60)
+                if (diffHours <= 36) {
+                    newStreak = currentStreak + 1
+                    newLongest = maxOf(newStreak, longestStreak)
+                } else {
+                    newStreak = 1
+                }
             }
-            appConfigDataStore.updateStreak(newStreak, newLongest, today, nowMs)
+            appConfigDataStore.updateStreak(newStreak, newLongest, todayStr, nowMs)
 
             // Evaluate streak milestone unlocks
             val milestoneBadge = when {
@@ -105,8 +140,8 @@ class AchievementEngine(
         }
 
         // Check if FIRST_STEP needs to be unlocked based on ledger records
-        val txCount = runCatching { ledgerDao.getTransactionCount() }.getOrDefault(0)
-        if (txCount > 0) {
+        val unlockedBadges = appConfigDataStore.unlockedBadgesFlow.first()
+        if (!unlockedBadges.contains(AchievementBadge.FIRST_STEP.name)) {
             val unlocked = unlockAndQueueCelebration(AchievementBadge.FIRST_STEP)
             if (unlocked != null) return@withContext unlocked
         }
@@ -205,12 +240,14 @@ class AchievementEngine(
      * Unlocks badge in DataStore and queues it for the root celebration dialog.
      */
     private suspend fun unlockAndQueueCelebration(badge: AchievementBadge): AchievementBadge? {
+        val unlockedBadges = appConfigDataStore.unlockedBadgesFlow.first()
+        val alreadyUnlocked = unlockedBadges.contains(badge.name)
         appConfigDataStore.unlockBadge(badge.name)
 
         val celebrationsEnabled = appSettingsDataStore.milestoneCelebrationsEnabledFlow.first()
         val celebratedBadges = appConfigDataStore.celebratedBadgesFlow.first()
 
-        if (celebrationsEnabled && !celebratedBadges.contains(badge.name)) {
+        if (!alreadyUnlocked && celebrationsEnabled && !celebratedBadges.contains(badge.name)) {
             _pendingCelebrationState.value = badge
             return badge
         }
@@ -312,7 +349,7 @@ class AchievementEngine(
     }
 
     suspend fun forceSetStreak(days: Int) = withContext(dispatcher) {
-        val today = dateFormat.format(Date())
+        val today = getTodayDateString()
         val nowMs = System.currentTimeMillis()
         val longest = maxOf(days, appConfigDataStore.longestStreakDaysFlow.first())
         appConfigDataStore.updateStreak(days, longest, today, nowMs)

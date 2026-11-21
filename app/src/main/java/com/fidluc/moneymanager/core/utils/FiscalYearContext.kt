@@ -21,6 +21,16 @@ enum class FiscalYearStartMonth(
             if (name.isNullOrBlank()) return APRIL
             return entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: APRIL
         }
+
+        fun fromMonthNumber(month: Int): FiscalYearStartMonth {
+            return when (month) {
+                1 -> JANUARY
+                4 -> APRIL
+                7 -> JULY
+                10 -> OCTOBER
+                else -> APRIL
+            }
+        }
     }
 }
 

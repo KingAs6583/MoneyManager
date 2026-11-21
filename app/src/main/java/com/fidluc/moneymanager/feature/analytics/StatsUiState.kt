@@ -9,18 +9,6 @@ enum class BreakdownDomain {
 }
 
 @Immutable
-data class WealthAssetAllocation(
-    val cashVal: Double = 0.0,
-    val physicalVal: Double = 0.0,
-    val portfolioVal: Double = 0.0,
-    val debtVal: Double = 0.0,
-    val cashPct: Int = 0,
-    val physicalPct: Int = 0,
-    val portfolioPct: Int = 0,
-    val debtPct: Int = 0
-)
-
-@Immutable
 data class CategoryBreakdownItem(
     val categoryId: Long,
     val categoryName: String,

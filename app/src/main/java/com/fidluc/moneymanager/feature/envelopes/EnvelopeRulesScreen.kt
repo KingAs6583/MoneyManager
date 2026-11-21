@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,8 +108,8 @@ fun EnvelopeRulesScreen(
                 onClick = { onNavigateToCreateRule(null, null) },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("New Rule", fontWeight = FontWeight.Bold) },
-                containerColor = finColors.walletBlue,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = RoundedCornerShape(16.dp)
             )
         },
@@ -357,7 +357,7 @@ private fun RuleItemCard(
                 color = if (rule.isActive) finColors.walletBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.size(28.dp)
             ) {
-                androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "#${rule.priority}",
                         fontSize = 11.sp,
@@ -396,7 +396,7 @@ private fun RuleItemCard(
 
                     if (spilloverEnvelope != null) {
                         Text(
-                            text = "➔ ${spilloverEnvelope.name}",
+                            text = "-> ${spilloverEnvelope.name}",
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -427,8 +427,8 @@ private fun RuleItemCard(
                     checked = rule.isActive,
                     onCheckedChange = { onToggleActive() },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = finColors.income,
-                        checkedTrackColor = finColors.income.copy(alpha = 0.4f)
+                        checkedThumbColor = MaterialTheme.colorScheme.surface,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.scale(0.85f)
                 )
