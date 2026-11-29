@@ -16,9 +16,14 @@ object DateUtils {
         mutableMapOf<String, SimpleDateFormat>()
     }
 
+    private val reusableDate = ThreadLocal.withInitial {
+        Date()
+    }
+
     /**
      * Formats a given epoch millis timestamp into a readable date string without time by default.
-     * Uses a thread-local cached SimpleDateFormat to eliminate allocation and GC overhead during scrolling.
+     * Uses a thread-local cached SimpleDateFormat and thread-local reusable Date instance
+     * to eliminate allocation and GC nursery overhead during high-frequency scrolling.
      */
     fun formatDate(timestampMillis: Long, pattern: String = DISPLAY_DATE_FORMAT): String {
         return try {
@@ -26,7 +31,9 @@ object DateUtils {
             val formatter = map.getOrPut(pattern) {
                 SimpleDateFormat(pattern, Locale.getDefault())
             }
-            formatter.format(Date(timestampMillis))
+            val date = reusableDate.get() ?: Date()
+            date.time = timestampMillis
+            formatter.format(date)
         } catch (e: Exception) {
             AppLogger.e("DateUtils", "Error formatting date", e)
             ""

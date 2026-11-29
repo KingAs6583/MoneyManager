@@ -31,6 +31,9 @@ import com.fidluc.moneymanager.core.ui.icons.Timeline
 
 /**
  * Top-level destination item data for the bottom navigation bar.
+ * Ordered by user mental flow:
+ * Daily Flow (Ledger) -> Operational (Accounts) -> Macro Wealth (Wealth) -> Analytics (Stats) -> System (Settings).
+ * Labels are kept concise (<= 9 chars) to prevent wrapping at 11.sp on narrow screens.
  */
 data class TopLevelDestination(
     val route: AppRoutes,
@@ -40,9 +43,9 @@ data class TopLevelDestination(
 )
 
 val TOP_LEVEL_DESTINATIONS = listOf(
-    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
+    TopLevelDestination(AppRoutes.LedgerRoute, "Ledger", Icons.Outlined.ReceiptLong),
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
-    TopLevelDestination(AppRoutes.InvestmentsRoute, "Portfolio", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.InvestmentsRoute(), "Wealth", Icons.Filled.Timeline),
     TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart, enabled = true),
     TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
 )

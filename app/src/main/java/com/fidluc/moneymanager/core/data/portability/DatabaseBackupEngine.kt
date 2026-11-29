@@ -26,7 +26,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -218,10 +217,22 @@ object DatabaseBackupEngine {
     ): DatabaseRestoreResult {
         onProgress?.invoke("Downloading candidate backup...", 0.10f)
 
-        // Stage 1: Buffer candidate file to cache as a SQLite database file
+        // Stage 1: Buffer candidate file to cache as a SQLite database file with 100 MB ceiling
         val tempCandidateFile = File(context.cacheDir, "incoming_restore_candidate.db")
+        val maxBackupSizeBytes = 100L * 1024L * 1024L // 100 MB safety limit
         FileOutputStream(tempCandidateFile).use { out ->
-            inputStream.copyTo(out, BUFFER_SIZE)
+            val buffer = ByteArray(BUFFER_SIZE)
+            var totalBytes = 0L
+            var read: Int
+            while (inputStream.read(buffer).also { read = it } != -1) {
+                totalBytes += read
+                if (totalBytes > maxBackupSizeBytes) {
+                    tempCandidateFile.delete()
+                    throw IllegalArgumentException("Restore failed: Backup file exceeds the 100 MB safety limit.")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.flush()
         }
 
         if (tempCandidateFile.length() < 32) {
@@ -259,7 +270,7 @@ object DatabaseBackupEngine {
                 }
             } catch (e: Exception) {
                 tempCandidateFile.delete()
-                decryptedFile.delete()
+                secureWipeAndDelete(decryptedFile)
                 throw IllegalArgumentException(
                     "Decryption failed. Incorrect password or corrupted backup file.",
                     e
@@ -407,7 +418,7 @@ object DatabaseBackupEngine {
                 }
             } catch (e: Exception) {
                 tempCandidateFile.delete()
-                decryptedFile.delete()
+                secureWipeAndDelete(decryptedFile)
                 throw IllegalArgumentException(
                     "Decryption failed. Incorrect password or corrupted file.",
                     e
@@ -594,121 +605,148 @@ object DatabaseBackupEngine {
 
                 onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.90f)
 
-                // Step 5: Read each missing journal with its legs and insert into live
-                for (candidateJournalId in missingJournalIds) {
-                    var journalEntity: JournalEntryEntity? = null
-                    sdb.query("SELECT id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at FROM backup_db.journal_entries WHERE id = $candidateJournalId;")
-                        .use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val ts = cursor.getLong(cursor.getColumnIndexOrThrow("timestamp"))
-                                val desc =
-                                    cursor.getString(cursor.getColumnIndexOrThrow("description"))
-                                val refNo =
-                                    cursor.getString(cursor.getColumnIndexOrThrow("reference_no"))
-                                val srcType = try {
-                                    SourceType.valueOf(
-                                        cursor.getString(
-                                            cursor.getColumnIndexOrThrow(
-                                                "source_type"
-                                            )
-                                        )
-                                    )
-                                } catch (_: Exception) {
-                                    SourceType.MANUAL
-                                }
-                                val isVoid =
-                                    cursor.getInt(cursor.getColumnIndexOrThrow("is_voided")) == 1
-                                val tax =
-                                    cursor.getDouble(cursor.getColumnIndexOrThrow("tax_amount"))
-                                val cost =
-                                    cursor.getDouble(cursor.getColumnIndexOrThrow("frictional_cost"))
-                                val crAt =
-                                    cursor.getLong(cursor.getColumnIndexOrThrow("created_at"))
+                // Step 5: Read missing journals and their legs in batches of 250 to eliminate N+1 SQLite query churn
+                for (chunk in missingJournalIds.chunked(250)) {
+                    val placeholders = chunk.joinToString(",") { "?" }
+                    val args = chunk.map { it.toString() }.toTypedArray()
 
-                                journalEntity = JournalEntryEntity(
-                                    id = 0,
-                                    timestamp = ts,
-                                    description = desc,
-                                    referenceNo = refNo,
-                                    sourceType = srcType,
-                                    isVoided = isVoid,
-                                    reversalOfId = null,
-                                    importBatchId = null,
-                                    linkedAssetId = null,
-                                    taxAmount = tax,
-                                    frictionalCost = cost,
-                                    createdAt = crAt
-                                )
+                    val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
+                    sdb.query(
+                        "SELECT id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
+                        args
+                    ).use { cursor ->
+                        val idIdx = cursor.getColumnIndexOrThrow("id")
+                        val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
+                        val descIdx = cursor.getColumnIndexOrThrow("description")
+                        val refNoIdx = cursor.getColumnIndexOrThrow("reference_no")
+                        val srcIdx = cursor.getColumnIndexOrThrow("source_type")
+                        val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
+                        val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
+                        val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
+                        val crAtIdx = cursor.getColumnIndexOrThrow("created_at")
+
+                        while (cursor.moveToNext()) {
+                            val candId = cursor.getLong(idIdx)
+                            val ts = cursor.getLong(tsIdx)
+                            val desc = cursor.getString(descIdx)
+                            val refNo = cursor.getString(refNoIdx)
+                            val srcType = try {
+                                SourceType.valueOf(cursor.getString(srcIdx))
+                            } catch (_: Exception) {
+                                SourceType.MANUAL
                             }
-                        }
+                            val isVoid = cursor.getInt(voidIdx) == 1
+                            val tax = cursor.getDouble(taxIdx)
+                            val cost = cursor.getDouble(costIdx)
+                            val crAt = cursor.getLong(crAtIdx)
 
-                    val journal = journalEntity ?: continue
-
-                    // Read child ledger legs for this journal
-                    val candidateLegs = mutableListOf<LedgerEntryEntity>()
-                    sdb.query("SELECT id, journal_id, account_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id = $candidateJournalId;")
-                        .use { cursor ->
-                            val accIdx = cursor.getColumnIndexOrThrow("account_id")
-                            val amtIdx = cursor.getColumnIndexOrThrow("amount")
-                            val typeIdx = cursor.getColumnIndexOrThrow("entry_type")
-                            val currIdx = cursor.getColumnIndexOrThrow("currency")
-                            val rateIdx = cursor.getColumnIndexOrThrow("exchange_rate")
-                            val notesIdx = cursor.getColumnIndexOrThrow("notes")
-
-                            while (cursor.moveToNext()) {
-                                val backupAccId = cursor.getLong(accIdx)
-                                val liveAccId = backupToLiveAccountIdMap[backupAccId]
-                                if (liveAccId != null) {
-                                    val amt = cursor.getDouble(amtIdx)
-                                    val eType = try {
-                                        EntryType.valueOf(cursor.getString(typeIdx))
-                                    } catch (_: Exception) {
-                                        EntryType.DEBIT
-                                    }
-                                    val curr =
-                                        if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR"
-                                    val rate =
-                                        if (!cursor.isNull(rateIdx)) cursor.getDouble(rateIdx) else 1.0
-                                    val notes =
-                                        if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
-
-                                    candidateLegs.add(
-                                        LedgerEntryEntity(
-                                            id = 0,
-                                            journalId = 0,
-                                            accountId = liveAccId,
-                                            envelopeId = null,
-                                            amount = amt,
-                                            entryType = eType,
-                                            currency = curr,
-                                            exchangeRate = rate,
-                                            notes = notes
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                    if (candidateLegs.isNotEmpty()) {
-                        val newJournalId = database.ledgerDao().insertJournalEntry(journal)
-                        val legsWithJournalId =
-                            candidateLegs.map { it.copy(journalId = newJournalId) }
-                        database.ledgerDao().insertLedgerEntries(legsWithJournalId)
-
-                        try {
-                            sdb.execSQL(
-                                "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
-                                arrayOf<Any>(
-                                    newJournalId,
-                                    journal.description,
-                                    journal.referenceNo,
-                                    ""
-                                )
+                            chunkJournals[candId] = JournalEntryEntity(
+                                id = 0,
+                                timestamp = ts,
+                                description = desc,
+                                referenceNo = refNo,
+                                sourceType = srcType,
+                                isVoided = isVoid,
+                                reversalOfId = null,
+                                importBatchId = null,
+                                linkedAssetId = null,
+                                taxAmount = tax,
+                                frictionalCost = cost,
+                                createdAt = crAt
                             )
-                        } catch (_: Exception) {
+                        }
+                    }
+
+                    val chunkLegs = mutableMapOf<Long, MutableList<LedgerEntryEntity>>()
+                    val backupLegsCountMap = mutableMapOf<Long, Int>()
+                    sdb.query(
+                        "SELECT id, journal_id, account_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
+                        args
+                    ).use { cursor ->
+                        val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
+                        val accIdx = cursor.getColumnIndexOrThrow("account_id")
+                        val amtIdx = cursor.getColumnIndexOrThrow("amount")
+                        val typeIdx = cursor.getColumnIndexOrThrow("entry_type")
+                        val currIdx = cursor.getColumnIndexOrThrow("currency")
+                        val rateIdx = cursor.getColumnIndexOrThrow("exchange_rate")
+                        val notesIdx = cursor.getColumnIndexOrThrow("notes")
+
+                        while (cursor.moveToNext()) {
+                            val jId = cursor.getLong(jIdIdx)
+                            backupLegsCountMap[jId] = (backupLegsCountMap[jId] ?: 0) + 1
+                            val backupAccId = cursor.getLong(accIdx)
+                            val liveAccId = backupToLiveAccountIdMap[backupAccId]
+                            if (liveAccId != null) {
+                                val amt = cursor.getDouble(amtIdx)
+                                val eType = try {
+                                    EntryType.valueOf(cursor.getString(typeIdx))
+                                } catch (_: Exception) {
+                                    EntryType.DEBIT
+                                }
+                                val curr =
+                                    if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR"
+                                val rate =
+                                    if (!cursor.isNull(rateIdx)) cursor.getDouble(rateIdx) else 1.0
+                                val notes =
+                                    if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
+
+                                val legsList = chunkLegs.getOrPut(jId) { mutableListOf() }
+                                legsList.add(
+                                    LedgerEntryEntity(
+                                        id = 0,
+                                        journalId = 0,
+                                        accountId = liveAccId,
+                                        envelopeId = null,
+                                        amount = amt,
+                                        entryType = eType,
+                                        currency = curr,
+                                        exchangeRate = rate,
+                                        notes = notes
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    for (candidateJournalId in chunk) {
+                        val journal = chunkJournals[candidateJournalId] ?: continue
+                        val candidateLegs = chunkLegs[candidateJournalId] ?: emptyList()
+                        val backupLegsCount = backupLegsCountMap[candidateJournalId] ?: 0
+
+                        var totalDebits = 0.0
+                        var totalCredits = 0.0
+                        for (leg in candidateLegs) {
+                            when (leg.entryType) {
+                                EntryType.DEBIT -> totalDebits += leg.amount
+                                EntryType.CREDIT -> totalCredits += leg.amount
+                            }
                         }
 
-                        transactionsImported++
+                        val isBalanced = candidateLegs.size == backupLegsCount &&
+                                candidateLegs.isNotEmpty() &&
+                                kotlin.math.abs(totalDebits - totalCredits) < 0.0001
+
+                        if (isBalanced) {
+                            val newJournalId = database.ledgerDao().insertJournalEntry(journal)
+                            val legsWithJournalId =
+                                candidateLegs.map { it.copy(journalId = newJournalId) }
+                            database.ledgerDao().insertLedgerEntries(legsWithJournalId)
+
+                            try {
+                                sdb.execSQL(
+                                    "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
+                                    arrayOf<Any>(
+                                        newJournalId,
+                                        journal.description,
+                                        journal.referenceNo,
+                                        ""
+                                    )
+                                )
+                            } catch (_: Exception) {
+                            }
+
+                            transactionsImported++
+                        }
                     }
                 }
             }
@@ -728,10 +766,17 @@ object DatabaseBackupEngine {
                 AppLogger.w(TAG, "Error detaching backup_db: ${e.message}")
             }
             walFileDelete(workingSqliteFile)
+            secureWipeAndDelete(workingSqliteFile)
             val wal = File("${workingSqliteFile.absolutePath}-wal")
             val shm = File("${workingSqliteFile.absolutePath}-shm")
-            if (wal.exists()) walFileDelete(wal)
-            if (shm.exists()) walFileDelete(shm)
+            if (wal.exists()) {
+                secureWipeAndDelete(wal)
+                walFileDelete(wal)
+            }
+            if (shm.exists()) {
+                secureWipeAndDelete(shm)
+                walFileDelete(shm)
+            }
         }
     }
 
@@ -861,18 +906,24 @@ object DatabaseBackupEngine {
         val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
         cipher.init(Cipher.DECRYPT_MODE, key, gcmSpec)
 
-        val cipherIn = CipherInputStream(inputStream, cipher)
         val buffer = ByteArray(BUFFER_SIZE)
         var read: Int
         var totalCopied = 0L
 
         try {
-            while (cipherIn.read(buffer).also { read = it } != -1) {
-                outputStream.write(buffer, 0, read)
-                totalCopied += read
+            while (inputStream.read(buffer).also { read = it } != -1) {
+                val updateBytes = cipher.update(buffer, 0, read)
+                if (updateBytes != null && updateBytes.isNotEmpty()) {
+                    outputStream.write(updateBytes)
+                    totalCopied += updateBytes.size
+                }
                 if (totalBytes > 0 && onProgress != null) {
                     onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))
                 }
+            }
+            val finalBytes = cipher.doFinal()
+            if (finalBytes != null && finalBytes.isNotEmpty()) {
+                outputStream.write(finalBytes)
             }
             outputStream.flush()
         } catch (e: Exception) {
@@ -880,8 +931,6 @@ object DatabaseBackupEngine {
                 "Decryption failed. Incorrect password or damaged file.",
                 e
             )
-        } finally {
-            cipherIn.close()
         }
     }
 
@@ -996,6 +1045,31 @@ object DatabaseBackupEngine {
         try {
             file.delete()
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Overwrites file contents with zeros before deleting to prevent plaintext recovery from cache.
+     */
+    fun secureWipeAndDelete(file: File) {
+        try {
+            if (file.exists() && file.isFile) {
+                val length = file.length()
+                if (length > 0) {
+                    java.io.RandomAccessFile(file, "rws").use { raf ->
+                        val zeroBuffer = ByteArray(4096)
+                        var written = 0L
+                        while (written < length) {
+                            val toWrite = minOf(zeroBuffer.size.toLong(), length - written).toInt()
+                            raf.write(zeroBuffer, 0, toWrite)
+                            written += toWrite
+                        }
+                    }
+                }
+                file.delete()
+            }
+        } catch (_: Exception) {
+            file.delete()
         }
     }
 

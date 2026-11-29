@@ -39,14 +39,20 @@ interface EnvelopeDao {
     @Query("SELECT * FROM envelopes WHERE is_archived = 0 ORDER BY order_index ASC, name ASC")
     fun observeAllActiveEnvelopes(): Flow<List<EnvelopeEntity>>
 
+    @Query("SELECT * FROM envelopes WHERE is_archived = 1 ORDER BY order_index ASC, name ASC")
+    fun observeArchivedEnvelopes(): Flow<List<EnvelopeEntity>>
+
     @Query("SELECT * FROM envelopes WHERE is_archived = 0 ORDER BY order_index ASC, name ASC")
     suspend fun getActiveEnvelopesSync(): List<EnvelopeEntity>
 
     @Query(
         """
-        SELECT COALESCE(SUM(amount), 0.0) 
-        FROM envelope_transactions 
-        WHERE envelope_id = :envelopeId AND timestamp < :timestamp
+        SELECT COALESCE(SUM(et.amount), 0.0) 
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE et.envelope_id = :envelopeId 
+          AND et.timestamp < :timestamp
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
     """
     )
     suspend fun getEnvelopeBalanceBeforeTimestamp(envelopeId: Long, timestamp: Long): Double
@@ -112,6 +118,7 @@ interface EnvelopeDao {
         LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         LEFT JOIN envelopes target_env ON et.transfer_to_envelope_id = target_env.id
         WHERE et.envelope_id = :envelopeId
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
         ORDER BY et.timestamp DESC, et.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -143,11 +150,12 @@ interface EnvelopeDao {
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
-            COALESCE(SUM(et.amount), 0.0) AS current_balance,
-            COALESCE(SUM(CASE WHEN et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
-            COALESCE(SUM(CASE WHEN et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
+            COALESCE(SUM(CASE WHEN j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL) THEN et.amount ELSE 0.0 END), 0.0) AS current_balance,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
         FROM envelopes e
         LEFT JOIN envelope_transactions et ON e.id = et.envelope_id
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         WHERE e.is_archived = 0
         GROUP BY e.id
         ORDER BY e.order_index ASC, e.name ASC
@@ -166,11 +174,12 @@ interface EnvelopeDao {
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
-            COALESCE(SUM(et.amount), 0.0) AS current_balance,
-            COALESCE(SUM(CASE WHEN et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
-            COALESCE(SUM(CASE WHEN et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
+            COALESCE(SUM(CASE WHEN j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL) THEN et.amount ELSE 0.0 END), 0.0) AS current_balance,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
         FROM envelopes e
         LEFT JOIN envelope_transactions et ON e.id = et.envelope_id
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         WHERE e.is_archived = 0
         GROUP BY e.id
         ORDER BY e.order_index ASC, e.name ASC
@@ -192,11 +201,12 @@ interface EnvelopeDao {
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
-            COALESCE(SUM(et.amount), 0.0) AS current_balance,
-            COALESCE(SUM(CASE WHEN et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
-            COALESCE(SUM(CASE WHEN et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
+            COALESCE(SUM(CASE WHEN j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL) THEN et.amount ELSE 0.0 END), 0.0) AS current_balance,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS total_allocated,
+            COALESCE(SUM(CASE WHEN (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL)) AND et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS total_spent
         FROM envelopes e
         LEFT JOIN envelope_transactions et ON e.id = et.envelope_id
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         WHERE e.id = :envelopeId
         GROUP BY e.id
     """)
@@ -210,7 +220,8 @@ interface EnvelopeDao {
         SELECT COALESCE(SUM(et.amount), 0.0) 
         FROM envelopes e 
         LEFT JOIN envelope_transactions et ON e.id = et.envelope_id 
-        WHERE e.is_archived = 0
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE e.is_archived = 0 AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
     """
     )
     fun observeTotalEnvelopeAllocatedCash(): Flow<Double>

@@ -64,7 +64,7 @@ interface DebtLoanDao {
         )
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
     """)
     fun observeOutstandingBalance(accountId: Long): Flow<Double>
@@ -83,7 +83,7 @@ interface DebtLoanDao {
         )
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
     """)
     suspend fun getOutstandingBalance(accountId: Long): Double
@@ -95,14 +95,19 @@ interface DebtLoanDao {
         SELECT 
             d.id,
             d.account_id,
+            d.asset_id,
             d.counterparty_name,
             d.debt_type,
             d.principal_amount,
             d.interest_rate,
+            d.tenure_months,
+            d.payment_due_day,
+            d.emi_amount,
             d.start_date,
             d.due_date,
             d.status,
             d.notes,
+            ast.asset_name AS asset_name,
             COALESCE(
                 SUM(
                     CASE 
@@ -116,8 +121,9 @@ interface DebtLoanDao {
             ) AS current_balance
         FROM debt_loans d
         INNER JOIN accounts a ON d.account_id = a.id
+        LEFT JOIN asset_holdings ast ON d.asset_id = ast.id
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         GROUP BY d.id
         ORDER BY d.start_date DESC
     """)

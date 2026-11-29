@@ -18,17 +18,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -49,6 +57,7 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.Locale
 
 /**
  * Dedicated full-screen destination for capitalizing physical property, vehicles, and bullion assets.
@@ -103,7 +112,8 @@ fun AddCapitalizedAssetScreen(
         depreciationMethod: DepreciationMethod,
         expectedReturnRate: Double,
         opportunityCostRate: Double,
-        notes: String
+        notes: String,
+        purchaseDate: Long
     ) -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -122,8 +132,21 @@ fun AddCapitalizedAssetScreen(
     }
     var frictionalText by remember { mutableStateOf("") }
     var salvageText by remember { mutableStateOf("") }
-    var monthsText by remember { mutableStateOf("36") }
+    var yearsText by remember { mutableStateOf("3") }
+    var monthsText by remember { mutableStateOf("") }
+    val effectiveUsefulLifeMonths = remember(yearsText, monthsText, selectedCategory) {
+        if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
+            0
+        } else {
+            val y = yearsText.toIntOrNull() ?: 0
+            val m = monthsText.toIntOrNull() ?: 0
+            val total = (y * 12) + m
+            if (total > 0) total else 36
+        }
+    }
     var selectedDepreciationMethod by remember { mutableStateOf(DepreciationMethod.STRAIGHT_LINE) }
+    var purchaseTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var expectedReturnRateText by remember { mutableStateOf("12.0") }
     var opportunityCostRateText by remember { mutableStateOf("6.0") }
     var quantityText by remember { mutableStateOf("1.0") }
@@ -154,7 +177,11 @@ fun AddCapitalizedAssetScreen(
                 .toString() else asset.purchaseCost.toString()
             frictionalText = if (asset.frictionalCost > 0.0) asset.frictionalCost.toString() else ""
             salvageText = if (asset.salvageValue > 0.0) asset.salvageValue.toString() else ""
-            monthsText = asset.usefulLifeMonths.toString()
+            val totalM = asset.usefulLifeMonths
+            val y = totalM / 12
+            val m = totalM % 12
+            yearsText = if (y > 0) y.toString() else ""
+            monthsText = if (m > 0) m.toString() else ""
             selectedDepreciationMethod = asset.depreciationMethod
             expectedReturnRateText = asset.expectedReturnRate.toString()
             opportunityCostRateText = asset.opportunityCostRate.toString()
@@ -163,6 +190,7 @@ fun AddCapitalizedAssetScreen(
             purityText = asset.purity
             includeInNetWorth = asset.includeInNetWorth
             notes = asset.notes
+            purchaseTimestamp = asset.purchaseDate
             if (asset.reserveEnvelopeId != null) {
                 enableSinkingFund = true
                 selectedEnvelopeId = asset.reserveEnvelopeId
@@ -203,10 +231,27 @@ fun AddCapitalizedAssetScreen(
                             selected = isSelected,
                             onClick = {
                                 selectedCategory = category
-                                if (category == AssetCategory.GOLD) {
-                                    unitText = "Grams"
-                                    purityText = "24K"
-                                    showQuantityDetails = true
+                                when (category) {
+                                    AssetCategory.GOLD -> {
+                                        unitText = "Grams"
+                                        purityText = "24K"
+                                        selectedDepreciationMethod = DepreciationMethod.NONE
+                                        showQuantityDetails = true
+                                    }
+
+                                    AssetCategory.REAL_ESTATE -> {
+                                        unitText = "Sq.Ft"
+                                        purityText = ""
+                                        selectedDepreciationMethod = DepreciationMethod.NONE
+                                        showQuantityDetails = true
+                                    }
+
+                                    else -> {
+                                        if (selectedDepreciationMethod == DepreciationMethod.NONE) {
+                                            selectedDepreciationMethod =
+                                                DepreciationMethod.STRAIGHT_LINE
+                                        }
+                                    }
                                 }
                             },
                             label = { Text(category.name.replace("_", " ")) },
@@ -249,15 +294,55 @@ fun AddCapitalizedAssetScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (selectedCategory == AssetCategory.GOLD) {
+            if (!isEditMode) {
+                OutlinedCard(
+                    onClick = { showDatePicker = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Purchase Date",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = DateUtils.formatDisplayDate(purchaseTimestamp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = "Select Purchase Date",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
                 val cost = costText.toDoubleOrNull() ?: 0.0
                 val qty = quantityText.toDoubleOrNull() ?: 1.0
                 val calculatedRate = if (qty > 0) cost / qty else 0.0
+                val isGold = selectedCategory == AssetCategory.GOLD
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Bullion & Precious Metals do not depreciate (The Gold Rule).",
+                        text = if (isGold) {
+                            "Bullion & Precious Metals do not depreciate (The Gold Rule)."
+                        } else {
+                            "Real Estate & Land do not depreciate automatically. Update market rate anytime from Asset History."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = finColors.gold,
+                        color = if (isGold) finColors.gold else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (cost > 0.0 && qty > 0.0) {
@@ -269,15 +354,99 @@ fun AddCapitalizedAssetScreen(
                     }
                 }
             } else {
-                MoneyManagerTextField(
-                    value = monthsText,
-                    onValueChange = { monthsText = it },
-                    label = "Amortization Period (Months)",
-                    placeholder = "Lifespan in months (e.g. 36)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Amortization Period (Useful Life)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val presetLifespans = listOf(
+                            "6 Mos" to (0 to 6),
+                            "1 Yr" to (1 to 0),
+                            "2 Yrs" to (2 to 0),
+                            "3 Yrs" to (3 to 0),
+                            "5 Yrs" to (5 to 0),
+                            "7 Yrs" to (7 to 0),
+                            "10 Yrs" to (10 to 0),
+                            "15 Yrs" to (15 to 0),
+                            "20 Yrs" to (20 to 0)
+                        )
+                        val currentY = yearsText.toIntOrNull() ?: 0
+                        val currentM = monthsText.toIntOrNull() ?: 0
+                        val currentTotal = (currentY * 12) + currentM
+
+                        presetLifespans.forEach { (label, span) ->
+                            val (presetY, presetM) = span
+                            val presetTotal = (presetY * 12) + presetM
+                            val isSelected = currentTotal == presetTotal && currentTotal > 0
+
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    yearsText = if (presetY > 0) presetY.toString() else ""
+                                    monthsText = if (presetM > 0) presetM.toString() else ""
+                                },
+                                label = { Text(label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MoneyManagerTextField(
+                            value = yearsText,
+                            onValueChange = { yearsText = it.filter { ch -> ch.isDigit() } },
+                            label = "Years",
+                            placeholder = "3",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        MoneyManagerTextField(
+                            value = monthsText,
+                            onValueChange = { monthsText = it.filter { ch -> ch.isDigit() } },
+                            label = "Months",
+                            placeholder = "0",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    val inputY = yearsText.toIntOrNull() ?: 0
+                    val inputM = monthsText.toIntOrNull() ?: 0
+                    val totalDisplayMonths = (inputY * 12) + inputM
+
+                    Text(
+                        text = if (totalDisplayMonths > 0) {
+                            buildString {
+                                append("Amortization: $totalDisplayMonths months")
+                                val parts = mutableListOf<String>()
+                                if (inputY > 0) parts.add("$inputY yr${if (inputY > 1) "s" else ""}")
+                                if (inputM > 0) parts.add("$inputM mo${if (inputM > 1) "s" else ""}")
+                                if (parts.isNotEmpty()) append(" (${parts.joinToString(" ")})")
+                            }
+                        } else {
+                            "Amortization: 36 months (Default)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (totalDisplayMonths > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 MoneyManagerTextField(
                     value = salvageText,
@@ -325,7 +494,7 @@ fun AddCapitalizedAssetScreen(
                 if (selectedDepreciationMethod == DepreciationMethod.SINKING_FUND) {
                     val cost = costText.toDoubleOrNull() ?: 0.0
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
-                    val months = monthsText.toIntOrNull() ?: 36
+                    val months = effectiveUsefulLifeMonths
                     val returnRate = expectedReturnRateText.toDoubleOrNull() ?: 12.0
                     val slmDeposit = if (months > 0) (cost - salvage) / months else 0.0
                     val sfmDeposit = SinkingFundCalculator.calculateMonthlySinkingDeposit(
@@ -390,7 +559,7 @@ fun AddCapitalizedAssetScreen(
                 if (selectedDepreciationMethod == DepreciationMethod.ANNUITY) {
                     val cost = costText.toDoubleOrNull() ?: 0.0
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
-                    val months = monthsText.toIntOrNull() ?: 36
+                    val months = effectiveUsefulLifeMonths
                     val oppRate = opportunityCostRateText.toDoubleOrNull() ?: 6.0
                     val monthlyDep = if (months > 0) (cost - salvage) / months else 0.0
                     val (monthlyOppCost, trueCost) = SinkingFundCalculator.calculateTrueCostOfOwnership(
@@ -552,7 +721,24 @@ fun AddCapitalizedAssetScreen(
                                 ).forEach { (opt, label) ->
                                     FilterChip(
                                         selected = paymentOption == opt,
-                                        onClick = { paymentOption = opt },
+                                        onClick = {
+                                            paymentOption = opt
+                                            if (opt == "SPLIT") {
+                                                val tot = (costText.toDoubleOrNull()
+                                                    ?: 0.0) + (frictionalText.toDoubleOrNull()
+                                                    ?: 0.0)
+                                                if (tot > 0.0 && downPaymentText.isBlank() && financedText.isBlank()) {
+                                                    val defaultDp = tot * 0.20
+                                                    downPaymentText =
+                                                        String.format(Locale.US, "%.2f", defaultDp)
+                                                    financedText = String.format(
+                                                        Locale.US,
+                                                        "%.2f",
+                                                        tot - defaultDp
+                                                    )
+                                                }
+                                            }
+                                        },
                                         label = { Text(label, fontSize = 12.sp) }
                                     )
                                 }
@@ -580,7 +766,16 @@ fun AddCapitalizedAssetScreen(
                                 if (paymentOption == "SPLIT") {
                                     MoneyManagerTextField(
                                         value = downPaymentText,
-                                        onValueChange = { downPaymentText = it },
+                                        onValueChange = { newVal ->
+                                            downPaymentText = newVal
+                                            val dp = newVal.toDoubleOrNull()
+                                            val tot = (costText.toDoubleOrNull()
+                                                ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
+                                            if (dp != null && tot >= dp) {
+                                                financedText =
+                                                    String.format(Locale.US, "%.2f", tot - dp)
+                                            }
+                                        },
                                         label = "Down Payment Amount (${formatter.currencySymbol})",
                                         placeholder = "e.g. 50000",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -620,12 +815,43 @@ fun AddCapitalizedAssetScreen(
                                 if (paymentOption == "SPLIT") {
                                     MoneyManagerTextField(
                                         value = financedText,
-                                        onValueChange = { financedText = it },
+                                        onValueChange = { newVal ->
+                                            financedText = newVal
+                                            val fin = newVal.toDoubleOrNull()
+                                            val tot = (costText.toDoubleOrNull()
+                                                ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
+                                            if (fin != null && tot >= fin) {
+                                                downPaymentText =
+                                                    String.format(Locale.US, "%.2f", tot - fin)
+                                            }
+                                        },
                                         label = "Financed / Loan Principal (${formatter.currencySymbol})",
                                         placeholder = "e.g. 150000",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    val tot = (costText.toDoubleOrNull()
+                                        ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
+                                    val curSum = (downPaymentText.toDoubleOrNull()
+                                        ?: 0.0) + (financedText.toDoubleOrNull() ?: 0.0)
+                                    val discrepancy = tot - curSum
+                                    if (kotlin.math.abs(discrepancy) > 0.01) {
+                                        Text(
+                                            text = "Financing Discrepancy: ${
+                                                formatter.format(
+                                                    kotlin.math.abs(
+                                                        discrepancy
+                                                    )
+                                                )
+                                            } ${if (discrepancy > 0) "shortfall" else "excess"}. Total must equal ${
+                                                formatter.format(
+                                                    tot
+                                                )
+                                            }.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.financialColors.expense
+                                        )
+                                    }
                                 }
                             }
 
@@ -735,9 +961,7 @@ fun AddCapitalizedAssetScreen(
             Button(
                 onClick = {
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
-                    val months =
-                        if (selectedCategory == AssetCategory.GOLD) 0 else (monthsText.toIntOrNull()
-                            ?: 36)
+                    val months = effectiveUsefulLifeMonths
                     val qty = quantityText.toDoubleOrNull() ?: 1.0
 
                     if (isEditMode) {
@@ -793,15 +1017,24 @@ fun AddCapitalizedAssetScreen(
                             financed,
                             if (isOpeningBalance || paymentOption == "CASH") null else selectedLoanAccountId,
                             newLoanName,
-                            selectedDepreciationMethod,
+                            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
+                                DepreciationMethod.NONE
+                            } else {
+                                selectedDepreciationMethod
+                            },
                             expectedReturnRateText.toDoubleOrNull() ?: 12.0,
                             opportunityCostRateText.toDoubleOrNull() ?: 6.0,
-                            notes
+                            notes,
+                            purchaseTimestamp
                         )
                     }
                 },
-                enabled = name.isNotBlank() && (isEditMode || (costText.toDoubleOrNull()
-                    ?: 0.0) > 0.0),
+                enabled = name.isNotBlank() && (isEditMode || ((costText.toDoubleOrNull()
+                    ?: 0.0) > 0.0 && (isOpeningBalance || paymentOption != "SPLIT" || kotlin.math.abs(
+                    ((costText.toDoubleOrNull() ?: 0.0) + (frictionalText.toDoubleOrNull()
+                        ?: 0.0)) - ((downPaymentText.toDoubleOrNull()
+                        ?: 0.0) + (financedText.toDoubleOrNull() ?: 0.0))
+                ) < 0.01))),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -816,5 +1049,17 @@ fun AddCapitalizedAssetScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = purchaseTimestamp)
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showDatePicker = false },
+            onConfirm = {
+                datePickerState.selectedDateMillis?.let { purchaseTimestamp = it }
+                showDatePicker = false
+            }
+        )
     }
 }

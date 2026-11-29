@@ -7,6 +7,9 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Background worker that executes an automated daily database backup to Google Drive.
@@ -20,7 +23,7 @@ class GoogleDriveAutoBackupWorker(
     companion object {
         const val TAG = "DriveAutoBackupWorker"
         const val WORK_NAME = "google_drive_auto_backup_daily"
-        private const val MAX_ROLLING_CLOUD_BACKUPS = 7
+        private const val BACKUP_MAX_AGE_MS = 5L * 24 * 60 * 60 * 1000L // 5 days in ms
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -49,9 +52,11 @@ class GoogleDriveAutoBackupWorker(
             )
 
             // 2. Upload to Google Drive folder
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
             val uploadResult = googleDriveBackupManager.uploadBackup(
                 file = snapshot.file,
-                isEncrypted = false
+                isEncrypted = false,
+                remoteFileName = "mmbackup_${timeStamp}.db"
             )
 
             if (uploadResult.isFailure) {
@@ -62,13 +67,16 @@ class GoogleDriveAutoBackupWorker(
                 return@withContext Result.retry()
             }
 
-            // 3. Rolling retention: prune backups older than MAX_ROLLING_CLOUD_BACKUPS
-            val cloudBackups = googleDriveBackupManager.cloudBackups.value
-            if (cloudBackups.size > MAX_ROLLING_CLOUD_BACKUPS) {
-                val toDelete = cloudBackups.drop(MAX_ROLLING_CLOUD_BACKUPS)
-                toDelete.forEach { item ->
+            // 3. Age-based retention: prune Drive backups older than 5 days, always keep latest 1
+            val freshBackups = googleDriveBackupManager.syncCloudBackups()
+                .getOrNull()
+                ?.sortedByDescending { it.modifiedTimeEpoch }
+                ?: emptyList()
+            val cutoff = System.currentTimeMillis() - BACKUP_MAX_AGE_MS
+            freshBackups.drop(1).forEach { item ->
+                if (item.modifiedTimeEpoch < cutoff) {
                     googleDriveBackupManager.deleteBackup(item.id)
-                    AppLogger.i(TAG, "Pruned older auto-backup: ${item.name} (${item.id})")
+                    AppLogger.i(TAG, "Pruned stale auto-backup (>5d): ${item.name}")
                 }
             }
 

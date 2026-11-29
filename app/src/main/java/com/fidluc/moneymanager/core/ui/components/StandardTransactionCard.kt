@@ -66,6 +66,7 @@ fun StandardTransactionCard(
     viewingAccountId: Long? = null,
     showDate: Boolean = true,
     allowExpand: Boolean = true,
+    runningBalance: Double? = null,
     onCardClick: (() -> Unit)? = null,
     onDetailClick: (() -> Unit)? = null,
     onVoid: (() -> Unit)? = null,
@@ -246,6 +247,7 @@ fun StandardTransactionCard(
         subtitle = subtitleString,
         amountText = "$displayPrefix${formatter.formatOverview(effectiveAmount)}",
         amountColor = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else cardData.amountColor,
+        supportingAmountText = runningBalance?.let { "Bal: ${formatter.formatOverview(it)}" },
         modifier = modifier,
         isVoided = transaction.journal.isVoided,
         onClick = onCardClick,
@@ -253,17 +255,22 @@ fun StandardTransactionCard(
             {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     transaction.legs.forEach { leg ->
-                        val accName = accountMap[leg.accountId]?.name ?: "Account"
-                        val isCredit = leg.entryType == EntryType.CREDIT
-                        val legPrefix = if (isCredit) "-" else "+"
-                        val legColor = if (isCredit) finColors.expense else finColors.income
+                        val acc = accountMap[leg.accountId]
+                        val accName = acc?.name ?: "Account"
+                        val (legPrefix, legColor) = when (acc?.type) {
+                            AccountType.INCOME -> if (leg.entryType == EntryType.CREDIT) "+" to finColors.income else "-" to finColors.expense
+                            AccountType.EXPENSE -> if (leg.entryType == EntryType.DEBIT) "-" to finColors.expense else "+" to finColors.income
+                            AccountType.LIABILITY -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                            AccountType.ASSET, AccountType.EQUITY, null -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                        }
+                        val legRole = if (leg.entryType == EntryType.DEBIT) "Dr" else "Cr"
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = accName,
+                                text = "$accName ($legRole)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

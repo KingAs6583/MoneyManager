@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
@@ -139,6 +141,7 @@ fun CreateCategoryScreen(
     AppScreenContainer(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
+            var showArchiveConfirmDialog by remember { mutableStateOf(false) }
             EditorTopBar(
                 title = when {
                     isEditMode -> "Edit Category"
@@ -166,9 +169,22 @@ fun CreateCategoryScreen(
                                     isDestructive = true,
                                     onClick = {
                                         showOverflowMenu = false
+                                        showArchiveConfirmDialog = true
+                                    }
+                                )
+                            }
+                            if (showArchiveConfirmDialog) {
+                                ConfirmationDialog(
+                                    title = "Archive Category",
+                                    message = "Archiving hides this category and its subcategories from active selection while keeping past ledger history intact. Continue?",
+                                    confirmButtonText = "Archive",
+                                    isDestructive = true,
+                                    onConfirm = {
+                                        showArchiveConfirmDialog = false
                                         viewModel.archiveCategory(categoryId)
                                         onNavigateBack()
-                                    }
+                                    },
+                                    onDismiss = { showArchiveConfirmDialog = false }
                                 )
                             }
                         }
@@ -184,6 +200,7 @@ fun CreateCategoryScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -247,7 +264,88 @@ fun CreateCategoryScreen(
                 }
             }
 
-            // 4. Hierarchy: Top-level vs Subcategory
+            // 4. Category Type: Expense vs Income (Always visible so subcategory parents match)
+            Column {
+                Text(
+                    text = "CATEGORY TYPE",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = isExpense,
+                        onClick = {
+                            isExpense = true
+                            activeParentId = if (isSubcategoryMode) {
+                                categoriesState.expenseCategoryNodes
+                                    .firstOrNull { it.accountId != categoryId }
+                                    ?.accountId
+                            } else {
+                                null
+                            }
+                        },
+                        label = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Expense",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
+                            selectedLabelColor = finColors.expense
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = !isExpense,
+                        onClick = {
+                            isExpense = false
+                            activeParentId = if (isSubcategoryMode) {
+                                categoriesState.incomeCategoryNodes
+                                    .firstOrNull { it.accountId != categoryId }
+                                    ?.accountId
+                            } else {
+                                null
+                            }
+                        },
+                        label = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Income",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = finColors.income.copy(alpha = 0.15f),
+                            selectedLabelColor = finColors.income
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // 5. Hierarchy: Top-level vs Subcategory
             Column {
                 Text(
                     text = "CATEGORY LEVEL",
@@ -318,7 +416,7 @@ fun CreateCategoryScreen(
                 }
             }
 
-            // 5. Parent Category Selector (when in Subcategory Mode)
+            // 6. Parent Category Selector (when in Subcategory Mode)
             if (isSubcategoryMode) {
                 Column {
                     Text(
@@ -332,7 +430,11 @@ fun CreateCategoryScreen(
 
                     if (eligibleParents.isEmpty()) {
                         Text(
-                            text = "No top-level categories available. Please create a top-level category first.",
+                            text = if (isExpense) {
+                                "No top-level expense categories available. Please create a top-level category first."
+                            } else {
+                                "No top-level income categories available. Please create a top-level category first."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = finColors.expense
                         )
@@ -390,79 +492,9 @@ fun CreateCategoryScreen(
                 }
             }
 
-            // 6. Category Type: Expense vs Income (Only editable if Top-level)
-            if (!isSubcategoryMode) {
-                Column {
-                    Text(
-                        text = "CATEGORY TYPE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 0.8.sp
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = isExpense,
-                            onClick = {
-                                isExpense = true
-                                activeParentId = null
-                            },
-                            label = {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Expense",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.expense
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = !isExpense,
-                            onClick = {
-                                isExpense = false
-                                activeParentId = null
-                            },
-                            label = {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Income",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                                selectedLabelColor = finColors.income
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // 7. Collapsible Advanced Privacy (Stealth Scaling)
-            Card(
+            // 7. Collapsible Advanced Privacy (Stealth Scaling - Income only)
+            if (!isExpense) {
+                Card(
                 onClick = { showAdvancedPrivacy = !showAdvancedPrivacy },
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -520,6 +552,7 @@ fun CreateCategoryScreen(
                         }
                     }
                 }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -536,25 +569,29 @@ fun CreateCategoryScreen(
                         return@Button
                     }
 
-                    val stealthPct =
+                    val stealthPct = if (isExpense) {
+                        100.0
+                    } else {
                         stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
+                    }
                     if (isEditMode) {
                         viewModel.updateCategory(
                             categoryId = categoryId,
                             name = name,
                             type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
-                            displayPercentage = stealthPct
+                            displayPercentage = stealthPct,
+                            onSuccess = onNavigateBack
                         )
                     } else {
                         viewModel.createCategory(
                             name = name,
                             type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
-                            displayPercentage = stealthPct
+                            displayPercentage = stealthPct,
+                            onSuccess = onNavigateBack
                         )
                     }
-                    onNavigateBack()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(12.dp),

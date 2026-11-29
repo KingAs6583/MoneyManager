@@ -108,11 +108,21 @@ fun CustomCanvasPieChart(
     val activeSlice = selectedIndex?.let { slices.getOrNull(it) }
 
     val labelTextColor = MaterialTheme.colorScheme.onSurface
-    val labelTextStyle = TextStyle(
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        color = labelTextColor
-    )
+    val labelTextStyle = remember(labelTextColor) {
+        TextStyle(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = labelTextColor
+        )
+    }
+
+    val precomputedSliceLabels = remember(slices, totalValue, labelTextStyle) {
+        slices.map { slice ->
+            val pctText =
+                String.format(java.util.Locale.US, "%.1f%%", (slice.value / totalValue) * 100f)
+            textMeasurer.measure(pctText, style = labelTextStyle)
+        }
+    }
 
     val surfaceBg = MaterialTheme.colorScheme.surface
 
@@ -296,9 +306,9 @@ fun CustomCanvasPieChart(
                             center = Offset(p1X, p1Y)
                         )
 
-                        // Draw Value Badge Text at P3
-                        val pctText = String.format(java.util.Locale.US, "%.1f%%", (slice.value / totalValue) * 100f)
-                        val textResult = textMeasurer.measure(pctText, style = labelTextStyle)
+                        // Draw Value Badge Text at P3 (Uses precomputed layout to eliminate GC frame allocations)
+                        val textResult =
+                            precomputedSliceLabels.getOrNull(index) ?: return@forEachIndexed
 
                         val textX = if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
                         val textY = p3Y - (textResult.size.height / 2f)

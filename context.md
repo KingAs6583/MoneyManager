@@ -15,19 +15,21 @@ DataStore, and Material Design 3.
 
 ### Core Tenets:
 
-1. **100% Offline, Zero Telemetry & Zero External APIs**:
-    - The app has **NO** `android.permission.INTERNET`.
-   - There are **NO external API calls or network requests** (no live stock market tickers, bullion
-     feeds, NAV quotes, or currency conversion APIs), and **none are planned**.
-   - All market valuations (`current_price`, `current_market_rate`, LTP) are stored locally as the
-     **last entered value** manually set by the user, defaulting to the purchase / buy price upon
-     creation.
-   - Prices are **never `null`**; this guarantees that Net Worth, Portfolio Valuations, and native
-     SQLite aggregate queries (`SUM(quantity * current_price)`) remain mathematically continuous,
-     non-breaking, and instant at all times without network lag or missing data fallbacks.
-    - All financial records, transactions, backups, and preferences reside solely on the user's
-      local device.
-    - Zero telemetry, zero third-party analytics, zero cloud dependencies, and bank-grade privacy.
+1. **Offline-First Core, Zero Telemetry & Zero External Financial APIs**:
+    - All financial records, transactions, budgets, tax calculations, and backups reside locally on
+      the user's device in SQLite (`money_manager.db`) and Jetpack DataStore.
+    - There are **NO external market-data API calls** (no live stock market tickers, bullion feeds,
+      NAV quotes, or currency conversion APIs), and **none are planned**.
+    - All market valuations (`current_price`, `current_market_rate`, LTP) are stored locally as the
+      **last entered value** manually set by the user, defaulting to the purchase / buy price upon
+      creation.
+    - Prices are **never `null`**; this guarantees that Net Worth, Portfolio Valuations, and native
+      SQLite aggregate queries (`SUM(quantity * current_price)`) remain mathematically continuous,
+      non-breaking, and instant at all times without network lag or missing data fallbacks.
+    - `AndroidManifest.xml` declares `INTERNET` and `ACCESS_NETWORK_STATE` **solely** for optional,
+      user-initiated zero-knowledge AES-256-GCM Google Drive cloud backup & restore
+      (`GoogleDriveBackupManager` / `GoogleDriveAutoBackupWorker`).
+    - Zero telemetry, zero third-party analytics, zero ads, and bank-grade privacy.
 2. **Modified Double-Entry Accounting Engine**:
     - Every transaction follows formal double-entry bookkeeping
       ($\sum \text{Debit} = \sum \text{Credit}$).
@@ -40,20 +42,17 @@ DataStore, and Material Design 3.
     - Automated allocation rules (percentages or fixed amounts) distribute incoming income across
       virtual envelopes.
 4. **Navigation & Screen Domain Separation**:
-    - Bottom navigation separates daily transactional flow and accounts management from macro
-      portfolio wealth:
-      `[ Trans (Ledger) | Stats | Accounts | Portfolio | Settings ]`.
+    - Bottom navigation (`AppBottomNavBar.kt`) follows user mental flow from daily operations to
+      macro wealth and system settings:
+      `[ Ledger | Accounts | Wealth | Stats | Settings ]`.
     - **Accounts Hub (`AccountsHubScreen.kt`)**: Dedicated operational center for account management
-      (Cash, Banks,
-      Credit Cards, Loans & Debt, and Investments & Other Accounts from the `accounts` chart of
-      accounts, alongside
-      Categories and Virtual Envelopes). Lists all account groups directly with individual balances
-      and section totals,
-      without duplicate net worth or liquid cash hero cards.
-    - **Portfolio Hub (`InvestmentsScreen.kt`)**: Unified command center for macro wealth and
-      capital:
-      **Net Worth**, Shares/Securities, Precious Metals (Gold/Silver), Capitalized Assets, and the
-      Debt/Loan Hub.
+      (Cash, Banks, Credit Cards, Loans & Debt, and Investments & Other Accounts from the `accounts`
+      chart of accounts, alongside Categories and Virtual Envelopes). Lists all account groups
+      directly with individual balances and section totals, without duplicate net worth or liquid
+      cash hero cards.
+    - **Wealth / Portfolio Hub (`InvestmentsScreen.kt`)**: Unified command center for macro wealth
+      and capital: **Net Worth**, Shares/Securities & Swing Trades, Fixed Income (FDs/Bonds),
+      Precious Metals (Gold/Silver), Capitalized Assets, and the Debt/Loan Hub.
 5. **Zero Popup Alert Dialog Rule**:
     - Zero jarring popup alert dialogs for creation or editing.
     - Creation and complex workflows use full-screen Compose routes (`AddTransactionRoute`,
@@ -65,10 +64,12 @@ DataStore, and Material Design 3.
     - Tabular lining figures (`fontFeatureSettings = "tnum"`) prevent number jumping across UI
       cards.
     - Material 3 vector icons exclusively in `core/ui/icons` — **zero text emojis** in UI or code.
-7. **Pre-Release Database Policy**:
-    - Room database version remains strictly at **`version = 1`** with zero migrations
-      (`ALL_MIGRATIONS = arrayOf()`).
-    - JVM toolchain is strictly locked to **`JavaVersion.VERSION_11`**.
+7. **Database Versioning, Migrations & Toolchain**:
+    - Room database is at **`version = 1`** (`exportSchema = true`) with a clean pre-production
+      baseline across all 19 entities (zero legacy migrations needed;
+      `DatabaseMigrations.ALL_MIGRATIONS = emptyArray()`).
+    - Android Gradle config targets **`compileSdk = 37`**, **`targetSdk = 37`**, **`minSdk = 24`**,
+      with JVM toolchain locked to **`JavaVersion.VERSION_11`**.
 8. **Sliced StateFlows & Zero Monolithic Combine Shims**:
     - Strictly no monolithic composite `val uiState = combine(...)` shims or 15+ field god objects.
     - ViewModels expose fine-grained, independent StateFlow slices (`headerUiState`, `kpiUiState`,
@@ -147,12 +148,16 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 ---
 
-## 3. Database Architecture (Room SQLite v1 - 17 Entities)
+## 3. Database Architecture (Room SQLite v3 - 19 Entities)
 
 - **Database Class**: `MoneyManagerDatabase.kt` (Room SQLite `version = 1`, `exportSchema = true`)
 - **Database File**: `money_manager.db`
+- **Migrations (`DatabaseMigrations.kt`)**: Pre-production unified baseline. Zero migrations
+  required (`ALL_MIGRATIONS = emptyArray()`), with
+  `fallbackToDestructiveMigration(dropAllTables = true)` active for schema iterations prior to
+  production release.
 
-### Entity Reference (17 Tables):
+### Entity Reference (19 Tables):
 
 1. **`AccountEntity` (`accounts`)**:
     - Master chart of accounts for cash, banks, credit cards, loans, physical assets, and
@@ -215,9 +220,11 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
     - Dividend logs, bonus shares, stock splits, and rights issues.
 
 11. **`DebtLoanEntity` (`debt_loans`)**:
-    - Personal lending and borrowing counterparty records linked to dedicated accounts.
-    - Fields: `id`, `account_id`, `counterparty_name`, `debt_type` (`DebtType`), `principal_amount`,
-      `interest_rate`, `startDate`, `dueDate`, `status`, `notes`.
+    - Personal lending, borrowing, and formal EMI/loan counterparty records linked to dedicated
+      accounts and optional financed physical assets.
+    - Fields: `id`, `account_id`, `asset_id`, `counterparty_name`, `debt_type` (`DebtType`),
+      `principal_amount`, `interest_rate`, `tenure_months`, `payment_due_day`, `startDate`,
+      `dueDate`, `status`, `notes`.
 
 12. **`ImportBatchEntity` (`import_batches`)**:
     - Statement import audit tracking (file name, checksum, rows parsed, rows imported).
@@ -242,7 +249,22 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
       `opening_balance`, `total_debit`, `total_credit`, `closing_balance`, `is_closed`,
       `last_recalculated_at`.
 
-### Database Seeding (`DatabaseSeeder.kt`)
+18. **`InvestmentTradeEntity` (`investment_trades`)**:
+    - Executed trade orders, swing positions, itemized statutory/brokerage charges (`brokerage_fee`,
+      `stt`, `stamp_duty`, `exchange_turnover_fee`, `gst`), and realized net P&L records.
+    - Links to `accounts` (`account_id`), `journal_entries` (`journal_id`), and `asset_holdings`
+      (`sinking_fund_asset_id`) with `intent_tag` (`LONG_TERM` vs `TRADING`), `trade_type`,
+      `trade_timestamp`, `exit_timestamp`, `quantity`, `entry_price`, and `exit_price`.
+
+19. **`TaxTemplateEntity` (`tax_templates`)**:
+    - Statutory and custom multi-jurisdiction tax configuration profiles (`id`, `display_name`,
+      `country_code`, `currency_code`, `is_custom`, `is_default`, `fiscal_year_start_month`).
+    - Stores `standard_deduction`, `income_tax_brackets_json`, `zero_tax_rebate_limit`,
+      `cess_or_surtax_pct`, capital gains holding periods & rates (`stcg_rate`, `ltcg_rate`,
+      `ltcg_annual_exemption`), `advance_tax_threshold`, `advance_tax_schedule_json`, indirect tax
+      defaults (`GST`/`VAT`), and withholding (`TDS`) defaults.
+
+### Database Seeding (`DatabaseSeeder.kt` & `DefaultDataSeeder.kt`)
 
 - **Atomic Transaction Enclosure**: All seed insertions are wrapped within `db.beginTransaction()`,
   `db.setTransactionSuccessful()`, and `try-finally { db.endTransaction() }`.
@@ -271,23 +293,37 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 ---
 
-## 4. Repositories, DAOs & AppContainer
+## 4. Repositories, DAOs, Domain Engines & AppContainer
 
-All repositories are lazily instantiated in `MoneyManagerApplication` via the `AppContainer` DI
-contract:
+All 11 repositories, 13 DAOs, DataStores, security managers, and core engines are lazily
+instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 
-| Repository                           | DAO Dependencies                         | Key Responsibilities                                                                                                                                                                     |
-|:-------------------------------------|:-----------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`AccountRepository`**              | `AccountDao`                             | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                                 |
-| **`TransactionRepository`**          | `LedgerDao`                              | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows.             |
-| **`EnvelopeRepository`**             | `EnvelopeDao`                            | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                               |
-| **`AssetRepository`**                | `AssetDao`                               | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs.                                                                                                 |
-| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao` | Personal loans, auto-provisioned counterparty accounts, 1-tap partial repayments with double-entry legs.                                                                                 |
-| **`InvestmentRepository`**           | `InvestmentDao`                          | Investment positions, dual-intent tracking, dividends, and corporate actions.                                                                                                            |
-| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                   |
-| **`GoalRepository`**                 | `GoalDao`                                | Target savings goals, progress tracking, envelope synchronization.                                                                                                                       |
-| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`    | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                           |
-| **`DataPortabilityRepository`**      | All Room DAOs                            | Formal CSV reports (P&L, Balance Sheet, Ledger Log), full AES-256 SQLite snapshots, quick rolling backups, SAF export/restore, SQLite ATTACH merge, streaming bank statement CSV parser. |
+| Repository                           | DAO Dependencies                                                 | Key Responsibilities                                                                                                                                                                     |
+|:-------------------------------------|:-----------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`AccountRepository`**              | `AccountDao`                                                     | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                                 |
+| **`TransactionRepository`**          | `LedgerDao`, `AccountDao`, `InvestmentTradeDao`, `InvestmentDao` | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows.             |
+| **`EnvelopeRepository`**             | `EnvelopeDao`                                                    | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                               |
+| **`AssetRepository`**                | `AssetDao`, `LedgerDao`, `AccountDao`, `DebtLoanDao`             | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs, asset liquidation.                                                                              |
+| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao`                         | Personal loans, auto-provisioned counterparty accounts, 1-tap partial repayments with double-entry legs.                                                                                 |
+| **`InvestmentRepository`**           | `InvestmentDao`, `InvestmentTradeDao`, `LedgerDao`, `AccountDao` | Investment positions, dual-intent tracking, swing trade lifecycle, fixed income settlement, dividends, and corporate actions.                                                            |
+| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                                        | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                   |
+| **`GoalRepository`**                 | `GoalDao`                                                        | Target savings goals, progress tracking, envelope synchronization.                                                                                                                       |
+| **`TaxTemplateRepository`**          | `TaxTemplateDao`, `AppSettingsDataStore`                         | Multi-jurisdiction statutory & custom tax profile CRUD, active template selection.                                                                                                       |
+| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`, `TaxTemplateRepository`   | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                           |
+| **`DataPortabilityRepository`**      | All Room DAOs                                                    | Formal CSV reports (P&L, Balance Sheet, Ledger Log), full AES-256 SQLite snapshots, quick rolling backups, SAF export/restore, SQLite ATTACH merge, streaming bank statement CSV parser. |
+
+### Domain Engines (`domain/`):
+
+- **`EnvelopeAllocationEngine`**: Pure domain rules engine for automated income distribution (fixed
+  rules first by priority, then percentage rules, cap enforcement, spillover routing, and
+  unallocated cash pool preservation).
+- **`InvestmentTradingEngine`** (composed of **`SecurityTradeExecutionEngine`** and **
+  `SwingTradeLifecycleEngine`**): Security buy/sell execution, order book updates, swing trade
+  open/close lifecycles, and double-entry ledger settlement (`SystemTradingAccounts`).
+- **`FixedIncomeSettlementEngine`**: Atomic liquidation/settlement of Fixed Deposits and Bonds into
+  bank accounts with principal, realized interest, and penalty loss legs.
+- **`CorporateActionProcessor`**: Dividends (with optional TDS withholding), stock splits, and bonus
+  share distributions with double-entry ledger integration.
 
 ---
 
@@ -461,7 +497,8 @@ contract:
       handle AES-256-GCM database backups, Google Drive auto-sync, SAF snapshot export/restore, and
       SQLite vacuum/defrag. Cloud sync is cleanly delegated to `GoogleDriveSyncCoordinator.kt`.
       Modularized into standalone cards (`VaultOverviewCard`, `QuickBackupCard`,
-      `LocalBackupsListCard`, `ExternalFileBackupCard`, `GoogleDriveBackupCard`).
+      `LocalBackupsListCard`, `ExternalFileBackupCard` inside Advanced accordion,
+      `GoogleDriveBackupCard` with collapsible list and live last-synced timestamp).
 - **Anti-God Object & File Size Guardrail**: Every single file strictly capped under 300-350 lines;
   single-responsibility ViewModels exposing sliced, lifecycle-bound StateFlows
   (`WhileSubscribed(5000L)`).
@@ -470,6 +507,89 @@ contract:
   achieving zero allocations in hot row loops.
 - **Security Hardening**: Formula injection sanitization (stripping leading `=`, `+`, `-`, `@`) on
   imported statements; cryptographic keys and cloud tokens isolated strictly to portability.
+
+### Phase 10: Investment Trading, Swing Trades, Fixed Income & Asset Liquidation
+
+- **Trade Order & Swing Lifecycle (`InvestmentTradeEntity`, `InvestmentTradingEngine`)**:
+    - Tracks dual-intent trades (`LONG_TERM` vs `TRADING`) across `RecordTradeScreen`,
+      `CloseSwingTradeScreen`, `TradingHistoryScreen`, and `StockDetailScreen`.
+    - `TradingChargesCalculator` computes Zerodha-model itemized statutory charges (brokerage,
+      STT, stamp duty, exchange turnover fee, SEBI fee, GST, DP charges) with penny rounding.
+    - `TradeContractNoteSheet` displays itemized execution breakdown and net P&L.
+- **Broker & Portfolio Views**:
+    - `BrokerDetailScreen` & `BrokerDetailViewModel` provide broker-scoped holdings and trade logs;
+      `ImportPortfolioScreen` handles bulk portfolio ingestion.
+    - `PortfolioTradingDelegate` decouples trading actions from `InvestmentsViewModel`.
+- **Fixed Income & Sinking Funds**:
+    - `FixedIncomeCalculator` (FD/RD/Bond maturity compounding) and `SinkingFundCalculator`
+      (discounted monthly SIP replacement) use unboxed `Double` math.
+    - `FixedIncomeSettlementEngine` and `LiquidateFixedIncomeDialog` settle maturing FDs/Bonds into
+      bank accounts with principal and interest income ledger legs.
+    - `LiquidateAssetScreen` handles physical capital asset disposal with live Realized Capital
+      Gain / Loss previews.
+
+### Phase 11: Multi-Jurisdiction Taxation, Tax Templates & Annual P&L
+
+- **Taxation & Annual P&L Hub (`feature/tax`, `TaxAndPnlScreen.kt`)**:
+    - Supports multi-jurisdiction statutory and custom tax profiles persisted in `TaxTemplateEntity`
+      (`tax_templates`) via `TaxTemplateRepository`, with `TaxPolicyConfigDialog` and
+      `TaxTemplateEditorRoute`.
+    - **Universal & India Engines (`feature/tax/engine/`)**: `UniversalTaxEngine`,
+      `UniversalCapitalGainsEngine`, `UniversalAdvanceTaxEngine`, `IndiaNewRegimeEngine`,
+      `IndiaOldRegimeEngine`, `CapitalGainsTaxEngine`, `AdvanceTaxEngine`, `TaxHarvestingEngine`,
+      and `TaxProfileParser`.
+    - **Interactive Tax Cards**: `RegimeComparisonCard`, `CapitalGainsCard`, `AdvanceTaxCard`,
+      `TaxHarvestingCard`, `TaxPnlOverviewCard`, `DeductionEditorDialog`, and
+      `RecordAdvanceTaxBottomSheet`.
+- **Analytics Integration (`feature/analytics`)**:
+    - `StatsScreen.kt` integrates `TaxSnapshotTabContent.kt` and `TradingIntelTile.kt` alongside
+      `StatsOverviewTabContent`, `BreakdownTabContent`, `TrendsTabContent`, `MonthlyDigestCard`,
+      `HealthKpiCard`, and `CreditUtilizationCard`.
+
+### Phase 12: Gamified Achievements, Streaks & Startup Catch-Up Automation
+
+- **Achievement & Streak Engine (`core/achievements/AchievementEngine.kt`)**:
+    - Evaluates daily logging streaks (36-hour grace window), balance, debt-payoff, envelope, and
+      investing milestones, persisting state in `AppConfigDataStore`.
+    - Queues root-level celebrations via `MilestoneCelebrationDialog` and `CanvasConfettiEffect`,
+      with `StreakFlamePill` surfaced in UI headers.
+    - **Trophy Cabinet (`feature/achievements/AchievementsScreen.kt`)**: Adaptive 2/3+ column
+      grid with metallic tier badges, streak checkpoint ladder, and category filters.
+- **Startup Catch-Up Engine (`core/automation/StartupCatchUpEngine.kt`)**:
+    - Runs on `Dispatchers.Default` in `MoneyManagerApplication.onCreate()`.
+    - Deterministically processes missed month-boundary `SWEEP_TO_POOL` envelope rollovers and due
+      recurring transactions (including attached income envelope allocation rules).
+
+### Phase 13: Google Drive Encrypted Backup, Charts, Modular NavGraphs & QA Test Hub
+
+- **Google Drive Cloud Backup (`core/cloud/`)**:
+    - `GoogleDriveBackupManager` uses Google Identity Services (`AuthorizationClient`) and Drive API
+      v3 to manage zero-knowledge AES-256-GCM encrypted backups in the `"MoneyManager Backups"`
+      folder. Asynchronously resolves real account email via `Drive.about().get()` and exposes
+      `lastSyncedTimestamp`.
+    - `GoogleDriveAutoBackupScheduler` & `GoogleDriveAutoBackupWorker` schedule periodic background
+      WorkManager backups when `auto_drive_backup_enabled` is active. Enforces age-based 5-day
+      retention (`BACKUP_MAX_AGE_MS = 5 days`), fresh metadata synchronization before pruning, and
+      always preserves the latest backup.
+    - Cloud backups and auto-snapshots follow standard human-readable naming
+      `mmbackup_yyyyMMdd_HHmm.db[.enc]`.
+    - UI de-cluttering: `BackupRestoreTabContent` prioritizes Google Drive at the top, includes
+      `CollapsibleDriveBackupList` (3 items by default), a live last-synced timestamp row, and moves
+      SAF exports to a collapsed "Advanced" accordion.
+- **Vico & Custom Canvas Charts (`core/ui/charts/`)**:
+    - Unified chart library wrapping Vico (`VisoAreaLineChart`, `VisoBiDirectionalColumnChart`,
+      `VisoColumnChart`, `VisoComboChart`, `VisoDonutChart`, `VisoHorizontalBarChart`,
+      `VisoLineChart`, `VisoPieChart`, `VisoStackedColumnChart`, `VisoThresholdLineChart`,
+      `rememberVisoMarker`) and custom Canvas charts (`CustomCanvasPieChart`, `OceanWaveChartCard`,
+      `SparklineComponent`).
+- **Modular Navigation Graphs (`ui/navigation/graphs/`)**:
+    - Navigation split into 7 `NavGraphBuilder` extensions: `AccountsNavGraph`,
+      `EnvelopesNavGraph`, `InvestmentsNavGraph`, `LedgerNavGraph`, `OnboardingNavGraph`,
+      `PortabilityNavGraph`, and `SettingsNavGraph`.
+- **Developer & QA Test Hub (`feature/settings/TestSettingsScreen.kt`)**:
+    - Debug-only hub (`TestSettingsRoute`, `AchievementTestLabRoute`, `CapitalTestLabRoute`) for
+      inspecting `DatabaseStats`, resetting/seeding demo or production defaults, simulating streaks,
+      and triggering badge unlocks.
 
 ---
 
@@ -491,43 +611,55 @@ contract:
 
 ```
 com.fidluc.moneymanager/
-├── MoneyManagerApplication.kt         # AppContainer interface & Application implementation
+├── MoneyManagerApplication.kt         # AppContainer interface & Application DI container
 ├── MainActivity.kt                    # Single activity host with root Compose navigation
-├── ViewModelFactory.kt                # Custom factory helpers
 ├── core/
-│   ├── data/portability/              # DataPortabilityModels, CsvReportGenerator, BankStatementParser
+│   ├── achievements/                  # AchievementEngine, AchievementModels, CanvasConfettiEffect, MilestoneCelebrationDialog
+│   ├── automation/                    # StartupCatchUpEngine (rollover sweeps & due recurring catch-up)
+│   ├── cloud/                         # GoogleDriveBackupManager, GoogleDriveSyncCoordinator, WorkManager auto-backup
+│   ├── data/portability/              # DataPortabilityModels, CsvReportGenerator, BankStatementParser, DatabaseBackupEngine
 │   ├── datastore/                     # AppSettingsDataStore & AppConfigDataStore
 │   ├── security/                      # BiometricAuthManager & BiometricSecurityManager
-│   ├── utils/                         # ModifierExtensions.kt, FinancialMathUtils
+│   ├── utils/                         # DateUtils, FinancialMathUtils, FiscalYearContext, FixedIncomeCalculator, SinkingFundCalculator, TradingChargesCalculator, etc.
 │   └── ui/
+│       ├── charts/                    # Vico Viso* charts & custom Canvas charts (Sparkline, OceanWaveChartCard, etc.)
+│       ├── components/                # AppScreenContainer, StandardTransactionCard, StreakFlamePill, TopBars, Sheets, etc.
 │       ├── icons/                     # Kotlin ImageVector custom icons (Zero emojis)
-│       └── privacy/                   # PrivacyScalerMode & LocalPrivacyScaler
+│       └── privacy/                   # PrivacyScalerMode, FinancialPrivacyFormatter & LocalPrivacyScaler
 ├── data/
 │   ├── database/
-│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (17 entities, v1)
+│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (19 entities, v3)
 │   │   ├── DatabaseSeeder.kt          # Atomic SQLite seeder (3-month continuous dataset & edge cases)
+│   │   ├── DefaultDataSeeder.kt       # Production default chart of accounts & tax templates seeder
 │   │   ├── converter/                 # RoomTypeConverters for all financial enums
-│   │   ├── dao/                       # 11 DAOs: Account, AccountFiscalSnapshot, Ledger, Envelope, etc.
-│   │   ├── entity/                    # 17 Room Entities
-│   │   ├── migration/                 # DatabaseMigrations (DDL only)
+│   │   ├── dao/                       # 13 DAOs: Account, AccountFiscalSnapshot, Asset, DebtLoan, Envelope, Goal, ImportBatch, Investment, InvestmentTrade, Ledger, RecurringTransaction, TaxTemplate, TransactionBookmark
+│   │   ├── entity/                    # 19 Room Entities
+│   │   ├── migration/                 # DatabaseMigrations (Pre-production baseline, emptyArray)
 │   │   └── model/                     # Enums, Tuples, Relations (JournalWithLegs, etc.)
-│   └── repository/                    # 10 Clean Repositories (DataPortabilityRepository, etc.)
+│   └── repository/                    # 11 Clean Repositories (Account, Asset, DataPortability, DebtLoan, Envelope, Goal, Investment, RecurringTransaction, TaxTemplate, TransactionBookmark, Transaction)
+├── domain/
+│   ├── debt/                          # LoanAmortizationEngine
+│   ├── envelope/                      # EnvelopeAllocationEngine
+│   └── investment/                    # InvestmentTradingEngine (SecurityTradeExecutionEngine, SwingTradeLifecycleEngine), FixedIncomeSettlementEngine, CorporateActionProcessor
 ├── feature/
-│   ├── accounts/                      # AccountsHubScreen (Asset Hub), AccountDetail, CategoryDetail, CreateAccount
-│   ├── analytics/                     # StatsScreen (KPI, Monthly Chart, Net Worth, Category Breakdown)
+│   ├── accounts/                      # AccountsHubScreen, AccountDetail, CategoryDetail, CreateAccount, CreateCategory
+│   ├── achievements/                  # AchievementsScreen (Trophy Cabinet), AchievementTestLabScreen
+│   ├── analytics/                     # StatsScreen (Overview, Breakdown, Trends, TaxSnapshot, TradingIntelTile)
 │   ├── calculator/                    # Full-Screen Calculator & Keypad
-│   ├── debts/                         # Personal Lending & Borrowing Hub (DebtLoanScreen)
-│   ├── envelopes/                     # Virtual Envelopes, Goals, Rules, MoM Trends
-│   ├── investments/                   # Securities, Bullion, Capital Assets, Portfolio (InvestmentsScreen)
-│   ├── ledger/                        # LedgerScreen (Daily ↔ Calendar), AddTransactionScreen, Detail
+│   ├── debts/                         # DebtLoanScreen, CreateDebtLoanScreen, LoanDetailScreen, PersonDebtDetailScreen
+│   ├── envelopes/                     # EnvelopeDetailScreen, CreateEnvelopeScreen, EnvelopeRules, CreateGoalScreen
+│   ├── investments/                   # InvestmentsScreen, StockDetailScreen, TradingHistoryScreen, BrokerDetailScreen, LiquidateAssetScreen, RecordTradeScreen, CloseSwingTradeScreen, PortfolioTradingDelegate
+│   ├── ledger/                        # LedgerScreen (Daily <-> Calendar), AddTransactionScreen, TransactionDetail, ScheduledRules
 │   ├── onboarding/                    # Multi-step first-run walkthrough
 │   ├── portability/                   # DataPortabilityScreen & DataPortabilityViewModel (Encrypted Backup & Cloud Sync)
 │   ├── reports/                       # FinancialReportsScreen & FinancialReportsViewModel (P&L, Balance Sheet, Tax PDF/CSV)
-│   ├── settings/                      # Preferences, Biometrics, Fiscal Year & Hub Links
+│   ├── settings/                      # SettingsScreen, SettingsViewModel, TestSettingsScreen, CapitalTestLabScreen
 │   ├── statements/                    # StatementImportScreen & StatementImportViewModel (Stream-based CSV/OFX Ingestion)
+│   ├── tax/                           # TaxAndPnlScreen, TaxTemplateEditorScreen, Tax engines (Universal & India regimes, CG, Advance Tax, Harvesting)
 │   └── templates/                     # SavedTemplatesScreen & CreateTemplateScreen
 └── ui/
-    ├── navigation/                    # Type-Safe Compose Navigation (AppRoutes.kt & AppBottomNavBar.kt)
+    ├── App.kt                         # Root Scaffold, CompositionLocals, Biometric & Celebration overlays
+    ├── navigation/                    # AppRoutes.kt, AppBottomNavBar.kt & graphs/ (7 modular NavGraphBuilder extensions)
     ├── security/                      # BiometricLockOverlay
     └── theme/                         # Material 3 Color Schemes, Typography & FinancialColors
 ```
@@ -536,14 +668,16 @@ com.fidluc.moneymanager/
 
 ## 8. Development Rules & Invariants for Future Work
 
-1. **Strict 100% Offline & Zero External APIs Policy**: Never request internet permissions, add
-   network libraries, or integrate live web pricing feeds. All market valuations (`current_price`,
-   `current_market_rate`, LTP) are strictly local last-entered values set manually by the user
-   (defaulting to purchase cost basis, never `null`), ensuring zero network dependencies and
-   continuous
-   mathematical integrity.
-2. **Zero Destructive Migrations**: The database remains at `version = 1` during pre-release
-   development.
+1. **Offline-First Core & Zero External Financial APIs Policy**: Never add telemetry, ads,
+   analytics SDKs, or live external market-data/currency-conversion APIs. All market valuations
+   (`current_price`, `current_market_rate`, LTP) are strictly local last-entered values set manually
+   by the user (defaulting to purchase cost basis, never `null`). Network permissions (`INTERNET`,
+   `ACCESS_NETWORK_STATE`) are restricted exclusively to optional user-initiated AES-256-GCM
+   Google Drive backup & restore.
+2. **Pre-Production Unified Schema & Future Migrations**: While pre-production, the app maintains a
+   clean unified baseline at `version = 1` with
+   `fallbackToDestructiveMigration(dropAllTables = true)`. Once released to production, all future
+   schema changes must provide explicit, non-destructive DDL migrations in `DatabaseMigrations.kt`.
 3. **Double-Entry Equilibrium**: Every journal write must have equal debit and credit sums within
    0.0001 precision.
 4. **No Popup Alert Dialogs**: Use full-screen routes for create/edit operations and
@@ -660,6 +794,30 @@ com.fidluc.moneymanager/
       (`=`, `+`, `-`, `@`) prior to database insertion.
     - Exported PDF documents must be generated to cache files deterministically and shared via
       `FileProvider` with native `PdfDocument` page recycling.
+17. **Low-Budget Device Performance, Viewport & GC Nursery Rules**:
+    - **Compose Compiler Stability**: All collection properties across all `*UiState` classes must
+      strictly use `ImmutableList<T>` or `ImmutableSet<T>` from `kotlinx.collections.immutable` to
+      enable Compose compiler smart skipping during recomposition on low-end ARM Cortex-A53/A55
+      cores.
+    - **Zero-Allocation Canvas Drawing**: Inside `Canvas` or `drawBehind` drawing scopes, never
+      allocate
+      `Brush.verticalGradient()`, `listOf()`, or `Path()`. All brushes, shaders, and measurement
+      models
+      must be cached via `remember` outside `onDraw` closures to eliminate GC nursery thrashing at
+      60/120 FPS.
+    - **UI Thread CPU Offloading**: Heavy calculations (institutional trading analytics, portfolio
+      P&L,
+      CAGR, day grouping) must be computed in ViewModels on `Dispatchers.Default`.
+      `SimpleDateFormat.format`
+      and `Date` allocation in loops inside Composables is strictly prohibited.
+    - **eMMC Flash Storage Protection**: Eliminate $N+1$ SQLite query loops. All bulk data
+      migrations,
+      statement imports, and backup diffing operations must execute in batched chunks (100–250
+      items).
+    - **720p Viewport Adaptation**: Detail screens hosting summary cards and lists must implement
+      collapsing headers via `exitUntilCollapsed` nested scrolling so fixed cards do not starve
+      scrollable list real-estate on small displays.
+
 
 
 

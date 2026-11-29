@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.reports
 
+import com.fidluc.moneymanager.core.data.portability.CsvReportGenerator
 import com.fidluc.moneymanager.core.data.portability.DatePreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,5 +104,60 @@ class FinancialReportsViewModelTest {
 
         assertEquals(customStart, start)
         assertEquals(customEnd, end)
+    }
+
+    @Test
+    fun calculateDateRange_lastFy_aprilStart_spansPreviousFiscalYear() {
+        val nov2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 29, 10, 0, 0)
+        }.timeInMillis
+
+        val (start, end) = FinancialReportsViewModel.calculateDateRange(
+            preset = DatePreset.LAST_FY,
+            customStart = 0L,
+            customEnd = 0L,
+            fiscalYearStartMonth = "APRIL",
+            nowMillis = nov2026
+        )
+
+        val calStart = Calendar.getInstance().apply { timeInMillis = start }
+        val calEnd = Calendar.getInstance().apply { timeInMillis = end }
+        assertEquals(2025, calStart.get(Calendar.YEAR))
+        assertEquals(Calendar.APRIL, calStart.get(Calendar.MONTH))
+        assertEquals(2026, calEnd.get(Calendar.YEAR))
+        assertEquals(Calendar.MARCH, calEnd.get(Calendar.MONTH))
+    }
+
+    @Test
+    fun calculateDateRange_last3Months_spansThreeCalendarMonths() {
+        val nov2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 29, 10, 0, 0)
+        }.timeInMillis
+
+        val (start, end) = FinancialReportsViewModel.calculateDateRange(
+            preset = DatePreset.LAST_3_MONTHS,
+            customStart = 0L,
+            customEnd = 0L,
+            fiscalYearStartMonth = "APRIL",
+            nowMillis = nov2026
+        )
+
+        val calStart = Calendar.getInstance().apply { timeInMillis = start }
+        val calEnd = Calendar.getInstance().apply { timeInMillis = end }
+        assertEquals(Calendar.SEPTEMBER, calStart.get(Calendar.MONTH))
+        assertEquals(1, calStart.get(Calendar.DAY_OF_MONTH))
+        assertEquals(Calendar.NOVEMBER, calEnd.get(Calendar.MONTH))
+        assertEquals(30, calEnd.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test
+    fun escapeCsv_neutralizesFormulaInjectionAndEscapesQuotes() {
+        assertEquals("'=CMD()", CsvReportGenerator.escapeCsv("=CMD()"))
+        assertEquals("'+123", CsvReportGenerator.escapeCsv("+123"))
+        assertEquals("'-123", CsvReportGenerator.escapeCsv("-123"))
+        assertEquals("'@SUM(A1)", CsvReportGenerator.escapeCsv("@SUM(A1)"))
+        assertEquals("Hello \"\"World\"\"", CsvReportGenerator.escapeCsv("Hello \"World\""))
     }
 }

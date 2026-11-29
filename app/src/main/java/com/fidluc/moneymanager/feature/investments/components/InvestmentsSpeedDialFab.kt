@@ -180,7 +180,7 @@ fun InvestmentsSpeedDialFab(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                             ) {
                                 Text(
-                                    text = "+ Stock / MF Trade",
+                                    text = "+ Buy / Sell Trade",
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     fontSize = 12.sp
@@ -202,7 +202,7 @@ fun InvestmentsSpeedDialFab(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                             ) {
                                 Text(
-                                    text = "+ FD / Bond",
+                                    text = "+ Add Holding / FD",
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     fontSize = 12.sp

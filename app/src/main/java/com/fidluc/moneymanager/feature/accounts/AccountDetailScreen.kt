@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,19 +11,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,10 +59,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -70,6 +81,8 @@ import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
+import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -80,6 +93,8 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +118,7 @@ fun AccountDetailScreen(
     var showEnvelopeTransferSheet by remember { mutableStateOf(false) }
     var showAccountTransferSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var isHeaderExpanded by rememberSaveable { mutableStateOf(true) }
 
     val tabs = listOf("Transactions", "Category Slices")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -117,12 +133,32 @@ fun AccountDetailScreen(
 
     AppScreenContainer(
         topBar = {
+            val context = LocalContext.current
             DrilldownTopBar(
                 title = headerState.account?.name ?: "Account Details",
                 subtitle = headerState.account?.type?.name?.replace("_", " "),
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    if (headerState.isPersonAccount) {
+                        IconButton(onClick = {
+                            val shareText =
+                                viewModel.buildShareableStatementText(formatter.currencySymbol)
+                            val sendIntent = Intent().apply {
+                                action = Intent.ACTION_SEND
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                type = "text/plain"
+                            }
+                            val shareIntent = Intent.createChooser(sendIntent, "Share Statement")
+                            context.startActivity(shareIntent)
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share Statement",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     headerState.account?.let { account ->
                         var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -217,91 +253,313 @@ fun AccountDetailScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "CURRENT BALANCE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = formatter.format(headerState.balance),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (headerState.balance >= 0.0) finColors.income else finColors.expense
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // TextButtons without icons
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = { showEnvelopeTransferSheet = true },
-                                modifier = Modifier.height(32.dp)
+                        if (headerState.isPersonAccount) {
+                            // Person Account (Lending & Borrowing) Header
+                            val positionLabel = when {
+                                headerState.balance > 0.0 -> "OWES YOU"
+                                headerState.balance < 0.0 -> "YOU OWE"
+                                else -> "SETTLED IN FULL"
+                            }
+                            val positionColor = when {
+                                headerState.balance > 0.0 -> finColors.income
+                                headerState.balance < 0.0 -> finColors.expense
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "To Envelope",
-                                    fontSize = 12.sp,
+                                    text = positionLabel,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.walletBlue
+                                    color = positionColor,
+                                    letterSpacing = 1.sp
                                 )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            TextButton(
-                                onClick = { showAccountTransferSheet = true },
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Text(
-                                    text = "Transfer",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            if (headerState.account?.subType == AccountSubType.PHYSICAL_ASSET) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                val asset = linkedAsset
-                                if (asset != null) {
-                                    TextButton(
-                                        onClick = { onNavigateToAssetHistory(asset.id) },
-                                        modifier = Modifier.height(32.dp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = formatter.format(abs(headerState.balance)),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = positionColor
+                                    )
+                                    IconButton(
+                                        onClick = { isHeaderExpanded = !isHeaderExpanded },
+                                        modifier = Modifier.size(28.dp)
                                     ) {
-                                        Text(
-                                            text = "View in Asset Hub",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.secondary
+                                        Icon(
+                                            imageVector = if (isHeaderExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
+                                            contentDescription = if (isHeaderExpanded) "Collapse Header" else "Expand Header",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                } else {
-                                    TextButton(
-                                        onClick = {
-                                            val acc = headerState.account
-                                            onNavigateToCreateAsset(
-                                                acc?.name ?: "",
-                                                headerState.balance.takeIf { it > 0.0 },
-                                                acc?.notes ?: "",
-                                                acc?.includeInNetWorth ?: true
-                                            )
-                                        },
-                                        modifier = Modifier.height(32.dp)
+                                }
+                            }
+                            AnimatedVisibility(visible = isHeaderExpanded) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "Setup Asset",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.secondary
+                                        TextButton(
+                                            onClick = { showAccountTransferSheet = true },
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "Record Payment",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (headerState.isCreditCard) {
+                            // Credit Card Header
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "OUTSTANDING BALANCE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 1.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = formatter.format(headerState.balance),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (headerState.balance > 0.0) finColors.expense else finColors.income
+                                    )
+                                    IconButton(
+                                        onClick = { isHeaderExpanded = !isHeaderExpanded },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHeaderExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
+                                            contentDescription = if (isHeaderExpanded) "Collapse Header" else "Expand Header",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isHeaderExpanded) {
+                                Column {
+                                    if (headerState.creditLimit > 0.0) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        LinearProgressIndicator(
+                                            progress = {
+                                                (headerState.creditUtilizationPercent / 100.0).toFloat()
+                                                    .coerceIn(0f, 1f)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(3.dp)),
+                                            color = if (headerState.creditUtilizationPercent > 70.0) finColors.expense else if (headerState.creditUtilizationPercent > 30.0) finColors.gold else finColors.income,
+                                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Limit: ${formatter.format(headerState.creditLimit)} (${
+                                                    String.format(
+                                                        Locale.US,
+                                                        "%.1f%%",
+                                                        headerState.creditUtilizationPercent
+                                                    )
+                                                })",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "Available: ${formatter.format(headerState.availableCredit)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+
+                                    if (headerState.paymentDueDay > 0 || headerState.billingCycleDay > 0) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            if (headerState.billingCycleDay > 0) {
+                                                Text(
+                                                    text = "Cycle Day: ${headerState.billingCycleDay}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (headerState.paymentDueDay > 0) {
+                                                Text(
+                                                    text = "Payment Due: Day ${headerState.paymentDueDay}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = finColors.expense
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { showAccountTransferSheet = true },
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "Pay Card Bill",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.expense
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (headerState.isLoanAccount) {
+                            // Formal Loan Account Header
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "REMAINING LOAN PRINCIPAL",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 1.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = formatter.format(abs(headerState.balance)),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (headerState.balance > 0.0) finColors.expense else finColors.income
+                                    )
+                                    IconButton(
+                                        onClick = { isHeaderExpanded = !isHeaderExpanded },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHeaderExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
+                                            contentDescription = if (isHeaderExpanded) "Collapse Header" else "Expand Header",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isHeaderExpanded) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { showAccountTransferSheet = true },
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "Record Payment",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.expense
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Standard Liquid Account Header
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "CURRENT BALANCE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 1.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = formatter.format(headerState.balance),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (headerState.balance >= 0.0) finColors.income else finColors.expense
+                                    )
+                                    IconButton(
+                                        onClick = { isHeaderExpanded = !isHeaderExpanded },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHeaderExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
+                                            contentDescription = if (isHeaderExpanded) "Collapse Header" else "Expand Header",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isHeaderExpanded) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { showEnvelopeTransferSheet = true },
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "To Envelope",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.walletBlue
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        TextButton(
+                                            onClick = { showAccountTransferSheet = true },
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "Transfer",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -315,20 +573,63 @@ fun AccountDetailScreen(
                     dateLabel = headerState.selectedDateLabel,
                     onPreviousClick = { viewModel.onPreviousPeriod() },
                     onNextClick = { viewModel.onNextPeriod() },
-                    onDateClick = { showDatePickerDialog = true },
+                    onDateClick = {
+                        if (headerState.viewMode != AccountDetailViewMode.ALL_TIME) {
+                            showDatePickerDialog = true
+                        }
+                    },
                     actionsSlot = {
-                        FilterChip(
-                            selected = headerState.viewMode == AccountDetailViewMode.DAY,
-                            onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
-                            label = { Text("Day", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                            modifier = Modifier.height(30.dp)
-                        )
-                        FilterChip(
-                            selected = headerState.viewMode == AccountDetailViewMode.MONTH,
-                            onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
-                            label = { Text("Month", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                            modifier = Modifier.height(30.dp)
-                        )
+                        if (headerState.isPersonAccount) {
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                                label = {
+                                    Text(
+                                        "Month",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.ALL_TIME,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
+                                label = {
+                                    Text(
+                                        "All Time",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                        } else {
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.DAY,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
+                                label = {
+                                    Text(
+                                        "Day",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                                label = {
+                                    Text(
+                                        "Month",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                        }
                     },
                     summarySlot = {
                         CashFlowSummaryStrip(
@@ -342,43 +643,63 @@ fun AccountDetailScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Sub-Tabs Header: Transactions vs Category Slices
-                SecondaryTabRow(
-                    selectedTabIndex = pagerState.currentPage,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = pagerState.currentPage == index,
-                            onClick = { coroutineScope.launch { pagerState.animateScrollToPage(index) } },
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                            text = { Text(title, fontWeight = FontWeight.SemiBold) }
-                        )
-                    }
-                }
-
-                // Sub-Tabs Content
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    when (page) {
-                        0 -> {
-                            val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
-                            AccountTransactionsTab(
-                                transactions = txState.transactions,
-                                viewingAccountId = headerState.account?.id ?: 0L,
-                                accountEntity = headerState.account,
-                                accountMap = txState.accountMap,
-                                onNavigateToTransactionDetail = onNavigateToTransactionDetail
+                if (headerState.isPersonAccount) {
+                    val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
+                    AccountTransactionsTab(
+                        transactions = txState.transactions,
+                        viewingAccountId = headerState.account?.id ?: 0L,
+                        accountEntity = headerState.account,
+                        accountMap = txState.accountMap,
+                        runningBalances = txState.runningBalances,
+                        onNavigateToTransactionDetail = onNavigateToTransactionDetail,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    // Sub-Tabs Header: Transactions vs Category Slices
+                    SecondaryTabRow(
+                        selectedTabIndex = pagerState.currentPage,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        tabs.forEachIndexed { index, title ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            index
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                text = { Text(title, fontWeight = FontWeight.SemiBold) }
                             )
                         }
+                    }
 
-                        1 -> {
-                            val slicesState by viewModel.categorySlicesTabUiState.collectAsStateWithLifecycle()
-                            AccountCategorySlicesTab(
-                                slices = slicesState.categorySlices
-                            )
+                    // Sub-Tabs Content
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (page) {
+                            0 -> {
+                                val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
+                                AccountTransactionsTab(
+                                    transactions = txState.transactions,
+                                    viewingAccountId = headerState.account?.id ?: 0L,
+                                    accountEntity = headerState.account,
+                                    accountMap = txState.accountMap,
+                                    runningBalances = txState.runningBalances,
+                                    onNavigateToTransactionDetail = onNavigateToTransactionDetail
+                                )
+                            }
+
+                            1 -> {
+                                val slicesState by viewModel.categorySlicesTabUiState.collectAsStateWithLifecycle()
+                                AccountCategorySlicesTab(
+                                    slices = slicesState.categorySlices
+                                )
+                            }
                         }
                     }
                 }
@@ -434,12 +755,14 @@ private fun AccountTransactionsTab(
     transactions: List<JournalWithLegs>,
     viewingAccountId: Long,
     accountEntity: AccountEntity?,
+    onNavigateToTransactionDetail: (journalId: Long) -> Unit,
+    modifier: Modifier = Modifier,
     accountMap: Map<Long, AccountEntity> = emptyMap(),
-    onNavigateToTransactionDetail: (journalId: Long) -> Unit
+    runningBalances: Map<Long, Double> = emptyMap()
 ) {
     if (transactions.isEmpty()) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
                 .padding(32.dp),
             contentAlignment = Alignment.Center
@@ -457,7 +780,7 @@ private fun AccountTransactionsTab(
             else emptyMap()
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize(),
             contentPadding = screenListContentPadding(hasFab = false),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -471,6 +794,7 @@ private fun AccountTransactionsTab(
                     accountMap = effectiveMap,
                     viewingAccountId = viewingAccountId,
                     allowExpand = true,
+                    runningBalance = runningBalances[item.journal.id],
                     onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
                     onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                 )
@@ -567,6 +891,9 @@ private fun MoveToEnvelopeSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -700,6 +1027,9 @@ private fun TransferToAccountSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

@@ -150,11 +150,6 @@ fun DeductionEditorDialog(
                     statutoryCap = taxPolicyConfig.cap80TTA,
                     formatter = formatter
                 )
-                StatutoryCapBadge(
-                    enteredValue = val80TTA,
-                    statutoryCap = 10_000.0,
-                    formatter = formatter
-                )
             }
         },
         confirmButton = {

@@ -154,6 +154,7 @@ enum class TradeType {
  */
 enum class TradeStatus {
     OPEN,
-    CLOSED
+    CLOSED,
+    CANCELLED
 }
 

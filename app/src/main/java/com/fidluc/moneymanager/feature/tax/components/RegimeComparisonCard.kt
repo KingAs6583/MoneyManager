@@ -65,7 +65,7 @@ fun RegimeComparisonCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "REGIME COMPARISON & SAVINGS",
+                    text = "TAX PROFILE COMPARISON & SAVINGS",
                     style = MaterialTheme.typography.labelSmall,
                     letterSpacing = 1.sp,
                     fontWeight = FontWeight.Bold,
@@ -78,12 +78,14 @@ fun RegimeComparisonCard(
                     color = finColors.income.copy(alpha = 0.15f),
                     border = BorderStroke(1.dp, finColors.income.copy(alpha = 0.35f))
                 ) {
+                    val recName = if (comparison.recommendedProfileName.isNotBlank()) {
+                        comparison.recommendedProfileName.split(" ").firstOrNull()
+                            ?: comparison.recommendedProfileName
+                    } else {
+                        recommended.displayName.substringBefore(" ")
+                    }
                     Text(
-                        text = if (savings > 0) "${recommended.displayName.substringBefore(" ")} saves ${
-                            formatter.format(
-                                savings
-                            )
-                        }" else "Both Equal",
+                        text = if (savings > 0) "$recName saves ${formatter.format(savings)}" else "Both Equal",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = finColors.income,
@@ -99,10 +101,13 @@ fun RegimeComparisonCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Left: New Regime Column
+                // Left: Active Profile Column
+                val activeTitle = comparison.activeProfileName.ifBlank { "Active Profile" }
+                val activeSubtitle =
+                    if (newRes.standardDeduction > 0) "Std Ded ${formatter.formatOverview(newRes.standardDeduction)}" else "Active Profile"
                 RegimeSubCard(
-                    title = "New Regime",
-                    subtitle = "Section 115BAC",
+                    title = activeTitle,
+                    subtitle = activeSubtitle,
                     result = newRes,
                     isSelected = state.selectedRegime == TaxRegime.NEW,
                     isRecommended = recommended == TaxRegime.NEW,
@@ -110,10 +115,15 @@ fun RegimeComparisonCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                // Right: Old Regime Column
+                // Right: Comparison Profile Column
+                val compTitle = comparison.comparisonProfileName.ifBlank { "Comparison Profile" }
+                val compSubtitle =
+                    if (oldRes.allowableDeductions > 0) "With Deductions" else if (oldRes.standardDeduction > 0) "Std Ded ${
+                        formatter.formatOverview(oldRes.standardDeduction)
+                    }" else "Benchmark"
                 RegimeSubCard(
-                    title = "Old Regime",
-                    subtitle = "With Deductions",
+                    title = compTitle,
+                    subtitle = compSubtitle,
                     result = oldRes,
                     isSelected = state.selectedRegime == TaxRegime.OLD,
                     isRecommended = recommended == TaxRegime.OLD,
@@ -127,6 +137,15 @@ fun RegimeComparisonCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Active Deductions Summary & Edit Action
+            val isIndianProfile =
+                newRes.profileId.startsWith("in_") || oldRes.profileId.startsWith("in_")
+            val deductionsTitle =
+                if (isIndianProfile) "Chapter VI-A Deductions" else "Allowable Deductions & Reliefs"
+            val deductionsSub = if (isIndianProfile) {
+                "80C, 80D, 24b: ${formatter.format(state.deductions.totalAllowable)}"
+            } else {
+                "Eligible Relief: ${formatter.format(state.deductions.totalUncapped())}"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -134,12 +153,12 @@ fun RegimeComparisonCard(
             ) {
                 Column {
                     Text(
-                        text = "Chapter VI-A Deductions",
+                        text = deductionsTitle,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "80C, 80D, 24b: ${formatter.format(state.deductions.totalAllowable)}",
+                        text = deductionsSub,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface

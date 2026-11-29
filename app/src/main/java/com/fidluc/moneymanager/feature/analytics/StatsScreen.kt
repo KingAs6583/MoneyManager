@@ -37,27 +37,18 @@ import com.fidluc.moneymanager.feature.analytics.components.CategoryTransactionS
 import com.fidluc.moneymanager.feature.analytics.components.StatsOverviewTabContent
 import com.fidluc.moneymanager.feature.analytics.components.TaxSnapshotTabContent
 import com.fidluc.moneymanager.feature.analytics.components.TrendsTabContent
-import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated Stats & Financial Position Hub screen.
- * Rebuilt completely into a modular coordinator shell (< 140 lines):
- * - TopAppBar: Title "Stats" + universal PrivacyEye toggle + Financial Reports action button.
- * - Short & Sweet 2 Tabs:
- *   1. "Overview" (Real-time balance sheet glance: Net worth, assets, liabilities, shares P&L, total depreciation, action strips)
- *   2. "Breakdown" (Local month stepper < Previous | Month | Next >, Expenses vs Income streams, linear progress bars)
- * - Deferred StateFlow collection inside HorizontalPager pages.
+ * Dedicated 4-Tab Stats & Analytics Hub screen (Health, Split, Trends, Tax)
+ * with deferred StateFlow collection inside HorizontalPager pages.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     modifier: Modifier = Modifier,
     viewModel: StatsViewModel,
-    onNavigateToAddTransaction: (type: String) -> Unit = {},
     onNavigateToTransactionDetail: (Long) -> Unit = {},
-    onNavigateToCategoryHub: () -> Unit = {},
-    onNavigateToCreateAccount: () -> Unit = {},
     onNavigateToTaxAndPnl: () -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToFinancialReports: () -> Unit = {},
@@ -65,7 +56,6 @@ fun DashboardScreen(
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val finColors = MaterialTheme.financialColors
     val coroutineScope = rememberCoroutineScope()
 
     val tabs = remember { listOf("Health", "Split", "Trends", "Tax") }
@@ -173,14 +163,14 @@ fun DashboardScreen(
             }
         }
 
-        // Category Drilldown Transaction History Bottom Sheet (Lazy on-demand reading)
-        val breakdownState by viewModel.breakdownUiState.collectAsStateWithLifecycle()
-        val activeCategory = breakdownState.selectedCategory
-        if (activeCategory != null) {
+        // Category Drilldown Transaction History Bottom Sheet (Lazy on-demand reading without triggering Breakdown queries)
+        val activeCategory by viewModel.selectedCategoryState.collectAsStateWithLifecycle()
+        activeCategory?.let { category ->
+            val activeDomain by viewModel.breakdownDomainState.collectAsStateWithLifecycle()
             val drilldownTransactions by viewModel.categoryDrilldownTransactions.collectAsStateWithLifecycle()
             CategoryTransactionSheet(
-                category = activeCategory,
-                domain = breakdownState.domain,
+                category = category,
+                domain = activeDomain,
                 transactions = drilldownTransactions,
                 onDismiss = { viewModel.clearCategoryFilter() },
                 onNavigateToTransactionDetail = onNavigateToTransactionDetail

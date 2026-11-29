@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Coordinator managing Google Identity authorization, cloud backup upload,
@@ -19,6 +22,7 @@ import java.io.FileOutputStream
  * Anti-God Object: strictly decouples cloud storage I/O from the portability ViewModel.
  */
 class GoogleDriveSyncCoordinator(
+    private val context: Context,
     private val googleDriveBackupManager: GoogleDriveBackupManager?,
     private val dataPortabilityRepository: DataPortabilityRepository
 ) {
@@ -86,7 +90,6 @@ class GoogleDriveSyncCoordinator(
     }
 
     fun backupToCloud(
-        context: Context,
         scope: CoroutineScope,
         password: String?,
         onProgressUpdate: (BackupProgressUiState) -> Unit,
@@ -108,10 +111,12 @@ class GoogleDriveSyncCoordinator(
             )
             try {
                 val isEncrypted = password != null
+                val timeStamp =
+                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
                 val fileName = if (isEncrypted) {
-                    "MoneyManager_Cloud_${System.currentTimeMillis()}.db.enc"
+                    "mmbackup_${timeStamp}.db.enc"
                 } else {
-                    "MoneyManager_Cloud_${System.currentTimeMillis()}.db"
+                    "mmbackup_${timeStamp}.db"
                 }
                 val tempFile = File(context.cacheDir, fileName)
 
@@ -181,7 +186,6 @@ class GoogleDriveSyncCoordinator(
     }
 
     fun restoreFromCloud(
-        context: Context,
         scope: CoroutineScope,
         item: DriveBackupMetadata,
         password: String?,

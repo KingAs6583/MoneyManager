@@ -38,7 +38,8 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 @Composable
 fun CreditUtilizationCard(
     modifier: Modifier = Modifier,
-    cards: List<CreditCardUtilizationTuple>
+    cards: List<CreditCardUtilizationTuple>,
+    onCardClick: ((accountId: Long) -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -64,13 +65,12 @@ fun CreditUtilizationCard(
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -78,7 +78,7 @@ fun CreditUtilizationCard(
             ) {
                 Column {
                     Text(
-                        text = "REVOLVING CREDIT UTILIZATION",
+                        text = "CREDIT CARDS",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp,
@@ -127,7 +127,7 @@ fun CreditUtilizationCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Total Debt",
+                        text = "Total Used",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -142,7 +142,7 @@ fun CreditUtilizationCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Total Credit Limit",
+                        text = "Total Limit",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -167,8 +167,10 @@ fun CreditUtilizationCard(
                     }
 
                     Surface(
+                        onClick = { onCardClick?.invoke(card.accountId) },
+                        enabled = onCardClick != null,
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
@@ -214,7 +216,7 @@ fun CreditUtilizationCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${cardPercent.toInt()}% Utilized",
+                                    text = "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = cardColor,

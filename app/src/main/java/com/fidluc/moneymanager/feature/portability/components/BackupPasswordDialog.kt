@@ -38,7 +38,8 @@ fun BackupPasswordDialog(
     var passwordText by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    val isSettingPassword = purpose == "QUICK_BACKUP" || purpose == "EXPORT_DB"
+    val isSettingPassword =
+        purpose == "QUICK_BACKUP" || purpose == "EXPORT_DB" || purpose == "DRIVE_BACKUP"
 
     MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,

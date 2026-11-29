@@ -22,5 +22,6 @@ data class PortabilityBackupUiState(
     val driveAccountEmail: String? = null,
     val isDriveBusy: Boolean = false,
     val driveBackups: List<DriveBackupMetadata> = emptyList(),
-    val isAutoDriveBackupEnabled: Boolean = false
+    val isAutoDriveBackupEnabled: Boolean = false,
+    val lastDriveSyncTimestamp: Long? = null
 )

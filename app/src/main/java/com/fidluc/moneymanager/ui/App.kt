@@ -186,35 +186,11 @@ fun App(
     ) {
         // Show bottom navigation bar only on top-level routes
         val isTopLevelRoute = currentDestination?.let { dest ->
-            (dest.hasRoute<AppRoutes.LedgerRoute>() ||
-                dest.hasRoute<AppRoutes.EnvelopesRoute>() ||
+            dest.hasRoute<AppRoutes.LedgerRoute>() ||
                 dest.hasRoute<AppRoutes.AccountCategoryHubRoute>() ||
                 dest.hasRoute<AppRoutes.InvestmentsRoute>() ||
                 dest.hasRoute<AppRoutes.SettingsRoute>() ||
-                dest.hasRoute<AppRoutes.DashboardRoute>()) &&
-                !dest.hasRoute<AppRoutes.OnboardingRoute>() &&
-                !dest.hasRoute<AppRoutes.AddTransactionRoute>() &&
-                !dest.hasRoute<AppRoutes.TransactionDetailRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateAccountRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateCategoryRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateEnvelopeRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateGoalRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateRecurringTransactionRoute>() &&
-                !dest.hasRoute<AppRoutes.ScheduledRulesRoute>() &&
-                !dest.hasRoute<AppRoutes.AccountDetailRoute>() &&
-                !dest.hasRoute<AppRoutes.CategoryDetailRoute>() &&
-                !dest.hasRoute<AppRoutes.CalculatorRoute>() &&
-                !dest.hasRoute<AppRoutes.DebtLoanRoute>() &&
-                !dest.hasRoute<AppRoutes.SavedTemplatesRoute>() &&
-                !dest.hasRoute<AppRoutes.CreateTemplateRoute>() &&
-                    !dest.hasRoute<AppRoutes.DataPortabilityRoute>() &&
-                    !dest.hasRoute<AppRoutes.EnvelopeDetailRoute>() &&
-                    !dest.hasRoute<AppRoutes.EnvelopeRulesRoute>() &&
-                    !dest.hasRoute<AppRoutes.CreateEnvelopeRuleRoute>() &&
-                    !dest.hasRoute<AppRoutes.TaxAndPnlRoute>() &&
-                    !dest.hasRoute<AppRoutes.AchievementsRoute>() &&
-                    !dest.hasRoute<AppRoutes.AchievementTestLabRoute>() &&
-                    !dest.hasRoute<AppRoutes.TestSettingsRoute>()
+                    dest.hasRoute<AppRoutes.DashboardRoute>()
         } ?: false
 
         val startDestination: AppRoutes = remember {
@@ -288,6 +264,14 @@ fun App(
                     onDismiss = {
                         coroutineScope.launch {
                             app.achievementEngine.dismissCelebration(celebration)
+                        }
+                    },
+                    onViewTrophy = {
+                        coroutineScope.launch {
+                            app.achievementEngine.dismissCelebration(celebration)
+                        }
+                        navController.navigate(AppRoutes.AchievementsRoute) {
+                            launchSingleTop = true
                         }
                     }
                 )

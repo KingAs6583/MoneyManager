@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
@@ -14,54 +16,65 @@ import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * Sliced UI State for General Preferences (DataStore settings)
- */
 @Immutable
-data class SettingsPreferencesUiState(
-    val isBiometricEnabled: Boolean = false,
-    val autoLockTimeout: AutoLockTimeout = AutoLockTimeout.IMMEDIATELY,
-    val privacyMode: PrivacyScalerMode = PrivacyScalerMode.NORMAL,
-    val isDarkTheme: Boolean = false,
+data class DisplayPreferencesUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
-    val isNotificationsEnabled: Boolean = true,
     val currencySymbol: String = "₹",
     val dateFormat: String = "EEE, dd MMMM yyyy",
+    val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
     val fiscalYearStartMonth: String = "APRIL",
     val numberScaleSystem: NumberScaleSystem = NumberScaleSystem.INDIAN,
     val compactCardNumbers: Boolean = true,
-    val wrapListItemText: Boolean = false,
-    val isStealthModeEnabled: Boolean = true,
-    val isCelebrationsEnabled: Boolean = true,
-    val isOptimizingDatabase: Boolean = false
+    val wrapListItemText: Boolean = false
 ) {
     val fiscalYearStartMonthEnum: FiscalYearStartMonth
         get() = FiscalYearStartMonth.fromName(fiscalYearStartMonth)
 }
 
+@Immutable
+data class SecurityPreferencesUiState(
+    val isBiometricEnabled: Boolean = false,
+    val autoLockTimeout: AutoLockTimeout = AutoLockTimeout.IMMEDIATELY,
+    val isStealthModeEnabled: Boolean = true,
+    val privacyMode: PrivacyScalerMode = PrivacyScalerMode.NORMAL
+)
+
+@Immutable
+data class SystemPreferencesUiState(
+    val isNotificationsEnabled: Boolean = true,
+    val isCelebrationsEnabled: Boolean = true,
+    val isAutoDriveBackupEnabled: Boolean = false
+)
+
+@Immutable
+data class ArchivedItemsUiState(
+    val archivedAccounts: List<AccountEntity> = emptyList(),
+    val archivedEnvelopes: List<EnvelopeEntity> = emptyList()
+)
+
 class SettingsViewModel(
     private val appSettingsDataStore: AppSettingsDataStore,
-    private val accountRepository: AccountRepository,
-    private val transactionRepository: TransactionRepository,
     private val database: MoneyManagerDatabase,
-    private val biometricAuthManager: BiometricAuthManager? = null
+    private val biometricAuthManager: BiometricAuthManager? = null,
+    private val achievementEngine: AchievementEngine? = null,
+    private val accountRepository: AccountRepository? = null,
+    private val envelopeRepository: EnvelopeRepository? = null
 ) : ViewModel() {
-
-    private val _showResetDialog = MutableStateFlow(false)
-    val showResetConfirmDialog: StateFlow<Boolean> = _showResetDialog.asStateFlow()
 
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
@@ -69,48 +82,101 @@ class SettingsViewModel(
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
-    val preferencesUiState: StateFlow<SettingsPreferencesUiState> = combine(
-        appSettingsDataStore.biometricLockFlow,
-        appSettingsDataStore.autoLockTimeoutFlow,
-        appSettingsDataStore.privacyModeFlow,
-        appSettingsDataStore.darkThemeFlow,
-        appSettingsDataStore.themeModeFlow,
-        appSettingsDataStore.firstDayOfWeekFlow,
-        appSettingsDataStore.notificationsFlow,
-        appSettingsDataStore.currencySymbolFlow,
-        appSettingsDataStore.dateFormatFlow,
-        appSettingsDataStore.fiscalYearStartMonthFlow,
-        appSettingsDataStore.numberScaleSystemFlow,
-        appSettingsDataStore.compactCardNumbersFlow,
-        appSettingsDataStore.wrapListItemTextFlow,
-        appSettingsDataStore.stealthModeEnabledFlow,
-        appSettingsDataStore.milestoneCelebrationsEnabledFlow,
-        _isOptimizingDatabase
-    ) { flows: Array<Any> ->
-        SettingsPreferencesUiState(
-            isBiometricEnabled = flows[0] as Boolean,
-            autoLockTimeout = flows[1] as AutoLockTimeout,
-            privacyMode = flows[2] as PrivacyScalerMode,
-            isDarkTheme = flows[3] as Boolean,
-            themeMode = flows[4] as ThemeMode,
-            firstDayOfWeek = flows[5] as FirstDayOfWeek,
-            isNotificationsEnabled = flows[6] as Boolean,
-            currencySymbol = flows[7] as String,
-            dateFormat = flows[8] as String,
-            fiscalYearStartMonth = flows[9] as String,
-            numberScaleSystem = flows[10] as NumberScaleSystem,
-            compactCardNumbers = flows[11] as Boolean,
-            wrapListItemText = flows[12] as Boolean,
-            isStealthModeEnabled = flows[13] as Boolean,
-            isCelebrationsEnabled = flows[14] as Boolean,
-            isOptimizingDatabase = flows[15] as Boolean
+    private data class DisplayRegionalTuple(
+        val themeMode: ThemeMode,
+        val currencySymbol: String,
+        val dateFormat: String,
+        val firstDayOfWeek: FirstDayOfWeek
+    )
+
+    private data class DisplayScaleTuple(
+        val fiscalYearStartMonth: String,
+        val numberScaleSystem: NumberScaleSystem,
+        val compactCardNumbers: Boolean,
+        val wrapListItemText: Boolean
+    )
+
+    // Typed sliced StateFlows (zero Array<Any> combine boxing, scoped recomposition)
+    val displayPrefsState: StateFlow<DisplayPreferencesUiState> = combine(
+        combine(
+            appSettingsDataStore.themeModeFlow,
+            appSettingsDataStore.currencySymbolFlow,
+            appSettingsDataStore.dateFormatFlow,
+            appSettingsDataStore.firstDayOfWeekFlow,
+            ::DisplayRegionalTuple
+        ),
+        combine(
+            appSettingsDataStore.fiscalYearStartMonthFlow,
+            appSettingsDataStore.numberScaleSystemFlow,
+            appSettingsDataStore.compactCardNumbersFlow,
+            appSettingsDataStore.wrapListItemTextFlow,
+            ::DisplayScaleTuple
+        )
+    ) { regional, scale ->
+        DisplayPreferencesUiState(
+            themeMode = regional.themeMode,
+            currencySymbol = regional.currencySymbol,
+            dateFormat = regional.dateFormat,
+            firstDayOfWeek = regional.firstDayOfWeek,
+            fiscalYearStartMonth = scale.fiscalYearStartMonth,
+            numberScaleSystem = scale.numberScaleSystem,
+            compactCardNumbers = scale.compactCardNumbers,
+            wrapListItemText = scale.wrapListItemText
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = SettingsPreferencesUiState()
+        initialValue = DisplayPreferencesUiState()
     )
 
+    val securityPrefsState: StateFlow<SecurityPreferencesUiState> = combine(
+        appSettingsDataStore.biometricLockFlow,
+        appSettingsDataStore.autoLockTimeoutFlow,
+        appSettingsDataStore.stealthModeEnabledFlow,
+        appSettingsDataStore.privacyModeFlow
+    ) { biometric, timeout, stealth, privacy ->
+        SecurityPreferencesUiState(
+            isBiometricEnabled = biometric,
+            autoLockTimeout = timeout,
+            isStealthModeEnabled = stealth,
+            privacyMode = privacy
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = SecurityPreferencesUiState()
+    )
+
+    val systemPrefsState: StateFlow<SystemPreferencesUiState> = combine(
+        appSettingsDataStore.notificationsFlow,
+        appSettingsDataStore.milestoneCelebrationsEnabledFlow,
+        appSettingsDataStore.autoDriveBackupEnabledFlow
+    ) { notifications, celebrations, autoDrive ->
+        SystemPreferencesUiState(
+            isNotificationsEnabled = notifications,
+            isCelebrationsEnabled = celebrations,
+            isAutoDriveBackupEnabled = autoDrive
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = SystemPreferencesUiState()
+    )
+
+    // Lazy on-demand StateFlow (only active while ArchivedItemsSheet is open)
+    val archivedItemsState: StateFlow<ArchivedItemsUiState> = combine(
+        accountRepository?.observeArchivedAccounts() ?: flowOf(emptyList()),
+        envelopeRepository?.observeArchivedEnvelopes() ?: flowOf(emptyList())
+    ) { accounts, envelopes ->
+        ArchivedItemsUiState(
+            archivedAccounts = accounts,
+            archivedEnvelopes = envelopes
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = ArchivedItemsUiState()
+    )
 
     fun toggleBiometricLock(enabled: Boolean) {
         viewModelScope.launch {
@@ -126,6 +192,7 @@ class SettingsViewModel(
             }
             appSettingsDataStore.setBiometricLockEnabled(enabled)
             _userMessage.value = if (enabled) "Biometric app lock enabled" else "Biometric app lock disabled"
+            achievementEngine?.emitEvent(AchievementEvent.BiometricChanged(enabled))
         }
     }
 
@@ -140,12 +207,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             appSettingsDataStore.setPrivacyMode(mode)
             _userMessage.value = "Default privacy scaler set to ${mode.name}"
-        }
-    }
-
-    fun toggleDarkTheme(enabled: Boolean) {
-        viewModelScope.launch {
-            appSettingsDataStore.setDarkTheme(enabled)
         }
     }
 
@@ -172,12 +233,6 @@ class SettingsViewModel(
     fun setDateFormat(format: String) {
         viewModelScope.launch {
             appSettingsDataStore.setDateFormat(format)
-        }
-    }
-
-    fun setFiscalYearStartMonth(month: String) {
-        viewModelScope.launch {
-            appSettingsDataStore.setFiscalYearStartMonth(month)
         }
     }
 
@@ -219,6 +274,14 @@ class SettingsViewModel(
         }
     }
 
+    fun toggleNotifications(enabled: Boolean) {
+        viewModelScope.launch {
+            appSettingsDataStore.setNotificationsEnabled(enabled)
+            _userMessage.value =
+                if (enabled) "Notifications and reminders enabled" else "Notifications and reminders disabled"
+        }
+    }
+
     fun toggleMilestoneCelebrations(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setMilestoneCelebrationsEnabled(enabled)
@@ -241,15 +304,36 @@ class SettingsViewModel(
         }
     }
 
-    fun setShowResetConfirmDialog(show: Boolean) {
-        _showResetDialog.value = show
+    fun restoreAccount(account: AccountEntity) {
+        viewModelScope.launch {
+            try {
+                accountRepository?.restoreAccount(account)
+                _userMessage.value = "Restored account \"${account.name}\""
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to restore account"
+            }
+        }
     }
 
-    fun resetDatabase() {
+    fun restoreEnvelope(envelope: EnvelopeEntity) {
         viewModelScope.launch {
-            database.resetDatabase()
-            _showResetDialog.value = false
-            _userMessage.value = "Database successfully reset to initial clean state"
+            try {
+                envelopeRepository?.restoreEnvelope(envelope)
+                _userMessage.value = "Restored envelope \"${envelope.name}\""
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to restore envelope"
+            }
+        }
+    }
+
+    fun resetAllDataToDefaults() {
+        viewModelScope.launch {
+            try {
+                database.resetToProductionDefaults()
+                _userMessage.value = "All data cleared and reset to clean defaults."
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to reset data"
+            }
         }
     }
 
@@ -257,22 +341,23 @@ class SettingsViewModel(
         _userMessage.value = null
     }
 
-
     class Factory(
         private val appSettingsDataStore: AppSettingsDataStore,
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository,
         private val database: MoneyManagerDatabase,
-        private val biometricAuthManager: BiometricAuthManager? = null
+        private val biometricAuthManager: BiometricAuthManager? = null,
+        private val achievementEngine: AchievementEngine? = null,
+        private val accountRepository: AccountRepository? = null,
+        private val envelopeRepository: EnvelopeRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return SettingsViewModel(
-                appSettingsDataStore,
-                accountRepository,
-                transactionRepository,
-                database,
-                biometricAuthManager
+                appSettingsDataStore = appSettingsDataStore,
+                database = database,
+                biometricAuthManager = biometricAuthManager,
+                achievementEngine = achievementEngine,
+                accountRepository = accountRepository,
+                envelopeRepository = envelopeRepository
             ) as T
         }
     }

@@ -15,6 +15,7 @@ import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
+import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
@@ -44,6 +45,9 @@ interface LedgerDao {
 
     @Query("DELETE FROM ledger_entries WHERE journal_id = :journalId")
     suspend fun deleteLedgerEntriesByJournalId(journalId: Long)
+
+    @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
+    suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
     @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun deleteEnvelopeTransactionsByJournalId(journalId: Long)
@@ -431,6 +435,49 @@ interface LedgerDao {
         startTime: Long,
         endTime: Long
     ): Flow<List<MonthlyAggregationTuple>>
+
+    /**
+     * SQLite-side aggregation of Advance Tax & TDS debit legs for a fiscal range,
+     * avoiding full-year JournalWithLegs heap allocation.
+     */
+    @Query(
+        """
+        SELECT
+            COALESCE(SUM(CASE
+                WHEN LOWER(a.name) LIKE '%advance tax%'
+                  OR LOWER(j.description) LIKE '%advance tax%'
+                  OR LOWER(l.notes) LIKE '%advance tax%'
+                  OR LOWER(j.description) LIKE '%estimated tax%'
+                  OR LOWER(l.notes) LIKE '%estimated tax%'
+                  OR LOWER(j.description) LIKE '%challan 280%'
+                THEN l.amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
+            COALESCE(SUM(CASE
+                WHEN NOT (LOWER(a.name) LIKE '%advance tax%'
+                  OR LOWER(j.description) LIKE '%advance tax%'
+                  OR LOWER(l.notes) LIKE '%advance tax%'
+                  OR LOWER(j.description) LIKE '%estimated tax%'
+                  OR LOWER(l.notes) LIKE '%estimated tax%'
+                  OR LOWER(j.description) LIKE '%challan 280%')
+                 AND (LOWER(a.name) LIKE '%tds%'
+                  OR LOWER(a.name) LIKE '%withholding%'
+                  OR LOWER(j.description) LIKE '%tds%'
+                  OR LOWER(l.notes) LIKE '%tds%'
+                  OR LOWER(l.notes) LIKE '%tax deducted%'
+                  OR LOWER(j.description) LIKE '%withholding%'
+                  OR LOWER(l.notes) LIKE '%withholding%')
+                THEN l.amount ELSE 0.0 END), 0.0) AS tdsWithheld
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE j.is_voided = 0
+          AND l.entry_type = 'DEBIT'
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        """
+    )
+    fun observePrepaidTaxTotalsBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<PrepaidTaxTotalsTuple>
 
     /**
      * Transactions within a date range for Calendar view and detailed reports.

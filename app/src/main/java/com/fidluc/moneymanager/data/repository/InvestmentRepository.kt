@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
+import com.fidluc.moneymanager.core.data.portability.HoldingImportMode
+import com.fidluc.moneymanager.core.data.portability.ParsedHoldingRow
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
 import com.fidluc.moneymanager.core.utils.toStandardizedName
@@ -82,6 +84,9 @@ class InvestmentRepository(
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>> =
         investmentDao.observeCorporateActionsBySymbol(symbol)
 
+    fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
+        investmentTradeDao?.observeTradeById(tradeId) ?: flowOf(null)
+
     fun observeTrades(accountId: Long? = null): Flow<List<InvestmentTradeEntity>> =
         if (accountId == null) investmentTradeDao?.observeAllTrades() ?: flowOf(emptyList())
         else investmentTradeDao?.observeTradesByAccount(accountId) ?: flowOf(emptyList())
@@ -111,14 +116,21 @@ class InvestmentRepository(
         if (accountId == null) investmentTradeDao?.observeTotalChargesPaid() ?: flowOf(0.0)
         else investmentTradeDao?.observeTotalChargesPaidByAccount(accountId) ?: flowOf(0.0)
 
-    fun observeWinningTradesCount(): Flow<Int> =
-        investmentTradeDao?.observeWinningTradesCount() ?: flowOf(0)
+    fun observeTradingChargesPaid(accountId: Long? = null): Flow<Double> =
+        if (accountId == null) investmentTradeDao?.observeTradingChargesPaid() ?: flowOf(0.0)
+        else investmentTradeDao?.observeTradingChargesPaidByAccount(accountId) ?: flowOf(0.0)
 
-    fun observeLosingTradesCount(): Flow<Int> =
-        investmentTradeDao?.observeLosingTradesCount() ?: flowOf(0)
+    fun observeWinningTradesCount(accountId: Long? = null): Flow<Int> =
+        if (accountId == null) investmentTradeDao?.observeWinningTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeWinningTradesCountByAccount(accountId) ?: flowOf(0)
 
-    fun observeOpenSwingTradesCount(): Flow<Int> =
-        investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
+    fun observeLosingTradesCount(accountId: Long? = null): Flow<Int> =
+        if (accountId == null) investmentTradeDao?.observeLosingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeLosingTradesCountByAccount(accountId) ?: flowOf(0)
+
+    fun observeOpenSwingTradesCount(accountId: Long? = null): Flow<Int> =
+        if (accountId == null) investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeOpenSwingTradesCountByAccount(accountId) ?: flowOf(0)
 
     fun observeLongTermHoldingsSummary(): Flow<LongTermSummaryTuple> =
         investmentDao.observeLongTermHoldingsSummary()
@@ -284,6 +296,60 @@ class InvestmentRepository(
         }
     }
 
+    suspend fun updateHoldingDetails(
+        oldSymbol: String,
+        newSymbol: String,
+        newName: String,
+        newAssetType: String,
+        newCurrentPrice: Double,
+        newAverageBuyPrice: Double? = null
+    ) = withContext(ioDispatcher) {
+        val cleanOld = oldSymbol.trim().uppercase()
+        val cleanNew = newSymbol.trim().uppercase()
+        require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+        val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
+        val now = System.currentTimeMillis()
+
+        val positions = investmentDao.getPositionsBySymbol(cleanOld)
+        positions.forEach { pos ->
+            val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
+                newAverageBuyPrice
+            } else {
+                pos.averageBuyPrice
+            }
+            val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
+            val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
+            investmentDao.updatePosition(
+                pos.copy(
+                    symbol = cleanNew,
+                    name = stdName,
+                    assetType = newAssetType,
+                    averageBuyPrice = avg,
+                    currentPrice = curr,
+                    unrealizedPnl = pnl,
+                    updatedAt = now
+                )
+            )
+        }
+
+        investmentTradeDao?.updateTradeMetadataForSymbol(
+            oldSymbol = cleanOld,
+            newSymbol = cleanNew,
+            newName = stdName,
+            newAssetType = newAssetType
+        )
+
+        if (cleanNew != cleanOld && accountDao != null) {
+            val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
+            if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                accountDao.updateAccount(oldAcc.copy(name = "Portfolio: $cleanNew"))
+            }
+        }
+    }
+
+    suspend fun convertHoldingToSwingTrade(symbol: String): Int =
+        tradingEngine.convertHoldingToSwingTrade(symbol)
+
     suspend fun liquidateFixedIncomePosition(
         positionId: Long,
         destinationBankAccountId: Long,
@@ -304,6 +370,7 @@ class InvestmentRepository(
         intentTag: IntentTag = IntentTag.LONG_TERM,
         quantity: Double,
         buyPrice: Double,
+        currentPrice: Double = buyPrice,
         brokerageFee: Double = 0.0,
         taxes: Double = 0.0,
         currency: String = "INR",
@@ -325,6 +392,7 @@ class InvestmentRepository(
         intentTag = intentTag,
         quantity = quantity,
         buyPrice = buyPrice,
+        currentPrice = currentPrice,
         brokerageFee = brokerageFee,
         taxes = taxes,
         currency = currency,
@@ -338,6 +406,20 @@ class InvestmentRepository(
         isCumulative = isCumulative,
         faceValue = faceValue,
         payoutBankAccountId = payoutBankAccountId
+    )
+
+    suspend fun importPortfolioHoldings(
+        brokerageAccountId: Long,
+        rows: List<ParsedHoldingRow>,
+        mode: HoldingImportMode,
+        intentTag: IntentTag = IntentTag.LONG_TERM,
+        isOpeningBalance: Boolean = true
+    ): InvestmentTradingEngine.PortfolioImportResult = tradingEngine.importPortfolioHoldings(
+        brokerageAccountId = brokerageAccountId,
+        rows = rows,
+        mode = mode,
+        intentTag = intentTag,
+        isOpeningBalance = isOpeningBalance
     )
 
     suspend fun sellSecurityToBrokerageWallet(
@@ -433,7 +515,11 @@ class InvestmentRepository(
         exitBrokerage: Double = 0.0,
         exitStt: Double = 0.0,
         exitOtherCharges: Double = 0.0,
-        destinationAccountId: Long? = null
+        destinationAccountId: Long? = null,
+        exitQuantity: Double? = null,
+        exitExchangeCharges: Double = 0.0,
+        exitGst: Double = 0.0,
+        exitDpCharges: Double = 0.0
     ): Long = tradingEngine.closeSwingTradeWithDoubleEntry(
         tradeId = tradeId,
         exitPrice = exitPrice,
@@ -441,7 +527,11 @@ class InvestmentRepository(
         exitBrokerage = exitBrokerage,
         exitStt = exitStt,
         exitOtherCharges = exitOtherCharges,
-        destinationAccountId = destinationAccountId
+        destinationAccountId = destinationAccountId,
+        exitQuantity = exitQuantity,
+        exitExchangeCharges = exitExchangeCharges,
+        exitGst = exitGst,
+        exitDpCharges = exitDpCharges
     )
 
     suspend fun recordCompletedSwingTradeWithDoubleEntry(

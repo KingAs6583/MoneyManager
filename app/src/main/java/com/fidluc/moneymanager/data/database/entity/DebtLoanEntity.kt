@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.data.database.model.DebtType
  * Tracks friend loans, IOUs, personal loans, and formal obligations.
  * Linked directly to a dedicated counterparty AccountEntity (e.g. "Receivable: Alice")
  * for balance aggregation and partial repayment ledger statements.
+ * Optionally linked to an AssetHoldingEntity when acting as collateralized financing.
  */
 @Entity(
     tableName = "debt_loans",
@@ -21,6 +22,12 @@ import com.fidluc.moneymanager.data.database.model.DebtType
             parentColumns = ["id"],
             childColumns = ["account_id"],
             onDelete = ForeignKey.RESTRICT
+        ),
+        ForeignKey(
+            entity = AssetHoldingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["asset_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
@@ -29,7 +36,8 @@ import com.fidluc.moneymanager.data.database.model.DebtType
             value = ["counterparty_name"],
             name = "index_debt_counterparty"
         ),
-        Index(value = ["status"], name = "index_debt_status")
+        Index(value = ["status"], name = "index_debt_status"),
+        Index(value = ["asset_id"], name = "index_debt_asset")
     ]
 )
 data class DebtLoanEntity(
@@ -39,6 +47,9 @@ data class DebtLoanEntity(
 
     @ColumnInfo(name = "account_id")
     val accountId: Long,
+
+    @ColumnInfo(name = "asset_id")
+    val assetId: Long? = null,
 
     @ColumnInfo(name = "counterparty_name")
     val counterpartyName: String,
@@ -51,6 +62,12 @@ data class DebtLoanEntity(
 
     @ColumnInfo(name = "interest_rate", defaultValue = "0.0")
     val interestRate: Double = 0.0,
+
+    @ColumnInfo(name = "tenure_months")
+    val tenureMonths: Int? = null,
+
+    @ColumnInfo(name = "payment_due_day")
+    val paymentDueDay: Int? = null,
 
     @ColumnInfo(name = "start_date")
     val startDate: Long,

@@ -58,7 +58,7 @@ class FixedIncomeSettlementEngine(
                 AccountEntity(
                     name = holdingAccName,
                     type = AccountType.ASSET,
-                    subType = AccountSubType.BROKERAGE,
+                    subType = AccountSubType.SECURITY_HOLDING,
                     currency = pos.currency,
                     createdAt = settlementDate,
                     updatedAt = settlementDate

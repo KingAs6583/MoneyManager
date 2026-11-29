@@ -1,14 +1,16 @@
 package com.fidluc.moneymanager.feature.portability
 
+import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.cloud.GoogleDriveBackupManager
 import com.fidluc.moneymanager.core.cloud.GoogleDriveSyncCoordinator
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -36,14 +38,18 @@ import java.util.Locale
  * Anti-God Object: strictly manages local SQLite backups, SAF export/restore, and delegates cloud sync to coordinator.
  */
 class DataPortabilityViewModel(
+    application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
     accountRepository: AccountRepository,
     transactionRepository: TransactionRepository,
     private val appSettingsDataStore: AppSettingsDataStore,
     googleDriveBackupManager: GoogleDriveBackupManager? = null
-) : ViewModel() {
+) : AndroidViewModel(application) {
+
+    private val appContext: Context get() = getApplication<Application>().applicationContext
 
     private val driveSyncCoordinator = GoogleDriveSyncCoordinator(
+        context = appContext,
         googleDriveBackupManager = googleDriveBackupManager,
         dataPortabilityRepository = dataPortabilityRepository
     )
@@ -69,7 +75,8 @@ class DataPortabilityViewModel(
         val isConnected: Boolean = false,
         val accountEmail: String? = null,
         val isBusy: Boolean = false,
-        val backups: List<DriveBackupMetadata> = emptyList()
+        val backups: List<DriveBackupMetadata> = emptyList(),
+        val lastSyncTs: Long? = null
     )
 
     private val driveStateFlow: StateFlow<DriveStateTuple> = if (googleDriveBackupManager != null) {
@@ -77,13 +84,15 @@ class DataPortabilityViewModel(
             googleDriveBackupManager.isAccountConnected,
             googleDriveBackupManager.connectedAccountEmail,
             googleDriveBackupManager.isBusy,
-            googleDriveBackupManager.cloudBackups
-        ) { isConnected, email, isBusy, backups ->
+            googleDriveBackupManager.cloudBackups,
+            googleDriveBackupManager.lastSyncedTimestamp
+        ) { isConnected, email, isBusy, backups, lastSyncTs ->
             DriveStateTuple(
                 isConnected = isConnected,
                 accountEmail = email,
                 isBusy = isBusy,
-                backups = backups
+                backups = backups,
+                lastSyncTs = lastSyncTs
             )
         }.stateIn(
             scope = viewModelScope,
@@ -146,7 +155,8 @@ class DataPortabilityViewModel(
             driveAccountEmail = driveState.accountEmail,
             isDriveBusy = driveState.isBusy,
             driveBackups = driveState.backups,
-            isAutoDriveBackupEnabled = tuple.autoBackupEnabled
+            isAutoDriveBackupEnabled = tuple.autoBackupEnabled,
+            lastDriveSyncTimestamp = driveState.lastSyncTs
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -162,9 +172,22 @@ class DataPortabilityViewModel(
         _isEncryptionEnabled.value = enabled
     }
 
-    fun loadLocalBackups(context: Context) {
+    init {
+        loadLocalBackups()
+        if (googleDriveBackupManager != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                googleDriveBackupManager.connectedAccountEmail.collect { email ->
+                    if (!email.isNullOrBlank() && email != "Google Account") {
+                        appSettingsDataStore.setDriveAccountEmail(email)
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadLocalBackups() {
         viewModelScope.launch(Dispatchers.IO) {
-            val backups = dataPortabilityRepository.listLocalBackups(context)
+            val backups = dataPortabilityRepository.listLocalBackups(appContext)
             _localBackups.value = backups
         }
     }
@@ -212,48 +235,48 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun createQuickDatabaseBackup(context: Context, password: String? = null) {
+    fun createQuickDatabaseBackup(password: String? = null) {
         runDatabaseOperation(
             initialStep = "Initializing quick backup...",
             onError = { "Quick backup failed: $it" }
         ) { progressCallback ->
             val item = dataPortabilityRepository.createQuickDatabaseBackup(
-                context,
+                appContext,
                 password,
                 progressCallback
             )
-            loadLocalBackups(context)
+            loadLocalBackups()
             val sizeKb = "${item.sizeBytes / 1024} KB"
             "Quick backup saved: ${item.fileName} ($sizeKb)"
         }
     }
 
-    fun exportDatabaseToUri(context: Context, uri: Uri, password: String? = null) {
+    fun exportDatabaseToUri(uri: Uri, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Writing database export...",
             onError = { "Database export failed: $it" }
         ) { progressCallback ->
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            appContext.contentResolver.openOutputStream(uri)?.use { out ->
                 dataPortabilityRepository.exportDatabaseToStream(
-                    context,
+                    appContext,
                     out,
                     password,
                     progressCallback
                 )
             }
-            loadLocalBackups(context)
+            loadLocalBackups()
             "Database export saved successfully."
         }
     }
 
-    fun restoreDatabaseFromUri(context: Context, uri: Uri, password: String? = null) {
+    fun restoreDatabaseFromUri(uri: Uri, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Preparing full database restore...",
             onError = { "Database restore failed: $it" }
         ) { progressCallback ->
-            val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val result = appContext.contentResolver.openInputStream(uri)?.use { stream ->
                 dataPortabilityRepository.restoreDatabaseFromStream(
-                    context,
+                    appContext,
                     stream,
                     password,
                     progressCallback
@@ -263,14 +286,14 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun restoreLocalBackup(context: Context, file: File, password: String? = null) {
+    fun restoreLocalBackup(file: File, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Preparing local restore...",
             onError = { "Local restore failed: $it" }
         ) { progressCallback ->
             val result = FileInputStream(file).use { stream ->
                 dataPortabilityRepository.restoreDatabaseFromStream(
-                    context,
+                    appContext,
                     stream,
                     password,
                     progressCallback
@@ -280,14 +303,14 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun mergeDatabaseFromUri(context: Context, uri: Uri, password: String? = null) {
+    fun mergeDatabaseFromUri(uri: Uri, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Preparing merge...",
             onError = { "Merge failed: $it" }
         ) { progressCallback ->
-            val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val result = appContext.contentResolver.openInputStream(uri)?.use { stream ->
                 dataPortabilityRepository.mergeDatabaseFromStream(
-                    context,
+                    appContext,
                     stream,
                     password,
                     progressCallback
@@ -297,14 +320,14 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun mergeLocalBackup(context: Context, file: File, password: String? = null) {
+    fun mergeLocalBackup(file: File, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Preparing local merge...",
             onError = { "Local merge failed: $it" }
         ) { progressCallback ->
             val result = FileInputStream(file).use { stream ->
                 dataPortabilityRepository.mergeDatabaseFromStream(
-                    context,
+                    appContext,
                     stream,
                     password,
                     progressCallback
@@ -314,11 +337,11 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun deleteLocalBackup(context: Context, fileName: String) {
+    fun deleteLocalBackup(fileName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val deleted = dataPortabilityRepository.deleteLocalBackup(context, fileName)
+            val deleted = dataPortabilityRepository.deleteLocalBackup(appContext, fileName)
             if (deleted) {
-                loadLocalBackups(context)
+                loadLocalBackups()
                 _userMessage.value = "Backup $fileName deleted."
             } else {
                 _userMessage.value = "Failed to delete backup $fileName."
@@ -326,9 +349,8 @@ class DataPortabilityViewModel(
         }
     }
 
-    fun shareBackup(context: Context, file: File) {
-        val intent = dataPortabilityRepository.createShareIntent(context, file)
-        context.startActivity(Intent.createChooser(intent, "Share Database Backup"))
+    fun createShareIntent(file: File): Intent {
+        return dataPortabilityRepository.createShareIntent(appContext, file)
     }
 
     // --- Google Drive Cloud Backup Operations (Delegated to Coordinator) ---
@@ -349,7 +371,10 @@ class DataPortabilityViewModel(
         driveSyncCoordinator.handleAuthorizationResult(
             scope = viewModelScope,
             intent = intent,
-            onSuccess = { _userMessage.value = "Google Drive successfully connected." },
+            onSuccess = {
+                _userMessage.value =
+                    "Google Drive connected. Tap 'Backup Now to Drive' to save your snapshot."
+            },
             onError = { _userMessage.value = it }
         )
     }
@@ -360,24 +385,28 @@ class DataPortabilityViewModel(
 
     fun disconnectGoogleDrive() {
         driveSyncCoordinator.disconnectAccount()
+        viewModelScope.launch(Dispatchers.IO) {
+            appSettingsDataStore.setDriveAccountEmail(null)
+        }
     }
 
     fun refreshGoogleDriveBackups() {
         driveSyncCoordinator.refreshCloudBackups(viewModelScope)
     }
 
-    fun setAutoDriveBackupEnabled(context: Context, enabled: Boolean) {
+    fun setAutoDriveBackupEnabled(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             appSettingsDataStore.setAutoDriveBackupEnabled(enabled)
             if (enabled) {
-                backupToGoogleDrive(context, password = null)
+                GoogleDriveAutoBackupScheduler.schedule(appContext)
+            } else {
+                GoogleDriveAutoBackupScheduler.cancel(appContext)
             }
         }
     }
 
-    fun backupToGoogleDrive(context: Context, password: String? = null) {
+    fun backupToGoogleDrive(password: String? = null) {
         driveSyncCoordinator.backupToCloud(
-            context = context,
             scope = viewModelScope,
             password = password,
             onProgressUpdate = { _backupProgress.value = it },
@@ -387,12 +416,10 @@ class DataPortabilityViewModel(
     }
 
     fun restoreFromGoogleDrive(
-        context: Context,
         item: DriveBackupMetadata,
         password: String? = null
     ) {
         driveSyncCoordinator.restoreFromCloud(
-            context = context,
             scope = viewModelScope,
             item = item,
             password = password,

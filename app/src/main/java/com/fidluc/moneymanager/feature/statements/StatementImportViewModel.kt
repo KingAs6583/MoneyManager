@@ -1,23 +1,28 @@
 package com.fidluc.moneymanager.feature.statements
 
+import android.app.Application
 import android.content.Context
 import android.net.Uri
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
+import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,16 +32,20 @@ import kotlinx.coroutines.launch
  * Anti-God Object: strictly manages 3-step CSV parsing, column mapping, and atomic double-entry commit.
  */
 class StatementImportViewModel(
+    application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
     accountRepository: AccountRepository,
     private val appSettingsDataStore: AppSettingsDataStore,
     initialTargetAccountId: Long? = null
-) : ViewModel() {
+) : AndroidViewModel(application) {
+
+    private val appContext: Context get() = getApplication<Application>().applicationContext
 
     private data class WizardState(
         val importStep: Int = 1,
         val selectedTargetAccountId: Long? = null,
         val selectedFallbackCategoryId: Long? = null,
+        val selectedFallbackIncomeCategoryId: Long? = null,
         val columnMapping: StatementColumnMapping = StatementColumnMapping(),
         val sampleRows: List<List<String>> = emptyList(),
         val importPreview: StatementImportPreview? = null
@@ -46,22 +55,23 @@ class StatementImportViewModel(
         WizardState(selectedTargetAccountId = initialTargetAccountId)
     )
     private val _isLoading = MutableStateFlow(false)
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _lastImportedCount = MutableStateFlow<Int?>(null)
 
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    val userMessage = _userMessage.receiveAsFlow()
 
     val uiState: StateFlow<StatementImportUiState> = combine(
         _wizardState,
         accountRepository.observeAllActiveAccounts(),
         appSettingsDataStore.currencySymbolFlow,
-        _isLoading,
-        _userMessage
-    ) { wizard, accounts, currency, loading, message ->
+        _isLoading
+    ) { wizard, accounts, currency, loading ->
         val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
+        val incomeCats = accounts.filter { it.type == AccountType.INCOME }
         val assetAccounts = accounts.filter {
-            it.type == AccountType.ASSET || it.type == AccountType.LIABILITY
+            (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) &&
+                    !it.isInternalSecurityAccount()
         }
 
         StatementImportUiState(
@@ -70,14 +80,17 @@ class StatementImportViewModel(
                 ?: assetAccounts.firstOrNull()?.id,
             selectedFallbackCategoryId = wizard.selectedFallbackCategoryId
                 ?: expenseCats.firstOrNull()?.id,
+            selectedFallbackIncomeCategoryId = wizard.selectedFallbackIncomeCategoryId
+                ?: incomeCats.firstOrNull()?.id,
             columnMapping = wizard.columnMapping,
             sampleRows = wizard.sampleRows,
             importPreview = wizard.importPreview,
             activeAccounts = assetAccounts,
             expenseCategories = expenseCats,
+            incomeCategories = incomeCats,
             currencySymbol = currency,
             isLoading = loading,
-            userMessage = message,
+            userMessage = null,
             lastImportedCount = _lastImportedCount.value
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -94,6 +107,39 @@ class StatementImportViewModel(
         _wizardState.update { it.copy(selectedFallbackCategoryId = categoryId) }
     }
 
+    fun overrideRowCategory(rowIndex: Int, categoryId: Long, categoryName: String) {
+        _wizardState.update { state ->
+            val preview = state.importPreview ?: return@update state
+            if (rowIndex !in preview.validRows.indices) return@update state
+            val updatedRows = preview.validRows.toMutableList()
+            updatedRows[rowIndex] = updatedRows[rowIndex].copy(
+                suggestedCategoryId = categoryId,
+                suggestedCategoryName = categoryName
+            )
+            state.copy(importPreview = preview.copy(validRows = updatedRows))
+        }
+    }
+
+    fun toggleRowIncluded(rowIndex: Int) {
+        _wizardState.update { state ->
+            val preview = state.importPreview ?: return@update state
+            if (rowIndex !in preview.validRows.indices) return@update state
+            val updatedRows = preview.validRows.toMutableList()
+            val target = updatedRows[rowIndex]
+            if (target.isDuplicate) return@update state
+            updatedRows[rowIndex] = target.copy(isIncluded = !target.isIncluded)
+            val includedActive = updatedRows.filter { !it.isDuplicate && it.isIncluded }
+            state.copy(
+                importPreview = preview.copy(
+                    validRows = updatedRows,
+                    newRowsCount = includedActive.size,
+                    totalInflow = includedActive.sumOf { it.creditAmount },
+                    totalOutflow = includedActive.sumOf { it.debitAmount }
+                )
+            )
+        }
+    }
+
     fun updateColumnMapping(mapping: StatementColumnMapping) {
         _wizardState.update { it.copy(columnMapping = mapping) }
     }
@@ -103,17 +149,17 @@ class StatementImportViewModel(
     }
 
     fun clearUserMessage() {
-        _userMessage.value = null
+        // Channel consumes messages upon receipt; maintained for API compatibility
     }
 
     /**
      * Inspects the selected bank CSV file to auto-detect header columns and format via buffered stream.
      */
-    fun onStatementFileSelected(context: Context, uri: Uri) {
+    fun onStatementFileSelected(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             _isLoading.value = true
             try {
-                val (mapping, sampleRows) = context.contentResolver.openInputStream(uri)
+                val (mapping, sampleRows) = appContext.contentResolver.openInputStream(uri)
                     ?.use { inputStream ->
                         BankStatementParser.detectHeaderMapping(inputStream)
                     } ?: Pair(StatementColumnMapping(), emptyList())
@@ -128,8 +174,9 @@ class StatementImportViewModel(
                 }
             } catch (e: Exception) {
                 _isLoading.value = false
-                _userMessage.value =
+                _userMessage.trySend(
                     "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
+                )
             }
         }
     }
@@ -137,7 +184,7 @@ class StatementImportViewModel(
     /**
      * Performs a streaming dry-run parse on the statement file to compute preview metrics and deduplicate.
      */
-    fun generateImportPreview(context: Context, uri: Uri) {
+    fun generateImportPreview(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             _isLoading.value = true
             try {
@@ -145,12 +192,23 @@ class StatementImportViewModel(
                 val targetAccId = current.selectedTargetAccountId ?: 1L
                 val existingFps = dataPortabilityRepository.getExistingFingerprints(targetAccId)
 
-                val preview = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                val rawPreview =
+                    appContext.contentResolver.openInputStream(uri)?.use { inputStream ->
                     BankStatementParser.parseStatementStream(
                         inputStream = inputStream,
                         mapping = current.columnMapping,
                         targetAccountId = targetAccId,
                         existingFingerprints = existingFps
+                    )
+                }
+
+                val preview = rawPreview?.let {
+                    StatementCategoryMatcher.applyAutoCategorization(
+                        preview = it,
+                        expenseCategories = current.expenseCategories,
+                        incomeCategories = current.incomeCategories,
+                        fallbackExpenseId = current.selectedFallbackCategoryId ?: 0L,
+                        fallbackIncomeId = current.selectedFallbackIncomeCategoryId ?: 0L
                     )
                 }
 
@@ -163,7 +221,7 @@ class StatementImportViewModel(
                 }
             } catch (e: Exception) {
                 _isLoading.value = false
-                _userMessage.value = "Parsing failed: ${e.localizedMessage ?: "Check format"}"
+                _userMessage.trySend("Parsing failed: ${e.localizedMessage ?: "Check format"}")
             }
         }
     }
@@ -172,21 +230,22 @@ class StatementImportViewModel(
      * Atomically commits non-duplicate statement rows into the double-entry ledger.
      */
     fun commitImportedTransactions() {
+        if (_isLoading.value) return
         val current = uiState.value
         val preview = current.importPreview
         val targetAccountId = current.selectedTargetAccountId
         val fallbackCategoryId = current.selectedFallbackCategoryId
 
-        if (preview == null || preview.validRows.isEmpty()) {
-            _userMessage.value = "No valid transactions to import."
+        if (preview == null || preview.validRows.none { !it.isDuplicate && it.isIncluded }) {
+            _userMessage.trySend("No valid transactions selected to import.")
             return
         }
         if (targetAccountId == null) {
-            _userMessage.value = "Please select a target account for statement ingestion."
+            _userMessage.trySend("Please select a target account for statement ingestion.")
             return
         }
         if (fallbackCategoryId == null) {
-            _userMessage.value = "Please select a fallback expense category."
+            _userMessage.trySend("Please select a fallback expense category.")
             return
         }
 
@@ -207,11 +266,12 @@ class StatementImportViewModel(
                         importPreview = null
                     )
                 }
-                _userMessage.value =
+                _userMessage.trySend(
                     "Successfully imported $count transactions into double-entry ledger."
+                )
             } catch (e: Exception) {
                 _isLoading.value = false
-                _userMessage.value = "Import failed: ${e.localizedMessage ?: "Database error"}"
+                _userMessage.trySend("Import failed: ${e.localizedMessage ?: "Database error"}")
             }
         }
     }

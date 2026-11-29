@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +40,6 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Dedicated Full-Screen Form to create or edit an Envelope Allocation Rule for an Income Category.
@@ -59,7 +59,6 @@ fun CreateEnvelopeRuleScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
 
     var selectedCategory by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedTargetEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
@@ -119,6 +118,7 @@ fun CreateEnvelopeRuleScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)

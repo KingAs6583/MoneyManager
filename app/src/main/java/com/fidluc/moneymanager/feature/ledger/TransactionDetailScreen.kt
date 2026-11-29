@@ -139,14 +139,16 @@ fun TransactionDetailScreen(
                                 expanded = showTopOverflowMenu,
                                 onDismissRequest = { showTopOverflowMenu = false }
                             ) {
-                                TopBarOverflowMenuItem(
-                                    text = "Edit Transaction",
-                                    icon = Icons.Default.Edit,
-                                    onClick = {
-                                        showTopOverflowMenu = false
-                                        onEditClick(transaction.journal.id)
-                                    }
-                                )
+                                if (!transaction.journal.isVoided) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Edit Transaction",
+                                        icon = Icons.Default.Edit,
+                                        onClick = {
+                                            showTopOverflowMenu = false
+                                            onEditClick(transaction.journal.id)
+                                        }
+                                    )
+                                }
                                 TopBarOverflowMenuItem(
                                     text = "Save as Template",
                                     icon = Icons.Default.Bookmark,
@@ -342,9 +344,14 @@ fun TransactionDetailScreen(
                         transaction.legs.forEachIndexed { index, leg ->
                             val acc = uiState.accountMap[leg.accountId]
                             val accName = acc?.name ?: "Account"
-                            val isCredit = leg.entryType == EntryType.CREDIT
-                            val legPrefix = if (isCredit) "-" else "+"
-                            val legColor = if (isCredit) finColors.expense else finColors.income
+                            val (legPrefix, legColor) = when (acc?.type) {
+                                AccountType.INCOME -> if (leg.entryType == EntryType.CREDIT) "+" to finColors.income else "-" to finColors.expense
+                                AccountType.EXPENSE -> if (leg.entryType == EntryType.DEBIT) "-" to finColors.expense else "+" to finColors.income
+                                AccountType.LIABILITY -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                                AccountType.ASSET, AccountType.EQUITY, null -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                            }
+                            val legRole =
+                                if (leg.entryType == EntryType.DEBIT) "Debit (Dr)" else "Credit (Cr)"
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -360,7 +367,12 @@ fun TransactionDetailScreen(
                                     )
                                     if (acc != null) {
                                         Text(
-                                            text = acc.subType.name.replace("_", " "),
+                                            text = "${
+                                                acc.subType.name.replace(
+                                                    "_",
+                                                    " "
+                                                )
+                                            } • $legRole",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

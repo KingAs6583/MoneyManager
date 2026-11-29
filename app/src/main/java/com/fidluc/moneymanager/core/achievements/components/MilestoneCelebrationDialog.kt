@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.achievements.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -7,17 +8,20 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -28,235 +32,288 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.BadgeTier
 import kotlinx.coroutines.launch
 
 /**
- * Centered modal dialog celebrating an unlocked financial milestone.
- * Features Executive Metallic Prestige styling, deferred graphicsLayer spring entrance,
- * tier-specific brushed metallic border, radiant glow, and strict zero-emoji typography.
+ * Lightweight full-screen celebration overlay for unlocked milestones.
+ * Keeps copy short and celebratory; full explanations live in the Trophy Cabinet screen.
  */
 @Composable
 fun MilestoneCelebrationDialog(
     modifier: Modifier = Modifier,
     badge: AchievementBadge,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onViewTrophy: (() -> Unit)? = null
 ) {
     val tier = badge.tier
     val isDarkTheme = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
 
-    val scaleAnim = remember { Animatable(0.5f) }
-    val glowAnim = remember { Animatable(0.3f) }
+    val scrimAlpha = remember(badge) { Animatable(0f) }
+    val cardScale = remember(badge) { Animatable(0.82f) }
+    val medallionScale = remember(badge) { Animatable(0.35f) }
+    val ringRotation = remember(badge) { Animatable(-45f) }
+    val glowPulse = remember(badge) { Animatable(0.6f) }
+    var showConfetti by remember(badge) { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
+    BackHandler(onBack = onDismiss)
+
+    LaunchedEffect(badge) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         launch {
-            scaleAnim.animateTo(
+            scrimAlpha.animateTo(0.58f, animationSpec = tween(180))
+        }
+        launch {
+            cardScale.animateTo(
                 targetValue = 1.0f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+        launch {
+            medallionScale.animateTo(
+                targetValue = 1.0f,
+                animationSpec = spring(
+                    dampingRatio = 0.55f,
                     stiffness = Spring.StiffnessLow
                 )
             )
         }
         launch {
-            glowAnim.animateTo(
-                targetValue = 0.85f,
+            ringRotation.animateTo(
+                targetValue = 360f,
+                animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            glowPulse.animateTo(
+                targetValue = 1.08f,
                 animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
             )
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = scrimAlpha.value))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Background Canvas Confetti Emitter tailored to the milestone tier
+        if (showConfetti) {
             CanvasConfettiEffect(
-                modifier = Modifier.matchParentSize(),
-                tier = tier
+                modifier = Modifier.fillMaxSize(),
+                tier = tier,
+                burstKey = badge,
+                onAnimationFinished = { showConfetti = false }
             )
+        }
 
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    width = 2.dp,
-                    brush = Brush.linearGradient(tier.borderGradientColors)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(tier.borderGradientColors)
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp)
+                .widthIn(max = 360.dp)
+                .graphicsLayer {
+                    scaleX = cardScale.value
+                    scaleY = cardScale.value
+                    alpha = cardScale.value.coerceIn(0f, 1f)
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .graphicsLayer {
-                        scaleX = scaleAnim.value
-                        scaleY = scaleAnim.value
-                        alpha = scaleAnim.value.coerceIn(0f, 1f)
-                    }
-                    .padding(vertical = 16.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Pulsating Radial Sunburst Glow & Double-Ring Metallic Medallion
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(96.dp)
-                    ) {
-                        // Outer Glow Ring (Deferred GraphicsLayer)
-                        Box(
-                            modifier = Modifier
-                                .size(96.dp)
-                                .graphicsLayer {
-                                    scaleX = glowAnim.value
-                                    scaleY = glowAnim.value
-                                    alpha = glowAnim.value.coerceIn(0f, 1f)
-                                }
-                                .background(
-                                    color = tier.badgeGlowColor.copy(alpha = 0.25f),
-                                    shape = CircleShape
-                                )
-                        )
-
-                        // Outer Metallic Bevel Ring
-                        Box(
-                            modifier = Modifier
-                                .size(82.dp)
-                                .background(
-                                    brush = Brush.sweepGradient(tier.borderGradientColors),
-                                    shape = CircleShape
-                                )
-                                .padding(3.dp)
-                        ) {
-                            // Gleaming Inner Medallion Surface
-                            Surface(
-                                shape = CircleShape,
-                                color = tier.containerColor(isDarkTheme),
-                                border = BorderStroke(
-                                    width = 1.5.dp,
-                                    brush = Brush.linearGradient(tier.borderGradientColors)
-                                ),
-                                modifier = Modifier.size(76.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = badge.icon,
-                                        contentDescription = badge.title,
-                                        tint = tier.onContainerColor(isDarkTheme),
-                                        modifier = Modifier.size(38.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // Tier Chip & Subtitle
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = tier.badgeGlowColor.copy(alpha = 0.18f),
-                            border = BorderStroke(
-                                1.dp,
-                                tier.borderGradientColors[0].copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Text(
-                                text = tier.displayName.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = tier.borderGradientColors[0],
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                letterSpacing = 1.sp
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = badge.category.displayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
                     Text(
-                        text = badge.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = badge.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "MILESTONE UNLOCKED",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 20.sp
+                        letterSpacing = 1.1.sp,
+                        maxLines = 1
                     )
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    // Executive Tier-Themed Action Button
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tier.borderGradientColors[0]
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = tier.badgeGlowColor.copy(alpha = 0.18f),
+                        border = BorderStroke(
+                            1.dp,
+                            tier.borderGradientColors[0].copy(alpha = 0.45f)
+                        )
                     ) {
                         Text(
-                            text = "Proudly Achieved",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = if (tier == BadgeTier.SILVER) Color(0xFF1E293B) else Color.White
+                            text = tier.displayName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = tier.borderGradientColors[0],
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(96.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .graphicsLayer {
+                                scaleX = glowPulse.value
+                                scaleY = glowPulse.value
+                                alpha = (glowPulse.value * 0.7f).coerceIn(0f, 1f)
+                            }
+                            .background(
+                                color = tier.badgeGlowColor.copy(alpha = 0.24f),
+                                shape = CircleShape
+                            )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(80.dp)
+                            .graphicsLayer {
+                                scaleX = medallionScale.value
+                                scaleY = medallionScale.value
+                                rotationZ = ringRotation.value
+                            }
+                            .background(
+                                brush = Brush.sweepGradient(tier.borderGradientColors),
+                                shape = CircleShape
+                            )
+                    )
+
+                    Surface(
+                        shape = CircleShape,
+                        color = tier.containerColor(isDarkTheme),
+                        border = BorderStroke(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(tier.borderGradientColors)
+                        ),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                scaleX = medallionScale.value
+                                scaleY = medallionScale.value
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = badge.icon,
+                                contentDescription = badge.title,
+                                tint = tier.onContainerColor(isDarkTheme),
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = badge.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = badge.celebrationTagline.ifBlank { badge.title },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tier.borderGradientColors[0]
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = "Continue",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = if (tier == BadgeTier.SILVER) Color(0xFF1E293B) else Color.White,
+                        maxLines = 1
+                    )
+                }
+
+                if (onViewTrophy != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = onViewTrophy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "View in Trophy Cabinet",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

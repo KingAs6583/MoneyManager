@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.accounts
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -314,6 +316,40 @@ fun CategoryDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("+ Sub", fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                item {
+                    val palette = listOf(
+                        finColors.expense,
+                        finColors.income,
+                        finColors.walletBlue,
+                        finColors.gold,
+                        finColors.coral,
+                        finColors.transfer
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        ) {
+                            summaryState.subcategories.forEachIndexed { idx, sub ->
+                                val weight =
+                                    (sub.percentageOfParent / 100.0).toFloat().coerceAtLeast(0.01f)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(weight)
+                                        .fillMaxHeight()
+                                        .background(palette[idx % palette.size])
+                                )
+                            }
                         }
                     }
                 }

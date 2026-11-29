@@ -103,6 +103,7 @@ fun VisoHorizontalBarChart(
 
     // Animated progress load-in (0f -> 1f)
     val animProgress = remember { Animatable(0f) }
+    val segmentPath = remember { Path() }
     LaunchedEffect(rows) {
         animProgress.snapTo(0f)
         animProgress.animateTo(
@@ -233,20 +234,27 @@ fun VisoHorizontalBarChart(
                                 val isFirst = (segIdx == 0)
                                 val isLast = (segIdx == rowData.segments.lastIndex)
 
-                                val segmentPath = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            left = currentLeft,
-                                            top = 0f,
-                                            right = currentLeft + segWidth,
-                                            bottom = height,
-                                            topLeftCornerRadius = if (isFirst) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            bottomLeftCornerRadius = if (isFirst) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            topRightCornerRadius = if (isLast) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            bottomRightCornerRadius = if (isLast) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                        )
+                                segmentPath.reset()
+                                segmentPath.addRoundRect(
+                                    RoundRect(
+                                        left = currentLeft,
+                                        top = 0f,
+                                        right = currentLeft + segWidth,
+                                        bottom = height,
+                                        topLeftCornerRadius = if (isFirst) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        bottomLeftCornerRadius = if (isFirst) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        topRightCornerRadius = if (isLast) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        bottomRightCornerRadius = if (isLast) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
                                     )
-                                }
+                                )
 
                                 drawPath(path = segmentPath, color = drawColor)
 

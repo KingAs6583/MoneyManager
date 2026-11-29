@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.investments.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,33 +42,59 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.feature.investments.InvestmentsOverviewTabUiState
+import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.Locale
 
 @Composable
 fun InvestmentsOverviewTab(
     state: InvestmentsOverviewTabUiState,
     onApproveDepreciation: (DepreciationScheduleEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    portfolioMetrics: PortfolioMetricsUiState = PortfolioMetricsUiState(),
+    onSelectTab: (Int) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val settingsActions = LocalSettingsActions.current
     val finColors = MaterialTheme.financialColors
 
-    // Memoize proportional wealth distribution calculations to avoid churn on recompositions
+    // Memoize proportional wealth distribution & ratio calculations
     val (cashVal, physicalVal, portfolioVal, cashPct, physicalPct, portfolioPct) = remember(
+        state.totalLiquidCash,
         state.totalPhysicalAssetValue,
-        state.totalPortfolioValue,
-        state.totalAssets
+        state.totalPortfolioValue
     ) {
-        val physical = state.totalPhysicalAssetValue
-        val portfolio = state.totalPortfolioValue
-        val cash = (state.totalAssets - portfolio - physical).coerceAtLeast(0.0)
+        val physical = state.totalPhysicalAssetValue.coerceAtLeast(0.0)
+        val portfolio = state.totalPortfolioValue.coerceAtLeast(0.0)
+        val cash = state.totalLiquidCash.coerceAtLeast(0.0)
         val total = (cash + physical + portfolio).coerceAtLeast(1.0)
         val cPct = ((cash / total) * 100).toInt()
         val phPct = ((physical / total) * 100).toInt()
         val poPct = ((portfolio / total) * 100).toInt()
         Tuple6(cash, physical, portfolio, cPct, phPct, poPct)
+    }
+
+    val leveragePct = remember(state.totalLiabilities, state.totalAssets) {
+        when {
+            state.totalLiabilities <= 0.0 -> 0.0
+            state.totalAssets <= 0.0 -> 100.0
+            else -> ((state.totalLiabilities / state.totalAssets) * 100.0).coerceAtLeast(0.0)
+        }
+    }
+
+    val cashCoverageRatio = remember(cashVal, state.totalLiabilities) {
+        if (state.totalLiabilities > 0.0) cashVal / state.totalLiabilities else 0.0
+    }
+
+    val goldSharePct = remember(state.capitalizedAssets, physicalVal) {
+        if (physicalVal <= 0.0) 0 else {
+            val goldTotal = state.capitalizedAssets
+                .filter { it.category == AssetCategory.GOLD }
+                .sumOf { it.netBookValue }
+            ((goldTotal / physicalVal) * 100.0).toInt().coerceIn(0, 100)
+        }
     }
 
     LazyColumn(
@@ -85,6 +112,8 @@ fun InvestmentsOverviewTab(
                 onToggleMask = {
                     settingsActions.togglePrivacyMode()
                 },
+                showPrivacyToggle = false,
+                leverageRatioPercent = leveragePct,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -274,7 +303,7 @@ fun InvestmentsOverviewTab(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        "Shares $portfolioPct%",
+                                        "Invest $portfolioPct%",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
@@ -363,25 +392,38 @@ fun InvestmentsOverviewTab(
             }
         }
 
-        // 2x2 Quick Metrics Grid
+        // 2x2 Quick Metrics Grid with Ratios & Tappable Navigation
         item {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val cashSub = if (state.totalLiabilities > 0.0) {
+                    "${String.format(Locale.US, "%.1f", cashCoverageRatio)}x Debt Covered"
+                } else {
+                    "$cashPct% of Assets"
+                }
                 StatCard(
                     title = "Liquid Cash & Bank",
                     value = formatter.formatOverview(cashVal),
+                    unit = cashSub,
                     containerColor = finColors.walletBlue.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+
+                val physicalSub =
+                    if (goldSharePct > 0) "$goldSharePct% Bullion" else "$physicalPct% of Assets"
                 StatCard(
                     title = "Physical Assets",
                     value = formatter.formatOverview(physicalVal),
+                    unit = physicalSub,
                     containerColor = finColors.gold.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTab(1) }
                 )
             }
         }
@@ -391,19 +433,40 @@ fun InvestmentsOverviewTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val pnlSign = if (portfolioMetrics.totalUnrealizedPnl >= 0.0) "+" else ""
+                val investSub = if (portfolioMetrics.totalInvestedAmount > 0.0) {
+                    "$pnlSign${formatter.formatOverview(portfolioMetrics.totalUnrealizedPnl)} (${
+                        String.format(
+                            Locale.US,
+                            "%.1f%%",
+                            portfolioMetrics.overallReturnPercentage
+                        )
+                    })"
+                } else {
+                    "$portfolioPct% of Assets"
+                }
                 StatCard(
                     title = "Portfolio Value",
                     value = formatter.formatOverview(portfolioVal),
+                    unit = investSub,
                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTab(3) }
                 )
+
                 StatCard(
                     title = "Total Debts",
                     value = formatter.formatOverview(state.totalLiabilities),
+                    unit = "${String.format(Locale.US, "%.1f", leveragePct)}% Leverage",
                     containerColor = finColors.rose.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTab(2) }
                 )
             }
         }

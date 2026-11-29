@@ -68,9 +68,17 @@ object CapitalGainsTaxEngine {
             }
         }
 
-        // Net positive gains only for tax liability (losses can be carried forward / offset)
-        val positiveEquityStcg = equityStcg.coerceAtLeast(0.0)
-        val positiveEquityLtcg = equityLtcg.coerceAtLeast(0.0)
+        // Net positive gains with Section 70/71 STCL set-off against LTCG
+        var netLtcg = equityLtcg.coerceAtLeast(0.0)
+        var netStcg = equityStcg
+        if (netStcg < 0.0 && netLtcg > 0.0) {
+            val stclAbs = kotlin.math.abs(netStcg)
+            netLtcg = (netLtcg - stclAbs).coerceAtLeast(0.0)
+            netStcg = 0.0
+        }
+
+        val positiveEquityStcg = netStcg.coerceAtLeast(0.0)
+        val positiveEquityLtcg = netLtcg
         val positiveOtherLtcg = otherLtcg.coerceAtLeast(0.0)
 
         // Section 112A LTCG Exemption (configurable, defaults to ₹1,25,000)

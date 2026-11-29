@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,8 +58,9 @@ import kotlinx.coroutines.launch
 fun CreateGoalScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    initialGoal: GoalEntity? = null,
     envelopes: List<EnvelopeEntity> = emptyList(),
-    onConfirmGoal: ((goal: GoalEntity) -> Unit)? = null,
+    onConfirmGoal: (suspend (goal: GoalEntity) -> Unit)? = null,
     onConfirm: ((name: String, targetAmount: Double) -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -66,12 +68,31 @@ fun CreateGoalScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    var name by remember { mutableStateOf("") }
-    var targetText by remember { mutableStateOf("") }
-    var savedText by remember { mutableStateOf("") }
-    var targetDate by remember { mutableStateOf<Long?>(null) }
-    var selectedEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
-    var notes by remember { mutableStateOf("") }
+    val isEditMode = initialGoal != null
+    var name by remember(initialGoal) { mutableStateOf(initialGoal?.name ?: "") }
+    var targetText by remember(initialGoal) {
+        mutableStateOf(
+            if (initialGoal != null && initialGoal.targetAmount > 0.0) {
+                if (initialGoal.targetAmount % 1.0 == 0.0) initialGoal.targetAmount.toLong()
+                    .toString()
+                else initialGoal.targetAmount.toString()
+            } else ""
+        )
+    }
+    var savedText by remember(initialGoal) {
+        mutableStateOf(
+            if (initialGoal != null && initialGoal.savedAmount > 0.0) {
+                if (initialGoal.savedAmount % 1.0 == 0.0) initialGoal.savedAmount.toLong()
+                    .toString()
+                else initialGoal.savedAmount.toString()
+            } else ""
+        )
+    }
+    var targetDate by remember(initialGoal) { mutableStateOf(initialGoal?.targetDate) }
+    var selectedEnvelope by remember(initialGoal, envelopes) {
+        mutableStateOf(envelopes.firstOrNull { it.id == initialGoal?.envelopeId })
+    }
+    var notes by remember(initialGoal) { mutableStateOf(initialGoal?.notes ?: "") }
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
@@ -79,7 +100,7 @@ fun CreateGoalScreen(
     AppScreenContainer(
         topBar = {
             EditorTopBar(
-                title = "Create Financial Goal",
+                title = if (isEditMode) "Edit Financial Goal" else "Create Financial Goal",
                 onDismiss = onNavigateBack
             )
         },
@@ -91,6 +112,7 @@ fun CreateGoalScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -236,7 +258,8 @@ fun CreateGoalScreen(
                     }
 
                     val initialSaved = savedText.toDoubleOrNull() ?: 0.0
-                    val goal = GoalEntity(
+                    val goal =
+                        (initialGoal ?: GoalEntity(name = trimmedName, targetAmount = target)).copy(
                         name = trimmedName,
                         targetAmount = target,
                         savedAmount = initialSaved,
@@ -246,11 +269,22 @@ fun CreateGoalScreen(
                     )
 
                     if (onConfirmGoal != null) {
-                        onConfirmGoal(goal)
+                        coroutineScope.launch {
+                            try {
+                                onConfirmGoal(goal)
+                                onNavigateBack()
+                            } catch (e: Exception) {
+                                snackbarHostState.showSnackbar(
+                                    e.message ?: "Failed to save goal"
+                                )
+                            }
+                        }
                     } else if (onConfirm != null) {
                         onConfirm(trimmedName, target)
+                        onNavigateBack()
+                    } else {
+                        onNavigateBack()
                     }
-                    onNavigateBack()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
@@ -286,6 +320,7 @@ fun CreateGoalScreen(
                 showEnvelopeSheet = false
             },
             itemLabel = { it.name },
+            itemKey = { it.id },
             onDismiss = { showEnvelopeSheet = false }
         )
     }

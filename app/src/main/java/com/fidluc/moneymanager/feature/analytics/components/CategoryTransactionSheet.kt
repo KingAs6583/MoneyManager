@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,7 +119,7 @@ fun CategoryTransactionSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(380.dp)
+                        .heightIn(max = 420.dp)
                 ) {
                     items(
                         items = transactions,
@@ -142,6 +143,17 @@ fun CategoryTransactionSheet(
                                 onNavigateToTransactionDetail(item.journal.id)
                             }
                         )
+                    }
+
+                    if (category.transactionCount > transactions.size) {
+                        item(key = "tx_truncated_notice") {
+                            Text(
+                                text = "Showing latest ${transactions.size} of ${category.transactionCount} transactions",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

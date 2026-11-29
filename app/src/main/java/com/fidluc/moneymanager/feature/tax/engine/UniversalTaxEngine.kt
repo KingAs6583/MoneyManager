@@ -57,25 +57,58 @@ object UniversalTaxEngine {
             slabBreakdown.add("Above ${formatThreshold(previousThreshold)} (${marginalRate}%)" to excessTax)
         }
 
-        // Evaluate zero-tax rebate threshold (such as Sec 87A in India)
+        // Evaluate zero-tax rebate threshold & marginal relief
         var rebate = 0.0
-        if (profile.zeroTaxRebateLimit > 0.0) {
-            if (taxableNormalIncome <= profile.zeroTaxRebateLimit) {
-                rebate = runningTax
+        val effectiveRebateMode =
+            if (profile.rebateMode == TaxRebateMode.NONE && profile.zeroTaxRebateLimit > 0.0) {
+                if (profile.id.startsWith("in_new") || profile.id.contains(
+                        "marginal",
+                        ignoreCase = true
+                    )
+                ) {
+                    TaxRebateMode.MARGINAL_RELIEF
+                } else {
+                    TaxRebateMode.FULL_REBATE
+                }
             } else {
-                // Marginal relief: tax payable cannot exceed income exceeding the threshold
-                val excessIncome = taxableNormalIncome - profile.zeroTaxRebateLimit
-                if (runningTax > excessIncome) {
-                    rebate = runningTax - excessIncome
+                profile.rebateMode
+            }
+        when (effectiveRebateMode) {
+            TaxRebateMode.NONE -> {
+                rebate = 0.0
+            }
+
+            TaxRebateMode.FULL_REBATE -> {
+                if (profile.zeroTaxRebateLimit > 0.0 && taxableNormalIncome <= profile.zeroTaxRebateLimit) {
+                    rebate = if (profile.maxRebateAmount > 0.0) {
+                        runningTax.coerceAtMost(profile.maxRebateAmount)
+                    } else {
+                        runningTax
+                    }
+                }
+            }
+
+            TaxRebateMode.MARGINAL_RELIEF -> {
+                if (profile.zeroTaxRebateLimit > 0.0) {
+                    if (taxableNormalIncome <= profile.zeroTaxRebateLimit) {
+                        rebate = runningTax
+                    } else {
+                        // Marginal relief: tax payable cannot exceed income exceeding the threshold
+                        val excessIncome = taxableNormalIncome - profile.zeroTaxRebateLimit
+                        if (runningTax > excessIncome) {
+                            rebate = runningTax - excessIncome
+                        }
+                    }
                 }
             }
         }
 
         val taxAfterRebate = (runningTax - rebate).coerceAtLeast(0.0)
+        val taxBeforeCess = taxAfterRebate + capitalGainsTax
         val surtaxOrCess =
-            FinancialMathUtils.roundFiat((taxAfterRebate * profile.cessOrSurtaxPct) / 100.0)
+            FinancialMathUtils.roundFiat((taxBeforeCess * profile.cessOrSurtaxPct) / 100.0)
         val totalTaxLiability =
-            FinancialMathUtils.roundFiat(taxAfterRebate + surtaxOrCess + capitalGainsTax)
+            FinancialMathUtils.roundFiat(taxBeforeCess + surtaxOrCess)
         val netPayableOrRefund = FinancialMathUtils.roundFiat(totalTaxLiability - prepaidCredits)
         val effectiveRate = if (roundedGross > 0.0) {
             FinancialMathUtils.roundFiat((totalTaxLiability / roundedGross) * 100.0)
@@ -108,4 +141,30 @@ object UniversalTaxEngine {
             String.format(java.util.Locale.US, "%.0f", amount)
         }
     }
+}
+
+fun UniversalTaxAssessment.toTaxAssessmentResult(
+    regime: TaxRegime = TaxRegime.NEW,
+    customProfileName: String = this.profileName,
+    customProfileId: String = ""
+): TaxAssessmentResult {
+    return TaxAssessmentResult(
+        regime = regime,
+        grossIncome = grossIncome,
+        standardDeduction = standardDeduction,
+        allowableDeductions = allowableDeductions,
+        netTaxableNormalIncome = taxableIncome,
+        baseSlabTax = baseSlabTax,
+        rebate87A = rebateAmount,
+        taxAfterRebate = taxAfterRebate,
+        capitalGainsTax = capitalGainsTax,
+        healthAndEducationCess = surtaxOrCess,
+        totalTaxLiability = totalTaxLiability,
+        prepaidTaxCredits = prepaidCredits,
+        netTaxPayableOrRefund = netPayableOrRefund,
+        effectiveTaxRatePct = effectiveRatePct,
+        slabBreakdown = slabBreakdown,
+        profileName = customProfileName,
+        profileId = customProfileId
+    )
 }

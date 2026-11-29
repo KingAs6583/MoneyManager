@@ -30,6 +30,23 @@ object TaxProfileParser {
     }
 
     fun toDomain(entity: TaxTemplateEntity): TaxProfileModel {
+        val rebateMode = when {
+            entity.id == "in_new_2024" || entity.id.contains(
+                "new",
+                ignoreCase = true
+            ) -> TaxRebateMode.MARGINAL_RELIEF
+
+            entity.zeroTaxRebateLimit > 0.0 -> TaxRebateMode.FULL_REBATE
+            else -> TaxRebateMode.NONE
+        }
+        val maxRebate = if (entity.id == "in_old_2024" || entity.id.contains(
+                "old",
+                ignoreCase = true
+            )
+        ) 12500.0 else 0.0
+        val allowItemized =
+            !(entity.id == "in_new_2024" || entity.id.contains("new", ignoreCase = true))
+
         return TaxProfileModel(
             id = entity.id,
             displayName = entity.displayName,
@@ -39,6 +56,10 @@ object TaxProfileParser {
             isDefault = entity.isDefault,
             fiscalYearStartMonth = entity.fiscalYearStartMonth,
             standardDeduction = entity.standardDeduction,
+            allowItemizedDeductions = allowItemized,
+            rebateMode = rebateMode,
+            maxRebateAmount = maxRebate,
+            allowStclAgainstLtcg = true,
             brackets = parseBrackets(entity.incomeTaxBracketsJson),
             zeroTaxRebateLimit = entity.zeroTaxRebateLimit,
             cessOrSurtaxPct = entity.cessOrSurtaxPct,

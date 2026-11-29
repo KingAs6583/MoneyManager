@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubScreen
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.feature.accounts.AccountDetailScreen
@@ -42,12 +43,74 @@ fun NavGraphBuilder.accountsNavGraph(
         AccountCategoryHubScreen(
             viewModel = hubViewModel,
             onNavigateToAchievements = { navController.navigate(AppRoutes.AchievementsRoute) },
+            onNavigateToImportStatement = { accountId ->
+                navController.navigate(AppRoutes.StatementImportRoute(targetAccountId = accountId))
+            },
             onNavigateBack = { navController.popBackStack() },
             onNavigateToFilteredLedger = { accountId ->
                 navController.navigate(AppRoutes.AccountDetailRoute(accountId))
             },
             onNavigateToAccountDetail = { accountId ->
-                navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                coroutineScope.launch {
+                    val account = app.accountRepository.getAccountById(accountId) ?: return@launch
+                    when (account.subType) {
+                        AccountSubType.PHYSICAL_ASSET -> {
+                            val asset = app.assetRepository.getAssetByAccountId(accountId)
+                            if (asset != null) {
+                                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = asset.id))
+                            } else {
+                                navController.navigate(
+                                    AppRoutes.AddCapitalizedAssetRoute(
+                                        initialName = account.name,
+                                        initialNotes = account.notes,
+                                        initialIncludeInNetWorth = account.includeInNetWorth
+                                    )
+                                )
+                            }
+                        }
+
+                        AccountSubType.BROKERAGE -> {
+                            navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = accountId))
+                        }
+
+                        AccountSubType.RECEIVABLE,
+                        AccountSubType.PAYABLE -> {
+                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                            navController.navigate(
+                                AppRoutes.DebtDetailRoute(
+                                    debtLoanId = debt?.id,
+                                    accountId = accountId
+                                )
+                            )
+                        }
+
+                        AccountSubType.LOAN -> {
+                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                            when {
+                                debt != null && debt.debtType == DebtType.FORMAL_LOAN -> {
+                                    navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = debt.id))
+                                }
+
+                                debt != null -> {
+                                    navController.navigate(
+                                        AppRoutes.DebtDetailRoute(
+                                            debtLoanId = debt.id,
+                                            accountId = accountId
+                                        )
+                                    )
+                                }
+
+                                else -> {
+                                    navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                                }
+                            }
+                        }
+
+                        else -> {
+                            navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                        }
+                    }
+                }
             },
             onNavigateToCategoryDetail = { categoryId ->
                 navController.navigate(AppRoutes.CategoryDetailRoute(categoryId))
@@ -106,6 +169,10 @@ fun NavGraphBuilder.accountsNavGraph(
                             }
                         }
 
+                        AccountSubType.BROKERAGE -> {
+                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                        }
+
                         else -> {
                             navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
                         }
@@ -125,7 +192,10 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.EnvelopeRulesRoute)
             },
             onNavigateToCreateGoal = {
-                navController.navigate(AppRoutes.CreateGoalRoute)
+                navController.navigate(AppRoutes.CreateGoalRoute())
+            },
+            onNavigateToEditGoal = { goalId ->
+                navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
             },
             onNavigateToDebtLoans = {
                 navController.navigate(AppRoutes.DebtLoanRoute())
@@ -166,7 +236,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 )
             },
             onNavigateToInvestments = {
-                navController.navigate(AppRoutes.InvestmentsRoute) { launchSingleTop = true }
+                navController.navigate(AppRoutes.InvestmentsRoute()) { launchSingleTop = true }
             },
             onNavigateToDebtLoan = { type, prefillName ->
                 navController.navigate(
@@ -253,6 +323,10 @@ fun NavGraphBuilder.accountsNavGraph(
                                     )
                                 )
                             }
+                        }
+
+                        AccountSubType.BROKERAGE -> {
+                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
                         }
 
                         else -> {

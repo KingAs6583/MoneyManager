@@ -34,7 +34,13 @@ fun MoneyManagerTextField(
         value = value,
         onValueChange = onValueChange,
         label = if (label.isNotBlank()) {
-            { Text(label) }
+            {
+                Text(
+                    text = label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         } else null,
         modifier = modifier,
         placeholder = placeholder?.let {

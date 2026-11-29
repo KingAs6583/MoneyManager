@@ -104,6 +104,8 @@ fun OceanWaveChartCard(
     val textMeasurer = rememberTextMeasurer()
     val strokePath = remember { Path() }
     val fillPath = remember { Path() }
+    val coordsX = remember(points.size) { FloatArray(points.size) }
+    val coordsY = remember(points.size) { FloatArray(points.size) }
 
     // Normalized touch drag X position (0f .. 1f)
     var dragProgress by remember(points) {
@@ -143,6 +145,38 @@ fun OceanWaveChartCard(
     val tooltipBgColor = MaterialTheme.colorScheme.surfaceVariant
     val tooltipTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val dotInnerColor = MaterialTheme.colorScheme.surface
+
+    val verticalFillColors = remember(primaryWaveColor, secondaryWaveColor) {
+        listOf(
+            primaryWaveColor.copy(alpha = 0.35f),
+            secondaryWaveColor.copy(alpha = 0.12f),
+            Color.Transparent,
+        )
+    }
+    val horizontalStrokeColors = remember(primaryWaveColor, secondaryWaveColor) {
+        listOf(primaryWaveColor, secondaryWaveColor)
+    }
+    val yAxisLabelStyle = remember(axisLabelColor) {
+        TextStyle(
+            color = axisLabelColor,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+    val xAxisLabelStyle = remember(axisLabelColor) {
+        TextStyle(
+            color = axisLabelColor.copy(alpha = 0.7f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Normal
+        )
+    }
+    val activeXAxisLabelStyle = remember(primaryWaveColor) {
+        TextStyle(
+            color = primaryWaveColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -252,31 +286,31 @@ fun OceanWaveChartCard(
                     val maxVal = points.maxOf { it.value }.coerceAtLeast(1f)
                     val stepX = chartW / (points.size - 1)
 
-                    // Compute Point Coordinates starting from leftPadding and ending safely before rightPadding
-                    val coords = points.mapIndexed { i, pt ->
-                        val px = leftPadding + (i * stepX)
-                        val py = usableHeight - ((pt.value / maxVal) * (usableSpanY * 0.82f))
-                        Offset(px, py)
+                    // Compute Point Coordinates into unboxed primitive FloatArray (Zero GC nursery allocations)
+                    val count = points.size
+                    for (i in 0 until count) {
+                        coordsX[i] = leftPadding + (i * stepX)
+                        coordsY[i] =
+                            usableHeight - ((points[i].value / maxVal) * (usableSpanY * 0.82f))
                     }
 
                     // Build Smooth Cubic Bezier Path
                     strokePath.reset()
-                    strokePath.moveTo(coords[0].x, coords[0].y)
-                    for (i in 0 until coords.size - 1) {
-                        val p1 = coords[i]
-                        val p2 = coords[i + 1]
-                        val controlX1 = p1.x + (p2.x - p1.x) / 2f
-                        val controlY1 = p1.y
-                        val controlX2 = p1.x + (p2.x - p1.x) / 2f
-                        val controlY2 = p2.y
-                        strokePath.cubicTo(controlX1, controlY1, controlX2, controlY2, p2.x, p2.y)
+                    strokePath.moveTo(coordsX[0], coordsY[0])
+                    for (i in 0 until count - 1) {
+                        val p1X = coordsX[i]
+                        val p1Y = coordsY[i]
+                        val p2X = coordsX[i + 1]
+                        val p2Y = coordsY[i + 1]
+                        val controlX = p1X + (p2X - p1X) / 2f
+                        strokePath.cubicTo(controlX, p1Y, controlX, p2Y, p2X, p2Y)
                     }
 
                     // Build Gradient Area Fill Path (Strictly bounded by points)
                     fillPath.reset()
                     fillPath.addPath(strokePath)
-                    fillPath.lineTo(coords.last().x, usableHeight)
-                    fillPath.lineTo(coords.first().x, usableHeight)
+                    fillPath.lineTo(coordsX[count - 1], usableHeight)
+                    fillPath.lineTo(coordsX[0], usableHeight)
                     fillPath.close()
 
                     // 1. Draw Vertical Y-Axis Line
@@ -298,12 +332,6 @@ fun OceanWaveChartCard(
                     // 2. Draw Horizontal Gridlines & Left-Aligned Y-Axis Reference Values
                     if (showGridlines) {
                         val gridSteps = 3
-                        val yAxisLabelStyle = TextStyle(
-                            color = axisLabelColor,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-
                         for (i in 0..gridSteps) {
                             val ratio = i / gridSteps.toFloat()
                             val gy = usableHeight - (ratio * (usableSpanY * 0.82f))
@@ -337,11 +365,7 @@ fun OceanWaveChartCard(
                     drawPath(
                         path = fillPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                primaryWaveColor.copy(alpha = 0.35f),
-                                secondaryWaveColor.copy(alpha = 0.12f),
-                                Color.Transparent,
-                            ),
+                            colors = verticalFillColors,
                             startY = topPadding,
                             endY = usableHeight,
                         ),
@@ -351,29 +375,19 @@ fun OceanWaveChartCard(
                     drawPath(
                         path = strokePath,
                         brush = Brush.horizontalGradient(
-                            colors = listOf(primaryWaveColor, secondaryWaveColor),
+                            colors = horizontalStrokeColors,
                         ),
                         style = Stroke(width = 3.dp.toPx()),
                     )
 
                     // 5. Draw Synchronized X-Axis Labels directly aligned with coords[i].x
-                    val xAxisLabelStyle = TextStyle(
-                        color = axisLabelColor.copy(alpha = 0.7f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal
-                    )
-                    val activeXAxisLabelStyle = TextStyle(
-                        color = primaryWaveColor,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                     points.forEachIndexed { idx, pt ->
                         val isSelected = selectedIndex == idx
                         val textLayout = textMeasurer.measure(
                             text = pt.label,
                             style = if (isSelected) activeXAxisLabelStyle else xAxisLabelStyle
                         )
-                        val lx = coords[idx].x - (textLayout.size.width / 2f)
+                        val lx = coordsX[idx] - (textLayout.size.width / 2f)
                         val ly = usableHeight + 6.dp.toPx()
                         drawText(
                             textLayoutResult = textLayout,
@@ -384,15 +398,17 @@ fun OceanWaveChartCard(
                     // 6. Calculate Smooth Moving Dot Position (X, Y) along the Cubic Bezier Curve
                     val currentX = (leftPadding + (dragProgress * chartW)).coerceIn(
                         leftPadding,
-                        coords.last().x
+                        coordsX[count - 1]
                     )
-                    val segIndex = ((currentX - leftPadding) / stepX).toInt().coerceIn(0, coords.size - 2)
-                    val segP1 = coords[segIndex]
-                    val segP2 = coords[segIndex + 1]
-                    val t = ((currentX - segP1.x) / stepX).coerceIn(0f, 1f)
+                    val segIndex = ((currentX - leftPadding) / stepX).toInt().coerceIn(0, count - 2)
+                    val segP1X = coordsX[segIndex]
+                    val segP1Y = coordsY[segIndex]
+                    val segP2Y = coordsY[segIndex + 1]
+                    val t = ((currentX - segP1X) / stepX).coerceIn(0f, 1f)
 
                     // Smooth Cubic Hermite / Bezier Y Interpolation matching control points
-                    val smoothY = (1f - t) * (1f - t) * (1f + 2f * t) * segP1.y + t * t * (3f - 2f * t) * segP2.y
+                    val smoothY =
+                        (1f - t) * (1f - t) * (1f + 2f * t) * segP1Y + t * t * (3f - 2f * t) * segP2Y
                     val movingDotCenter = Offset(currentX, smoothY)
 
                     // Draw Vertical Guideline at moving dot X

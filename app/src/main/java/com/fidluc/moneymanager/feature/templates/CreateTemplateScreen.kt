@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +67,28 @@ fun CreateTemplateScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val handleDismiss: () -> Unit = {
+        if ((uiState.title.isNotBlank() || uiState.amountInput.isNotBlank()) && !uiState.isSaved) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    if (showDiscardConfirmDialog) {
+        com.fidluc.moneymanager.core.ui.components.ConfirmationDialog(
+            title = "Discard Template Changes",
+            message = "You have unsaved template changes. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
 
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
@@ -86,7 +109,7 @@ fun CreateTemplateScreen(
             val isEdit = (uiState.templateId ?: 0L) > 0L
             EditorTopBar(
                 title = if (isEdit) "Edit Template" else "New Template",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     IconButton(
                         onClick = { viewModel.onSaveTemplate() },
@@ -114,6 +137,7 @@ fun CreateTemplateScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -484,16 +508,15 @@ fun CreateTemplateScreen(
                                         enabled = true
                                     )
                             )
+                            val sortedAccounts = remember(uiState.accounts) {
+                                uiState.accounts.sortedByDescending {
+                                    it.name.contains("tax", ignoreCase = true)
+                                }
+                            }
                             ExposedDropdownMenu(
                                 expanded = taxAccExpanded,
                                 onDismissRequest = { taxAccExpanded = false }
                             ) {
-                                val sortedAccounts = uiState.accounts.sortedByDescending {
-                                    it.name.contains(
-                                        "tax",
-                                        ignoreCase = true
-                                    )
-                                }
                                 sortedAccounts.forEach { account ->
                                     val isRecommended =
                                         account.name.contains("tax", ignoreCase = true)

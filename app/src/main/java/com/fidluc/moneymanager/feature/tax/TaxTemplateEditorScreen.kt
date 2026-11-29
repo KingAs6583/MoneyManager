@@ -1,0 +1,554 @@
+package com.fidluc.moneymanager.feature.tax
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
+import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
+import com.fidluc.moneymanager.feature.tax.components.TaxBracketRowItem
+import com.fidluc.moneymanager.feature.tax.components.TaxJsonEditorTab
+import com.fidluc.moneymanager.feature.tax.components.TaxParametersSection
+import com.fidluc.moneymanager.feature.tax.components.TaxProfileMetadataSection
+import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
+import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
+import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Dedicated full-screen route for building and editing universal tax templates.
+ * Replaces modal bottom sheet to eliminate viewport clipping, IME collisions, and gesture ambiguity.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TaxTemplateEditorScreen(
+    templateId: String?,
+    taxTemplateRepository: TaxTemplateRepository,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val finColors = MaterialTheme.financialColors
+
+    var initialTemplate by remember { mutableStateOf<TaxTemplateEntity?>(null) }
+    var isLoaded by remember { mutableStateOf(false) }
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: Multi-Row Builder, 1: JSON Editor
+    var displayName by remember { mutableStateOf("") }
+    var countryCode by remember { mutableStateOf("GLOBAL") }
+    var currencyCode by remember { mutableStateOf("USD") }
+    var fyStartMonthText by remember { mutableStateOf("1") }
+    var standardDeductionText by remember { mutableStateOf("0.0") }
+
+    // Capital Gains
+    var stcgRateText by remember { mutableStateOf("15.0") }
+    var ltcgRateText by remember { mutableStateOf("10.0") }
+    var ltcgExemptionText by remember { mutableStateOf("0.0") }
+    var equityHoldingDaysText by remember { mutableStateOf("365") }
+
+    // Indirect and Withholding
+    var indirectTaxName by remember { mutableStateOf("Tax") }
+    var indirectTaxRateText by remember { mutableStateOf("0.0") }
+    var indirectTaxMode by remember { mutableStateOf("EXCLUSIVE") }
+    var withholdingTaxName by remember { mutableStateOf("Withholding") }
+    var withholdingTaxRateText by remember { mutableStateOf("0.0") }
+
+    // Cess & Rebate
+    var cessRateText by remember { mutableStateOf("0.0") }
+    var rebateLimitText by remember { mutableStateOf("0.0") }
+
+    // Multi-Row Brackets state
+    val bracketList = remember { mutableStateListOf<TaxBracketModel>() }
+
+    // Raw JSON Editor state
+    var rawBracketsJson by remember { mutableStateOf("[]") }
+    var jsonError by remember { mutableStateOf<String?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    var isSaving by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    // Load initial template data
+    LaunchedEffect(templateId) {
+        if (!templateId.isNullOrBlank()) {
+            val template = taxTemplateRepository.getTemplateById(templateId)
+            initialTemplate = template
+            if (template != null) {
+                displayName = template.displayName
+                countryCode = template.countryCode
+                currencyCode = template.currencyCode
+                fyStartMonthText = template.fiscalYearStartMonth.toString()
+                standardDeductionText =
+                    if (template.standardDeduction > 0.0) template.standardDeduction.toString() else "0.0"
+
+                stcgRateText = (template.stcgRate * 100.0).toString()
+                ltcgRateText = (template.ltcgRate * 100.0).toString()
+                ltcgExemptionText = template.ltcgAnnualExemption.toString()
+                equityHoldingDaysText = template.equityHoldingPeriodDays.toString()
+
+                indirectTaxName = template.indirectTaxName
+                indirectTaxRateText = template.defaultIndirectTaxRate.toString()
+                indirectTaxMode = template.defaultIndirectTaxMode
+                withholdingTaxName = template.withholdingTaxName
+                withholdingTaxRateText = template.defaultWithholdingRate.toString()
+
+                cessRateText = template.cessOrSurtaxPct.toString()
+                rebateLimitText = template.zeroTaxRebateLimit.toString()
+
+                val parsed = TaxProfileParser.parseBrackets(template.incomeTaxBracketsJson)
+                bracketList.clear()
+                if (parsed.isNotEmpty()) {
+                    bracketList.addAll(parsed)
+                } else {
+                    bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
+                    bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
+                }
+                rawBracketsJson = template.incomeTaxBracketsJson
+            }
+        } else {
+            displayName = "Custom Tax Profile"
+            bracketList.clear()
+            bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
+            bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
+            rawBracketsJson = TaxProfileParser.serializeBrackets(bracketList)
+        }
+        isLoaded = true
+    }
+
+    val isEditMode = initialTemplate != null
+    val canDelete = isEditMode && initialTemplate?.isCustom == true
+
+    fun onSave() {
+        val name = displayName.trim()
+        if (name.isBlank()) {
+            validationError = "Display name cannot be empty."
+            return
+        }
+        if (selectedTab == 1) {
+            val parsed = TaxProfileParser.parseBrackets(rawBracketsJson)
+            if (parsed.isEmpty()) {
+                validationError =
+                    "Income tax brackets JSON is invalid or empty. Please define at least one valid bracket."
+                return
+            }
+        } else {
+            if (bracketList.isEmpty()) {
+                validationError = "Please add at least one tax bracket slab."
+                return
+            }
+        }
+        validationError = null
+        isSaving = true
+
+        coroutineScope.launch {
+            val cCode = countryCode.trim().ifBlank { "GLOBAL" }
+            val curr = currencyCode.trim().ifBlank { "USD" }
+            val fyMonth = (fyStartMonthText.toIntOrNull() ?: 1).coerceIn(1, 12)
+            val stdDed = (standardDeductionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+
+            val stcgRate = ((stcgRateText.toDoubleOrNull() ?: 15.0) / 100.0).coerceAtLeast(0.0)
+            val ltcgRate = ((ltcgRateText.toDoubleOrNull() ?: 10.0) / 100.0).coerceAtLeast(0.0)
+            val ltcgExemption = (ltcgExemptionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val holdingDays = (equityHoldingDaysText.toIntOrNull() ?: 365).coerceAtLeast(1)
+
+            val withholdingRate =
+                (withholdingTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val indirectRate = (indirectTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val cessRate = (cessRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val rebateLimit = (rebateLimitText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+
+            val finalBracketsJson = if (selectedTab == 1) {
+                rawBracketsJson
+            } else {
+                TaxProfileParser.serializeBrackets(bracketList)
+            }
+
+            val targetId = if (initialTemplate != null) {
+                initialTemplate!!.id
+            } else {
+                "${cCode.lowercase()}_custom_${System.currentTimeMillis()}"
+            }
+
+            val entity = TaxTemplateEntity(
+                id = targetId,
+                displayName = name,
+                countryCode = cCode,
+                currencyCode = curr,
+                isCustom = initialTemplate?.isCustom ?: true,
+                isDefault = initialTemplate?.isDefault ?: false,
+                fiscalYearStartMonth = fyMonth,
+                standardDeduction = stdDed,
+                incomeTaxBracketsJson = finalBracketsJson,
+                zeroTaxRebateLimit = rebateLimit,
+                cessOrSurtaxPct = cessRate,
+                equityHoldingPeriodDays = holdingDays,
+                otherAssetHoldingPeriodDays = holdingDays * 2,
+                stcgRate = stcgRate,
+                ltcgRate = ltcgRate,
+                ltcgAnnualExemption = ltcgExemption,
+                advanceTaxThreshold = initialTemplate?.advanceTaxThreshold ?: 0.0,
+                advanceTaxScheduleJson = initialTemplate?.advanceTaxScheduleJson ?: "[]",
+                defaultIndirectTaxRate = indirectRate,
+                defaultIndirectTaxMode = indirectTaxMode,
+                indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
+                defaultWithholdingRate = withholdingRate,
+                withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
+                createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+
+            taxTemplateRepository.insertOrUpdateTemplate(entity)
+            taxTemplateRepository.setActiveTemplateId(entity.id)
+            isSaving = false
+            withContext(Dispatchers.Main) {
+                onNavigateBack()
+            }
+        }
+    }
+
+    // Intercept back navigation
+    BackHandler {
+        showDiscardDialog = true
+    }
+
+    AppScreenContainer(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            EditorTopBar(
+                title = if (isEditMode) "Edit Tax Profile" else "Build Tax Profile",
+                onDismiss = { showDiscardDialog = true },
+                actions = {
+                    if (canDelete) {
+                        IconButton(
+                            onClick = { showDeleteDialog = true },
+                            enabled = !isSaving
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Profile",
+                                tint = finColors.expense
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onSave() },
+                        enabled = !isSaving
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Save Profile",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        snackbarHostState = snackbarHostState,
+        isStandalone = true
+    ) { innerPadding ->
+        if (!isLoaded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(36.dp))
+            }
+            return@AppScreenContainer
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Secondary Tab Row: Multi-Row Builder vs JSON Editor
+            SecondaryTabRow(
+                selectedTabIndex = selectedTab,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = {
+                        val parsed = TaxProfileParser.parseBrackets(rawBracketsJson)
+                        if (parsed.isNotEmpty()) {
+                            bracketList.clear()
+                            bracketList.addAll(parsed)
+                        }
+                        selectedTab = 0
+                    },
+                    text = { Text("Multi-Row Builder", fontWeight = FontWeight.SemiBold) }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = {
+                        rawBracketsJson = TaxProfileParser.serializeBrackets(bracketList)
+                        selectedTab = 1
+                    },
+                    text = { Text("JSON Editor", fontWeight = FontWeight.SemiBold) }
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Section 1: Profile Core Metadata
+                TaxProfileMetadataSection(
+                    displayName = displayName,
+                    onDisplayNameChange = { displayName = it },
+                    countryCode = countryCode,
+                    onCountryCodeChange = { countryCode = it.uppercase() },
+                    currencyCode = currencyCode,
+                    onCurrencyCodeChange = { currencyCode = it.uppercase() },
+                    fyStartMonthText = fyStartMonthText,
+                    onFyStartMonthChange = { fyStartMonthText = it },
+                    standardDeductionText = standardDeductionText,
+                    onStandardDeductionChange = { standardDeductionText = it }
+                )
+
+                if (selectedTab == 0) {
+                    // Multi-Row Slabs Builder Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "INCOME TAX SLAB BRACKETS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = 1.sp
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val lastUpTo = bracketList.lastOrNull()?.upTo ?: 0.0
+                                val nextUpTo =
+                                    if (lastUpTo < 1.0E11) lastUpTo + 500000.0 else 1.0E12
+                                bracketList.add(TaxBracketModel(upTo = nextUpTo, rate = 20.0))
+                            },
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = "Add Slab",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Slab", fontSize = 11.sp)
+                        }
+                    }
+
+                    // Slabs Rows
+                    bracketList.forEachIndexed { index, bracket ->
+                        TaxBracketRowItem(
+                            bracket = bracket,
+                            canDelete = bracketList.size > 1,
+                            onUpdate = { updated -> bracketList[index] = updated },
+                            onDelete = {
+                                if (bracketList.size > 1) {
+                                    bracketList.removeAt(index)
+                                }
+                            }
+                        )
+                    }
+
+                    // Section 3: Capital Gains, Deductions & Defaults
+                    TaxParametersSection(
+                        stcgRateText = stcgRateText,
+                        onStcgRateChange = { stcgRateText = it },
+                        ltcgRateText = ltcgRateText,
+                        onLtcgRateChange = { ltcgRateText = it },
+                        ltcgExemptionText = ltcgExemptionText,
+                        onLtcgExemptionChange = { ltcgExemptionText = it },
+                        equityHoldingDaysText = equityHoldingDaysText,
+                        onEquityHoldingDaysChange = { equityHoldingDaysText = it },
+                        withholdingTaxName = withholdingTaxName,
+                        onWithholdingTaxNameChange = { withholdingTaxName = it },
+                        withholdingTaxRateText = withholdingTaxRateText,
+                        onWithholdingTaxRateChange = { withholdingTaxRateText = it },
+                        indirectTaxName = indirectTaxName,
+                        onIndirectTaxNameChange = { indirectTaxName = it },
+                        indirectTaxRateText = indirectTaxRateText,
+                        onIndirectTaxRateChange = { indirectTaxRateText = it },
+                        cessRateText = cessRateText,
+                        onCessRateChange = { cessRateText = it },
+                        rebateLimitText = rebateLimitText,
+                        onRebateLimitChange = { rebateLimitText = it }
+                    )
+                } else {
+                    // JSON Editor Tab
+                    TaxJsonEditorTab(
+                        rawBracketsJson = rawBracketsJson,
+                        onRawBracketsJsonChange = {
+                            rawBracketsJson = it
+                            val parsed = TaxProfileParser.parseBrackets(it)
+                            if (parsed.isEmpty() && it.isNotBlank() && it.trim() != "[]") {
+                                jsonError =
+                                    "Invalid JSON format. Expected list of {\"upTo\": number, \"rate\": number}"
+                            } else {
+                                jsonError = null
+                            }
+                        },
+                        jsonError = jsonError
+                    )
+                }
+
+                if (validationError != null) {
+                    Text(
+                        text = validationError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Bottom Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showDiscardDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel")
+                    }
+
+                    Button(
+                        onClick = { onSave() },
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1.5f)
+                    ) {
+                        Text(
+                            if (isEditMode) "Save Changes" else "Create Profile",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteDialog && initialTemplate != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete Tax Profile") },
+            text = { Text("Are you sure you want to delete '${initialTemplate!!.displayName}'? This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                            showDeleteDialog = false
+                            withContext(Dispatchers.Main) {
+                                onNavigateBack()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = finColors.expense, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Discard Changes?") },
+            text = { Text("Any unsaved edits to this tax profile will be lost.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        onNavigateBack()
+                    }
+                ) {
+                    Text("Discard", color = finColors.expense)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Keep Editing")
+                }
+            }
+        )
+    }
+}

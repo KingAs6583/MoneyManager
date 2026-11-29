@@ -30,7 +30,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -61,8 +66,32 @@ fun AchievementTestLabScreen(
 ) {
     val finColors = MaterialTheme.financialColors
     val coroutineScope = rememberCoroutineScope()
+    var pendingConfirmTitle by remember { mutableStateOf<String?>(null) }
+    var pendingConfirmMessage by remember { mutableStateOf("") }
+    var pendingConfirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    pendingConfirmTitle?.let { title ->
+        pendingConfirmAction?.let { action ->
+            ConfirmationDialog(
+                title = title,
+                message = pendingConfirmMessage,
+                confirmButtonText = "Reset",
+                isDestructive = true,
+                onConfirm = {
+                    action()
+                    pendingConfirmTitle = null
+                    pendingConfirmAction = null
+                },
+                onDismiss = {
+                    pendingConfirmTitle = null
+                    pendingConfirmAction = null
+                }
+            )
+        }
+    }
 
     AppScreenContainer(
+        isStandalone = true,
         topBar = {
             DrilldownTopBar(
                 title = "Milestone Test Lab",
@@ -70,9 +99,12 @@ fun AchievementTestLabScreen(
             )
         },
         modifier = modifier.fillMaxSize()
-    ) {
+    ) { innerPadding ->
         LazyColumn(
-            contentPadding = screenListContentPadding(),
+            contentPadding = screenListContentPadding(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                extraBottom = innerPadding.calculateBottomPadding()
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -219,7 +251,11 @@ fun AchievementTestLabScreen(
                         // Reset button
                         Button(
                             onClick = {
-                                coroutineScope.launch { achievementEngine.forceSetStreak(0) }
+                                pendingConfirmTitle = "Reset Streak to 0"
+                                pendingConfirmMessage = "Reset current daily streak days to 0?"
+                                pendingConfirmAction = {
+                                    coroutineScope.launch { achievementEngine.forceSetStreak(0) }
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -282,7 +318,11 @@ fun AchievementTestLabScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    coroutineScope.launch { achievementEngine.lockAllBadges() }
+                                    pendingConfirmTitle = "Lock All Badges"
+                                    pendingConfirmMessage = "Lock all unlocked achievement badges?"
+                                    pendingConfirmAction = {
+                                        coroutineScope.launch { achievementEngine.lockAllBadges() }
+                                    }
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f)
@@ -309,7 +349,12 @@ fun AchievementTestLabScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    coroutineScope.launch { achievementEngine.resetAllMilestones() }
+                                    pendingConfirmTitle = "Full Milestone Factory Reset"
+                                    pendingConfirmMessage =
+                                        "Clear all streaks, unlocked badges, and celebrated badges?"
+                                    pendingConfirmAction = {
+                                        coroutineScope.launch { achievementEngine.resetAllMilestones() }
+                                    }
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(

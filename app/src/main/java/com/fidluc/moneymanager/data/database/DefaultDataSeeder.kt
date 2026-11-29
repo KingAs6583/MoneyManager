@@ -80,6 +80,12 @@ object DefaultDataSeeder {
             "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
                     "VALUES ('universal_custom', 'Universal Standard Profile', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$universalSlabs', 0.0, 0.0, 365, 365, 0.15, 0.10, 0.0, 0.0, '$ukAdvanceSchedule', 0.0, 'EXCLUSIVE', 'Tax', 0.0, 'Tax Withholding', $timestamp, $timestamp)"
         )
+        val flatSlabs =
+            "[{\"upTo\":1.7976931348623157E308,\"rate\":15.0}]"
+        db.execSQL(
+            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
+                    "VALUES ('universal_flat_15', 'Flat 15% Universal Benchmark', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$flatSlabs', 0.0, 0.0, 365, 365, 0.15, 0.15, 0.0, 0.0, '[]', 0.0, 'EXCLUSIVE', 'Flat Tax', 0.0, 'Withholding', $timestamp, $timestamp)"
+        )
 
     }
 }

@@ -1,5 +1,9 @@
 package com.fidluc.moneymanager.feature.investments
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -29,15 +33,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
-import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsDebtsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsOverviewTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsPortfolioTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsSpeedDialFab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsTopBar
-import com.fidluc.moneymanager.feature.investments.components.RecordTradeSheet
-import com.fidluc.moneymanager.feature.investments.components.SellSecurityDialog
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
@@ -61,10 +62,14 @@ fun InvestmentsScreen(
     onNavigateToAddAsset: () -> Unit = {},
     onNavigateToEditAsset: (assetId: Long) -> Unit = {},
     onNavigateToAddSecurity: () -> Unit = {},
+    onNavigateToRecordTrade: (assetType: String, symbol: String, companyName: String, price: Double?) -> Unit = { _, _, _, _ -> },
     onNavigateToDebtLoan: () -> Unit = {},
+    onNavigateToDebtDetail: (debtId: Long) -> Unit = {},
     onNavigateToCreateDebtLoan: (initialType: String) -> Unit = {},
     onNavigateToStockDetail: (symbol: String) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
+    onNavigateToImportPortfolio: () -> Unit = {},
+    onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
@@ -79,17 +84,17 @@ fun InvestmentsScreen(
     var isSearchActive by remember { mutableStateOf(false) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var showSecuritySpeedDial by remember { mutableStateOf(false) }
-    var showRecordTradeSheet by remember { mutableStateOf(false) }
-    var recordTradeInitialAssetType by remember { mutableStateOf("EQUITY") }
 
-    val tabs = remember { listOf("Overview", "Assets", "Debts", "Shares") }
+    val tabs = remember { listOf("Overview", "Assets", "Debts", "Invest") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
-    var selectedPositionForSale by remember { mutableStateOf<InvestmentPositionEntity?>(null) }
-
     LaunchedEffect(pagerState.currentPage) {
         showSecuritySpeedDial = false
+        if (pagerState.currentPage == 0 && isSearchActive) {
+            isSearchActive = false
+            viewModel.setSearchQuery("")
+        }
     }
 
     LaunchedEffect(userMessage) {
@@ -104,16 +109,18 @@ fun InvestmentsScreen(
             InvestmentsTopBar(
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
-                isPrivacyActive = isPrivacyActive,
-                onNavigateToAchievements = onNavigateToAchievements,
+                showSearchAction = pagerState.currentPage != 0,
+                searchPlaceholder = when (pagerState.currentPage) {
+                    1 -> "Search assets..."
+                    2 -> "Search cards & debts..."
+                    3 -> "Search securities & trades..."
+                    else -> "Search..."
+                },
                 onSearchQueryChange = { viewModel.setSearchQuery(it) },
                 onSearchActiveChange = { isSearchActive = it },
                 onClearSearch = { viewModel.setSearchQuery("") },
-                onTogglePrivacy = { settingsActions.togglePrivacyMode() },
                 onNavigateToTradingPnL = onNavigateToTradingPnL,
-                onNavigateToDebtLoan = onNavigateToDebtLoan,
-                onNavigateToAddAsset = onNavigateToAddAsset,
-                onNavigateToAddSecurity = onNavigateToAddSecurity
+                onNavigateToImportPortfolio = onNavigateToImportPortfolio
             )
         },
         snackbarHostState = snackbarHostState,
@@ -127,12 +134,12 @@ fun InvestmentsScreen(
                     onAddAsset = onNavigateToAddAsset,
                     onAddDebtLoan = onNavigateToCreateDebtLoan,
                     onRecordTrade = {
-                        recordTradeInitialAssetType = when (viewModel.selectedPortfolioChip.value) {
+                        val assetType = when (viewModel.selectedPortfolioChip.value) {
                             PortfolioChip.MUTUAL_FUNDS -> "MUTUAL_FUND"
                             PortfolioChip.FIXED_INCOME -> "FIXED_DEPOSIT"
                             else -> "EQUITY"
                         }
-                        showRecordTradeSheet = true
+                        onNavigateToRecordTrade(assetType, "", "", null)
                     },
                     onAddPosition = onNavigateToAddSecurity
                 )
@@ -141,7 +148,8 @@ fun InvestmentsScreen(
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
             SecondaryTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = Color.Transparent,
@@ -181,9 +189,14 @@ fun InvestmentsScreen(
                 when (page) {
                     0 -> {
                         val overviewState by viewModel.overviewTabUiState.collectAsStateWithLifecycle()
+                        val portfolioMetrics by viewModel.portfolioMetricsState.collectAsStateWithLifecycle()
                         InvestmentsOverviewTab(
                             state = overviewState,
-                            onApproveDepreciation = { viewModel.approveDepreciation(it) }
+                            portfolioMetrics = portfolioMetrics,
+                            onApproveDepreciation = { viewModel.approveDepreciation(it) },
+                            onSelectTab = { tabIndex ->
+                                coroutineScope.launch { pagerState.animateScrollToPage(tabIndex) }
+                            }
                         )
                     }
 
@@ -191,6 +204,7 @@ fun InvestmentsScreen(
                         val assetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
                         InvestmentsAssetsTab(
                             state = assetsState,
+                            searchQuery = searchQuery,
                             onNavigateToAddMaintenance = onNavigateToAddMaintenance,
                             onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
                             onNavigateToAccountDetail = onNavigateToAccountDetail,
@@ -204,120 +218,40 @@ fun InvestmentsScreen(
                         val debtsState by viewModel.debtsTabUiState.collectAsStateWithLifecycle()
                         InvestmentsDebtsTab(
                             state = debtsState,
+                            searchQuery = searchQuery,
                             onNavigateToAccountDetail = onNavigateToAccountDetail,
                             onNavigateToDebtLoan = onNavigateToDebtLoan,
+                            onNavigateToDebtDetail = onNavigateToDebtDetail,
                             onNavigateToCreateDebtLoan = { onNavigateToCreateDebtLoan("BORROWED_FROM_OTHER") }
                         )
                     }
 
                     3 -> {
-                        val metrics by viewModel.portfolioMetricsState.collectAsStateWithLifecycle()
-                        val selectedBrokerId by viewModel.selectedBrokerId.collectAsStateWithLifecycle()
-                        val selectedChip by viewModel.selectedPortfolioChip.collectAsStateWithLifecycle()
-                        val equityHoldings by viewModel.equityHoldingsState.collectAsStateWithLifecycle()
-                        val mutualFunds by viewModel.mutualFundsState.collectAsStateWithLifecycle()
-                        val fixedIncomeHoldings by viewModel.fixedIncomeHoldingsState.collectAsStateWithLifecycle()
-                        val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
-                        val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
-                        val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-
                         InvestmentsPortfolioTab(
-                            metrics = metrics,
-                            selectedBrokerId = selectedBrokerId,
-                            selectedChip = selectedChip,
-                            equityHoldings = equityHoldings,
-                            mutualFunds = mutualFunds,
-                            fixedIncomeHoldings = fixedIncomeHoldings,
-                            swingTrades = swingTrades,
-                            orderBookTrades = orderBookTrades,
-                            brokerAccounts = auxiliaryState.brokerageAccounts,
-                            physicalAssets = auxiliaryState.physicalAssets,
-                            onSelectBroker = { brokerId -> viewModel.selectBrokerFilter(brokerId) },
-                            onSelectChip = { chip -> viewModel.selectPortfolioChip(chip) },
-                            onRequestRecordTrade = { assetType ->
-                                recordTradeInitialAssetType = assetType
-                                showRecordTradeSheet = true
-                            },
-                            onRecordTrade = viewModel::recordTradeFromMode,
-                            onCloseSwingTrade = { tradeId, exitPrice, brokerage, stt, other ->
-                                viewModel.closeSwingTrade(tradeId, exitPrice, brokerage, stt, other)
-                            },
+                            viewModel = viewModel,
+                            searchQuery = searchQuery,
+                            onRequestRecordTrade = onNavigateToRecordTrade,
+                            onNavigateToCloseSwingTrade = onNavigateToCloseSwingTrade,
                             onNavigateToStockDetail = onNavigateToStockDetail,
                             onNavigateToTradingPnL = onNavigateToTradingPnL,
-                            onUpdateSecurityPriceForSymbol = { symbol, newPrice ->
-                                viewModel.updateSecurityPriceForSymbol(symbol, newPrice)
-                            },
-                            bankAccounts = auxiliaryState.bankAccounts,
-                            onLiquidateFixedIncome = { posId, bankId, amount ->
-                                viewModel.liquidateFixedIncomePosition(posId, bankId, amount)
-                            }
+                            onNavigateToAccountDetail = onNavigateToAccountDetail
                         )
                     }
                 }
             }
-        }
+            }
 
-        // Record Trade Execution Sheet
-        if (showRecordTradeSheet) {
-            val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-            val selectedBrokerId by viewModel.selectedBrokerId.collectAsStateWithLifecycle()
-            val equityHoldings by viewModel.equityHoldingsState.collectAsStateWithLifecycle()
-            val mutualFunds by viewModel.mutualFundsState.collectAsStateWithLifecycle()
-            RecordTradeSheet(
-                brokerAccounts = auxiliaryState.brokerageAccounts,
-                physicalAssets = auxiliaryState.physicalAssets,
-                existingHoldings = remember(
-                    equityHoldings,
-                    mutualFunds
-                ) { equityHoldings + mutualFunds },
-                initialBrokerId = selectedBrokerId,
-                initialAssetType = recordTradeInitialAssetType,
-                onDismiss = { showRecordTradeSheet = false },
-                onSaveTrade = { brokerId, symbol, companyName, assetType, mode, qty, price, exitPrice, fee, stt, stamp, exch, gst, dp, notes, sinkingFundAssetId ->
-                    viewModel.recordTradeFromMode(
-                        brokerId = brokerId,
-                        symbol = symbol,
-                        companyName = companyName,
-                        assetType = assetType,
-                        mode = mode,
-                        quantity = qty,
-                        price = price,
-                        exitPrice = exitPrice,
-                        brokerage = fee,
-                        stt = stt,
-                        stampDuty = stamp,
-                        exchangeCharges = exch,
-                        gst = gst,
-                        dpCharges = dp,
-                        notes = notes,
-                        sinkingFundAssetId = sinkingFundAssetId
-                    )
-                    showRecordTradeSheet = false
-                }
-            )
-        }
-
-        // Sell / Trim Security Dialog
-        val positionToSell = selectedPositionForSale
-        if (positionToSell != null) {
-            val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-            SellSecurityDialog(
-                position = positionToSell,
-                destinationAccounts = auxiliaryState.brokerageAccounts.ifEmpty { auxiliaryState.bankAccounts },
-                onDismiss = { selectedPositionForSale = null },
-                onConfirm = { qty, price, fee, taxes, destAcc, notes ->
-                    viewModel.sellSecurityPosition(
-                        positionToSell.id,
-                        qty,
-                        price,
-                        fee,
-                        taxes,
-                        destAcc,
-                        notes
-                    )
-                    selectedPositionForSale = null
-                }
-            )
+            if (showSecuritySpeedDial) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showSecuritySpeedDial = false }
+                )
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ package com.fidluc.moneymanager.feature.investments.components
  * - Bank Term Loans & Liability Accounts
  */
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,16 +74,20 @@ fun InvestmentsDebtsTab(
     state: DebtsTabUiState,
     onNavigateToAccountDetail: (accountId: Long) -> Unit,
     modifier: Modifier = Modifier,
+    searchQuery: String = "",
     onNavigateToDebtLoan: () -> Unit = {},
+    onNavigateToDebtDetail: (debtId: Long) -> Unit = { _ -> onNavigateToDebtLoan() },
     onNavigateToCreateDebtLoan: () -> Unit = onNavigateToDebtLoan
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    var filterIndex by remember { mutableIntStateOf(0) } // 0: All, 1: Credit Cards, 2: Personal, 3: Loans
+    var selectedSegment by remember { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
+    var showSettledPersonal by remember { mutableStateOf(false) }
 
     val hasAnyDebtOrAccount = state.creditCards.isNotEmpty() ||
             state.borrowedDebts.isNotEmpty() ||
             state.lentDebts.isNotEmpty() ||
+            state.settledDebts.isNotEmpty() ||
             state.liabilityAccounts.isNotEmpty()
 
     LazyColumn(
@@ -89,14 +95,12 @@ fun InvestmentsDebtsTab(
         contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Debt & Leverage Hero Card
+        // 1. Compact Debt & Receivables Hero Card
         item {
             DebtAndLeverageHeroCard(
                 totalDebt = state.totalDebt,
                 totalReceivables = state.totalReceivables,
                 netDebt = state.netDebt,
-                totalAssets = state.totalAssets,
-                leverageRatio = state.leverageRatio,
                 onManageHub = onNavigateToDebtLoan
             )
         }
@@ -124,7 +128,7 @@ fun InvestmentsDebtsTab(
                             when (item.type) {
                                 UrgentObligationType.CREDIT_CARD -> onNavigateToAccountDetail(item.targetId)
                                 UrgentObligationType.BORROWED_DEBT,
-                                UrgentObligationType.LENT_DEBT -> onNavigateToDebtLoan()
+                                UrgentObligationType.LENT_DEBT -> onNavigateToDebtDetail(item.targetId)
                             }
                         }
                     }
@@ -132,169 +136,245 @@ fun InvestmentsDebtsTab(
             }
         }
 
-        // 2. Interactive Category Filter Chips
+        // 3. 2-Way Segment Toggle: Institutional (Cards & Loans) | Personal IOUs
         if (hasAnyDebtOrAccount) {
             item {
+                val institutionalCount = state.creditCards.size + state.liabilityAccounts.size
+                val personalCount = state.borrowedDebts.size + state.lentDebts.size
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
-                        selected = filterIndex == 0,
-                        onClick = { filterIndex = 0 },
+                        selected = selectedSegment == 0,
+                        onClick = { selectedSegment = 0 },
                         label = {
-                            Text(
-                                "All",
-                                fontSize = 11.sp,
-                                fontWeight = if (filterIndex == 0) FontWeight.Bold else FontWeight.Medium
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Institutional ($institutionalCount)",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selectedSegment == 0) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
 
-                    if (state.creditCards.isNotEmpty()) {
-                        FilterChip(
-                            selected = filterIndex == 1,
-                            onClick = { filterIndex = 1 },
-                            label = {
+                    FilterChip(
+                        selected = selectedSegment == 1,
+                        onClick = { selectedSegment = 1 },
+                        label = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    "Cards (${state.creditCards.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (filterIndex == 1) FontWeight.Bold else FontWeight.Medium
+                                    "Personal IOUs ($personalCount)",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selectedSegment == 1) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
-                    }
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
 
-                    if (state.borrowedDebts.isNotEmpty() || state.lentDebts.isNotEmpty()) {
-                        val personCount = state.borrowedDebts.size + state.lentDebts.size
-                        FilterChip(
-                            selected = filterIndex == 2,
-                            onClick = { filterIndex = 2 },
-                            label = {
-                                Text(
-                                    "Personal (${personCount})",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (filterIndex == 2) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
-                    }
+        // Segment 0: Institutional (Credit Cards & Bank Loans)
+        if (selectedSegment == 0) {
+            if (state.creditCards.isNotEmpty()) {
+                item {
+                    CreditUtilizationCard(
+                        cards = state.creditCards,
+                        onCardClick = onNavigateToAccountDetail
+                    )
+                }
+            }
 
-                    if (state.liabilityAccounts.isNotEmpty()) {
-                        FilterChip(
-                            selected = filterIndex == 3,
-                            onClick = { filterIndex = 3 },
-                            label = {
-                                Text(
-                                    "Bank Loans (${state.liabilityAccounts.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (filterIndex == 3) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+            if (state.liabilityAccounts.isNotEmpty()) {
+                item {
+                    val totalBankLoans = state.liabilityAccounts.sumOf { it.directBalance }
+                    SectionHeader(
+                        title = "Formal Bank Loans",
+                        badgeText = "${state.liabilityAccounts.size} • ${
+                            formatter.formatOverview(totalBankLoans)
+                        }",
+                        badgeColor = finColors.expense,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+
+                items(state.liabilityAccounts, key = { "liab_${it.accountId}" }) { account ->
+                    InvestmentsAccountItemCard(
+                        account = account,
+                        isLiability = true,
+                        onClick = { onNavigateToAccountDetail(account.accountId) }
+                    )
+                }
+            } else if (hasAnyDebtOrAccount && state.creditCards.isEmpty()) {
+                item {
+                    FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No institutional credit cards or bank loans tracked.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
 
-        // 3. Credit Card Utilization Strip
-        if ((filterIndex == 0 || filterIndex == 1) && state.creditCards.isNotEmpty()) {
-            item {
-                CreditUtilizationCard(cards = state.creditCards)
+        // Segment 1: Personal IOUs (Money Borrowed & Money Lent / Settled)
+        if (selectedSegment == 1) {
+            if (state.settledDebts.isNotEmpty() || showSettledPersonal) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSettledPersonal = !showSettledPersonal }
+                        ) {
+                            Text(
+                                text = if (showSettledPersonal) "Show Active" else "Settled (${state.settledDebts.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        // 4. Money Borrowed (Payables & IOUs)
-        if ((filterIndex == 0 || filterIndex == 2) && state.borrowedDebts.isNotEmpty()) {
-            item {
-                val totalBorrowed = state.borrowedDebts.sumOf { it.currentBalance }
-                SectionHeader(
-                    title = "Money Borrowed (Payables)",
-                    badgeText = "${state.borrowedDebts.size} • ${
-                        formatter.formatOverview(
-                            totalBorrowed
+            if (showSettledPersonal) {
+                if (state.settledDebts.isEmpty()) {
+                    item {
+                        FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No settled personal IOUs.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        SectionHeader(
+                            title = "Settled IOUs",
+                            badgeText = "${state.settledDebts.size}",
+                            badgeColor = finColors.income,
+                            actionText = "Full Hub ›",
+                            onActionClick = onNavigateToDebtLoan,
+                            modifier = Modifier.padding(vertical = 2.dp)
                         )
-                    }",
-                    badgeColor = finColors.expense,
-                    actionText = "Manage",
-                    onActionClick = onNavigateToDebtLoan,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
-            }
-
-            items(state.borrowedDebts, key = { "borrowed_${it.id}" }) { debt ->
-                PersonalDebtObligationCard(
-                    debt = debt,
-                    onDrilldown = onNavigateToDebtLoan
-                )
-            }
-        }
-
-        // 5. Money Lent to Others (Receivables)
-        if ((filterIndex == 0 || filterIndex == 2) && state.lentDebts.isNotEmpty()) {
-            item {
-                val totalLent = state.lentDebts.sumOf { it.currentBalance }
-                SectionHeader(
-                    title = "Money Lent (Receivables)",
-                    badgeText = "${state.lentDebts.size} • ${formatter.formatOverview(totalLent)}",
-                    badgeColor = finColors.income,
-                    actionText = "Manage",
-                    onActionClick = onNavigateToDebtLoan,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
-            }
-
-            items(state.lentDebts, key = { "lent_${it.id}" }) { debt ->
-                PersonalDebtObligationCard(
-                    debt = debt,
-                    onDrilldown = onNavigateToDebtLoan
-                )
-            }
-        }
-
-        // 6. Bank Loans & Liability Accounts
-        if ((filterIndex == 0 || filterIndex == 3) && state.liabilityAccounts.isNotEmpty()) {
-            item {
-                val totalBankLoans = state.liabilityAccounts.sumOf { it.directBalance }
-                SectionHeader(
-                    title = "Bank Loans & Credit Accounts",
-                    badgeText = "${state.liabilityAccounts.size} • ${
-                        formatter.formatOverview(
-                            totalBankLoans
+                    }
+                    items(state.settledDebts, key = { "settled_${it.id}" }) { debt ->
+                        PersonalDebtObligationCard(
+                            debt = debt,
+                            onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
-                    }",
-                    badgeColor = finColors.expense,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
-            }
+                    }
+                }
+            } else {
+                if (state.borrowedDebts.isNotEmpty()) {
+                    item {
+                        val totalBorrowed = state.borrowedDebts.sumOf { it.currentBalance }
+                        SectionHeader(
+                            title = "Money Borrowed (Payables)",
+                            badgeText = "${state.borrowedDebts.size} • ${
+                                formatter.formatOverview(totalBorrowed)
+                            }",
+                            badgeColor = finColors.expense,
+                            actionText = "Full Hub ›",
+                            onActionClick = onNavigateToDebtLoan,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
 
-            items(state.liabilityAccounts, key = { "liab_${it.accountId}" }) { account ->
-                InvestmentsAccountItemCard(
-                    account = account,
-                    isLiability = true,
-                    onClick = { onNavigateToAccountDetail(account.accountId) }
-                )
+                    items(state.borrowedDebts, key = { "borrowed_${it.id}" }) { debt ->
+                        PersonalDebtObligationCard(
+                            debt = debt,
+                            onDrilldown = { onNavigateToDebtDetail(debt.id) }
+                        )
+                    }
+                }
+
+                if (state.lentDebts.isNotEmpty()) {
+                    item {
+                        val totalLent = state.lentDebts.sumOf { it.currentBalance }
+                        SectionHeader(
+                            title = "Money Lent (Receivables)",
+                            badgeText = "${state.lentDebts.size} • ${
+                                formatter.formatOverview(
+                                    totalLent
+                                )
+                            }",
+                            badgeColor = finColors.income,
+                            actionText = "Full Hub ›",
+                            onActionClick = onNavigateToDebtLoan,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+
+                    items(state.lentDebts, key = { "lent_${it.id}" }) { debt ->
+                        PersonalDebtObligationCard(
+                            debt = debt,
+                            onDrilldown = { onNavigateToDebtDetail(debt.id) }
+                        )
+                    }
+                }
+
+                if (hasAnyDebtOrAccount && state.borrowedDebts.isEmpty() && state.lentDebts.isEmpty()) {
+                    item {
+                        FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No active personal IOUs. Tap + below to record lending or borrowing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // 6. Zero State (When absolutely no liabilities or debts exist)
+        // 6. Zero State / Search No-Results
         if (!hasAnyDebtOrAccount) {
+            if (searchQuery.isNotBlank()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No debts or cards matching \"$searchQuery\"",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -353,6 +433,7 @@ fun InvestmentsDebtsTab(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -363,26 +444,24 @@ fun DebtAndLeverageHeroCard(
     totalReceivables: Double,
     netDebt: Double,
     onManageHub: () -> Unit,
-    modifier: Modifier = Modifier,
-    totalAssets: Double = 0.0,
-    leverageRatio: Double = 0.0
+    modifier: Modifier = Modifier
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     FinanceCard(
         onClick = onManageHub,
-        contentPadding = 16.dp,
+        contentPadding = 14.dp,
         modifier = modifier.fillMaxWidth()
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "DEBT & LIABILITY INTELLIGENCE",
+                    text = "DEBT & RECEIVABLES",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.sp,
@@ -394,7 +473,7 @@ fun DebtAndLeverageHeroCard(
                     color = finColors.walletBlue.copy(alpha = 0.12f)
                 ) {
                     Text(
-                        text = "Manage Hub ›",
+                        text = "Full Debt Hub ›",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = finColors.walletBlue,
@@ -402,84 +481,6 @@ fun DebtAndLeverageHeroCard(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Debt-to-Asset Leverage Ratio Gauge
-            val leverage = leverageRatio
-            val (statusText, gaugeColor) = when {
-                leverage <= 30.0 -> "Healthy (<30%)" to finColors.income
-                leverage <= 60.0 -> "Moderate (30-60%)" to finColors.gold
-                else -> "High Risk (>60%)" to finColors.rose
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "LEVERAGE RATIO (DEBT / ASSETS)",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = gaugeColor.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = statusText,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = gaugeColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            text = String.format(java.util.Locale.US, "%.1f%%", leverage),
-                            style = MaterialTheme.financialTypography.large,
-                            fontWeight = FontWeight.Bold,
-                            color = gaugeColor
-                        )
-                        Text(
-                            text = "Assets: ${formatter.format(totalAssets)}",
-                            style = MaterialTheme.financialTypography.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    LinearProgressIndicator(
-                        progress = { (leverage / 100.0).toFloat().coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = gaugeColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -494,7 +495,7 @@ fun DebtAndLeverageHeroCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = formatter.format(totalDebt),
+                        text = formatter.formatOverview(totalDebt),
                         style = MaterialTheme.financialTypography.large,
                         color = if (totalDebt > 0) finColors.rose else finColors.income
                     )
@@ -502,23 +503,21 @@ fun DebtAndLeverageHeroCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "TOTAL RECEIVABLES (LENT)",
+                        text = "OWED TO YOU (LENT)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.8.sp
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = formatter.format(totalReceivables),
+                        text = formatter.formatOverview(totalReceivables),
                         style = MaterialTheme.financialTypography.medium,
                         color = finColors.income
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -526,12 +525,12 @@ fun DebtAndLeverageHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Net Liability Position",
+                    text = "Net Debt Position",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = (if (netDebt > 0) "-" else "+") + formatter.format(abs(netDebt)),
+                    text = (if (netDebt > 0) "-" else "+") + formatter.formatExact(abs(netDebt)),
                     style = MaterialTheme.financialTypography.small,
                     fontWeight = FontWeight.Bold,
                     color = if (netDebt > 0) finColors.rose else finColors.income

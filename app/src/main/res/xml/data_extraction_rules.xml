@@ -10,6 +10,12 @@
         <exclude
             domain="database"
             path="money_manager.db-shm" />
+        <exclude
+            domain="sharedpref"
+            path="." />
+        <exclude
+            domain="root"
+            path="files/datastore" />
     </cloud-backup>
     <device-transfer>
         <exclude

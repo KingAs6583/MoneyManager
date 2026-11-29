@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +40,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -49,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -77,8 +82,28 @@ fun EnvelopeRulesScreen(
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val expandedStates = remember { mutableStateMapOf<Long, Boolean>() }
+    var rulePendingDelete by remember { mutableStateOf<EnvelopeRuleEntity?>(null) }
+    var showRulesInfoSheet by remember { mutableStateOf(false) }
+
+    if (showRulesInfoSheet) {
+        val sampleFixed = formatter.formatExact(10000.0)
+        val sampleSalary = formatter.formatExact(100000.0)
+        val sampleCap = formatter.formatExact(200000.0)
+        FeatureInfoBottomSheet(
+            title = "Auto-Allocation Rules",
+            summary = "Rules automatically split incoming income (Salary, Dividends, Freelance) into your virtual envelopes.",
+            bullets = listOf(
+                "Priority order controls which envelope is funded first.",
+                "Choose Percentage (e.g., 50%) or Fixed Amount (e.g., $sampleFixed).",
+                "Set a Cap + Spillover target so excess cash automatically overflows to another envelope."
+            ),
+            exampleText = "Salary $sampleSalary -> 50% Essentials, 20% Emergency (caps at $sampleCap, excess spills into Investments).",
+            onDismissRequest = { showRulesInfoSheet = false }
+        )
+    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let { msg ->
@@ -87,12 +112,33 @@ fun EnvelopeRulesScreen(
         }
     }
 
+    rulePendingDelete?.let { rule ->
+        ConfirmationDialog(
+            title = "Delete Allocation Rule",
+            message = "Are you sure you want to permanently delete this income distribution rule?",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteRule(rule)
+                rulePendingDelete = null
+            },
+            onDismiss = { rulePendingDelete = null }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
                 title = "Envelope Allocation Rules",
                 onNavigateBack = onNavigateBack,
                 actions = {
+                    IconButton(onClick = { showRulesInfoSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "About Allocation Rules",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = { onNavigateToCreateRule(null, null) }) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -169,7 +215,7 @@ fun EnvelopeRulesScreen(
                                 rule.id
                             )
                         },
-                        onDeleteRuleClick = { rule -> viewModel.deleteRule(rule) },
+                        onDeleteRuleClick = { rule -> rulePendingDelete = rule },
                         onToggleRuleActive = { rule -> viewModel.toggleRuleActive(rule) }
                     )
                 }
@@ -275,6 +321,24 @@ private fun IncomeCategoryRulesCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (categoryItem.totalPercentage > 100.0) {
+                        Surface(
+                            color = finColors.coral.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Warning: Total active percentage rules sum to ${categoryItem.totalPercentage}%. Allocations will be capped at remaining cash.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.coral,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
                     if (categoryItem.rules.isEmpty()) {
                         Text(
                             text = "No allocation rules configured for this category.",
@@ -413,13 +477,13 @@ private fun RuleItemCard(
             ) {
                 IconButton(
                     onClick = onDeleteClick,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete Rule",
                         tint = finColors.expense.copy(alpha = 0.8f),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 

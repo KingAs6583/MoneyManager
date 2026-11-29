@@ -10,8 +10,12 @@ import kotlin.math.round
  */
 object FinancialMathUtils {
 
-    private val currencyFormat = DecimalFormat("#,##0.00")
-    private val cryptoOrUnitFormat = DecimalFormat("#,##0.0000")
+    private val currencyFormatThreadLocal = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.00")
+    }
+    private val cryptoOrUnitFormatThreadLocal = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.0000")
+    }
 
     /**
      * Standard round-half-up utility to prevent IEEE 754 floating-point precision drifts.
@@ -29,22 +33,22 @@ object FinancialMathUtils {
 
     /**
      * Formats a financial amount with grouping separators and 2 decimal places.
+     * Uses a thread-local DecimalFormat to eliminate lock contention on hot calculation paths.
      */
     fun formatCurrency(amount: Double): String {
         val rounded = roundTo(amount, 2)
-        return synchronized(currencyFormat) {
-            currencyFormat.format(rounded)
-        }
+        val formatter = currencyFormatThreadLocal.get() ?: DecimalFormat("#,##0.00")
+        return formatter.format(rounded)
     }
 
     /**
      * Formats unit asset quantity (e.g. gold grams, stock lots, crypto units) up to 4 decimal places.
+     * Uses a thread-local DecimalFormat to eliminate lock contention on hot calculation paths.
      */
     fun formatUnits(units: Double): String {
         val rounded = roundTo(units, 4)
-        return synchronized(cryptoOrUnitFormat) {
-            cryptoOrUnitFormat.format(rounded)
-        }
+        val formatter = cryptoOrUnitFormatThreadLocal.get() ?: DecimalFormat("#,##0.0000")
+        return formatter.format(rounded)
     }
 
     /**

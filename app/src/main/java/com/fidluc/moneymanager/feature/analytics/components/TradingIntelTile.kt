@@ -51,7 +51,7 @@ fun TradingIntelTile(
         ),
         border = BorderStroke(
             1.dp,
-            finColors.income.copy(alpha = 0.25f)
+            effectiveColor.copy(alpha = 0.25f)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier

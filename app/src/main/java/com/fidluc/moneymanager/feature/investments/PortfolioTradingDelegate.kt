@@ -136,10 +136,10 @@ class PortfolioTradingDelegate(
 
             val swingStatsFlow = combine(
                 investmentRepository.observeSwingRealizedNetPnl(brokerId),
-                investmentRepository.observeTotalChargesPaid(brokerId),
-                investmentRepository.observeWinningTradesCount(),
-                investmentRepository.observeLosingTradesCount(),
-                investmentRepository.observeOpenSwingTradesCount()
+                investmentRepository.observeTradingChargesPaid(brokerId),
+                investmentRepository.observeWinningTradesCount(brokerId),
+                investmentRepository.observeLosingTradesCount(brokerId),
+                investmentRepository.observeOpenSwingTradesCount(brokerId)
             ) { swingNet, fees, wins, losses, openCount ->
                 SwingStatsTuple(swingNet, fees, wins, losses, openCount)
             }
@@ -255,7 +255,12 @@ class PortfolioTradingDelegate(
         exitBrokerage: Double = 0.0,
         exitStt: Double = 0.0,
         exitOtherCharges: Double = 0.0,
-        exitTimestamp: Long = System.currentTimeMillis()
+        exitTimestamp: Long = System.currentTimeMillis(),
+        destinationAccountId: Long? = null,
+        exitQuantity: Double? = null,
+        exitExchangeCharges: Double = 0.0,
+        exitGst: Double = 0.0,
+        exitDpCharges: Double = 0.0
     ) {
         coroutineScope.launch {
             try {
@@ -265,7 +270,12 @@ class PortfolioTradingDelegate(
                     exitBrokerage = exitBrokerage,
                     exitStt = exitStt,
                     exitOtherCharges = exitOtherCharges,
-                    exitTimestamp = exitTimestamp
+                    exitTimestamp = exitTimestamp,
+                    destinationAccountId = destinationAccountId,
+                    exitQuantity = exitQuantity,
+                    exitExchangeCharges = exitExchangeCharges,
+                    exitGst = exitGst,
+                    exitDpCharges = exitDpCharges
                 )
                 onMessage("Swing trade closed at price $exitPrice")
             } catch (e: Exception) {

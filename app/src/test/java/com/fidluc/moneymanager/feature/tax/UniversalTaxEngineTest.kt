@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.tax
 
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
@@ -8,9 +9,11 @@ import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestoneModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
+import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
 import com.fidluc.moneymanager.feature.tax.engine.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
+import com.fidluc.moneymanager.feature.tax.engine.toTaxAssessmentResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -369,4 +372,140 @@ class UniversalTaxEngineTest {
         assertEquals("Above 20000 (20.0%)", result.slabBreakdown[2].first)
         assertEquals(2000.0, result.slabBreakdown[2].second, 0.01)
     }
+
+    @Test
+    fun testTaxProfileParser_fullEntityRoundtrip() {
+        val bracketsJson =
+            """[{"upTo":50000.0,"rate":10.0},{"upTo":1.7976931348623157E308,"rate":25.0}]"""
+        val scheduleJson =
+            """[{"quarter":"H1","month":6,"day":30,"pct":50.0},{"quarter":"H2","month":12,"day":31,"pct":100.0}]"""
+
+        val entity = TaxTemplateEntity(
+            id = "custom_nz_2025",
+            displayName = "New Zealand Custom",
+            countryCode = "NZ",
+            currencyCode = "NZD",
+            isCustom = true,
+            isDefault = false,
+            fiscalYearStartMonth = 4,
+            standardDeduction = 0.0,
+            incomeTaxBracketsJson = bracketsJson,
+            zeroTaxRebateLimit = 0.0,
+            cessOrSurtaxPct = 2.0,
+            equityHoldingPeriodDays = 180,
+            otherAssetHoldingPeriodDays = 180,
+            stcgRate = 0.28,
+            ltcgRate = 0.15,
+            ltcgAnnualExemption = 5000.0,
+            advanceTaxThreshold = 2500.0,
+            advanceTaxScheduleJson = scheduleJson,
+            defaultIndirectTaxRate = 15.0,
+            defaultIndirectTaxMode = "INCLUSIVE",
+            indirectTaxName = "GST",
+            defaultWithholdingRate = 15.0,
+            withholdingTaxName = "RWT"
+        )
+
+        val profile = TaxProfileParser.toDomain(entity)
+
+        assertEquals("custom_nz_2025", profile.id)
+        assertEquals("New Zealand Custom", profile.displayName)
+        assertEquals("NZ", profile.countryCode)
+        assertEquals("NZD", profile.currencyCode)
+        assertTrue(profile.isCustom)
+        assertFalse(profile.isDefault)
+        assertEquals(4, profile.fiscalYearStartMonth)
+        assertEquals(2, profile.brackets.size)
+        assertEquals(50000.0, profile.brackets[0].upTo, 0.01)
+        assertEquals(10.0, profile.brackets[0].rate, 0.01)
+        assertEquals(2.0, profile.cessOrSurtaxPct, 0.01)
+        assertEquals(180, profile.equityHoldingPeriodDays)
+        assertEquals(0.28, profile.stcgRate, 0.001)
+        assertEquals(0.15, profile.ltcgRate, 0.001)
+        assertEquals(5000.0, profile.ltcgAnnualExemption, 0.01)
+        assertEquals(2500.0, profile.advanceTaxThreshold, 0.01)
+        assertEquals(2, profile.advanceTaxSchedule.size)
+        assertEquals("H1", profile.advanceTaxSchedule[0].quarter)
+        assertEquals(50.0, profile.advanceTaxSchedule[0].pct, 0.01)
+        assertEquals("GST", profile.indirectTaxName)
+        assertEquals("RWT", profile.withholdingTaxName)
+    }
+
+    @Test
+    fun testUniversalTaxEngine_toTaxAssessmentResult_mapping() {
+        val assessment = UniversalTaxEngine.calculateTax(
+            grossIncome = 100000.0,
+            allowableDeductions = 5000.0,
+            capitalGainsTax = 1500.0,
+            prepaidCredits = 2000.0,
+            profile = usFederalProfile
+        )
+
+        val result = assessment.toTaxAssessmentResult(
+            regime = TaxRegime.NEW,
+            customProfileName = "US Federal Custom",
+            customProfileId = "us_custom"
+        )
+
+        assertEquals("US Federal Custom", result.profileName)
+        assertEquals("us_custom", result.profileId)
+        assertEquals(assessment.grossIncome, result.grossIncome, 0.01)
+        assertEquals(assessment.standardDeduction, result.standardDeduction, 0.01)
+        assertEquals(assessment.taxableIncome, result.netTaxableNormalIncome, 0.01)
+        assertEquals(assessment.totalTaxLiability, result.totalTaxLiability, 0.01)
+        assertEquals(assessment.netPayableOrRefund, result.netTaxPayableOrRefund, 0.01)
+        assertEquals(assessment.slabBreakdown.size, result.slabBreakdown.size)
+    }
+
+    @Test
+    fun testUniversalTaxEngine_oldRegimeZeroTaxRebate_noMarginalRelief() {
+        val oldProfile = TaxProfileModel(
+            id = "in_old_2024",
+            displayName = "India - Old Regime",
+            countryCode = "IN",
+            currencyCode = "INR",
+            isCustom = false,
+            isDefault = true,
+            fiscalYearStartMonth = 4,
+            standardDeduction = 50000.0,
+            brackets = listOf(
+                TaxBracketModel(250000.0, 0.0),
+                TaxBracketModel(500000.0, 5.0),
+                TaxBracketModel(1000000.0, 20.0),
+                TaxBracketModel(Double.MAX_VALUE, 30.0)
+            ),
+            zeroTaxRebateLimit = 500000.0,
+            cessOrSurtaxPct = 4.0,
+            equityHoldingPeriodDays = 365,
+            otherAssetHoldingPeriodDays = 730,
+            stcgRate = 0.20,
+            ltcgRate = 0.125,
+            ltcgAnnualExemption = 125000.0,
+            advanceTaxThreshold = 10000.0,
+            advanceTaxSchedule = emptyList(),
+            defaultIndirectTaxRate = 18.0,
+            defaultIndirectTaxMode = "EXCLUSIVE",
+            indirectTaxName = "GST",
+            defaultWithholdingRate = 10.0,
+            withholdingTaxName = "TDS"
+        )
+
+        // Taxable income = 500,000 -> Full rebate of 12,500 -> 0 tax
+        val atLimit = UniversalTaxEngine.calculateTax(
+            grossIncome = 550000.0, // after 50k std ded = 500k taxable
+            profile = oldProfile
+        )
+        assertEquals(0.0, atLimit.totalTaxLiability, 0.01)
+
+        // Taxable income = 510,000 -> No marginal relief under Old Regime -> Full tax of 14,500 + 4% cess = 15,080
+        val aboveLimit = UniversalTaxEngine.calculateTax(
+            grossIncome = 560000.0, // after 50k std ded = 510k taxable
+            profile = oldProfile
+        )
+        // 250k @ 0% = 0. 250k @ 5% = 12,500. 10k @ 20% = 2,000. Base = 14,500. Cess 4% = 580. Total = 15,080
+        assertEquals(14500.0, aboveLimit.baseSlabTax, 0.01)
+        assertEquals(0.0, aboveLimit.rebateAmount, 0.01)
+        assertEquals(15080.0, aboveLimit.totalTaxLiability, 0.01)
+    }
 }
+

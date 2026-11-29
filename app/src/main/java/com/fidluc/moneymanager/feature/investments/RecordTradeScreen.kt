@@ -1,4 +1,4 @@
-package com.fidluc.moneymanager.feature.investments.components
+package com.fidluc.moneymanager.feature.investments
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,13 +45,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -60,21 +61,22 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
-enum class TradeEntryMode {
-    BUY_HOLDING,
-    SELL_HOLDING,
-    OPEN_SWING,
-    COMPLETED_SWING
-}
-
+/**
+ * Dedicated full-screen destination for executing and journaling stock, ETF, mutual fund,
+ * and swing trades with institutional statutory charges computation (STT, stamp duty, GST).
+ * Eliminates soft-keyboard jitter, prevents accidental dismissals, and avoids text-wrapping.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordTradeSheet(
+fun RecordTradeScreen(
     modifier: Modifier = Modifier,
+    onNavigateBack: () -> Unit,
     brokerAccounts: List<AccountEntity>,
+    brokerBalances: Map<Long, Double> = emptyMap(),
     physicalAssets: List<AssetHoldingEntity> = emptyList(),
     existingHoldings: List<AggregatedHolding> = emptyList(),
     initialBrokerId: Long? = null,
@@ -83,7 +85,6 @@ fun RecordTradeSheet(
     initialAssetType: String = "EQUITY",
     initialPrice: Double? = null,
     initialSinkingFundAssetId: Long? = null,
-    onDismiss: () -> Unit,
     onSaveTrade: (
         brokerId: Long,
         symbol: String,
@@ -105,15 +106,11 @@ fun RecordTradeSheet(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var mode by remember { mutableStateOf(TradeEntryMode.BUY_HOLDING) }
     var isNewScripMode by remember(initialSymbol, existingHoldings) {
         mutableStateOf(existingHoldings.isEmpty() || (initialSymbol.isNotBlank() && existingHoldings.none {
-            it.symbol.equals(
-                initialSymbol,
-                ignoreCase = true
-            )
+            it.symbol.equals(initialSymbol, ignoreCase = true)
         }))
     }
     var holdingsDropdownExpanded by remember { mutableStateOf(false) }
@@ -167,7 +164,7 @@ fun RecordTradeSheet(
     val entryPrice = priceText.toDoubleOrNull() ?: 0.0
     val exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0
 
-    // Auto-calculated charges
+    // Auto-calculated charges state
     var showChargesBreakdown by remember { mutableStateOf(false) }
     var customBrokerageText by remember { mutableStateOf("") }
     var customSttText by remember { mutableStateOf("") }
@@ -176,7 +173,7 @@ fun RecordTradeSheet(
     var customGstText by remember { mutableStateOf("") }
     var customDpChargesText by remember { mutableStateOf("") }
 
-    // Live auto calculator
+    // Live auto calculator for fees
     LaunchedEffect(mode, qty, entryPrice, exitPrice) {
         val breakdown = when (mode) {
             TradeEntryMode.BUY_HOLDING -> TradingChargesCalculator.calculateLegCharges(
@@ -230,77 +227,74 @@ fun RecordTradeSheet(
     val finalTotalCharges =
         finalBrokerage + finalStt + finalStampDuty + finalExchange + finalGst + finalDpCharges
 
-    MoneyManagerModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = modifier
-    ) {
+    AppScreenContainer(
+        topBar = {
+            EditorTopBar(
+                title = when (mode) {
+                    TradeEntryMode.BUY_HOLDING -> "Record Buy Trade"
+                    TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
+                    TradeEntryMode.OPEN_SWING -> "Open Swing Position"
+                    TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
+                },
+                onDismiss = onNavigateBack
+            )
+        },
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .fillMaxSize()
+                .padding(innerPadding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "Record Trade / Position",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Mode Selector Chips (Horizontally Scrollable to prevent clipping)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = mode == TradeEntryMode.BUY_HOLDING,
-                    onClick = { mode = TradeEntryMode.BUY_HOLDING },
-                    label = { Text("Buy Holding", fontSize = 11.sp) }
+            // 1. Trade Mode Selector Chips
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Trade Execution Mode",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FilterChip(
-                    selected = mode == TradeEntryMode.SELL_HOLDING,
-                    onClick = { mode = TradeEntryMode.SELL_HOLDING },
-                    label = { Text("Sell Holding", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = mode == TradeEntryMode.OPEN_SWING,
-                    onClick = { mode = TradeEntryMode.OPEN_SWING },
-                    label = { Text("Open Swing", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = mode == TradeEntryMode.COMPLETED_SWING,
-                    onClick = { mode = TradeEntryMode.COMPLETED_SWING },
-                    label = { Text("Past Swing", fontSize = 11.sp) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Asset Class Selector Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val supportedTypes = remember {
-                    listOf(
-                        "EQUITY" to "Equity",
-                        "MUTUAL_FUND" to "Mutual Fund",
-                        "ETF" to "ETF",
-                        "CRYPTO" to "Crypto"
-                    )
-                }
-                supportedTypes.forEach { (typeKey, typeLabel) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = assetType == typeKey,
-                        onClick = { assetType = typeKey },
-                        label = { Text(typeLabel, fontSize = 11.sp) },
+                        selected = mode == TradeEntryMode.BUY_HOLDING,
+                        onClick = { mode = TradeEntryMode.BUY_HOLDING },
+                        label = { Text("Buy Holding", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = finColors.income.copy(alpha = 0.15f),
+                            selectedLabelColor = finColors.income
+                        )
+                    )
+                    FilterChip(
+                        selected = mode == TradeEntryMode.SELL_HOLDING,
+                        onClick = { mode = TradeEntryMode.SELL_HOLDING },
+                        label = { Text("Sell Holding", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
+                            selectedLabelColor = finColors.expense
+                        )
+                    )
+                    FilterChip(
+                        selected = mode == TradeEntryMode.OPEN_SWING,
+                        onClick = { mode = TradeEntryMode.OPEN_SWING },
+                        label = { Text("Open Swing", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                    FilterChip(
+                        selected = mode == TradeEntryMode.COMPLETED_SWING,
+                        onClick = { mode = TradeEntryMode.COMPLETED_SWING },
+                        label = { Text("Past Swing", fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -309,47 +303,84 @@ fun RecordTradeSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            if (existingHoldings.isNotEmpty()) {
-                // Toggle: Existing Holding vs New Scrip
+            // 2. Asset Class Selector Chips
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Asset Class",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
-                        selected = !isNewScripMode,
-                        onClick = {
-                            isNewScripMode = false
-                            selectedHolding?.let { h ->
-                                symbol = h.symbol
-                                companyName = h.name
-                                assetType = h.assetType
-                                if (h.currentPrice > 0.0) {
-                                    priceText = String.format(Locale.US, "%.2f", h.currentPrice)
-                                }
-                            }
-                        },
-                        label = {
-                            Text(
-                                "Existing Holding (${existingHoldings.size})",
-                                fontSize = 11.sp
+                    val supportedTypes = remember {
+                        listOf(
+                            "EQUITY" to "Equity",
+                            "MUTUAL_FUND" to "Mutual Fund",
+                            "ETF" to "ETF",
+                            "CRYPTO" to "Crypto"
+                        )
+                    }
+                    supportedTypes.forEach { (typeKey, typeLabel) ->
+                        FilterChip(
+                            selected = assetType == typeKey,
+                            onClick = { assetType = typeKey },
+                            label = { Text(typeLabel, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                        },
-                        modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // 3. Existing Holding vs New Scrip Selection
+            if (existingHoldings.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Portfolio Target",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    FilterChip(
-                        selected = isNewScripMode,
-                        onClick = { isNewScripMode = true },
-                        label = { Text("New Scrip", fontSize = 11.sp) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !isNewScripMode,
+                            onClick = {
+                                isNewScripMode = false
+                                selectedHolding?.let { h ->
+                                    symbol = h.symbol
+                                    companyName = h.name
+                                    assetType = h.assetType
+                                    if (h.currentPrice > 0.0) {
+                                        priceText = String.format(Locale.US, "%.2f", h.currentPrice)
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    "Existing Holding (${existingHoldings.size})",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = isNewScripMode,
+                            onClick = { isNewScripMode = true },
+                            label = { Text("New Scrip / Ticker", fontSize = 11.sp) }
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
                 if (!isNewScripMode) {
-                    // Dropdown to pick existing holding
                     ExposedDropdownMenuBox(
                         expanded = holdingsDropdownExpanded,
                         onExpandedChange = { holdingsDropdownExpanded = it }
@@ -360,7 +391,7 @@ fun RecordTradeSheet(
                             value = holdingLabel,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Holding to Top-Up / Buy More") },
+                            label = { Text("Holding to Top-Up / Transact") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = holdingsDropdownExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -368,7 +399,7 @@ fun RecordTradeSheet(
                                     type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
                                     enabled = true
                                 ),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                         ExposedDropdownMenu(
                             expanded = holdingsDropdownExpanded,
@@ -417,18 +448,25 @@ fun RecordTradeSheet(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 
-            // Broker Account Picker
+            // 4. Broker / Demat Cash Account Picker
             val selectedAccount = brokerAccounts.find { it.id == selectedBrokerId }
+            val selectedBrokerBalance = brokerBalances[selectedBrokerId] ?: 0.0
             ExposedDropdownMenuBox(
                 expanded = brokerDropdownExpanded,
                 onExpandedChange = { brokerDropdownExpanded = it }
             ) {
                 OutlinedTextField(
-                    value = selectedAccount?.name ?: "Select Demat Account",
+                    value = selectedAccount?.let {
+                        "${it.name} (${
+                            formatter.format(
+                                selectedBrokerBalance
+                            )
+                        })"
+                    }
+                        ?: "Select Demat Account",
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Demat Cash Wallet") },
@@ -439,15 +477,16 @@ fun RecordTradeSheet(
                             type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
                             enabled = true
                         ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 )
                 ExposedDropdownMenu(
                     expanded = brokerDropdownExpanded,
                     onDismissRequest = { brokerDropdownExpanded = false }
                 ) {
                     brokerAccounts.forEach { acc ->
+                        val bal = brokerBalances[acc.id] ?: 0.0
                         DropdownMenuItem(
-                            text = { Text(acc.name) },
+                            text = { Text("${acc.name} (${formatter.format(bal)})") },
                             onClick = {
                                 selectedBrokerId = acc.id
                                 brokerDropdownExpanded = false
@@ -456,43 +495,56 @@ fun RecordTradeSheet(
                     }
                 }
             }
+            val requiredBuyOutflow =
+                if (mode == TradeEntryMode.BUY_HOLDING || mode == TradeEntryMode.OPEN_SWING) {
+                    (qty * entryPrice) + finalTotalCharges
+                } else {
+                    0.0
+                }
+            if (selectedBrokerId > 0L && requiredBuyOutflow > 0.0 && selectedBrokerBalance + 0.001 < requiredBuyOutflow) {
+                Text(
+                    text = "Warning: Wallet balance (${formatter.format(selectedBrokerBalance)}) is lower than ${
+                        formatter.format(
+                            requiredBuyOutflow
+                        )
+                    }. Transfer funds from Bank first so this wallet doesn't go negative.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = finColors.gold
+                )
+            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Symbol & Name (Shown only in New Scrip mode or if holding is not picked)
+            // 5. Symbol & Company Name (Shown only in New Scrip mode or if holding is not picked)
             if (isNewScripMode || selectedHolding == null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
+                    MoneyManagerTextField(
                         value = symbol,
                         onValueChange = { symbol = it.uppercase() },
-                        label = { Text("Symbol / Ticker") },
-                        placeholder = { Text("e.g. TATAMOTORS") },
+                        label = "Symbol / Ticker",
+                        placeholder = "e.g. TATAMOTORS",
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
+                    MoneyManagerTextField(
                         value = companyName,
                         onValueChange = { companyName = it },
-                        label = { Text("Company Name") },
-                        placeholder = { Text("e.g. Tata Motors Ltd") },
+                        label = "Company Name",
+                        placeholder = "e.g. Tata Motors Ltd",
                         singleLine = true,
-                        modifier = Modifier.weight(1.3f),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1.3f)
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Quantity & Total Amount (Bidirectional)
+            // 6. Quantity & Execution Price (Side-by-side)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
+                MoneyManagerTextField(
                     value = quantityText,
                     onValueChange = { newQty ->
                         quantityText = newQty
@@ -502,74 +554,68 @@ fun RecordTradeSheet(
                             amountText = String.format(Locale.US, "%.2f", q * p)
                         }
                     },
-                    label = { Text("Quantity") },
-                    placeholder = { Text("e.g. 50") },
+                    label = "Quantity",
+                    placeholder = "e.g. 50",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { newAmt ->
-                        amountText = newAmt
-                        val amt = newAmt.toDoubleOrNull() ?: 0.0
-                        val p = priceText.toDoubleOrNull() ?: 0.0
-                        if (p > 0.0 && amt > 0.0) {
-                            val calculatedQty = amt / p
-                            quantityText =
-                                if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong().toString()
-                                else String.format(Locale.US, "%.4f", calculatedQty).trimEnd('0')
-                                    .trimEnd('.')
+                MoneyManagerTextField(
+                    value = priceText,
+                    onValueChange = { newP ->
+                        priceText = newP
+                        val p = newP.toDoubleOrNull() ?: 0.0
+                        val q = quantityText.toDoubleOrNull() ?: 0.0
+                        if (p > 0.0 && q > 0.0) {
+                            amountText = String.format(Locale.US, "%.2f", q * p)
                         }
                     },
-                    label = { Text("Total Amount") },
-                    placeholder = { Text("e.g. 10000") },
+                    label = if (mode == TradeEntryMode.SELL_HOLDING) "Sell Price per Share" else "Price per Share",
+                    placeholder = "e.g. 950.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.weight(1.2f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1.2f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Entry Price
-            OutlinedTextField(
-                value = priceText,
-                onValueChange = { newP ->
-                    priceText = newP
-                    val p = newP.toDoubleOrNull() ?: 0.0
+            // 7. Total Amount (Bidirectional sync)
+            MoneyManagerTextField(
+                value = amountText,
+                onValueChange = { newAmt ->
+                    amountText = newAmt
+                    val amt = newAmt.toDoubleOrNull() ?: 0.0
+                    val p = priceText.toDoubleOrNull() ?: 0.0
                     val q = quantityText.toDoubleOrNull() ?: 0.0
-                    if (p > 0.0 && q > 0.0) {
-                        amountText = String.format(Locale.US, "%.2f", q * p)
+                    if (p > 0.0 && amt > 0.0) {
+                        val calculatedQty = amt / p
+                        quantityText =
+                            if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong().toString()
+                            else String.format(Locale.US, "%.4f", calculatedQty).trimEnd('0')
+                                .trimEnd('.')
+                    } else if (q > 0.0 && amt > 0.0) {
+                        priceText = String.format(Locale.US, "%.2f", amt / q)
                     }
                 },
-                label = { Text(if (mode == TradeEntryMode.SELL_HOLDING) "Sell Price" else "Price per Share") },
-                placeholder = { Text("e.g. 950.00") },
+                label = "Total Amount (${formatter.currencySymbol})",
+                placeholder = "e.g. 10000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
+                modifier = Modifier.fillMaxWidth()
             )
 
             if (mode == TradeEntryMode.COMPLETED_SWING) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
+                MoneyManagerTextField(
                     value = exitPriceText,
                     onValueChange = { exitPriceText = it },
-                    label = { Text("Exit / Selling Price per Share") },
-                    placeholder = { Text("e.g. 1020.00") },
+                    label = "Exit / Selling Price per Share",
+                    placeholder = "e.g. 1020.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Charges Summary Card (Expandable)
+            // 8. Auto-Calculated Taxes & Fees Card (Expandable)
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -592,7 +638,7 @@ fun RecordTradeSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Zerodha Standard: STT, Stamp Duty, GST",
+                                text = "Standard friction: STT, Stamp Duty, GST",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -618,78 +664,81 @@ fun RecordTradeSheet(
                     }
 
                     AnimatedVisibility(visible = showChargesBreakdown) {
-                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                        Column(
+                            modifier = Modifier.padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(10.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customBrokerageText,
                                     onValueChange = { customBrokerageText = it },
-                                    label = { Text("Brokerage Fee", fontSize = 11.sp) },
+                                    label = "Brokerage",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customSttText,
                                     onValueChange = { customSttText = it },
-                                    label = { Text("STT Charges", fontSize = 11.sp) },
+                                    label = "STT",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customStampDutyText,
                                     onValueChange = { customStampDutyText = it },
-                                    label = { Text("Stamp Duty", fontSize = 11.sp) },
+                                    label = "Stamp Duty",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customExchangeText,
                                     onValueChange = { customExchangeText = it },
-                                    label = { Text("Exch + SEBI Fee", fontSize = 11.sp) },
+                                    label = "Exchange + SEBI",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customGstText,
                                     onValueChange = { customGstText = it },
-                                    label = { Text("GST (18% on fees)", fontSize = 11.sp) },
+                                    label = "GST (18%)",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
-                                OutlinedTextField(
+                                MoneyManagerTextField(
                                     value = customDpChargesText,
                                     onValueChange = { customDpChargesText = it },
-                                    label = { Text("DP Charges", fontSize = 11.sp) },
+                                    label = "DP Charges",
+                                    placeholder = "0.00",
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -697,7 +746,7 @@ fun RecordTradeSheet(
                 }
             }
 
-            // Sinking Fund Earmarking Section
+            // 9. Sinking Fund Earmarking Section
             if (physicalAssets.isNotEmpty() && (mode == TradeEntryMode.BUY_HOLDING || mode == TradeEntryMode.OPEN_SWING)) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -708,12 +757,16 @@ fun RecordTradeSheet(
                         Text(
                             text = "Earmark for Sinking Fund Replacement (Optional)",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Link this investment to fund replacement of a capitalized asset",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
@@ -725,7 +778,14 @@ fun RecordTradeSheet(
                             FilterChip(
                                 selected = selectedSinkingFundAssetId == null,
                                 onClick = { selectedSinkingFundAssetId = null },
-                                label = { Text("None (General)", fontSize = 11.sp) }
+                                label = {
+                                    Text(
+                                        text = "None (General)",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                             physicalAssets.forEach { asset ->
                                 FilterChip(
@@ -733,8 +793,10 @@ fun RecordTradeSheet(
                                     onClick = { selectedSinkingFundAssetId = asset.id },
                                     label = {
                                         Text(
-                                            "${asset.assetName} (Sinking Fund)",
-                                            fontSize = 11.sp
+                                            text = "${asset.assetName} (Sinking Fund)",
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 )
@@ -742,74 +804,31 @@ fun RecordTradeSheet(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            if (physicalAssets.isNotEmpty() && mode == TradeEntryMode.SELL_HOLDING) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Selling Sinking Fund Reserve Shares? (Optional)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedSinkingFundAssetId == null,
-                                onClick = { selectedSinkingFundAssetId = null },
-                                label = { Text("General Holding", fontSize = 11.sp) }
-                            )
-                            physicalAssets.forEach { asset ->
-                                FilterChip(
-                                    selected = selectedSinkingFundAssetId == asset.id,
-                                    onClick = { selectedSinkingFundAssetId = asset.id },
-                                    label = { Text(asset.assetName, fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                        if (selectedSinkingFundAssetId != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Notice: This holding is earmarked for asset replacement. Selling will reduce sinking fund reserve coverage.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = finColors.expense,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            OutlinedTextField(
+            // 10. Notes
+            MoneyManagerTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes / Strategy (Optional)") },
-                placeholder = { Text("e.g. 50-day EMA breakout") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
+                label = "Notes & Trade Rationale (Optional)",
+                placeholder = "e.g. Breakout setup, quarterly SIP allocation, target price",
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 11. Submit Button
+            val isFormValid = symbol.isNotBlank() && qty > 0.0 && entryPrice > 0.0 &&
+                    selectedBrokerId > 0L &&
+                    (mode != TradeEntryMode.COMPLETED_SWING || exitPrice > 0.0)
 
             Button(
                 onClick = {
-                    if (selectedBrokerId > 0L && symbol.isNotBlank() && qty > 0.0 && entryPrice > 0.0) {
+                    if (isFormValid) {
                         onSaveTrade(
                             selectedBrokerId,
-                            symbol.trim().uppercase(),
-                            companyName.trim(),
+                            symbol.trim(),
+                            companyName.trim().ifBlank { symbol.trim() },
                             assetType,
                             mode,
                             qty,
@@ -824,25 +843,23 @@ fun RecordTradeSheet(
                             notes.trim(),
                             selectedSinkingFundAssetId
                         )
-                        onDismiss()
                     }
                 },
-                enabled = selectedBrokerId > 0L && symbol.isNotBlank() && qty > 0.0 && entryPrice > 0.0,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(10.dp),
+                enabled = isFormValid,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
             ) {
                 Text(
                     text = when (mode) {
-                        TradeEntryMode.BUY_HOLDING -> "Execute Buy"
-                        TradeEntryMode.SELL_HOLDING -> "Execute Sell"
-                        TradeEntryMode.OPEN_SWING -> "Log Open Swing"
-                        TradeEntryMode.COMPLETED_SWING -> "Save Swing Trade"
+                        TradeEntryMode.BUY_HOLDING -> "Record Buy Execution"
+                        TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
+                        TradeEntryMode.OPEN_SWING -> "Open Swing Trade"
+                        TradeEntryMode.COMPLETED_SWING -> "Log Closed Swing"
                     },
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontSize = 15.sp
                 )
             }
 

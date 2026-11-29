@@ -52,6 +52,9 @@ class GoogleDriveBackupManager(
     private val _cloudBackups = MutableStateFlow<List<DriveBackupMetadata>>(emptyList())
     val cloudBackups: StateFlow<List<DriveBackupMetadata>> = _cloudBackups.asStateFlow()
 
+    private val _lastSyncedTimestamp = MutableStateFlow<Long?>(null)
+    val lastSyncedTimestamp: StateFlow<Long?> = _lastSyncedTimestamp.asStateFlow()
+
     private var driveService: Drive? = null
     private var activeAccessToken: String? = null
 
@@ -160,6 +163,19 @@ class GoogleDriveBackupManager(
         _connectedAccountEmail.value = email ?: "Google Account"
         _isAccountConnected.value = true
         initDriveServiceWithToken(token)
+        scope.launch {
+            try {
+                val aboutResult = driveService?.about()?.get()
+                    ?.setFields("user(emailAddress)")
+                    ?.execute()
+                val resolvedEmail = aboutResult?.user?.emailAddress
+                if (!resolvedEmail.isNullOrBlank()) {
+                    _connectedAccountEmail.value = resolvedEmail
+                }
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Could not resolve Drive account email: ${e.message}")
+            }
+        }
         AppLogger.i(TAG, "Connected with Google Identity token")
         refreshCloudBackups()
     }
@@ -302,15 +318,17 @@ class GoogleDriveBackupManager(
      */
     suspend fun uploadBackup(
         file: File,
-        isEncrypted: Boolean
+        isEncrypted: Boolean,
+        remoteFileName: String? = null
     ): Result<DriveBackupMetadata> = withContext(Dispatchers.IO) {
         val service = driveService
         _isBusy.value = true
         try {
+            val targetName = remoteFileName ?: file.name
             if (service != null) {
                 val folderId = getOrCreateBackupFolder(service)
                 val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    name = file.name
+                    name = targetName
                     parents = listOf(folderId)
                     description =
                         if (isEncrypted) "Encrypted MoneyManager Snapshot" else "MoneyManager Snapshot"
@@ -331,13 +349,14 @@ class GoogleDriveBackupManager(
 
                 _cloudBackups.value =
                     listOf(metadata) + _cloudBackups.value.filter { it.id != metadata.id }
+                _lastSyncedTimestamp.value = System.currentTimeMillis()
                 AppLogger.i(TAG, "Successfully uploaded ${file.name} to Drive (ID: ${uploaded.id})")
                 Result.success(metadata)
             } else {
                 // Mock fallback for test environments without network
                 val metadata = DriveBackupMetadata(
                     id = "drive_${System.currentTimeMillis()}",
-                    name = file.name,
+                    name = targetName,
                     sizeBytes = file.length(),
                     modifiedTimeEpoch = System.currentTimeMillis(),
                     isEncrypted = isEncrypted,
@@ -345,7 +364,8 @@ class GoogleDriveBackupManager(
                 )
                 _cloudBackups.value =
                     listOf(metadata) + _cloudBackups.value.filter { it.id != metadata.id }
-                AppLogger.i(TAG, "Emulated upload of ${file.name} to Drive (offline mode)")
+                _lastSyncedTimestamp.value = System.currentTimeMillis()
+                AppLogger.i(TAG, "Emulated upload of $targetName to Drive (offline mode)")
                 Result.success(metadata)
             }
         } catch (e: Exception) {

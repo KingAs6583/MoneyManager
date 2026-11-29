@@ -1,14 +1,19 @@
 package com.fidluc.moneymanager.feature.accounts.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -36,7 +41,6 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 private data class InlineAccountTypeOption(
     val label: String,
@@ -66,7 +70,6 @@ fun InlineAccountCreationSheet(
     onAccountCreated: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
-    val finColors = MaterialTheme.financialColors
     var name by remember { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var selectedOption by remember { mutableStateOf(INLINE_ACCOUNT_OPTIONS[0]) }
@@ -81,7 +84,10 @@ fun InlineAccountCreationSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
@@ -101,7 +107,9 @@ fun InlineAccountCreationSheet(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
@@ -110,7 +118,7 @@ fun InlineAccountCreationSheet(
                         name = "Salary Account"
                         selectedOption = INLINE_ACCOUNT_OPTIONS[0]
                     },
-                    label = { Text("Salary Account", fontSize = 12.sp) }
+                    label = { Text("Salary Account", fontSize = 12.sp, maxLines = 1) }
                 )
                 FilterChip(
                     selected = name.contains("Daily", ignoreCase = true) || name.contains(
@@ -121,7 +129,7 @@ fun InlineAccountCreationSheet(
                         name = "Daily Cash Wallet"
                         selectedOption = INLINE_ACCOUNT_OPTIONS[1]
                     },
-                    label = { Text("Daily Cash", fontSize = 12.sp) }
+                    label = { Text("Daily Cash", fontSize = 12.sp, maxLines = 1) }
                 )
                 FilterChip(
                     selected = name.contains(
@@ -132,7 +140,7 @@ fun InlineAccountCreationSheet(
                         name = "Emergency Savings"
                         selectedOption = INLINE_ACCOUNT_OPTIONS[0]
                     },
-                    label = { Text("Savings", fontSize = 12.sp) }
+                    label = { Text("Savings", fontSize = 12.sp, maxLines = 1) }
                 )
             }
 

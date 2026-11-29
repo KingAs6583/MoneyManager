@@ -35,7 +35,8 @@ fun GoalItemCard(
     envelopeName: String? = null,
     formatter: FinancialPrivacyFormatter,
     onDelete: () -> Unit,
-    onToggleComplete: () -> Unit
+    onToggleComplete: () -> Unit,
+    onEdit: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val progress = if (goal.targetAmount > 0) {
@@ -43,7 +44,10 @@ fun GoalItemCard(
     } else 0f
     val percentText = (progress * 100).toInt()
 
-    FinanceCard(modifier = modifier) {
+    FinanceCard(
+        onClick = onEdit,
+        modifier = modifier
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -51,10 +55,10 @@ fun GoalItemCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = goal.name,
+                    text = if (goal.isCompleted) "${goal.name} (Completed)" else goal.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (goal.isCompleted) finColors.income else MaterialTheme.colorScheme.onSurface
                 )
                 if (envelopeName != null) {
                     Text(

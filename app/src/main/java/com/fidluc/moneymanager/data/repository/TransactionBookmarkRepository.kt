@@ -92,7 +92,14 @@ class TransactionBookmarkRepository(
         val isInclusive = effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)
 
         val (principalAmount, taxAmount, totalAmount) = if (hasTax) {
-            if (isInclusive) {
+            if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+                // Withholding Tax (TDS / PAYE): Deducted from Gross Income
+                val roundedGross = FinancialMathUtils.roundFiat(effectiveAmount)
+                val roundedTax =
+                    FinancialMathUtils.roundFiat(roundedGross * (effectiveTaxRate / 100.0))
+                val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax)
+                Triple(netDeposit, roundedTax, roundedGross)
+            } else if (isInclusive) {
                 val breakdown =
                     FinancialMathUtils.extractInclusiveGst(effectiveAmount, effectiveTaxRate)
                 Triple(breakdown.baseAmount, breakdown.gstAmount, breakdown.totalAmount)
@@ -128,7 +135,7 @@ class TransactionBookmarkRepository(
                             accountId = taxAccId, // Tax Account: Prepaid / Advance Tax / TDS Asset (Debit)
                             amount = taxAmount,
                             entryType = EntryType.DEBIT,
-                            notes = "Tax (${template.taxRate}%) - ${template.title}"
+                            notes = "Tax (${effectiveTaxRate}%) - ${template.title}"
                         ),
                         LedgerEntryEntity(
                             journalId = 0,
@@ -172,7 +179,7 @@ class TransactionBookmarkRepository(
                             accountId = taxAccId, // Tax fee / duty (Debit)
                             amount = taxAmount,
                             entryType = EntryType.DEBIT,
-                            notes = "Transfer Tax (${template.taxRate}%)"
+                            notes = "Transfer Tax (${effectiveTaxRate}%)"
                         ),
                         LedgerEntryEntity(
                             journalId = 0,
@@ -216,7 +223,7 @@ class TransactionBookmarkRepository(
                             accountId = taxAccId, // Tax Account: Input Tax / Tax Expense (Debit)
                             amount = taxAmount,
                             entryType = EntryType.DEBIT,
-                            notes = "Tax (${template.taxRate}%) - ${template.title}"
+                            notes = "Tax (${effectiveTaxRate}%) - ${template.title}"
                         ),
                         LedgerEntryEntity(
                             journalId = 0,

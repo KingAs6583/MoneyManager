@@ -1,13 +1,17 @@
 package com.fidluc.moneymanager.feature.envelopes.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -72,7 +76,12 @@ fun EnhancedFundEnvelopeDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (unallocatedCash >= 0) finColors.income.copy(alpha = 0.1f) else finColors.expense.copy(
@@ -110,7 +119,9 @@ fun EnhancedFundEnvelopeDialog(
 
                 // Quick-fill chips
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(500.0, 1000.0, 5000.0).forEach { quickVal ->

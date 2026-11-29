@@ -29,6 +29,7 @@ fun NavGraphBuilder.portabilityNavGraph(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return DataPortabilityViewModel(
+                        application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         accountRepository = app.accountRepository,
                         transactionRepository = app.transactionRepository,
@@ -50,6 +51,7 @@ fun NavGraphBuilder.portabilityNavGraph(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return FinancialReportsViewModel(
+                        application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         appSettingsDataStore = app.appSettingsDataStore
                     ) as T
@@ -69,6 +71,7 @@ fun NavGraphBuilder.portabilityNavGraph(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return StatementImportViewModel(
+                        application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         accountRepository = app.accountRepository,
                         appSettingsDataStore = app.appSettingsDataStore,

@@ -3,6 +3,9 @@ package com.fidluc.moneymanager.feature.debts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtArchiveFilter
@@ -11,6 +14,7 @@ import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,13 +41,19 @@ data class CounterpartyOption(
 )
 
 /**
- * ViewModel orchestrating Personal Lending & Borrowing workflows,
+ * ViewModel orchestrating Personal Lending & Borrowing workflows and Institutional Bank Loans,
  * ensuring automatic double-entry journal creation and native balance aggregation.
  */
 class DebtLoanViewModel(
     private val debtLoanRepository: DebtLoanRepository,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val assetRepository: AssetRepository? = null,
+    private val achievementEngine: AchievementEngine? = null
 ) : ViewModel() {
+
+    private fun triggerAchievementCheck() {
+        achievementEngine?.emitEvent(AchievementEvent.DebtUpdated)
+    }
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
@@ -127,27 +138,50 @@ class DebtLoanViewModel(
         .debounce(250L)
         .distinctUntilChanged()
 
+    // Personal Debt KPIs (strictly Personal Lending: Lent vs Borrowed, excluding institutional bank loans)
     val kpiUiState: StateFlow<DebtLoanKpiUiState> = debtLoanRepository.observeDebtLoanSummaries()
         .map { summaries ->
             val now = System.currentTimeMillis()
             val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
 
-            val activeLent =
-                summaries.filter { it.debtType == DebtType.LENT_TO_OTHER && it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
-            val settledLent =
-                summaries.filter { it.debtType == DebtType.LENT_TO_OTHER && (it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001) }
-            val activeBorrowed =
-                summaries.filter { (it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN) && it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
-            val settledBorrowed =
-                summaries.filter { (it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN) && (it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001) }
+            var totalLent = 0.0
+            var totalBorrowed = 0.0
+            var activeLentCount = 0
+            var settledLentCount = 0
+            var activeBorrowedCount = 0
+            var settledBorrowedCount = 0
+            val urgentList = mutableListOf<DebtLoanSummaryTuple>()
 
-            val totalLent = activeLent.sumOf { it.currentBalance }
-            val totalBorrowed = activeBorrowed.sumOf { it.currentBalance }
+            for (s in summaries) {
+                val isLent = s.debtType == DebtType.LENT_TO_OTHER
+                val isBorrowed = s.debtType == DebtType.BORROWED_FROM_OTHER
+                if (!isLent && !isBorrowed) continue
 
-            val allActive = activeLent + activeBorrowed
-            val urgentList = allActive.filter { debt ->
-                debt.dueDate != null && (debt.dueDate < now || (debt.dueDate - now) <= sevenDaysMillis)
-            }.sortedWith(
+                val isActive = s.status == DebtStatus.ACTIVE && s.currentBalance > 0.001
+                val isSettled = s.status == DebtStatus.SETTLED || s.currentBalance <= 0.001
+
+                if (isLent) {
+                    if (isActive) {
+                        activeLentCount++
+                        totalLent += s.currentBalance
+                    } else if (isSettled) {
+                        settledLentCount++
+                    }
+                } else {
+                    if (isActive) {
+                        activeBorrowedCount++
+                        totalBorrowed += s.currentBalance
+                    } else if (isSettled) {
+                        settledBorrowedCount++
+                    }
+                }
+
+                if (isActive && s.dueDate != null && (s.dueDate < now || (s.dueDate - now) <= sevenDaysMillis)) {
+                    urgentList.add(s)
+                }
+            }
+
+            urgentList.sortWith(
                 compareBy<DebtLoanSummaryTuple>(
                     { if (it.dueDate != null && it.dueDate < now) 0 else 1 },
                     { it.dueDate ?: Long.MAX_VALUE }
@@ -158,10 +192,10 @@ class DebtLoanViewModel(
                 totalLentAmount = totalLent,
                 totalBorrowedAmount = totalBorrowed,
                 netLentBalance = totalLent - totalBorrowed,
-                activeLentCount = activeLent.size,
-                settledLentCount = settledLent.size,
-                activeBorrowedCount = activeBorrowed.size,
-                settledBorrowedCount = settledBorrowed.size,
+                activeLentCount = activeLentCount,
+                settledLentCount = settledLentCount,
+                activeBorrowedCount = activeBorrowedCount,
+                settledBorrowedCount = settledBorrowedCount,
                 urgentDebts = urgentList,
                 isLoading = false
             )
@@ -171,6 +205,42 @@ class DebtLoanViewModel(
             initialValue = DebtLoanKpiUiState(isLoading = true)
         )
 
+    // Institutional Bank Loans KPIs
+    val bankLoanKpiUiState: StateFlow<BankLoanKpiUiState> =
+        debtLoanRepository.observeDebtLoanSummaries()
+            .map { summaries ->
+                var totalPrincipal = 0.0
+                var totalRemaining = 0.0
+                var totalMonthlyEmi = 0.0
+                var activeLoansCount = 0
+                var settledLoansCount = 0
+
+                for (s in summaries) {
+                    if (s.debtType != DebtType.FORMAL_LOAN) continue
+                    if (s.status == DebtStatus.ACTIVE && s.currentBalance > 0.001) {
+                        activeLoansCount++
+                        totalPrincipal += s.principalAmount
+                        totalRemaining += s.currentBalance
+                        totalMonthlyEmi += (s.emiAmount ?: 0.0)
+                    } else if (s.status == DebtStatus.SETTLED || s.currentBalance <= 0.001) {
+                        settledLoansCount++
+                    }
+                }
+
+                BankLoanKpiUiState(
+                    totalPrincipalAmount = totalPrincipal,
+                    totalRemainingBalance = totalRemaining,
+                    totalMonthlyEmi = totalMonthlyEmi,
+                    activeLoansCount = activeLoansCount,
+                    settledLoansCount = settledLoansCount,
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = BankLoanKpiUiState(isLoading = true)
+            )
+
     val lentTabUiState: StateFlow<DebtLoanLentTabUiState> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
         _archiveFilter,
@@ -178,23 +248,22 @@ class DebtLoanViewModel(
     ) { summaries, filter, query ->
         val now = System.currentTimeMillis()
         val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
+        val hasQuery = query.isNotBlank()
 
-        val filteredByType = summaries.filter { it.debtType == DebtType.LENT_TO_OTHER }
-        val filteredByArchive = when (filter) {
-            DebtArchiveFilter.ACTIVE -> filteredByType.filter { it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
-            DebtArchiveFilter.SETTLED -> filteredByType.filter { it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001 }
-        }
-
-        val filteredByQuery = if (query.isBlank()) {
-            filteredByArchive
-        } else {
-            filteredByArchive.filter {
-                it.counterpartyName.contains(query, ignoreCase = true) ||
-                        it.notes.contains(query, ignoreCase = true)
+        val sorted = summaries.filter { s ->
+            if (s.debtType != DebtType.LENT_TO_OTHER) return@filter false
+            val matchesArchive = when (filter) {
+                DebtArchiveFilter.ACTIVE -> s.status == DebtStatus.ACTIVE && s.currentBalance > 0.001
+                DebtArchiveFilter.SETTLED -> s.status == DebtStatus.SETTLED || s.currentBalance <= 0.001
             }
-        }
-
-        val sorted = filteredByQuery.sortedWith(
+            if (!matchesArchive) return@filter false
+            if (hasQuery) {
+                s.counterpartyName.contains(query, ignoreCase = true) ||
+                        s.notes.contains(query, ignoreCase = true)
+            } else {
+                true
+            }
+        }.sortedWith(
             compareBy<DebtLoanSummaryTuple>(
                 { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && d.dueDate < now) 0 else 1 },
                 { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && (d.dueDate - now) in 0..sevenDaysMillis) 0 else 1 },
@@ -214,6 +283,7 @@ class DebtLoanViewModel(
         initialValue = DebtLoanLentTabUiState(isLoading = true)
     )
 
+    // Borrowed Tab List: strictly personal counterparty debts (excludes bank loans)
     val borrowedTabUiState: StateFlow<DebtLoanBorrowedTabUiState> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
         _archiveFilter,
@@ -221,25 +291,22 @@ class DebtLoanViewModel(
     ) { summaries, filter, query ->
         val now = System.currentTimeMillis()
         val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
+        val hasQuery = query.isNotBlank()
 
-        val filteredByType = summaries.filter {
-            it.debtType == DebtType.BORROWED_FROM_OTHER || it.debtType == DebtType.FORMAL_LOAN
-        }
-        val filteredByArchive = when (filter) {
-            DebtArchiveFilter.ACTIVE -> filteredByType.filter { it.status == DebtStatus.ACTIVE && it.currentBalance > 0.001 }
-            DebtArchiveFilter.SETTLED -> filteredByType.filter { it.status == DebtStatus.SETTLED || it.currentBalance <= 0.001 }
-        }
-
-        val filteredByQuery = if (query.isBlank()) {
-            filteredByArchive
-        } else {
-            filteredByArchive.filter {
-                it.counterpartyName.contains(query, ignoreCase = true) ||
-                        it.notes.contains(query, ignoreCase = true)
+        val sorted = summaries.filter { s ->
+            if (s.debtType != DebtType.BORROWED_FROM_OTHER) return@filter false
+            val matchesArchive = when (filter) {
+                DebtArchiveFilter.ACTIVE -> s.status == DebtStatus.ACTIVE && s.currentBalance > 0.001
+                DebtArchiveFilter.SETTLED -> s.status == DebtStatus.SETTLED || s.currentBalance <= 0.001
             }
-        }
-
-        val sorted = filteredByQuery.sortedWith(
+            if (!matchesArchive) return@filter false
+            if (hasQuery) {
+                s.counterpartyName.contains(query, ignoreCase = true) ||
+                        s.notes.contains(query, ignoreCase = true)
+            } else {
+                true
+            }
+        }.sortedWith(
             compareBy<DebtLoanSummaryTuple>(
                 { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && d.dueDate < now) 0 else 1 },
                 { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && (d.dueDate - now) in 0..sevenDaysMillis) 0 else 1 },
@@ -259,6 +326,50 @@ class DebtLoanViewModel(
         initialValue = DebtLoanBorrowedTabUiState(isLoading = true)
     )
 
+    // Bank Loans & EMIs Tab List
+    val bankLoansTabUiState: StateFlow<DebtLoanBankLoansTabUiState> = combine(
+        debtLoanRepository.observeDebtLoanSummaries(),
+        _archiveFilter,
+        debouncedSearchQuery
+    ) { summaries, filter, query ->
+        val now = System.currentTimeMillis()
+        val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
+        val hasQuery = query.isNotBlank()
+
+        val sorted = summaries.filter { s ->
+            if (s.debtType != DebtType.FORMAL_LOAN) return@filter false
+            val matchesArchive = when (filter) {
+                DebtArchiveFilter.ACTIVE -> s.status == DebtStatus.ACTIVE && s.currentBalance > 0.001
+                DebtArchiveFilter.SETTLED -> s.status == DebtStatus.SETTLED || s.currentBalance <= 0.001
+            }
+            if (!matchesArchive) return@filter false
+            if (hasQuery) {
+                s.counterpartyName.contains(query, ignoreCase = true) ||
+                        s.notes.contains(query, ignoreCase = true) ||
+                        (s.assetName?.contains(query, ignoreCase = true) == true)
+            } else {
+                true
+            }
+        }.sortedWith(
+            compareBy<DebtLoanSummaryTuple>(
+                { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && d.dueDate < now) 0 else 1 },
+                { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && (d.dueDate - now) in 0..sevenDaysMillis) 0 else 1 },
+                { d -> d.dueDate ?: Long.MAX_VALUE }
+            ).thenByDescending { it.currentBalance }
+        )
+
+        DebtLoanBankLoansTabUiState(
+            bankLoans = sorted,
+            archiveFilter = filter,
+            searchQuery = query,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = DebtLoanBankLoansTabUiState(isLoading = true)
+    )
+
     val bankAccountsUiState: StateFlow<DebtLoanBankAccountsUiState> =
         accountRepository.observeAccountsByType(AccountType.ASSET)
             .map { assetAccounts ->
@@ -276,6 +387,26 @@ class DebtLoanViewModel(
                 initialValue = DebtLoanBankAccountsUiState(isLoading = true)
             )
 
+    val expenseCategoriesUiState: StateFlow<DebtLoanExpenseCategoriesUiState> =
+        accountRepository.observeAccountsByType(AccountType.EXPENSE)
+            .map { accounts ->
+                DebtLoanExpenseCategoriesUiState(
+                    expenseCategories = accounts,
+                    isLoading = false
+                )
+            }.flowOn(Dispatchers.Default).stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DebtLoanExpenseCategoriesUiState(isLoading = true)
+            )
+
+    val activeAssets: StateFlow<List<AssetHoldingEntity>> =
+        (assetRepository?.observeActiveAssets() ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
 
     fun createLoan(
         counterpartyName: String,
@@ -287,6 +418,12 @@ class DebtLoanViewModel(
         interestRate: Double = 0.0,
         notes: String = "",
         existingAccountId: Long? = null,
+        tenureMonths: Int? = null,
+        emiAmount: Double? = null,
+        paymentDueDay: Int? = null,
+        assetId: Long? = null,
+        isOpeningBalance: Boolean = false,
+        openingRemainingAmount: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -300,7 +437,13 @@ class DebtLoanViewModel(
                     dueDate = dueDate,
                     interestRate = interestRate,
                     notes = notes,
-                    existingAccountId = existingAccountId
+                    existingAccountId = existingAccountId,
+                    tenureMonths = tenureMonths,
+                    emiAmount = emiAmount,
+                    paymentDueDay = paymentDueDay,
+                    assetId = assetId,
+                    isOpeningBalance = isOpeningBalance,
+                    openingRemainingAmount = openingRemainingAmount
                 )
                 _userMessage.value = when (debtType) {
                     DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
@@ -325,6 +468,10 @@ class DebtLoanViewModel(
         dueDate: Long?,
         interestRate: Double,
         notes: String,
+        tenureMonths: Int? = null,
+        paymentDueDay: Int? = null,
+        emiAmount: Double? = null,
+        assetId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -334,7 +481,11 @@ class DebtLoanViewModel(
                     counterpartyName = counterpartyName,
                     dueDate = dueDate,
                     interestRate = interestRate,
-                    notes = notes
+                    notes = notes,
+                    tenureMonths = tenureMonths,
+                    paymentDueDay = paymentDueDay,
+                    emiAmount = emiAmount,
+                    assetId = assetId
                 )
                 _userMessage.value = "Loan for $counterpartyName updated successfully."
                 onSuccess?.invoke()
@@ -363,8 +514,37 @@ class DebtLoanViewModel(
                     notes = notes
                 )
                 _userMessage.value = "Repayment of $repaymentAmount recorded successfully."
+                triggerAchievementCheck()
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Failed to record repayment"
+            }
+        }
+    }
+
+    fun recordLoanEmiRepayment(
+        debtId: Long,
+        loanAccountId: Long,
+        principalAmount: Double,
+        interestAmount: Double,
+        interestExpenseAccountId: Long?,
+        bankAccountId: Long,
+        notes: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recordLoanEmiRepayment(
+                    debtId = debtId,
+                    loanAccountId = loanAccountId,
+                    principalAmount = principalAmount,
+                    interestAmount = interestAmount,
+                    interestExpenseAccountId = interestExpenseAccountId,
+                    bankAccountId = bankAccountId,
+                    notes = notes
+                )
+                _userMessage.value = "EMI repayment recorded successfully."
+                triggerAchievementCheck()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to record EMI repayment"
             }
         }
     }
@@ -390,11 +570,18 @@ class DebtLoanViewModel(
 
     class Factory(
         private val debtLoanRepository: DebtLoanRepository,
-        private val accountRepository: AccountRepository
+        private val accountRepository: AccountRepository,
+        private val assetRepository: AssetRepository? = null,
+        private val achievementEngine: AchievementEngine? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return DebtLoanViewModel(debtLoanRepository, accountRepository) as T
+            return DebtLoanViewModel(
+                debtLoanRepository,
+                accountRepository,
+                assetRepository,
+                achievementEngine
+            ) as T
         }
     }
 }

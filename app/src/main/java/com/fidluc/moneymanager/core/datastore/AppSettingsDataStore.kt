@@ -68,6 +68,7 @@ class AppSettingsDataStore(context: Context) {
         private val AUTO_DRIVE_BACKUP_ENABLED_KEY =
             booleanPreferencesKey("auto_drive_backup_enabled")
         private val ACTIVE_TAX_TEMPLATE_ID_KEY = stringPreferencesKey("active_tax_template_id")
+        private val DRIVE_ACCOUNT_EMAIL_KEY = stringPreferencesKey("drive_account_email")
 
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
@@ -339,6 +340,17 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setAutoDriveBackupEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[AUTO_DRIVE_BACKUP_ENABLED_KEY] = enabled
+        }
+    }
+
+    val driveAccountEmailFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[DRIVE_ACCOUNT_EMAIL_KEY]
+    }
+
+    suspend fun setDriveAccountEmail(email: String?) {
+        dataStore.edit { prefs ->
+            if (email != null) prefs[DRIVE_ACCOUNT_EMAIL_KEY] = email
+            else prefs.remove(DRIVE_ACCOUNT_EMAIL_KEY)
         }
     }
 

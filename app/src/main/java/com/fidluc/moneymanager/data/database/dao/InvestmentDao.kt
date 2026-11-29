@@ -163,4 +163,19 @@ interface InvestmentDao {
 
     @Query("DELETE FROM corporate_actions")
     suspend fun deleteAllCorporateActions()
+
+    @androidx.room.Transaction
+    suspend fun applyPositionUpdatesAndActions(
+        positions: List<InvestmentPositionEntity>,
+        actions: List<CorporateActionEntity>
+    ): Long {
+        for (pos in positions) {
+            updatePosition(pos)
+        }
+        var lastId = 0L
+        for (action in actions) {
+            lastId = insertCorporateAction(action)
+        }
+        return lastId
+    }
 }

@@ -289,7 +289,7 @@ class CategoryDetailViewModel(
         envelopeRepository.observeActiveEnvelopes()
     ) { rules, envelopes ->
         CategoryEnvelopeRulesUiState(
-            envelopeRules = rules,
+            envelopeRules = rules.filter { it.incomeCategoryId == categoryId },
             activeEnvelopes = envelopes
         )
     }.flowOn(Dispatchers.Default).stateIn(

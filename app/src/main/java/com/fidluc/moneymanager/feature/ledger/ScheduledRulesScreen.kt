@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,9 +30,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +72,30 @@ fun ScheduledRulesScreen(
     val dateFormatPattern = LocalDateFormat.current
     val dateFormat =
         remember(dateFormatPattern) { SimpleDateFormat(dateFormatPattern, Locale.getDefault()) }
+    var rulePendingDelete by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
+
+    rulePendingDelete?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { rulePendingDelete = null },
+            title = { Text("Delete Scheduled Rule") },
+            text = { Text("Are you sure you want to delete this scheduled recurring transaction rule?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteRule(rule)
+                        rulePendingDelete = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { rulePendingDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     AppScreenContainer(
         topBar = {
@@ -120,7 +148,7 @@ fun ScheduledRulesScreen(
                         toAccount = uiState.accountNameMap[rule.toAccountId] ?: "Account #${rule.toAccountId}",
                         dateFormatted = dateFormat.format(Date(rule.nextDueDate)),
                         onToggleActive = { viewModel.toggleActive(rule) },
-                        onDelete = { viewModel.deleteRule(rule) }
+                        onDelete = { rulePendingDelete = rule }
                     )
                 }
             }
@@ -162,8 +190,11 @@ fun ScheduledRuleCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val frequencyTitle = remember(rule.frequency) {
+                        rule.frequency.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
                     Text(
-                        text = "${rule.frequency.name} • Next: $dateFormatted",
+                        text = "$frequencyTitle • Next: $dateFormatted",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -221,13 +252,13 @@ fun ScheduledRuleCard(
 
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete Rule",
                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

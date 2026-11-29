@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,8 @@ fun CreateEnvelopeScreen(
     envelopeId: Long? = null
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+    val envelopesUiState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
+    val availableUnallocated = envelopesUiState.unallocatedCash
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -122,6 +125,7 @@ fun CreateEnvelopeScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -230,15 +234,31 @@ fun CreateEnvelopeScreen(
 
             // Initial Balance (Only visible when creating a new envelope)
             if (!isEditMode) {
+                val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
+                val isExceeding = initBal > availableUnallocated && availableUnallocated >= 0.0
                 MoneyManagerTextField(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },
                     label = "Starting Balance Allocation (${formatter.currencySymbol}) (Optional)",
                     placeholder = "Initial amount",
+                    isError = isExceeding,
                     supportingText = {
                         Text(
-                            text = "Transfers initial funds from unallocated cash into this envelope",
-                            style = MaterialTheme.typography.bodySmall
+                            text = if (isExceeding) {
+                                "Exceeds available unallocated cash (${
+                                    formatter.formatOverview(
+                                        availableUnallocated
+                                    )
+                                })"
+                            } else {
+                                "Available in unallocated cash: ${
+                                    formatter.formatOverview(
+                                        availableUnallocated
+                                    )
+                                }"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isExceeding) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -360,10 +380,14 @@ fun CreateEnvelopeScreen(
                             capAmount = cap,
                             rolloverMode = selectedRolloverMode,
                             envelopeType = selectedEnvelopeType,
-                            isProtected = isProtected
+                            isProtected = isProtected,
+                            onSuccess = onNavigateBack
                         )
                     } else {
                         val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
+                        if (initBal > availableUnallocated) {
+                            return@Button
+                        }
                         viewModel.createEnvelope(
                             name = name,
                             targetAmount = target,
@@ -371,11 +395,13 @@ fun CreateEnvelopeScreen(
                             rolloverMode = selectedRolloverMode,
                             envelopeType = selectedEnvelopeType,
                             isProtected = isProtected,
-                            initialBalance = initBal
+                            initialBalance = initBal,
+                            onSuccess = onNavigateBack
                         )
                     }
-                    onNavigateBack()
                 },
+                enabled = name.isNotBlank() && (isEditMode || (initialBalanceText.toDoubleOrNull()
+                    ?: 0.0) <= availableUnallocated),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier

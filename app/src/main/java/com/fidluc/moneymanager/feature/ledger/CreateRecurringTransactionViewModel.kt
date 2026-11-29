@@ -8,6 +8,7 @@ import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -50,7 +51,8 @@ class CreateRecurringTransactionViewModel(
                 accountRepo.observeAllActiveAccounts(),
                 envelopeRepo.observeActiveEnvelopes()
             ) { accounts, envelopes ->
-                val assetAccounts = accounts.filter { it.type == AccountType.ASSET }
+                val assetAccounts =
+                    accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
                 val categoryAccounts = accounts.filter {
                     it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
                 }

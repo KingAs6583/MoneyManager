@@ -90,7 +90,9 @@ fun PostIncomeAllocationPrompt(
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
             ) {
                 items(
                     items = allocationResult.allocations,

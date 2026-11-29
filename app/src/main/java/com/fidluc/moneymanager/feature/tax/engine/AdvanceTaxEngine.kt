@@ -58,42 +58,19 @@ object AdvanceTaxEngine {
         for ((index, config) in milestonesConfig.withIndex()) {
             val (qName, dateLabel, pct) = config
 
-            // Approximate milestone date timestamp
+            // Precise milestone date timestamp calculation for any fiscal start month
+            val targetMonth = (fyContext.startMonth.calendarMonth + (index * 3) + 2) % 12
+            val milestoneYear =
+                if (targetMonth < fyContext.startMonth.calendarMonth) startYear + 1 else startYear
+
             val milestoneCal = Calendar.getInstance().apply {
-                timeInMillis = fyStart
-                when (index) {
-                    0 -> {
-                        set(Calendar.MONTH, (fyContext.startMonth.calendarMonth + 2) % 12); set(
-                            Calendar.DAY_OF_MONTH,
-                            15
-                        )
-                    }
-
-                    1 -> {
-                        set(Calendar.MONTH, (fyContext.startMonth.calendarMonth + 5) % 12); set(
-                            Calendar.DAY_OF_MONTH,
-                            15
-                        )
-                    }
-
-                    2 -> {
-                        set(Calendar.MONTH, (fyContext.startMonth.calendarMonth + 8) % 12); set(
-                            Calendar.DAY_OF_MONTH,
-                            15
-                        )
-                    }
-
-                    3 -> {
-                        val endYear =
-                            if (fyContext.startMonth == FiscalYearStartMonth.JANUARY) startYear else startYear + 1
-                        set(Calendar.YEAR, endYear)
-                        set(Calendar.MONTH, (fyContext.startMonth.calendarMonth + 11) % 12)
-                        set(Calendar.DAY_OF_MONTH, 15)
-                    }
-                }
+                set(Calendar.YEAR, milestoneYear)
+                set(Calendar.MONTH, targetMonth)
+                set(Calendar.DAY_OF_MONTH, 15)
                 set(Calendar.HOUR_OF_DAY, 23)
                 set(Calendar.MINUTE, 59)
                 set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
             }
 
             val milestoneTimestamp = milestoneCal.timeInMillis

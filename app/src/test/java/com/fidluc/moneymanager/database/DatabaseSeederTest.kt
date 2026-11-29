@@ -236,7 +236,7 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         assertNotNull("Tax split must post to tax account 8", taxLeg)
         assertEquals(9000.0, taxLeg!!.amount, 0.01)
 
-        // 2. Book the 10% TDS Withholding Income Template (₹50,000 total: ₹45,454.55 net cash + ₹4,545.45 TDS)
+        // 2. Book the 10% TDS Withholding Income Template (₹50,000 gross: ₹45,000 net cash + ₹5,000 TDS)
         val tdsTemplate = bookmarks.first { it.title.contains("10% TDS") }
         val bookedTdsJournalId = repository.bookTemplate(tdsTemplate.id)
         assertTrue(bookedTdsJournalId > 0)

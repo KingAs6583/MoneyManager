@@ -10,6 +10,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -84,6 +85,7 @@ class AddTransactionViewModel(
 
     val assetAccountsState: StateFlow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.ASSET)
+            .map { accounts -> accounts.filter { !it.isInternalSecurityAccount() } }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -91,8 +93,10 @@ class AddTransactionViewModel(
         accountRepository.observeAllActiveAccounts()
             .map { accounts ->
                 accounts.filter { account ->
-                    (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
+                    !account.isInternalSecurityAccount() && (
+                            (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
                             (account.type == AccountType.LIABILITY && account.subType == AccountSubType.CREDIT_CARD)
+                            )
                 }.sortedWith(
                     compareBy<AccountEntity> {
                         when (it.subType) {
@@ -112,7 +116,9 @@ class AddTransactionViewModel(
         accountRepository.observeAllActiveAccounts()
             .map { accounts ->
                 accounts.filter { account ->
-                    account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)
+                    !account.isInternalSecurityAccount() &&
+                            account.type == AccountType.ASSET &&
+                            (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)
                 }.sortedWith(
                     compareBy<AccountEntity> {
                         when (it.subType) {
@@ -131,8 +137,10 @@ class AddTransactionViewModel(
         accountRepository.observeAllActiveAccounts()
             .map { accounts ->
                 accounts.filter { account ->
-                    (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
+                    !account.isInternalSecurityAccount() && (
+                            (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
                             (account.type == AccountType.LIABILITY && (account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.LOAN || account.subType == AccountSubType.PAYABLE))
+                            )
                 }.sortedWith(
                     compareBy<AccountEntity> {
                         when (it.subType) {
@@ -198,14 +206,12 @@ class AddTransactionViewModel(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    private fun triggerAchievementCheck() {
-        val engine = achievementEngine ?: return
-        viewModelScope.launch(Dispatchers.Default) {
-            runCatching {
-                engine.evaluateDailyStreak()
-                engine.evaluateFinancialMilestones()
-            }
-        }
+    private fun triggerAchievementCheck(hasEnvelope: Boolean = false) {
+        achievementEngine?.emitEvent(
+            com.fidluc.moneymanager.core.achievements.AchievementEvent.TransactionSaved(
+                hasEnvelope = hasEnvelope
+            )
+        )
     }
 
     fun getDefaultEnvelopeForExpenseCategory(categoryId: Long): Long? {
@@ -456,8 +462,12 @@ class AddTransactionViewModel(
                     } ?: creditLegs.firstOrNull()
 
                     val grossAmount = expenseDebitLeg?.amount ?: paymentCreditLeg?.amount ?: 0.0
-                    val baseAmount =
+                    val isLumpedSingleDebit = debitLegs.size <= 1
+                    val baseAmount = if (isLumpedSingleDebit) {
                         (grossAmount - journal.taxAmount - journal.frictionalCost).coerceAtLeast(0.0)
+                    } else {
+                        grossAmount
+                    }
 
                     TransactionEditPrefill(
                         tabIndex = 1,
@@ -508,6 +518,7 @@ class AddTransactionViewModel(
         linkedAssetId: Long? = null,
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch {
@@ -523,6 +534,7 @@ class AddTransactionViewModel(
                     linkedAssetId = linkedAssetId,
                     taxAmount = taxAmount,
                     frictionalCost = frictionalCost,
+                    taxAccountId = taxAccountId,
                     timestamp = timestamp
                 )
                 _saveSuccessEvent.emit(Unit)

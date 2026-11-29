@@ -155,11 +155,15 @@ object StringUtils {
  * - "iphone 15" -> "Iphone 15"
  * - "iPhone 15" -> "Iphone 15"
  */
+private val WHITESPACE_REGEX = Regex("\\s+")
+private val FTS_STRIP_REGEX = Regex("[*\"'^]")
+private val FTS_SPACE_REGEX = Regex("[():;\\-/,\\\\]")
+
 fun String.toStandardizedName(): String {
     val trimmed = this.trim()
     if (trimmed.isEmpty()) return ""
 
-    val words = trimmed.split(Regex("\\s+"))
+    val words = trimmed.split(WHITESPACE_REGEX)
     val sb = StringBuilder(trimmed.length)
 
     for (word in words) {
@@ -195,7 +199,7 @@ fun String.toSentenceCase(): String {
     if (trimmed.isEmpty()) return ""
 
     val collapsed = if (trimmed.contains("  ")) {
-        trimmed.replace(Regex("\\s+"), " ")
+        trimmed.replace(WHITESPACE_REGEX, " ")
     } else {
         trimmed
     }
@@ -232,12 +236,12 @@ fun String.toDisplayTitleCase(): String {
  */
 fun String.toFtsQuery(): String {
     val sanitized = this
-        .replace(Regex("[*\"'^]"), "")
-        .replace(Regex("[():;\\-/,\\\\]"), " ")
+        .replace(FTS_STRIP_REGEX, "")
+        .replace(FTS_SPACE_REGEX, " ")
         .trim()
     if (sanitized.isEmpty()) return ""
 
-    val words = sanitized.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val words = sanitized.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
     if (words.isEmpty()) return ""
 
     return words.joinToString(" ") { "$it*" }

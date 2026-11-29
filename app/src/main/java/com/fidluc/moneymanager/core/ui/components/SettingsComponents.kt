@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
 
 /**
  * Clean card container for grouped settings items, inspired by TimeSheet.
@@ -101,11 +102,12 @@ fun SettingsNavigationItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (subtitle != null) {
+                val wrapText = LocalUiPreferences.current.wrapListItemText
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = if (wrapText) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -117,6 +119,8 @@ fun SettingsNavigationItem(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }
@@ -173,11 +177,12 @@ fun SettingsSwitchItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (subtitle != null) {
+                val wrapText = LocalUiPreferences.current.wrapListItemText
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = if (wrapText) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

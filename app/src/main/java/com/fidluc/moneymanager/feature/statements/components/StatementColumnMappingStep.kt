@@ -28,14 +28,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.data.portability.StatementAmountMode
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
- * Step 2: Fallback expense category selection and column index mapping with interactive overrides.
+ * Step 2: Fallback category selection, amount mode, header row offset, and column index mapping.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,8 +52,14 @@ fun StatementColumnMappingStep(
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
-    val supportedFormats =
-        listOf("dd/MM/yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd-MMM-yyyy", "dd-MM-yyyy")
+    val supportedFormats = listOf(
+        "dd/MM/yyyy",
+        "yyyy-MM-dd",
+        "MM/dd/yyyy",
+        "dd-MMM-yyyy",
+        "dd MMM yyyy",
+        "dd-MM-yyyy"
+    )
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -61,7 +69,7 @@ fun StatementColumnMappingStep(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Confirm Header Mapping & Defaults",
@@ -109,6 +117,51 @@ fun StatementColumnMappingStep(
                 }
             }
 
+            // Amount Representation Mode
+            var modeExpanded by remember { mutableStateOf(false) }
+            Text(
+                text = "Bank Amount Format",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold
+            )
+            ExposedDropdownMenuBox(
+                expanded = modeExpanded,
+                onExpandedChange = { modeExpanded = !modeExpanded }
+            ) {
+                OutlinedTextField(
+                    value = columnMapping.amountMode.label,
+                    onValueChange = {},
+                    readOnly = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeExpanded) },
+                    modifier = Modifier
+                        .menuAnchor(
+                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            enabled = true
+                        )
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = modeExpanded,
+                    onDismissRequest = { modeExpanded = false }
+                ) {
+                    StatementAmountMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    mode.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            onClick = {
+                                onMappingUpdated(columnMapping.copy(amountMode = mode))
+                                modeExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -119,16 +172,17 @@ fun StatementColumnMappingStep(
                     .padding(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Column Index Mapping (0-Indexed):",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        ColumnIndexSelector(
+                            label = "Header Row",
+                            selectedIndex = columnMapping.headerRowIndex,
+                            maxIndex = 15,
+                            onIndexSelected = { onMappingUpdated(columnMapping.copy(headerRowIndex = it)) },
+                            modifier = Modifier.weight(1f)
+                        )
                         ColumnIndexSelector(
                             label = "Date Col",
                             selectedIndex = columnMapping.dateIndex,
@@ -147,21 +201,80 @@ fun StatementColumnMappingStep(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ColumnIndexSelector(
-                            label = "Debit Col",
-                            selectedIndex = columnMapping.debitIndex,
-                            onIndexSelected = { onMappingUpdated(columnMapping.copy(debitIndex = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ColumnIndexSelector(
-                            label = "Credit Col",
-                            selectedIndex = columnMapping.creditIndex,
-                            onIndexSelected = { onMappingUpdated(columnMapping.copy(creditIndex = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        when (columnMapping.amountMode) {
+                            StatementAmountMode.SPLIT_DEBIT_CREDIT -> {
+                                ColumnIndexSelector(
+                                    label = "Debit Col",
+                                    selectedIndex = columnMapping.debitIndex,
+                                    onIndexSelected = {
+                                        onMappingUpdated(
+                                            columnMapping.copy(
+                                                debitIndex = it
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ColumnIndexSelector(
+                                    label = "Credit Col",
+                                    selectedIndex = columnMapping.creditIndex,
+                                    onIndexSelected = {
+                                        onMappingUpdated(
+                                            columnMapping.copy(
+                                                creditIndex = it
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            StatementAmountMode.SINGLE_SIGNED_AMOUNT -> {
+                                ColumnIndexSelector(
+                                    label = "Amount Col",
+                                    selectedIndex = columnMapping.debitIndex,
+                                    onIndexSelected = {
+                                        onMappingUpdated(
+                                            columnMapping.copy(
+                                                debitIndex = it,
+                                                creditIndex = it
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN -> {
+                                ColumnIndexSelector(
+                                    label = "Amount Col",
+                                    selectedIndex = columnMapping.debitIndex,
+                                    onIndexSelected = {
+                                        onMappingUpdated(
+                                            columnMapping.copy(
+                                                debitIndex = it,
+                                                creditIndex = it
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ColumnIndexSelector(
+                                    label = "Dr/Cr Type Col",
+                                    selectedIndex = columnMapping.amountTypeIndex ?: 3,
+                                    onIndexSelected = {
+                                        onMappingUpdated(
+                                            columnMapping.copy(
+                                                amountTypeIndex = it
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
 
-                    // Date Format Picker
                     var formatExpanded by remember { mutableStateOf(false) }
                     Text(
                         text = "Date Format",
@@ -207,10 +320,7 @@ fun StatementColumnMappingStep(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.weight(1f)
-                ) {
+                OutlinedButton(onClick = onBackClick, modifier = Modifier.weight(1f)) {
                     Text("Back")
                 }
                 Button(
@@ -231,12 +341,18 @@ private fun ColumnIndexSelector(
     label: String,
     selectedIndex: Int,
     onIndexSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxIndex: Int = 9
 ) {
     var expanded by remember { mutableStateOf(false) }
-
     Column(modifier = modifier) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, fontSize = 11.sp)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         ExposedDropdownMenuBox(
             expanded = expanded,
             onExpandedChange = { expanded = !expanded }
@@ -256,9 +372,9 @@ private fun ColumnIndexSelector(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                (0..9).forEach { idx ->
+                (0..maxIndex).forEach { idx ->
                     DropdownMenuItem(
-                        text = { Text("Column #$idx") },
+                        text = { Text("#$idx") },
                         onClick = {
                             onIndexSelected(idx)
                             expanded = false

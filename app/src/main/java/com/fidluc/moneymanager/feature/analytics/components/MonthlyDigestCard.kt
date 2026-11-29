@@ -31,11 +31,12 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Unified Financial Health Scorecard & Monthly Executive Digest Card.
  * Combines a deterministic 0-100 composite health score + letter grade with
- * the closed calendar month's earnings, spending, surplus, and net worth trajectory.
+ * the reference calendar month's earnings, spending, surplus, and net worth trajectory.
  */
 @Composable
 fun MonthlyDigestCard(
@@ -48,7 +49,8 @@ fun MonthlyDigestCard(
     netWorthDelta: Double,
     healthScore: Int = 85,
     healthGrade: String = "A",
-    healthStatusLabel: String = "Excellent"
+    healthStatusLabel: String = "Excellent",
+    isMtdFallback: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -86,7 +88,10 @@ fun MonthlyDigestCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 ) {
                     // Circular Score Ring
                     Box(
@@ -119,13 +124,15 @@ fun MonthlyDigestCard(
                     }
 
                     // Score Title & Qualitative Grade
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "FINANCIAL HEALTH",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = scoreColor,
-                            letterSpacing = 1.1.sp
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -135,7 +142,10 @@ fun MonthlyDigestCard(
                                 text = healthStatusLabel,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -147,6 +157,8 @@ fun MonthlyDigestCard(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = scoreColor,
                                     fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -159,11 +171,18 @@ fun MonthlyDigestCard(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                 ) {
+                    val tagText = buildString {
+                        append(monthLabel.ifBlank { "Last Month" })
+                        if (isMtdFallback) append(" (MTD)")
+                    }
                     Text(
-                        text = monthLabel.ifBlank { "Last Month" },
+                        text = tagText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -221,7 +240,7 @@ fun MonthlyDigestCard(
             // 3. Trajectory & Surplus Impact
             val deltaPrefix =
                 if (isDeltaPositive && netWorthDelta > 0.0) "↑ +" else if (netWorthDelta < 0.0) "↓ " else ""
-            val deltaText = "$deltaPrefix${formatter.formatOverview(netWorthDelta)}"
+            val deltaText = "$deltaPrefix${formatter.formatOverview(abs(netWorthDelta))}"
             val trendMessage = if (isDeltaPositive) {
                 "Surplus accumulation added $deltaText to your net position."
             } else {

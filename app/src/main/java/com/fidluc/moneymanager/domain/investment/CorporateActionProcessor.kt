@@ -4,6 +4,7 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
@@ -68,17 +69,7 @@ class CorporateActionProcessor(
 
         // 2. Debit TDS / Tax Account (if tax was withheld)
         if (roundedTax > 0.0) {
-            val taxAccId = accDao.getAccountById(9L)?.id
-                ?: accDao.getAccountByName("Tax Withholding / Receivable")?.id
-                ?: accDao.getAccountByName("TDS Receivable")?.id
-                ?: accDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
-                ?: accDao.insertAccount(
-                    AccountEntity(
-                        name = "Tax Withholding / Receivable",
-                        type = AccountType.ASSET,
-                        subType = AccountSubType.RECEIVABLE
-                    )
-                )
+            val taxAccId = SystemAccountResolver.getOrCreateTdsReceivableAccountId(accDao)
             legs.add(
                 LedgerEntryEntity(
                     journalId = 0,
@@ -173,7 +164,11 @@ class CorporateActionProcessor(
         }
         require(targetPositions.isNotEmpty()) { "No positions found for $symbol to split" }
 
-        var lastActionId = 0L
+        val updatedPositions =
+            ArrayList<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity>(
+                targetPositions.size
+            )
+        val actions = ArrayList<CorporateActionEntity>(targetPositions.size)
         for (pos in targetPositions) {
             val newQty = FinancialMathUtils.roundTo(pos.quantity * multiplier, 4)
             val newAvgPrice = FinancialMathUtils.roundTo(pos.averageBuyPrice / multiplier, 4)
@@ -181,7 +176,7 @@ class CorporateActionProcessor(
             val newPnl = FinancialMathUtils.roundTo((newCurrentPrice - newAvgPrice) * newQty, 2)
             val qtyDelta = newQty - pos.quantity
 
-            investmentDao.updatePosition(
+            updatedPositions.add(
                 pos.copy(
                     quantity = newQty,
                     averageBuyPrice = newAvgPrice,
@@ -190,8 +185,7 @@ class CorporateActionProcessor(
                     updatedAt = splitDate
                 )
             )
-
-            lastActionId = investmentDao.insertCorporateAction(
+            actions.add(
                 CorporateActionEntity(
                     positionId = pos.id,
                     actionType = CorporateActionType.STOCK_SPLIT,
@@ -205,7 +199,7 @@ class CorporateActionProcessor(
                 )
             )
         }
-        lastActionId
+        investmentDao.applyPositionUpdatesAndActions(updatedPositions, actions)
     }
 
     suspend fun recordBonusShares(
@@ -226,7 +220,11 @@ class CorporateActionProcessor(
         }
         require(targetPositions.isNotEmpty()) { "No positions found for $symbol for bonus shares" }
 
-        var lastActionId = 0L
+        val updatedPositions =
+            ArrayList<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity>(
+                targetPositions.size
+            )
+        val actions = ArrayList<CorporateActionEntity>(targetPositions.size)
         for (pos in targetPositions) {
             val bonusShares = FinancialMathUtils.roundTo(pos.quantity * bonusRatio, 4)
             val newTotalQty = pos.quantity + bonusShares
@@ -236,7 +234,7 @@ class CorporateActionProcessor(
             val newPnl =
                 FinancialMathUtils.roundTo((pos.currentPrice - newAvgPrice) * newTotalQty, 2)
 
-            investmentDao.updatePosition(
+            updatedPositions.add(
                 pos.copy(
                     quantity = newTotalQty,
                     averageBuyPrice = newAvgPrice,
@@ -244,8 +242,7 @@ class CorporateActionProcessor(
                     updatedAt = bonusDate
                 )
             )
-
-            lastActionId = investmentDao.insertCorporateAction(
+            actions.add(
                 CorporateActionEntity(
                     positionId = pos.id,
                     actionType = CorporateActionType.BONUS_SHARES,
@@ -259,7 +256,7 @@ class CorporateActionProcessor(
                 )
             )
         }
-        lastActionId
+        investmentDao.applyPositionUpdatesAndActions(updatedPositions, actions)
     }
 }
 

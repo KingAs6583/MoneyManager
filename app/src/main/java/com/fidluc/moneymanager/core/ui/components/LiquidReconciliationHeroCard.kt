@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +79,8 @@ fun LiquidReconciliationHeroCard(
     envelopes: List<EnvelopeBalanceTuple> = emptyList(),
     onDistributeCashClick: (() -> Unit)? = null,
     onTransferClick: (() -> Unit)? = null,
-    onRulesClick: (() -> Unit)? = null
+    onRulesClick: (() -> Unit)? = null,
+    onInfoClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -89,7 +91,7 @@ fun LiquidReconciliationHeroCard(
     val freeRatio = (max(0.0, unallocatedCash) / denominator).toFloat().coerceIn(0f, 1f)
 
     FinanceCard(
-        contentPadding = 16.dp,
+        contentPadding = 12.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column {
@@ -100,14 +102,28 @@ fun LiquidReconciliationHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = "TOTAL LIQUID CASH",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 0.8.sp
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "TOTAL LIQUID CASH",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 0.8.sp
+                        )
+                        if (onInfoClick != null) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "About Virtual Envelopes",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { onInfoClick() }
+                            )
+                        }
+                    }
                     Text(
                         text = "In Bank & Cash Accounts",
                         style = MaterialTheme.typography.bodySmall,
@@ -124,14 +140,14 @@ fun LiquidReconciliationHeroCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Row 2: Sleek Two-Tone Allocation Bar (8dp)
+            // Row 2: Sleek Two-Tone Allocation Bar (6dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 if (allocatedRatio > 0f) {
@@ -152,7 +168,7 @@ fun LiquidReconciliationHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Row 3: Two Clean Metric Columns (Allocated in Envelopes vs Free Buffer)
             Row(
@@ -268,6 +284,61 @@ fun LiquidReconciliationHeroCard(
                             color = finColors.expense,
                             fontSize = 11.sp
                         )
+                    }
+                }
+            }
+
+            // Action Affordances: Distribute Cash & Income Rules
+            if (onRulesClick != null || onDistributeCashClick != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onDistributeCashClick != null && unallocatedCash > 0.0) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = finColors.income.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onDistributeCashClick() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Distribute Cash",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.income
+                                )
+                            }
+                        }
+                    }
+
+                    if (onRulesClick != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onRulesClick() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Income Rules ›",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

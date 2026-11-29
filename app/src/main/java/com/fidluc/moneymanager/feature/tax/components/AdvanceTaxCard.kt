@@ -54,7 +54,7 @@ fun AdvanceTaxCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "ADVANCE TAX & TDS CREDITS",
+                    text = "PREPAID CREDITS & ADVANCE TAX",
                     style = MaterialTheme.typography.labelSmall,
                     letterSpacing = 1.sp,
                     fontWeight = FontWeight.Bold,
@@ -89,7 +89,7 @@ fun AdvanceTaxCard(
             ) {
                 Column {
                     Text(
-                        text = "TDS Withheld at Source",
+                        text = "Withholding / TDS Withheld",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -103,7 +103,7 @@ fun AdvanceTaxCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Advance Tax Paid (Challan 280)",
+                        text = "Advance / Estimated Tax Paid",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -145,7 +145,7 @@ fun AdvanceTaxCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Record Challan 280 Payment (${targetMilestone.quarterName})",
+                        text = "Record Tax Payment (${targetMilestone.quarterName})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -166,7 +166,7 @@ private fun MilestoneItem(
 
     val (statusColor, statusText) = when {
         milestone.isFulfilled -> Pair(finColors.income, "Paid")
-        milestone.isPastDue -> Pair(finColors.expense, "Due")
+        milestone.isPastDue -> Pair(finColors.expense, "Overdue")
         else -> Pair(MaterialTheme.colorScheme.primary, "Upcoming")
     }
 
@@ -181,7 +181,7 @@ private fun MilestoneItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "${milestone.quarterName} (${(milestone.cumulativePercentage * 100).toInt()}%)",
+            text = "${milestone.quarterName} (${milestone.cumulativePercentage.toInt()}%)",
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface

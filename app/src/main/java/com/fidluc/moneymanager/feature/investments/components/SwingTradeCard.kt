@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -114,7 +115,7 @@ fun SwingTradeCard(
                     )
                 ) {
                     Text(
-                        text = if (isClosed) "CLOSED" else "OPEN POSITION",
+                        text = if (isClosed) "CLOSED" else "OPEN",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -228,25 +229,47 @@ fun SwingTradeCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Subtle Footer: Tap for Contract Note
+            // Subtle Footer: Date + Tap for Contract Note
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val dateLabel = if (isClosed && trade.exitTimestamp != null) {
+                    val days = maxOf(
+                        1L,
+                        (trade.exitTimestamp - trade.tradeTimestamp) / (1000L * 60 * 60 * 24)
+                    )
+                    "${DateUtils.formatDisplayDate(trade.exitTimestamp)} • Held ${days}d"
+                } else {
+                    "Entered ${DateUtils.formatDisplayDate(trade.tradeTimestamp)}"
+                }
                 Text(
-                    text = "Contract Note",
+                    text = dateLabel,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(12.dp)
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Contract Note",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
         }
     }

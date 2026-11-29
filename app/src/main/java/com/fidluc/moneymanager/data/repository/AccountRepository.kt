@@ -50,6 +50,13 @@ class AccountRepository(
             flowOf(emptyList())
         }
 
+    fun observeArchivedAccounts(): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeArchivedAccounts().catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
     fun observeAccount(id: Long): Flow<AccountEntity?> =
         try {
             accountDao.observeAccountById(id).catch { emit(null) }
@@ -184,16 +191,30 @@ class AccountRepository(
     }
 
     suspend fun updateAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(
-            account.copy(
-                name = account.name.toStandardizedName(),
-                notes = account.notes.trim()
+        try {
+            accountDao.updateAccount(
+                account.copy(
+                    name = account.name.toStandardizedName(),
+                    notes = account.notes.trim()
+                )
             )
-        )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An account/category with this name already exists.")
+        }
     }
 
     suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
         accountDao.updateAccount(account.copy(isActive = false))
+        // Cascade archive any active child subcategories so they are not orphaned
+        val children =
+            accountDao.getAllAccounts().filter { it.parentId == account.id && it.isActive }
+        children.forEach { child ->
+            accountDao.updateAccount(child.copy(isActive = false))
+        }
+    }
+
+    suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {
+        accountDao.updateAccount(account.copy(isActive = true))
     }
 
     fun observeActiveAccountCount(): Flow<Int> = accountDao.observeActiveAccountCount()
@@ -220,7 +241,8 @@ class AccountRepository(
         accountDao.observeSubcategorySpendingForPeriod(parentId, startTime, endTime)
             .flowOn(ioDispatcher)
 
-    suspend fun getOrCreateAdvanceTaxAccount(): AccountEntity = withContext(ioDispatcher) {
+    suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
+        withContext(ioDispatcher) {
         val existing = accountDao.getAccountById(8L)
             ?: accountDao.getAccountByName("Advance / Estimated Tax")
             ?: accountDao.getAccountByName("Advance Tax Paid")
@@ -229,6 +251,7 @@ class AccountRepository(
             name = "Advance / Estimated Tax",
             type = AccountType.ASSET,
             subType = AccountSubType.RECEIVABLE,
+            currency = currency,
             includeInNetWorth = true
         )
         accountDao.getAccountById(newId)
@@ -236,19 +259,9 @@ class AccountRepository(
     }
 
     suspend fun getOrCreateTdsReceivableAccount(): AccountEntity = withContext(ioDispatcher) {
-        val existing = accountDao.getAccountById(9L)
-            ?: accountDao.getAccountByName("Tax Withholding / Receivable")
-            ?: accountDao.getAccountByName("TDS Receivable")
-            ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")
-        if (existing != null) return@withContext existing
-        val newId = createAccount(
-            name = "Tax Withholding / Receivable",
-            type = AccountType.ASSET,
-            subType = AccountSubType.RECEIVABLE,
-            includeInNetWorth = true
+        com.fidluc.moneymanager.data.database.dao.SystemAccountResolver.getOrCreateTdsReceivableAccount(
+            accountDao
         )
-        accountDao.getAccountById(newId)
-            ?: error("Failed to retrieve created Tax Withholding / Receivable account")
     }
 }
 

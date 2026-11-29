@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.feature.ledger
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,10 +45,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +81,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -129,6 +136,13 @@ fun LedgerScreen(
     var showAccountSheet by remember { mutableStateOf(false) }
     var showSpeedDialFab by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(headerState.isSearchVisible) {
+        if (headerState.isSearchVisible) {
+            searchFocusRequester.requestFocus()
+        }
+    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -327,9 +341,10 @@ fun LedgerScreen(
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             // Date Switcher Controls, View Mode Toggle, and KPI Strip
             PeriodSummaryHeader(
                 dateLabel = headerState.selectedMonthLabel,
@@ -341,13 +356,13 @@ fun LedgerScreen(
                         selected = headerState.viewMode == LedgerViewMode.DAY,
                         onClick = { viewModel.setViewMode(LedgerViewMode.DAY) },
                         label = { Text("Day", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.heightIn(min = 32.dp)
                     )
                     FilterChip(
                         selected = headerState.viewMode == LedgerViewMode.MONTH,
                         onClick = { viewModel.setViewMode(LedgerViewMode.MONTH) },
                         label = { Text("Month", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.heightIn(min = 32.dp)
                     )
                 },
                 summarySlot = {
@@ -411,6 +426,7 @@ fun LedgerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .focusRequester(searchFocusRequester)
                 )
             }
 
@@ -490,11 +506,22 @@ fun LedgerScreen(
                 Box(
                     modifier = Modifier.emptyStateCentered(hasTopHeader = true, hasFab = true)
                 ) {
+                    val ctaType = filterState.selectedTransactionType ?: "EXPENSE"
+                    val ctaLabel = when (filterState.selectedTransactionType) {
+                        "INCOME" -> "+ Add Income"
+                        "TRANSFER" -> "+ Add Transfer"
+                        else -> "+ Add Transaction"
+                    }
                     EmptyStateView(
                         title = "No Transactions Found",
                         subtitle = if (filterState.searchQuery.isNotBlank()) "No records matching \"${filterState.searchQuery}\"" else "Tap '+' below to record your first transaction.",
-                        ctaLabel = "+ Add Transaction",
-                        onCtaClick = { onNavigateToAddTransaction("EXPENSE", null) }
+                        ctaLabel = ctaLabel,
+                        onCtaClick = {
+                            onNavigateToAddTransaction(
+                                ctaType,
+                                headerState.selectedDateMillis
+                            )
+                        }
                     )
                 }
             } else {
@@ -513,51 +540,61 @@ fun LedgerScreen(
 
                 val effectiveAccountMap = txState.accountMap.ifEmpty { filterState.accountMap }
 
-                val dayGroups = remember(
+                val dayGroups by produceState(
+                    initialValue = emptyList<DayGroupData>(),
                     txState.transactions,
                     effectiveAccountMap,
                     kpiState.dailyCashFlow,
                     locale,
                     dateFormatPattern
                 ) {
-                    txState.transactions.groupBy { tx ->
-                        dayKeyFormat.format(Date(tx.journal.timestamp))
-                    }.map { (dayKey, dayTransactions) ->
-                        val dayTimestamp = dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
-                        val dayHeaderTitle = when (dayKey) {
-                            todayKey -> "Today"
-                            yesterdayKey -> "Yesterday"
-                            else -> dayHeaderFormat.format(Date(dayTimestamp))
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val localDayKeyFormat = SimpleDateFormat("yyyy-MM-dd", locale)
+                        val localDayHeaderFormat = try {
+                            SimpleDateFormat(dateFormatPattern, locale)
+                        } catch (_: Exception) {
+                            SimpleDateFormat("EEE, dd MMM yyyy", locale)
                         }
+                        txState.transactions.groupBy { tx ->
+                            localDayKeyFormat.format(Date(tx.journal.timestamp))
+                        }.map { (dayKey, dayTransactions) ->
+                            val dayTimestamp =
+                                dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
+                            val dayHeaderTitle = when (dayKey) {
+                                todayKey -> "Today"
+                                yesterdayKey -> "Yesterday"
+                                else -> localDayHeaderFormat.format(Date(dayTimestamp))
+                            }
 
-                        val dayCashFlow = kpiState.dailyCashFlow[dayKey]
-                        var dayIncome = 0.0
-                        var dayExpense = 0.0
-                        if (dayCashFlow != null) {
-                            dayIncome = dayCashFlow.incomeAmount
-                            dayExpense = dayCashFlow.expenseAmount
-                        } else {
-                            for (tx in dayTransactions) {
-                                if (!tx.journal.isVoided) {
-                                    for (leg in tx.legs) {
-                                        when (effectiveAccountMap[leg.accountId]?.type) {
-                                            AccountType.INCOME -> dayIncome += leg.amount
-                                            AccountType.EXPENSE -> dayExpense += leg.amount
-                                            else -> {}
+                            val dayCashFlow = kpiState.dailyCashFlow[dayKey]
+                            var dayIncome = 0.0
+                            var dayExpense = 0.0
+                            if (dayCashFlow != null) {
+                                dayIncome = dayCashFlow.incomeAmount
+                                dayExpense = dayCashFlow.expenseAmount
+                            } else {
+                                for (tx in dayTransactions) {
+                                    if (!tx.journal.isVoided) {
+                                        for (leg in tx.legs) {
+                                            when (effectiveAccountMap[leg.accountId]?.type) {
+                                                AccountType.INCOME -> dayIncome += leg.amount
+                                                AccountType.EXPENSE -> dayExpense += leg.amount
+                                                else -> {}
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        DayGroupData(
-                            dayKey = dayKey,
-                            dayTimestamp = dayTimestamp,
-                            dayHeaderTitle = dayHeaderTitle,
-                            dayIncome = dayIncome,
-                            dayExpense = dayExpense,
-                            transactions = dayTransactions
-                        )
+                            DayGroupData(
+                                dayKey = dayKey,
+                                dayTimestamp = dayTimestamp,
+                                dayHeaderTitle = dayHeaderTitle,
+                                dayIncome = dayIncome,
+                                dayExpense = dayExpense,
+                                transactions = dayTransactions
+                            )
+                        }
                     }
                 }
 
@@ -620,6 +657,19 @@ fun LedgerScreen(
                     }
                 }
             }
+            }
+
+            if (showSpeedDialFab) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showSpeedDialFab = false }
+                )
+            }
         }
     }
 
@@ -646,13 +696,18 @@ fun LedgerScreen(
                     title = "All Accounts",
                     subtitle = "Show transactions across all accounts"
                 )
-            ) + filterState.accountMap.values.map { acc ->
-                SelectionOption<Long?>(
-                    value = acc.id,
-                    title = acc.name,
-                    subtitle = acc.type.name
-                )
-            }
+            ) + filterState.accountMap.values
+                .filter {
+                    (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) &&
+                            !it.isInternalSecurityAccount()
+                }
+                .map { acc ->
+                    SelectionOption<Long?>(
+                        value = acc.id,
+                        title = acc.name,
+                        subtitle = acc.type.name
+                    )
+                }
         }
         OptionSelectionSheet(
             title = "Filter by Account",

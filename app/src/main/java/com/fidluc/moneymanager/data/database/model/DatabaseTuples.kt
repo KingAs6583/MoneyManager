@@ -160,15 +160,20 @@ data class DailyCashFlowTuple(
 data class DebtLoanSummaryTuple(
     @ColumnInfo(name = "id") val id: Long,
     @ColumnInfo(name = "account_id") val accountId: Long,
+    @ColumnInfo(name = "asset_id") val assetId: Long? = null,
     @ColumnInfo(name = "counterparty_name") val counterpartyName: String,
     @ColumnInfo(name = "debt_type") val debtType: DebtType,
     @ColumnInfo(name = "principal_amount") val principalAmount: Double,
     @ColumnInfo(name = "interest_rate") val interestRate: Double,
+    @ColumnInfo(name = "tenure_months") val tenureMonths: Int? = null,
+    @ColumnInfo(name = "payment_due_day") val paymentDueDay: Int? = null,
+    @ColumnInfo(name = "emi_amount") val emiAmount: Double? = null,
     @ColumnInfo(name = "start_date") val startDate: Long,
     @ColumnInfo(name = "due_date") val dueDate: Long?,
     @ColumnInfo(name = "status") val status: DebtStatus,
     @ColumnInfo(name = "notes") val notes: String,
-    @ColumnInfo(name = "current_balance") val currentBalance: Double
+    @ColumnInfo(name = "current_balance") val currentBalance: Double,
+    @ColumnInfo(name = "asset_name") val assetName: String? = null
 )
 
 /**
@@ -235,6 +240,15 @@ data class LongTermSummaryTuple(
 data class MonthlyAggregationTuple(
     @ColumnInfo(name = "monthKey") val monthKey: String,
     @ColumnInfo(name = "total") val total: Double
+)
+
+/**
+ * Aggregated prepaid tax credits (Advance Tax & TDS) computed directly in SQLite.
+ */
+@Immutable
+data class PrepaidTaxTotalsTuple(
+    @ColumnInfo(name = "advanceTaxPaid") val advanceTaxPaid: Double = 0.0,
+    @ColumnInfo(name = "tdsWithheld") val tdsWithheld: Double = 0.0
 )
 
 

@@ -59,6 +59,15 @@ data class TaxDeductions(
 
     val totalAllowable: Double
         get() = totalAllowable(TaxPolicyConfig())
+
+    /**
+     * Uncapped deductions for international profiles where Indian Chapter VI-A statutory caps do not apply.
+     */
+    fun totalUncapped(): Double {
+        return (section80C + section80D + section80CCD1B + section24b + section80TTA + otherDeductions.coerceAtLeast(
+            0.0
+        )).coerceAtLeast(0.0)
+    }
 }
 
 /**
@@ -102,7 +111,7 @@ data class AdvanceTaxMilestone(
  */
 @Immutable
 data class TaxAssessmentResult(
-    val regime: TaxRegime,
+    val regime: TaxRegime = TaxRegime.NEW,
     val grossIncome: Double,
     val standardDeduction: Double,
     val allowableDeductions: Double,
@@ -111,23 +120,28 @@ data class TaxAssessmentResult(
     val rebate87A: Double,
     val taxAfterRebate: Double,
     val capitalGainsTax: Double,
-    val healthAndEducationCess: Double, // Strictly 4%
+    val healthAndEducationCess: Double, // Surtax, cess, or local levy
     val totalTaxLiability: Double,
-    val prepaidTaxCredits: Double,      // TDS + Advance Tax paid
+    val prepaidTaxCredits: Double,      // TDS / Withholding + Advance Tax paid
     val netTaxPayableOrRefund: Double,  // Positive = Payable, Negative = Refund Due
     val effectiveTaxRatePct: Double,
-    val slabBreakdown: List<Pair<String, Double>> = emptyList()
+    val slabBreakdown: List<Pair<String, Double>> = emptyList(),
+    val profileName: String = "",
+    val profileId: String = ""
 )
 
 /**
- * Side-by-side Regime Comparison Output.
+ * Side-by-side Regime / Template Comparison Output.
  */
 @Immutable
 data class RegimeComparison(
     val newRegime: TaxAssessmentResult,
     val oldRegime: TaxAssessmentResult,
     val recommendedRegime: TaxRegime,
-    val taxSavings: Double
+    val taxSavings: Double,
+    val activeProfileName: String = "Active Profile",
+    val comparisonProfileName: String = "Comparison Profile",
+    val recommendedProfileName: String = ""
 )
 
 /**

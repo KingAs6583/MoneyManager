@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,10 +52,12 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 /**
  * Full-height searchable template drawer replacing horizontal scroll rows.
  * Features fast instant search, tab filters, rich card previews, and 1-tap booking.
+ * Anchored to a stable viewport height with animated exit handling to eliminate jitter and flickering.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +72,7 @@ fun TemplateDrawerBottomSheet(
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
@@ -76,6 +81,16 @@ fun TemplateDrawerBottomSheet(
 
     val accountsMap = remember(accounts) { accounts.associateBy { it.id } }
     val envelopesMap = remember(envelopes) { envelopes.associateBy { it.id } }
+
+    val dismissWithAnimation: (() -> Unit) -> Unit = { onFinished ->
+        coroutineScope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            if (!sheetState.isVisible) {
+                onFinished()
+            }
+        }
+    }
 
     val filteredTemplates = remember(templates, searchQuery, selectedFilterType) {
         templates.filter { template ->
@@ -108,8 +123,10 @@ fun TemplateDrawerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.80f)
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             // Header
             Row(
@@ -131,8 +148,10 @@ fun TemplateDrawerBottomSheet(
                 }
                 OutlinedButton(
                     onClick = {
-                        onDismiss()
-                        onManageTemplates()
+                        dismissWithAnimation {
+                            onDismiss()
+                            onManageTemplates()
+                        }
                     }
                 ) {
                     Text("Manage", fontSize = 12.sp)
@@ -201,7 +220,7 @@ fun TemplateDrawerBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 40.dp),
+                        .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -214,7 +233,7 @@ fun TemplateDrawerBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 100.dp, max = 480.dp),
+                        .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredTemplates, key = { it.id }) { template ->
@@ -230,8 +249,10 @@ fun TemplateDrawerBottomSheet(
 
                         Card(
                             onClick = {
-                                onSelectTemplate(template)
-                                onDismiss()
+                                dismissWithAnimation {
+                                    onSelectTemplate(template)
+                                    onDismiss()
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),

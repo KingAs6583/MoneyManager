@@ -18,12 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,19 +49,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.tax.components.AdvanceTaxCard
 import com.fidluc.moneymanager.feature.tax.components.CapitalGainsCard
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
+import com.fidluc.moneymanager.feature.tax.components.FiscalYearFlowsSection
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
 import com.fidluc.moneymanager.feature.tax.components.RegimeComparisonCard
 import com.fidluc.moneymanager.feature.tax.components.TaxHarvestingCard
 import com.fidluc.moneymanager.feature.tax.components.TaxPnlOverviewCard
 import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
+import com.fidluc.moneymanager.feature.tax.components.UniversalTaxProgressiveCard
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -69,20 +70,15 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 fun TaxAndPnlScreen(
     viewModel: TaxAndPnlViewModel,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToTemplateEditor: (String?) -> Unit = {}
 ) {
-    val pnlState by viewModel.pnlSummaryUiState.collectAsStateWithLifecycle()
-    val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
-    val capitalGainsState by viewModel.capitalGainsUiState.collectAsStateWithLifecycle()
-    val taxHarvestingState by viewModel.taxHarvestingUiState.collectAsStateWithLifecycle()
-    val advanceTaxState by viewModel.advanceTaxUiState.collectAsStateWithLifecycle()
-    val breakdownState by viewModel.categoryBreakdownUiState.collectAsStateWithLifecycle()
     val bankAccounts by viewModel.bankAccountsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val taxPolicyConfig by viewModel.taxPolicyConfig.collectAsStateWithLifecycle()
     val activeTaxProfile by viewModel.activeTaxProfile.collectAsStateWithLifecycle()
     val allTaxTemplates by viewModel.allTaxTemplates.collectAsStateWithLifecycle()
-    val universalAssessment by viewModel.universalTaxAssessmentUiState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+    val comparisonProfileId by viewModel.comparisonProfileId.collectAsStateWithLifecycle()
+    val fiscalYearLabel by viewModel.fiscalYearLabel.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeductionsDialog by remember { mutableStateOf(false) }
@@ -93,10 +89,9 @@ fun TaxAndPnlScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 
@@ -130,7 +125,7 @@ fun TaxAndPnlScreen(
                             )
                         ) {
                             Text(
-                                text = pnlState.fiscalYearLabel,
+                                text = fiscalYearLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -219,209 +214,48 @@ fun TaxAndPnlScreen(
 
             // 1. Executive P&L Overview Hero Card
             item(key = "pnl_overview", contentType = "hero_card") {
+                val pnlState by viewModel.pnlSummaryUiState.collectAsStateWithLifecycle()
                 TaxPnlOverviewCard(state = pnlState)
             }
 
-            // 2. Regime Comparison & Savings Advisor Card (or Universal Assessment)
-            if (activeTaxProfile.id.startsWith("in_")) {
+            // 2. Regime Comparison & Savings Advisor Card (for Indian multi-regime profiles) OR Progressive Tax Assessment Card (for Universal/Single profiles)
+            if (activeTaxProfile.countryCode.equals(
+                    "IN",
+                    ignoreCase = true
+                ) || activeTaxProfile.id.startsWith("in_") || activeTaxProfile.id.contains("_in_")
+            ) {
                 item(key = "regime_comparison", contentType = "regime_card") {
+                    val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
                     RegimeComparisonCard(
                         state = regimeState,
                         onSelectRegime = { viewModel.selectRegime(it) },
                         onOpenDeductionsEditor = { showDeductionsDialog = true }
                     )
                 }
-            } else if (universalAssessment != null) {
+            } else {
                 item(key = "universal_tax_card", contentType = "tax_card") {
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "PROGRESSIVE TAX ASSESSMENT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                ) {
-                                    Text(
-                                        text = "Effective: ${universalAssessment?.effectiveRatePct ?: 0.0}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(
-                                            horizontal = 6.dp,
-                                            vertical = 2.dp
-                                        )
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Gross Operating Income",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(
-                                            universalAssessment?.grossIncome ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Taxable Income",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(
-                                            universalAssessment?.taxableIncome ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Standard Allowance",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(
-                                            universalAssessment?.standardDeduction ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Total Tax Liability",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(
-                                            universalAssessment?.totalTaxLiability ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = finColors.expense
-                                    )
-                                }
-                            }
-
-                            val netPayable = universalAssessment?.netPayableOrRefund ?: 0.0
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Prepaid / Withheld Credits",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(
-                                            universalAssessment?.prepaidCredits ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    val isRefund = netPayable < 0.0
-                                    Text(
-                                        text = if (isRefund) "Estimated Refund" else "Net Tax Payable",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatter.format(Math.abs(netPayable)),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isRefund) finColors.income else finColors.expense
-                                    )
-                                }
-                            }
-
-                            if ((universalAssessment?.slabBreakdown?.isNotEmpty()) == true) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                        alpha = 0.4f
-                                    )
-                                )
-                                Text(
-                                    text = "Bracket Breakdown:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                universalAssessment?.slabBreakdown?.forEach { (slabLabel, slabAmount) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(slabLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(
-                                            formatter.format(slabAmount),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    val currentAssessment by viewModel.universalTaxAssessmentUiState.collectAsStateWithLifecycle()
+                    if (currentAssessment != null) {
+                        UniversalTaxProgressiveCard(assessment = currentAssessment!!)
                     }
                 }
             }
 
             // 3. Capital Gains & Portfolio P&L Card
             item(key = "capital_gains", contentType = "capital_gains_card") {
+                val capitalGainsState by viewModel.capitalGainsUiState.collectAsStateWithLifecycle()
                 CapitalGainsCard(state = capitalGainsState)
             }
 
             // 3b. Tax Harvesting & Sec 112A Intelligence Card
             item(key = "tax_harvesting", contentType = "tax_harvesting_card") {
+                val taxHarvestingState by viewModel.taxHarvestingUiState.collectAsStateWithLifecycle()
                 TaxHarvestingCard(state = taxHarvestingState)
             }
 
             // 4. Advance Tax & TDS Statutory Milestones Card
             item(key = "advance_tax", contentType = "advance_tax_card") {
+                val advanceTaxState by viewModel.advanceTaxUiState.collectAsStateWithLifecycle()
                 AdvanceTaxCard(
                     state = advanceTaxState,
                     onRecordPaymentClick = { recordingAdvanceTaxMilestone = it }
@@ -429,154 +263,20 @@ fun TaxAndPnlScreen(
             }
 
             // 5. Categorical Breakdown (Operating Inflows vs Expenses)
-            item(key = "breakdown_header", contentType = "section_header") {
-                Text(
-                    text = "FISCAL YEAR CATEGORY FLOWS",
-                    style = MaterialTheme.typography.labelSmall,
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            item(key = "categorical_flows", contentType = "flows") {
+                val breakdownState by viewModel.categoryBreakdownUiState.collectAsStateWithLifecycle()
+                val pnlState by viewModel.pnlSummaryUiState.collectAsStateWithLifecycle()
+                FiscalYearFlowsSection(
+                    breakdownState = breakdownState,
+                    pnlState = pnlState
                 )
-            }
-
-            // Inflows List
-            if (breakdownState.incomeCategories.isNotEmpty()) {
-                item(key = "inflows_card", contentType = "flow_card") {
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ArrowDropUp,
-                                        contentDescription = null,
-                                        tint = finColors.income,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Operating Revenue Streams",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = formatter.format(pnlState.grossIncome),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.income
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            breakdownState.incomeCategories.forEach { cat ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = cat.categoryName,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = formatter.format(cat.totalAmount),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = finColors.income
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Outflows List
-            if (breakdownState.expenseCategories.isNotEmpty()) {
-                item(key = "outflows_card", contentType = "flow_card") {
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ArrowDropDown,
-                                        contentDescription = null,
-                                        tint = finColors.expense,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Operating Expenses",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = formatter.format(pnlState.operatingExpenses),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.expense
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            breakdownState.expenseCategories.take(8).forEach { cat ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = cat.categoryName,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = formatter.format(cat.totalAmount),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = finColors.expense
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
 
     // Modal: Chapter VI-A Deduction Adjustment Dialog
     if (showDeductionsDialog) {
+        val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
         DeductionEditorDialog(
             initialDeductions = regimeState.deductions,
             taxPolicyConfig = taxPolicyConfig,
@@ -638,16 +338,39 @@ fun TaxAndPnlScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp)
                     .navigationBarsPadding()
             ) {
-                Text(
-                    text = "Select Tax Profile",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Tax brackets, capital gains, and advance tax schedules will adapt dynamically",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Select Tax Profile",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tax brackets, capital gains, and schedules adapt dynamically",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showProfilePickerSheet = false
+                            onNavigateToTemplateEditor(null)
+                        },
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "New Template",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("New", fontSize = 12.sp)
+                    }
+                }
                 Spacer(modifier = Modifier.height(14.dp))
 
                 LazyColumn(
@@ -658,6 +381,7 @@ fun TaxAndPnlScreen(
                 ) {
                     items(allTaxTemplates, key = { it.id }) { template ->
                         val isSelected = template.id == activeTaxProfile.id
+                        val isComparison = template.id == comparisonProfileId
                         Card(
                             onClick = {
                                 viewModel.onSelectTaxProfile(template.id)
@@ -684,24 +408,61 @@ fun TaxAndPnlScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = template.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = template.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                        )
+                                        if (isComparison) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer.copy(
+                                                    alpha = 0.7f
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = "Benchmark",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(
+                                                        horizontal = 4.dp,
+                                                        vertical = 1.dp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = "Country: ${template.countryCode}  |  Currency: ${template.currencyCode}  |  FY: Month ${template.fiscalYearStartMonth}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            showProfilePickerSheet = false
+                                            onNavigateToTemplateEditor(template.id)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit Profile",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

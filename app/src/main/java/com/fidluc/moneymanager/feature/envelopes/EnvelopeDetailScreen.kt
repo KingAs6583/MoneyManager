@@ -49,8 +49,9 @@ import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.feature.accounts.components.InterEnvelopeTransferDialog
-import com.fidluc.moneymanager.feature.envelopes.components.EnhancedFundEnvelopeDialog
+import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.feature.accounts.components.FundEnvelopeBottomSheet
+import com.fidluc.moneymanager.feature.accounts.components.InterEnvelopeTransferSheet
 import com.fidluc.moneymanager.feature.envelopes.components.EnvelopeHeroCard
 import com.fidluc.moneymanager.feature.envelopes.components.EnvelopeMovementItem
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -70,11 +71,14 @@ fun EnvelopeDetailScreen(
     modifier: Modifier = Modifier,
     viewModel: EnvelopeDetailViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToEditEnvelope: (envelopeId: Long) -> Unit
+    onNavigateToEditEnvelope: (envelopeId: Long) -> Unit,
+    onNavigateToCreateRule: () -> Unit = {}
 ) {
     val envelopeBalance by viewModel.envelopeBalance.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val linkedAsset by viewModel.linkedAsset.collectAsStateWithLifecycle()
+    val feederRules by viewModel.feederRules.collectAsStateWithLifecycle()
+    val incomeCategoriesMap by viewModel.incomeCategoriesMap.collectAsStateWithLifecycle()
     val allEnvelopes by viewModel.allEnvelopes.collectAsStateWithLifecycle()
     val unallocatedCash by viewModel.unallocatedCash.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
@@ -89,6 +93,7 @@ fun EnvelopeDetailScreen(
     var transferInitialAmount by remember { mutableStateOf<Double?>(null) }
 
     var showFundDialog by remember { mutableStateOf(false) }
+    var showReleaseSheet by remember { mutableStateOf(false) }
     var fundInitialAmount by remember { mutableStateOf<Double?>(null) }
     var fundInitialNotes by remember { mutableStateOf<String?>(null) }
 
@@ -148,6 +153,16 @@ fun EnvelopeDetailScreen(
                                         showTransferDialog = true
                                     }
                                 )
+                                if (env.currentBalance > 0.0) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Release to Unallocated Pool",
+                                        icon = Icons.Default.DateRange,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showReleaseSheet = true
+                                        }
+                                    )
+                                }
                                 TopBarOverflowMenuItem(
                                     text = "Archive Envelope",
                                     icon = Icons.Default.Delete,
@@ -240,7 +255,7 @@ fun EnvelopeDetailScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Cost: ${formatter.format(asset.purchaseCost)}",
+                                            text = "Cost: ${formatter.formatExact(asset.purchaseCost)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -251,6 +266,57 @@ fun EnvelopeDetailScreen(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.gold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Active Feeder Rules Section
+                item {
+                    SectionHeader(
+                        title = "Auto-Allocation Feeder Rules",
+                        badgeText = "${feederRules.size}",
+                        badgeColor = finColors.income,
+                        actionText = "+ Add Rule",
+                        onActionClick = onNavigateToCreateRule,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+
+                if (feederRules.isNotEmpty()) {
+                    items(
+                        items = feederRules,
+                        key = { "rule_${it.id}" },
+                        contentType = { "feeder_rule" }
+                    ) { rule ->
+                        val catName = incomeCategoriesMap[rule.incomeCategoryId] ?: "Income Stream"
+                        val valueLabel = if (rule.ruleType == RuleType.PERCENTAGE) {
+                            "${rule.allocationValue.toInt()}%"
+                        } else {
+                            formatter.formatExact(rule.allocationValue)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "$catName • Priority #${rule.priority}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = valueLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = finColors.income
                                 )
                             }
                         }
@@ -291,9 +357,9 @@ fun EnvelopeDetailScreen(
         }
     }
 
-    // Modal: Inter-Envelope Transfer
+    // Modal Sheet: Inter-Envelope Transfer
     if (showTransferDialog && allEnvelopes.isNotEmpty()) {
-        InterEnvelopeTransferDialog(
+        InterEnvelopeTransferSheet(
             envelopes = allEnvelopes,
             initialFromId = transferInitialFromId,
             initialToId = transferInitialToId,
@@ -314,9 +380,9 @@ fun EnvelopeDetailScreen(
         )
     }
 
-    // Modal: Fund Envelope from Unallocated Cash Pool
+    // Modal Sheet: Fund Envelope from Unallocated Cash Pool
     if (showFundDialog && envelopeBalance != null) {
-        EnhancedFundEnvelopeDialog(
+        FundEnvelopeBottomSheet(
             envelope = envelopeBalance!!,
             unallocatedCash = unallocatedCash,
             initialAmount = fundInitialAmount,
@@ -331,6 +397,20 @@ fun EnvelopeDetailScreen(
                 showFundDialog = false
                 fundInitialAmount = null
                 fundInitialNotes = null
+            }
+        )
+    }
+
+    // Modal Sheet: Release Funds to Unallocated Pool
+    if (showReleaseSheet && envelopeBalance != null) {
+        FundEnvelopeBottomSheet(
+            envelope = envelopeBalance!!,
+            unallocatedCash = unallocatedCash,
+            isReleaseMode = true,
+            onDismiss = { showReleaseSheet = false },
+            onConfirm = { amount, notes ->
+                viewModel.releaseToPool(amount, notes)
+                showReleaseSheet = false
             }
         )
     }

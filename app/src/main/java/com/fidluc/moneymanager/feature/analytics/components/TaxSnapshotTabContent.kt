@@ -2,9 +2,12 @@ package com.fidluc.moneymanager.feature.analytics.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
@@ -39,13 +43,8 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
 /**
- * Tax Snapshot Tab Content.
- * Inline executive overview of fiscal year capital gains, prepaid tax credits (TDS + Advance Tax), and net liability.
- * Features:
- * - Fiscal Year Elapsed Runway Progress
- * - 2x2 Metric Grid: STCG, LTCG, TDS Withheld, Advance Tax Paid
- * - Compliance Health & Net Calculation Card (Gross Tax - TDS - Advance Tax = Net Payable / Refund)
- * - Deep Navigation link to full Tax & P&L Hub
+ * Tax Snapshot Tab Content: Fiscal year timeline, STCG/LTCG & prepaid tax grid,
+ * compliance card, and shortcut to the full Taxation & P&L Hub.
  */
 @Composable
 fun TaxSnapshotTabContent(
@@ -56,12 +55,18 @@ fun TaxSnapshotTabContent(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
+    if (state.isLoading) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = screenListContentPadding(hasFab = false),
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Fiscal Year Timeline Header & Progress
         item(key = "tax_fy_progress") {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -76,19 +81,27 @@ fun TaxSnapshotTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
                             Text(
                                 text = "STATUTORY FISCAL TIMELINE",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = finColors.gold,
-                                letterSpacing = 1.sp
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = state.fiscalYearLabel.ifBlank { "Current Fiscal Year" },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -100,7 +113,9 @@ fun TaxSnapshotTabContent(
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = finColors.gold
+                            color = finColors.gold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -115,11 +130,28 @@ fun TaxSnapshotTabContent(
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
+
+                    if (state.nextDueDateLabel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = finColors.gold.copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                text = "Next Advance Tax Due: ${state.nextDueDateLabel} (${state.daysUntilNextDue}d left)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = finColors.gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 2. Capital Gains & Prepaid Tax Grid Header
         item(key = "tax_metrics_header") {
             SectionHeader(
                 title = "Realized Gains & Prepaid Taxes",
@@ -128,36 +160,39 @@ fun TaxSnapshotTabContent(
             )
         }
 
-        // 3. 2x2 Metric Grid: STCG, LTCG, TDS Withheld, Advance Tax Paid
         item(key = "tax_metrics_row1") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
             ) {
                 val stcgPrefix = if (state.stcgRealized > 0.0) "+" else ""
                 val stcgColor =
                     if (state.stcgRealized >= 0.0) finColors.income else finColors.expense
-
                 StatCard(
                     title = "STCG Realized",
                     value = "$stcgPrefix${formatter.formatOverview(state.stcgRealized)}",
                     unit = "Equity (20% rate)",
                     containerColor = stcgColor.copy(alpha = 0.12f),
                     contentColor = stcgColor,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 val ltcgPrefix = if (state.ltcgRealized > 0.0) "+" else ""
                 val ltcgColor =
                     if (state.ltcgRealized >= 0.0) finColors.income else finColors.expense
-
                 StatCard(
                     title = "LTCG Realized",
                     value = "$ltcgPrefix${formatter.formatOverview(state.ltcgRealized)}",
                     unit = "Equity (12.5% rate)",
                     containerColor = ltcgColor.copy(alpha = 0.12f),
                     contentColor = ltcgColor,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
@@ -165,7 +200,9 @@ fun TaxSnapshotTabContent(
         item(key = "tax_metrics_row2") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
             ) {
                 StatCard(
                     title = "TDS Withheld",
@@ -173,7 +210,9 @@ fun TaxSnapshotTabContent(
                     unit = "Income & Dividends",
                     containerColor = finColors.income.copy(alpha = 0.12f),
                     contentColor = finColors.income,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 StatCard(
@@ -182,129 +221,17 @@ fun TaxSnapshotTabContent(
                     unit = "Challan 280",
                     containerColor = finColors.walletBlue.copy(alpha = 0.12f),
                     contentColor = finColors.walletBlue,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
 
-        // 4. Compliance & Net Due Alert Card (Full Deduction Formula)
         item(key = "tax_compliance_card") {
-            val isRefund = state.isRefundDue
-            val hasPayable = !isRefund && state.netPayableOrRefund > 0.0
-            val cardColor = when {
-                isRefund -> finColors.income.copy(alpha = 0.08f)
-                hasPayable -> finColors.expense.copy(alpha = 0.08f)
-                else -> finColors.income.copy(alpha = 0.08f)
-            }
-            val borderColor = when {
-                isRefund -> finColors.income.copy(alpha = 0.35f)
-                hasPayable -> finColors.expense.copy(alpha = 0.35f)
-                else -> finColors.income.copy(alpha = 0.35f)
-            }
-            val accentColor = when {
-                isRefund -> finColors.income
-                hasPayable -> finColors.expense
-                else -> finColors.income
-            }
-
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
-                border = BorderStroke(1.dp, borderColor),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = when {
-                                    isRefund -> "TAX REFUND DUE"
-                                    hasPayable -> "NET TAX PAYABLE"
-                                    else -> "ALL TAXES COVERED"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = accentColor,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formatter.formatOverview(state.netPayableOrRefund),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Black,
-                                color = accentColor
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = accentColor.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = when {
-                                    isRefund -> "Credit Surplus"
-                                    hasPayable -> "Pending Due"
-                                    else -> "Fully Balanced"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                        thickness = 0.75.dp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Explicit Deduction Equation: Gross Liability - TDS - Advance Tax
-                    Text(
-                        text = "Gross Tax ${formatter.formatOverview(state.estimatedTaxLiability)} − TDS ${
-                            formatter.formatOverview(
-                                state.tdsWithheld
-                            )
-                        } − Advance Tax ${formatter.formatOverview(state.advanceTaxPaid)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    val advisory = when {
-                        isRefund -> "Prepaid tax credits exceed estimated liability by ${
-                            formatter.formatOverview(
-                                state.netPayableOrRefund
-                            )
-                        }. You can claim this refund upon filing your annual ITR."
-
-                        hasPayable -> "Net outstanding tax liability of ${
-                            formatter.formatOverview(
-                                state.netPayableOrRefund
-                            )
-                        } remains. Pay via Challan 280 before quarterly statutory deadlines to avoid interest."
-
-                        else -> "All estimated capital gains taxes are fully covered by recorded advance tax deposits and TDS credits."
-                    }
-
-                    Text(
-                        text = advisory,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+            TaxComplianceCard(state = state, formatter = formatter)
         }
 
-        // 5. Deep Navigation Card to Full Tax & P&L Hub
         item(key = "tax_full_details_action") {
             FinanceCard(
                 onClick = onNavigateToTaxAndPnl,
@@ -340,7 +267,5 @@ fun TaxSnapshotTabContent(
                 }
             }
         }
-
-        item { Spacer(modifier = Modifier.height(72.dp)) }
     }
 }

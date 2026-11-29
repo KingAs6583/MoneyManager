@@ -55,6 +55,8 @@ import kotlin.math.round
  * Enables quick GST/VAT slab selection (0%, 3%, 5%, 12%, 18%, 28%) or TDS rates and custom making charge/fee or PF inputs.
  * Conforms to The Gold Rule: separates pure asset capitalization from frictional expense fees.
  */
+private val TAX_RATE_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
+
 @Composable
 fun TaxChargesSection(
     baseAmount: Double,
@@ -293,7 +295,7 @@ fun TaxChargesSection(
                     OutlinedTextField(
                         value = customTaxInput,
                         onValueChange = { input ->
-                            if (input.isEmpty() || input.matches(Regex("""^\d*\.?\d{0,2}$"""))) {
+                            if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
                                 customTaxInput = input
                                 if (input.isNotBlank()) {
                                     selectedGstSlab = null

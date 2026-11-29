@@ -10,18 +10,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,11 +35,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,11 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -116,6 +126,9 @@ fun AssetHistoryScreen(
         schedules.count { it.isExecuted }
     }
     val now = remember { System.currentTimeMillis() }
+    val pendingDueSchedules = remember(schedules, now) {
+        schedules.filter { !it.isExecuted && it.periodTimestamp <= now }
+    }
 
     val assetName = assetBookValue?.name ?: assetWithSchedules?.asset?.assetName ?: "Asset"
     val netBookValue =
@@ -125,15 +138,104 @@ fun AssetHistoryScreen(
     val accumulatedDeprec = assetBookValue?.accumulatedDepreciation ?: 0.0
 
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showGoldInfoSheet by remember { mutableStateOf(false) }
+    var showUpdateRateSheet by remember { mutableStateOf(false) }
+    val assetEntity = assetWithSchedules?.asset
+    val isGoldAsset = assetEntity?.category == AssetCategory.GOLD
+    val isRealEstateAsset = assetEntity?.category == AssetCategory.REAL_ESTATE
+    val isMarketValuedAsset = isGoldAsset || isRealEstateAsset
+
+    if (showGoldInfoSheet) {
+        FeatureInfoBottomSheet(
+            title = "The Gold Rule",
+            summary = "Money Manager separates realizable bullion value from sunk making charges and taxes so your Net Worth stays realistic.",
+            bullets = listOf(
+                "Base Gold Value is capitalized as an Asset and tracks weight, purity, and local market rate.",
+                "Making charges and GST are recorded as sunk Expenses at purchase time.",
+                "Update the local market rate anytime offline to reflect current resale value."
+            ),
+            exampleText = "Buy ₹1,00,000 jewelry (₹90,000 gold + ₹10,000 making & GST) -> Net Worth counts ₹90,000 resale value while preserving ₹1,00,000 total outlay.",
+            onDismissRequest = { showGoldInfoSheet = false }
+        )
+    }
+
+    if (showUpdateRateSheet && assetEntity != null) {
+        var rateInput by remember(assetEntity.currentMarketRate) {
+            mutableStateOf(
+                if (assetEntity.currentMarketRate > 0.0) assetEntity.currentMarketRate.toString()
+                else if (assetEntity.unitPrice > 0.0) assetEntity.unitPrice.toString()
+                else ""
+            )
+        }
+        ModalBottomSheet(onDismissRequest = { showUpdateRateSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Update Market Rate",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isRealEstateAsset) {
+                        "Enter current price per ${assetEntity.unit.lowercase()}."
+                    } else {
+                        "Enter current price per ${assetEntity.unit.lowercase()} (${assetEntity.purity.ifBlank { "Bullion" }})."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = rateInput,
+                    onValueChange = { rateInput = it },
+                    label = { Text("Rate per ${assetEntity.unit}") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val parsed = rateInput.toDoubleOrNull()
+                        if (parsed != null && parsed > 0.0) {
+                            viewModel.updateAssetMarketRate(assetId, parsed)
+                            showUpdateRateSheet = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save Rate")
+                }
+            }
+        }
+    }
 
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
                 title = assetName,
-                subtitle = "History & Depreciation Schedule",
+                subtitle = when {
+                    isGoldAsset -> "Bullion & Gold Rule Valuation"
+                    isRealEstateAsset -> "Property & Market Valuation"
+                    else -> "History & Depreciation Schedule"
+                },
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    if (isGoldAsset) {
+                        IconButton(onClick = { showGoldInfoSheet = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "About The Gold Rule",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(
@@ -169,7 +271,7 @@ fun AssetHistoryScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Net Book Value Header Card
+            // Net Book Value / Gold Valuation Header Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -180,42 +282,96 @@ fun AssetHistoryScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Current Net Book Value",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = formatter.formatOverview(netBookValue),
-                                style = MaterialTheme.financialTypography.large,
-                                fontWeight = FontWeight.Bold,
-                                color = if (assetWithSchedules?.asset?.category == AssetCategory.GOLD) finColors.gold else MaterialTheme.colorScheme.primary
-                            )
+                    if (isMarketValuedAsset && assetEntity != null) {
+                        val effectiveRate =
+                            if (assetEntity.currentMarketRate > 0.0) assetEntity.currentMarketRate else assetEntity.unitPrice
+                        val marketValue = if (effectiveRate > 0.0 && assetEntity.quantity > 0.0) {
+                            assetEntity.quantity * effectiveRate
+                        } else {
+                            purchaseCost
                         }
+                        val totalOutlay = purchaseCost + assetEntity.frictionalCost
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formatter.formatExact(marketValue),
+                                    style = MaterialTheme.financialTypography.large,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isGoldAsset) finColors.gold else MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${assetEntity.quantity} ${assetEntity.unit}${if (assetEntity.purity.isNotBlank()) " • ${assetEntity.purity}" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Total Outlay: ${formatter.formatOverview(totalOutlay)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Sunk Charges: ${formatter.formatOverview(assetEntity.frictionalCost)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = finColors.expense
+                                )
+                                TextButton(onClick = { showUpdateRateSheet = true }) {
+                                    Text(
+                                        "Update Rate",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Current Net Book Value",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formatter.formatOverview(netBookValue),
+                                    style = MaterialTheme.financialTypography.large,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
 
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Original Cost",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = formatter.formatOverview(purchaseCost),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Amort: -${formatter.formatOverview(accumulatedDeprec)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.expense
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Original Cost",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formatter.formatOverview(purchaseCost),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Amort: -${formatter.formatOverview(accumulatedDeprec)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = finColors.expense
+                                )
+                            }
                         }
                     }
                 }
@@ -434,6 +590,9 @@ fun AssetHistoryScreen(
                             }
                         }
                     } else {
+                        val pendingDueSchedules = remember(schedules, now) {
+                            schedules.filter { !it.isExecuted && it.periodTimestamp <= now }
+                        }
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -513,6 +672,43 @@ fun AssetHistoryScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                    }
+                                }
+                            }
+
+                            if (pendingDueSchedules.size > 1) {
+                                item(key = "batch_depreciation_action") {
+                                    var showBatchConfirmDialog by remember { mutableStateOf(false) }
+                                    Button(
+                                        onClick = { showBatchConfirmDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Post All Due Periods (${pendingDueSchedules.size})",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (showBatchConfirmDialog) {
+                                        ConfirmationDialog(
+                                            title = "Post All Due Depreciation",
+                                            message = "Post ${pendingDueSchedules.size} due depreciation entries to the ledger and allocate any linked sinking funds?",
+                                            confirmButtonText = "Post All (${pendingDueSchedules.size})",
+                                            onConfirm = {
+                                                showBatchConfirmDialog = false
+                                                viewModel.approveAllPendingDepreciation(
+                                                    pendingDueSchedules
+                                                )
+                                            },
+                                            onDismiss = { showBatchConfirmDialog = false }
+                                        )
                                     }
                                 }
                             }

@@ -163,7 +163,7 @@ fun CapitalGainsCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "12.5% over ₹1.25L",
+                        text = "12.5% over ${formatter.formatOverview(125_000.0)}",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -196,7 +196,7 @@ fun CapitalGainsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${formatter.format(cg.exemptLtcg)} / ₹1,25,000",
+                        text = "${formatter.format(cg.exemptLtcg)} / ${formatter.format(125_000.0)}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = finColors.income

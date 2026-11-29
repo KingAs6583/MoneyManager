@@ -19,6 +19,7 @@ enum class AccountSubType {
     BANK,
     CASH,
     BROKERAGE,
+    SECURITY_HOLDING,
     RECEIVABLE,
     PHYSICAL_ASSET,
 
@@ -39,6 +40,7 @@ fun AccountSubType.displayName(): String = when (this) {
     AccountSubType.BANK -> "Bank Account"
     AccountSubType.CASH -> "Cash / Wallet"
     AccountSubType.BROKERAGE -> "Brokerage Investment"
+    AccountSubType.SECURITY_HOLDING -> "Security Cost Basis"
     AccountSubType.RECEIVABLE -> "Accounts Receivable"
     AccountSubType.PHYSICAL_ASSET -> "Physical Asset"
     AccountSubType.CREDIT_CARD -> "Credit Card"
@@ -48,3 +50,14 @@ fun AccountSubType.displayName(): String = when (this) {
     AccountSubType.EXPENSE_CATEGORY -> "Expense Category"
     AccountSubType.INCOME_CATEGORY -> "Income Source"
 }
+
+/**
+ * Returns true for internal security cost-basis accounts ("Portfolio: <SYMBOL>" or
+ * "Trading Asset: <SYMBOL>"), including legacy rows created under BROKERAGE.
+ */
+fun isInternalSecurityAccount(subType: AccountSubType, name: String): Boolean =
+    subType == AccountSubType.SECURITY_HOLDING ||
+            (subType == AccountSubType.BROKERAGE && (
+                    name.startsWith("Portfolio: ", ignoreCase = true) ||
+                            name.startsWith("Trading Asset: ", ignoreCase = true)
+                    ))

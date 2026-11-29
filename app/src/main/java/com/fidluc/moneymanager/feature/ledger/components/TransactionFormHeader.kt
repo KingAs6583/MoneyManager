@@ -30,6 +30,8 @@ import com.fidluc.moneymanager.core.utils.DateUtils
 /**
  * Header section of Add/Edit Transaction form containing tabs, date picker, and amount input.
  */
+private val AMOUNT_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
+
 @Composable
 fun TransactionFormHeader(
     modifier: Modifier = Modifier,
@@ -111,7 +113,7 @@ fun TransactionFormHeader(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(Regex("""^\d*\.?\d{0,2}$"""))) {
+                    if (input.isEmpty() || input.matches(AMOUNT_INPUT_REGEX)) {
                         onAmountChange(input)
                     }
                 },

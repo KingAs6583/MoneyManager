@@ -8,7 +8,9 @@ import java.io.File
 enum class ReportType(val displayName: String, val filenamePrefix: String) {
     PNL("Profit & Loss (P&L)", "pnl_statement"),
     BALANCE_SHEET("Balance Sheet", "balance_sheet"),
-    LEDGER_LOG("Detailed Ledger Audit", "ledger_transactions")
+    LEDGER_LOG("Detailed Ledger Audit", "ledger_transactions"),
+    TAX_CAPITAL_GAINS("Capital Gains & Tax Summary", "tax_capital_gains"),
+    CATEGORY_SPEND("Category Spend Summary", "category_spend")
 }
 
 /**
@@ -16,10 +18,21 @@ enum class ReportType(val displayName: String, val filenamePrefix: String) {
  */
 enum class DatePreset(val label: String) {
     CURRENT_FY("Current FY"),
+    LAST_FY("Previous FY"),
     CURRENT_CY("Current Year"),
+    LAST_3_MONTHS("Last 3M"),
     THIS_MONTH("This Month"),
     LAST_MONTH("Last Month"),
     CUSTOM("Custom")
+}
+
+/**
+ * How transaction amounts are represented in a bank statement CSV.
+ */
+enum class StatementAmountMode(val label: String) {
+    SPLIT_DEBIT_CREDIT("Split Debit / Credit"),
+    SINGLE_SIGNED_AMOUNT("Single Signed (+/-)"),
+    AMOUNT_WITH_TYPE_COLUMN("Amount + Dr/Cr Column")
 }
 
 /**
@@ -31,8 +44,13 @@ data class StatementColumnMapping(
     val debitIndex: Int = 2,
     val creditIndex: Int = 3,
     val balanceIndex: Int? = null,
+    val amountTypeIndex: Int? = null,
+    val amountMode: StatementAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT,
+    val headerRowIndex: Int = 0,
+    val delimiter: Char = ',',
     val dateFormat: String = "dd/MM/yyyy",
-    val fallbackCategoryId: Long = 0L
+    val fallbackCategoryId: Long = 0L,
+    val fallbackIncomeCategoryId: Long = 0L
 )
 
 /**
@@ -46,7 +64,10 @@ data class ParsedStatementRow(
     val creditAmount: Double,
     val balance: Double? = null,
     val isDuplicate: Boolean = false,
-    val fingerprint: String = ""
+    val fingerprint: String = "",
+    val suggestedCategoryId: Long? = null,
+    val suggestedCategoryName: String = "",
+    val isIncluded: Boolean = true
 )
 
 /**

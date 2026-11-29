@@ -23,9 +23,10 @@ object TaxHarvestingEngine {
         positions: List<InvestmentPositionEntity>,
         realizedCgSummary: CapitalGainsSummary,
         config: TaxPolicyConfig = TaxPolicyConfig(),
+        profile: TaxProfileModel? = null,
         currentTimestamp: Long = System.currentTimeMillis()
     ): TaxHarvestingSummary {
-        val annualLimit = config.ltcgExemptionLimit
+        val annualLimit = profile?.ltcgAnnualExemption ?: config.ltcgExemptionLimit
         val realizedLtcgSoFar = realizedCgSummary.equityLtcg.coerceAtLeast(0.0)
         val remainingLtcgExemption = FinancialMathUtils.roundTo(
             (annualLimit - realizedLtcgSoFar).coerceAtLeast(0.0),
@@ -37,6 +38,12 @@ object TaxHarvestingEngine {
 
         var totalHarvestableGains = 0.0
         var totalUnrealizedLosses = 0.0
+
+        var currentRemainingExemption = remainingLtcgExemption
+        val equityThreshold = profile?.equityHoldingPeriodDays?.toLong() ?: 365L
+        val otherThreshold = profile?.otherAssetHoldingPeriodDays?.toLong() ?: 730L
+        val isIndia = profile == null || profile.countryCode.equals("IN", ignoreCase = true) ||
+                profile.id.startsWith("in_") || profile.id.contains("_in_")
 
         for (pos in positions) {
             // Only examine long-term investment holdings (ignore swing/day trading positions)
@@ -50,21 +57,36 @@ object TaxHarvestingEngine {
             val holdingDays = TimeUnit.MILLISECONDS.toDays(
                 (currentTimestamp - pos.startDate).coerceAtLeast(0L)
             )
-            val isLongTerm = if (isEquityOrMutualFund) holdingDays >= 365 else holdingDays >= 730
+            val isLongTerm =
+                if (isEquityOrMutualFund) holdingDays >= equityThreshold else holdingDays >= otherThreshold
 
             val pnl = pos.unrealizedPnl
 
             if (pnl > 0.0) {
-                // Section 112A Exemption Harvesting: Open profit in Equity held >= 365 days
-                if (isEquityOrMutualFund && isLongTerm && remainingLtcgExemption > 0.0) {
+                // Exemption Harvesting: Open profit in long-term holding
+                if (isEquityOrMutualFund && isLongTerm && currentRemainingExemption > 0.0) {
                     val eligibleAmount =
-                        FinancialMathUtils.roundTo(min(pnl, remainingLtcgExemption), 2)
+                        FinancialMathUtils.roundTo(min(pnl, currentRemainingExemption), 2)
                     totalHarvestableGains += eligibleAmount
+                    currentRemainingExemption =
+                        FinancialMathUtils.roundTo(
+                            (currentRemainingExemption - eligibleAmount).coerceAtLeast(
+                                0.0
+                            ), 2
+                        )
 
-                    val recommendation = if (pnl <= remainingLtcgExemption) {
-                        "Book entire gain completely tax-free under Sec 112A before March 31"
+                    val recommendation = if (isIndia) {
+                        if (pnl <= eligibleAmount) {
+                            "Book entire gain completely tax-free under Sec 112A before FY end"
+                        } else {
+                            "Book partial lot up to exemption ceiling completely tax-free"
+                        }
                     } else {
-                        "Book partial lot up to exemption ceiling completely tax-free"
+                        if (pnl <= eligibleAmount) {
+                            "Book entire long-term gain within statutory tax-free exemption limit"
+                        } else {
+                            "Book partial gain up to annual statutory exemption limit"
+                        }
                     }
 
                     harvestOpportunities.add(
@@ -82,14 +104,22 @@ object TaxHarvestingEngine {
                     )
                 }
             } else if (pnl < 0.0) {
-                // Section 70/71 Tax-Loss Harvesting:
+                // Tax-Loss Harvesting:
                 val absLoss = FinancialMathUtils.roundTo(abs(pnl), 2)
                 totalUnrealizedLosses += absLoss
 
-                val recommendation = if (isLongTerm) {
-                    "Long-Term Loss: Can legally set off against taxable LTCG exceeding 1.25L"
+                val recommendation = if (isIndia) {
+                    if (isLongTerm) {
+                        "Long-Term Loss: Can legally set off against taxable LTCG exceeding 1.25L"
+                    } else {
+                        "Short-Term Loss: Can legally set off against both STCG and taxable LTCG"
+                    }
                 } else {
-                    "Short-Term Loss: Can legally set off against both STCG and taxable LTCG"
+                    if (isLongTerm) {
+                        "Long-Term Capital Loss: Can offset long-term taxable capital gains"
+                    } else {
+                        "Short-Term Capital Loss: Can offset short-term and taxable capital gains"
+                    }
                 }
 
                 lossOpportunities.add(

@@ -26,6 +26,15 @@ data class AdvanceTaxMilestoneModel(
 )
 
 /**
+ * Mode for zero-tax rebate and marginal relief handling across regional tax systems.
+ */
+enum class TaxRebateMode {
+    NONE,            // No zero-tax rebate
+    FULL_REBATE,     // 100% tax waived up to maxRebateAmount if income <= zeroTaxRebateLimit
+    MARGINAL_RELIEF  // Tax capped at (income - zeroTaxRebateLimit) if income > zeroTaxRebateLimit
+}
+
+/**
  * Full domain representation of an active regional or custom tax profile.
  */
 @Immutable
@@ -38,6 +47,10 @@ data class TaxProfileModel(
     val isDefault: Boolean,
     val fiscalYearStartMonth: Int,
     val standardDeduction: Double,
+    val allowItemizedDeductions: Boolean = true,
+    val rebateMode: TaxRebateMode = TaxRebateMode.NONE,
+    val maxRebateAmount: Double = 0.0,
+    val allowStclAgainstLtcg: Boolean = true,
     val brackets: List<TaxBracketModel>,
     val zeroTaxRebateLimit: Double,
     val cessOrSurtaxPct: Double,

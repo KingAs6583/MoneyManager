@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -265,20 +266,9 @@ fun LiquidateAssetScreen(
                     Text("Cancel", fontWeight = FontWeight.SemiBold)
                 }
 
+                var showDisposeConfirmDialog by remember { mutableStateOf(false) }
                 Button(
-                    onClick = {
-                        if (asset != null) {
-                            viewModel.disposeAsset(
-                                assetId = asset.assetId,
-                                disposalType = selectedType,
-                                grossSalePrice = grossPrice,
-                                sellingFees = sellingFee,
-                                destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
-                                notes = notesText
-                            )
-                            onNavigateBack()
-                        }
-                    },
+                    onClick = { showDisposeConfirmDialog = true },
                     enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && selectedAccountId != null)),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -293,6 +283,32 @@ fun LiquidateAssetScreen(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
+                    )
+                }
+
+                if (showDisposeConfirmDialog && asset != null) {
+                    ConfirmationDialog(
+                        title = if (selectedType == "SOLD") "Confirm Asset Sale" else "Confirm Asset Disposal",
+                        message = if (selectedType == "SOLD") {
+                            "Record sale of '${asset.name}' and book realized gain/loss in the ledger?"
+                        } else {
+                            "Write off '${asset.name}' as $selectedType? This recognizes a 100% disposal loss and closes the asset."
+                        },
+                        confirmButtonText = if (selectedType == "SOLD") "Confirm Sale" else "Confirm Disposal",
+                        isDestructive = selectedType != "SOLD",
+                        onConfirm = {
+                            showDisposeConfirmDialog = false
+                            viewModel.disposeAsset(
+                                assetId = asset.assetId,
+                                disposalType = selectedType,
+                                grossSalePrice = grossPrice,
+                                sellingFees = sellingFee,
+                                destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
+                                notes = notesText
+                            )
+                            onNavigateBack()
+                        },
+                        onDismiss = { showDisposeConfirmDialog = false }
                     )
                 }
             }

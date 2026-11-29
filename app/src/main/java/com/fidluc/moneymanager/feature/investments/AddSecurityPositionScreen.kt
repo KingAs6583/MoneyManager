@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,30 +31,37 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.Calendar
 import java.util.Locale
 
 /**
@@ -67,6 +75,7 @@ fun AddSecurityPositionScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     brokerageAccounts: List<AccountEntity> = emptyList(),
+    brokerBalances: Map<Long, Double> = emptyMap(),
     bankAccounts: List<AccountEntity> = emptyList(),
     onCreateBrokerageAccount: (String) -> Unit = {},
     viewModel: InvestmentsViewModel? = null,
@@ -112,6 +121,8 @@ fun AddSecurityPositionScreen(
     var selectedPayoutBankAccountId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
 
     // Brokerage wallet & fee states
+    var startTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var isOpeningBalance by remember { mutableStateOf(false) }
     var selectedBrokerAccountId by remember { mutableStateOf(brokerageAccounts.firstOrNull()?.id) }
     var customBrokerName by remember { mutableStateOf("Demat Brokerage Vault") }
@@ -184,6 +195,15 @@ fun AddSecurityPositionScreen(
                             )
                         }
                     }
+                    Text(
+                        text = if (selectedIntent == IntentTag.LONG_TERM) {
+                            "Portfolio holding tracked by average buy cost."
+                        } else {
+                            "Active trading position. Use Record Trade for individual swing entries & exits."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -217,6 +237,7 @@ fun AddSecurityPositionScreen(
                 label = if (isFixedDeposit) "Deposit Identifier / Symbol" else if (isBond) "Bond Symbol / Ticker" else "Symbol / Ticker",
                 placeholder = if (isFixedDeposit) "e.g. SBI-1YR-FD, HDFC-TAX-SAVER" else if (isBond) "e.g. SGBNOV30, GS2033" else "e.g. AAPL, BTC, RELIANCE",
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -228,6 +249,39 @@ fun AddSecurityPositionScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            OutlinedCard(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isFixedIncome) "Start / Issue Date" else "Purchase Date",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = DateUtils.formatDisplayDate(startTimestamp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = "Select Date",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
 
             if (isFixedDeposit) {
                 // FIXED DEPOSIT SPECIFIC FIELDS
@@ -332,6 +386,30 @@ fun AddSecurityPositionScreen(
                             },
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+
+                if (!isCumulative && bankAccounts.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Interest Payout Bank Account",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            bankAccounts.forEach { acc ->
+                                FilterChip(
+                                    selected = selectedPayoutBankAccountId == acc.id,
+                                    onClick = { selectedPayoutBankAccountId = acc.id },
+                                    label = { Text(acc.name, fontSize = 12.sp) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -586,9 +664,6 @@ fun AddSecurityPositionScreen(
                             if (p > 0.0 && q > 0.0) {
                                 amountText = String.format(Locale.US, "%.2f", q * p)
                             }
-                            if (currentPriceText.isBlank() && p > 0.0) {
-                                currentPriceText = newBuyP
-                            }
                         },
                         label = "Buy Price (${formatter.currencySymbol})",
                         placeholder = "e.g. 500.00",
@@ -600,7 +675,7 @@ fun AddSecurityPositionScreen(
                         value = currentPriceText,
                         onValueChange = { currentPriceText = it },
                         label = "Current Price (${formatter.currencySymbol})",
-                        placeholder = "Latest market price",
+                        placeholder = "Optional (defaults to buy price)",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -641,120 +716,130 @@ fun AddSecurityPositionScreen(
                         )
                     }
 
-                    if (!isOpeningBalance) {
-                        Text(
-                            text = if (isFixedIncome) "Deduct Principal From Brokerage / Vault" else "Deduct Funds From Brokerage Wallet",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        if (brokerageAccounts.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = when {
+                            isOpeningBalance -> "Link to Demat / Vault Account (Zero cash deducted)"
+                            isFixedIncome -> "Deduct Principal From Brokerage / Vault"
+                            else -> "Deduct Funds From Brokerage Wallet"
+                        },
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (brokerageAccounts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            brokerageAccounts.forEach { acc ->
+                                val bal = brokerBalances[acc.id] ?: 0.0
+                                FilterChip(
+                                    selected = selectedBrokerAccountId == acc.id,
+                                    onClick = { selectedBrokerAccountId = acc.id },
+                                    label = {
+                                        Text(
+                                            "${acc.name} (${formatter.format(bal)})",
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = finColors.gold.copy(alpha = 0.12f)
+                            ),
+                            border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                brokerageAccounts.forEach { acc ->
-                                    FilterChip(
-                                        selected = selectedBrokerAccountId == acc.id,
-                                        onClick = { selectedBrokerAccountId = acc.id },
-                                        label = { Text(acc.name, fontSize = 12.sp) }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = finColors.gold
+                                    )
+                                    Text(
+                                        text = "No Demat Account Found",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                            }
-                        } else {
-                            Card(
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = finColors.gold.copy(alpha = 0.12f)
-                                ),
-                                border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.4f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Text(
+                                    text = "To organize holdings under a broker or demat account:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Info,
-                                            contentDescription = null,
-                                            tint = finColors.gold
-                                        )
-                                        Text(
-                                            text = "No Demat Account Found",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Text(
-                                        text = "To track cash outflows, create a broker or demat account:",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        listOf(
-                                            "Zerodha",
-                                            "Groww",
-                                            "Demat Vault"
-                                        ).forEach { brokerPreset ->
-                                            OutlinedButton(
-                                                onClick = {
-                                                    if (viewModel != null) {
-                                                        viewModel.createDefaultBrokerageAccount(
-                                                            brokerPreset
-                                                        )
-                                                    } else {
-                                                        onCreateBrokerageAccount(brokerPreset)
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(brokerPreset, fontSize = 11.sp, maxLines = 1)
-                                            }
+                                    listOf(
+                                        "Zerodha",
+                                        "Groww",
+                                        "Demat Vault"
+                                    ).forEach { brokerPreset ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (viewModel != null) {
+                                                    viewModel.createDefaultBrokerageAccount(
+                                                        brokerPreset
+                                                    )
+                                                } else {
+                                                    onCreateBrokerageAccount(brokerPreset)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(brokerPreset, fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
-                                    MoneyManagerTextField(
-                                        value = customBrokerName,
-                                        onValueChange = { customBrokerName = it },
-                                        label = "Custom Broker Name",
-                                        placeholder = "e.g. Zerodha, Groww, Binance",
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
+                                }
+                                MoneyManagerTextField(
+                                    value = customBrokerName,
+                                    onValueChange = { customBrokerName = it },
+                                    label = "Custom Broker Name",
+                                    placeholder = "e.g. Zerodha, Groww, Binance",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        val accountName =
+                                            customBrokerName.ifBlank { "Zerodha Demat" }
+                                        if (viewModel != null) {
+                                            viewModel.createDefaultBrokerageAccount(accountName)
+                                        } else {
+                                            onCreateBrokerageAccount(accountName)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "+ Create Demat Account",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
                                     )
-                                    Button(
-                                        onClick = {
-                                            val accountName =
-                                                customBrokerName.ifBlank { "Zerodha Demat" }
-                                            if (viewModel != null) {
-                                                viewModel.createDefaultBrokerageAccount(accountName)
-                                            } else {
-                                                onCreateBrokerageAccount(accountName)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            "+ Create Demat Account",
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    }
                                 }
                             }
                         }
+                    }
 
+                    if (!isOpeningBalance) {
                         if (!isFixedIncome) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 MoneyManagerTextField(
@@ -787,6 +872,19 @@ fun AddSecurityPositionScreen(
                                 fontSize = 13.sp,
                                 color = finColors.walletBlue
                             )
+                            val selectedBal =
+                                selectedBrokerAccountId?.let { brokerBalances[it] } ?: 0.0
+                            if (selectedBrokerAccountId != null && selectedBal + 0.001 < totalRequired) {
+                                Text(
+                                    text = "Warning: Wallet balance (${formatter.format(selectedBal)}) is lower than ${
+                                        formatter.format(
+                                            totalRequired
+                                        )
+                                    }. Transfer funds from Bank first or enable Pre-existing (Opening Balance) so this wallet doesn't go negative.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = finColors.gold
+                                )
+                            }
                         }
                     }
                 }
@@ -797,17 +895,22 @@ fun AddSecurityPositionScreen(
             val isFormValid = if (isFixedDeposit) {
                 symbol.isNotBlank() && (buyPriceText.toDoubleOrNull() ?: 0.0) > 0.0
             } else {
-                symbol.isNotBlank() && (quantityText.toDoubleOrNull() ?: 0.0) > 0.0
+                symbol.isNotBlank() &&
+                        (quantityText.toDoubleOrNull() ?: 0.0) > 0.0 &&
+                        (buyPriceText.toDoubleOrNull() ?: 0.0) > 0.0
             }
 
             Button(
                 onClick = {
                     val rate = interestRateText.toDoubleOrNull() ?: 0.0
                     val tenureMonths = tenureMonthsText.toIntOrNull() ?: 12
-                    val maturityDate =
-                        System.currentTimeMillis() + (tenureMonths.toLong() * 30L * 86400000L)
-                    val fees = brokerageFeeText.toDoubleOrNull() ?: 0.0
-                    val taxes = taxesText.toDoubleOrNull() ?: 0.0
+                    val maturityDate = Calendar.getInstance().apply {
+                        timeInMillis = startTimestamp
+                        add(Calendar.MONTH, tenureMonths)
+                    }.timeInMillis
+                    val fees =
+                        if (isOpeningBalance) 0.0 else (brokerageFeeText.toDoubleOrNull() ?: 0.0)
+                    val taxes = if (isOpeningBalance) 0.0 else (taxesText.toDoubleOrNull() ?: 0.0)
 
                     if (isFixedDeposit) {
                         val principal = buyPriceText.toDoubleOrNull() ?: 0.0
@@ -820,13 +923,13 @@ fun AddSecurityPositionScreen(
                                 1.0,
                                 principal,
                                 principal,
-                                if (isOpeningBalance) null else selectedBrokerAccountId,
+                                selectedBrokerAccountId,
                                 0.0,
                                 0.0,
                                 isOpeningBalance,
                                 rate,
                                 maturityDate,
-                                System.currentTimeMillis(),
+                                startTimestamp,
                                 compoundingFrequency,
                                 isCumulative,
                                 principal,
@@ -840,7 +943,7 @@ fun AddSecurityPositionScreen(
                         val currP =
                             currentPriceText.toDoubleOrNull().takeIf { it != null && it > 0.0 }
                                 ?: buyP
-                        if (symbol.isNotBlank() && bondQty > 0.0) {
+                        if (symbol.isNotBlank() && bondQty > 0.0 && buyP > 0.0) {
                             onConfirm(
                                 symbol,
                                 name.ifBlank { symbol },
@@ -849,13 +952,13 @@ fun AddSecurityPositionScreen(
                                 bondQty,
                                 buyP,
                                 currP,
-                                if (isOpeningBalance) null else selectedBrokerAccountId,
+                                selectedBrokerAccountId,
                                 fees,
                                 taxes,
                                 isOpeningBalance,
                                 rate,
                                 maturityDate,
-                                System.currentTimeMillis(),
+                                startTimestamp,
                                 compoundingFrequency,
                                 isCumulative,
                                 faceVal,
@@ -868,7 +971,7 @@ fun AddSecurityPositionScreen(
                         val currP =
                             currentPriceText.toDoubleOrNull().takeIf { it != null && it > 0.0 }
                                 ?: buyP
-                        if (symbol.isNotBlank() && qty > 0.0) {
+                        if (symbol.isNotBlank() && qty > 0.0 && buyP > 0.0) {
                             onConfirm(
                                 symbol,
                                 name.ifBlank { symbol },
@@ -877,13 +980,13 @@ fun AddSecurityPositionScreen(
                                 qty,
                                 buyP,
                                 currP,
-                                if (isOpeningBalance) null else selectedBrokerAccountId,
+                                selectedBrokerAccountId,
                                 fees,
                                 taxes,
                                 isOpeningBalance,
                                 0.0,
                                 null,
-                                System.currentTimeMillis(),
+                                startTimestamp,
                                 "QUARTERLY",
                                 true,
                                 0.0,
@@ -907,5 +1010,17 @@ fun AddSecurityPositionScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = startTimestamp)
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showDatePicker = false },
+            onConfirm = {
+                datePickerState.selectedDateMillis?.let { startTimestamp = it }
+                showDatePicker = false
+            }
+        )
     }
 }

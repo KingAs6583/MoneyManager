@@ -65,15 +65,24 @@ object UniversalCapitalGainsEngine {
             }
         }
 
-        // Apply statutory exemption limit (e.g. 1,25,000 in India, 3,000 in UK, 0 in US)
-        val totalLtcg = (equityLtcg + otherLtcg).coerceAtLeast(0.0)
+        // Evaluate capital loss set-off (STCL offsetting taxable LTCG)
+        var netLtcg = (equityLtcg + otherLtcg)
+        var netStcg = (equityStcg + otherStcg)
+
+        if (netStcg < 0.0 && netLtcg > 0.0 && profile.allowStclAgainstLtcg) {
+            val stclAbs = kotlin.math.abs(netStcg)
+            netLtcg = (netLtcg - stclAbs).coerceAtLeast(0.0)
+            netStcg = 0.0
+        }
+
+        val totalLtcg = netLtcg.coerceAtLeast(0.0)
         val remainingExemption = profile.ltcgAnnualExemption.coerceAtLeast(0.0)
         val exemptLtcg = if (totalLtcg > 0.0 && remainingExemption > 0.0) {
             Math.min(totalLtcg, remainingExemption)
         } else 0.0
 
         val taxableLtcg = (totalLtcg - exemptLtcg).coerceAtLeast(0.0)
-        val taxableStcg = (equityStcg + otherStcg).coerceAtLeast(0.0)
+        val taxableStcg = netStcg.coerceAtLeast(0.0)
 
         val ltcgTax = FinancialMathUtils.roundFiat(taxableLtcg * profile.ltcgRate)
         val stcgTax = FinancialMathUtils.roundFiat(taxableStcg * profile.stcgRate)

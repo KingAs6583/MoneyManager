@@ -57,12 +57,12 @@ data class StatsOverviewUiState(
     val digestSavingsRate: Double = 0.0,
     val digestNetWorthDelta: Double = 0.0,
 
-    // KPI Trends (last closed month vs month before)
+    // KPI Trends (reference month vs previous month)
     val prevMonthIncome: Double = 0.0,
     val prevMonthExpenses: Double = 0.0,
     val liquidCashDays: Double = 0.0,
-    val prevLiquidCashDays: Double = 0.0,
     val creditUtilizationPct: Double = 0.0,
+    val isMtdFallback: Boolean = false,
 
     // Trading Intel
     val swingRealizedPnl: Double = 0.0,
@@ -103,6 +103,7 @@ data class StatsBreakdownUiState(
  */
 @Immutable
 data class MonthlyTrendPoint(
+    val monthKey: String = "",
     val monthLabel: String,
     val income: Double,
     val expenses: Double,
@@ -117,6 +118,9 @@ data class StatsTrendsUiState(
     val trendPoints: List<MonthlyTrendPoint> = emptyList(),
     val bestSavingsMonthIndex: Int = -1,
     val worstSavingsMonthIndex: Int = -1,
+    val avgMonthlySpend: Double = 0.0,
+    val avgSavingsRate: Double = 0.0,
+    val netSixMonthSurplus: Double = 0.0,
     val isLoading: Boolean = false
 )
 

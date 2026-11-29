@@ -8,7 +8,6 @@ import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
-import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.data.database.DatabaseStats
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -16,60 +15,73 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 @Immutable
-data class TestSettingsUiState(
-    val stats: DatabaseStats = DatabaseStats(),
-    val isLoggingEnabled: Boolean = AppLogger.enableLogging,
+data class QaGamificationUiState(
     val currentStreakDays: Int = 0,
     val longestStreakDays: Int = 0,
-    val isOnboardingCompleted: Boolean = true,
     val unlockedBadgesCount: Int = 0,
-    val isBusy: Boolean = false,
-    val statusMessage: String? = null
+    val isOnboardingCompleted: Boolean = true
+)
+
+@Immutable
+data class QaControlsUiState(
+    val isLoggingEnabled: Boolean = AppLogger.enableLogging,
+    val isBusy: Boolean = false
 )
 
 class TestSettingsViewModel(
     private val database: MoneyManagerDatabase,
     private val appConfigDataStore: AppConfigDataStore,
-    private val appSettingsDataStore: AppSettingsDataStore,
     private val achievementEngine: AchievementEngine,
     private val startupCatchUpEngine: StartupCatchUpEngine
 ) : ViewModel() {
 
     private val _stats = MutableStateFlow(DatabaseStats())
+    val statsState: StateFlow<DatabaseStats> = _stats.asStateFlow()
+
     private val _isLoggingEnabled = MutableStateFlow(AppLogger.enableLogging)
     private val _isBusy = MutableStateFlow(false)
-    private val _statusMessage = MutableStateFlow<String?>(null)
 
-    val uiState: StateFlow<TestSettingsUiState> = combine(
-        _stats,
-        _isLoggingEnabled,
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _auditResult = MutableStateFlow<QaAuditResult?>(null)
+    val auditResultState: StateFlow<QaAuditResult?> = _auditResult.asStateFlow()
+
+    val gamificationState: StateFlow<QaGamificationUiState> = combine(
         appConfigDataStore.currentStreakDaysFlow,
         appConfigDataStore.longestStreakDaysFlow,
-        appConfigDataStore.isOnboardingCompletedFlow,
         appConfigDataStore.unlockedBadgesFlow,
-        _isBusy,
-        _statusMessage
-    ) { flows: Array<Any?> ->
-        @Suppress("UNCHECKED_CAST")
-        TestSettingsUiState(
-            stats = flows[0] as DatabaseStats,
-            isLoggingEnabled = flows[1] as Boolean,
-            currentStreakDays = flows[2] as Int,
-            longestStreakDays = flows[3] as Int,
-            isOnboardingCompleted = flows[4] as Boolean,
-            unlockedBadgesCount = (flows[5] as Set<String>).size,
-            isBusy = flows[6] as Boolean,
-            statusMessage = flows[7] as String?
+        appConfigDataStore.isOnboardingCompletedFlow
+    ) { streak, longest, badges, onboarding ->
+        QaGamificationUiState(
+            currentStreakDays = streak,
+            longestStreakDays = longest,
+            unlockedBadgesCount = badges.size,
+            isOnboardingCompleted = onboarding
         )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = QaGamificationUiState()
+    )
+
+    val qaControlsState: StateFlow<QaControlsUiState> = combine(
+        _isLoggingEnabled,
+        _isBusy
+    ) { logging, busy ->
+        QaControlsUiState(isLoggingEnabled = logging, isBusy = busy)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = TestSettingsUiState()
+        initialValue = QaControlsUiState()
     )
 
     init {
@@ -83,6 +95,7 @@ class TestSettingsViewModel(
     }
 
     fun seedFullDemoData() {
+        if (_isBusy.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
             try {
@@ -91,7 +104,7 @@ class TestSettingsViewModel(
                 achievementEngine.evaluateFinancialMilestones()
                 _stats.value = database.getDatabaseStats()
                 _statusMessage.value =
-                    "Demo ledger seeded successfully (30 balanced entries, all 18 entities)"
+                    "Demo ledger seeded successfully (30 balanced entries, 19 entities)"
             } catch (e: Exception) {
                 _statusMessage.value = "Seeding failed: ${e.message}"
             } finally {
@@ -101,6 +114,7 @@ class TestSettingsViewModel(
     }
 
     fun resetToCleanDefaults() {
+        if (_isBusy.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
             try {
@@ -117,6 +131,7 @@ class TestSettingsViewModel(
     }
 
     fun optimizeDatabase() {
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
             try {
@@ -128,6 +143,54 @@ class TestSettingsViewModel(
                     _statusMessage.value =
                         "Optimization error: ${result.exceptionOrNull()?.message}"
                 }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun runLedgerParityAudit() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = QaIntegrityAuditor.runLedgerParityAudit(database)
+                _auditResult.value = result
+                _statusMessage.value = result.summary
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun runEnvelopePoolAudit() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = QaIntegrityAuditor.runEnvelopePoolAudit(database)
+                _auditResult.value = result
+                _statusMessage.value = result.summary
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun simulateMonthElapsedAndCatchUp() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val simulatedPast = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(31)
+                appConfigDataStore.setLastCatchUpTimestamp(simulatedPast)
+                startupCatchUpEngine.catchUpIfNecessary()
+                achievementEngine.evaluateDailyStreak()
+                achievementEngine.evaluateFinancialMilestones()
+                _stats.value = database.getDatabaseStats()
+                _statusMessage.value = "Simulated 31 days elapsed & executed catch-up engine"
+            } catch (e: Exception) {
+                _statusMessage.value = "Catch-up simulation error: ${e.message}"
             } finally {
                 _isBusy.value = false
             }
@@ -173,12 +236,13 @@ class TestSettingsViewModel(
             _statusMessage.value = if (completed) {
                 "Onboarding marked as completed"
             } else {
-                "Onboarding reset. Relaunch or click walkthrough to test"
+                "Onboarding reset. Relaunch to test"
             }
         }
     }
 
     fun runStartupCatchUp() {
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
             try {
@@ -202,18 +266,16 @@ class TestSettingsViewModel(
     class Factory(
         private val database: MoneyManagerDatabase,
         private val appConfigDataStore: AppConfigDataStore,
-        private val appSettingsDataStore: AppSettingsDataStore,
         private val achievementEngine: AchievementEngine,
         private val startupCatchUpEngine: StartupCatchUpEngine
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return TestSettingsViewModel(
-                database,
-                appConfigDataStore,
-                appSettingsDataStore,
-                achievementEngine,
-                startupCatchUpEngine
+                database = database,
+                appConfigDataStore = appConfigDataStore,
+                achievementEngine = achievementEngine,
+                startupCatchUpEngine = startupCatchUpEngine
             ) as T
         }
     }

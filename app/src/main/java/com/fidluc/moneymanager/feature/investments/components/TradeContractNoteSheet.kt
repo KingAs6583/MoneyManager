@@ -112,7 +112,7 @@ fun TradeContractNoteSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = dateFormat.format(Date(trade.tradeTimestamp)),
+                    text = dateFormat.format(Date(trade.exitTimestamp ?: trade.tradeTimestamp)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -134,6 +134,16 @@ fun TradeContractNoteSheet(
 
             ContractNoteRow(label = "Order Type", value = trade.tradeType.name)
             ContractNoteRow(label = "Executed Quantity", value = "${trade.quantity}")
+            if (trade.tradeStatus == TradeStatus.CLOSED && trade.exitTimestamp != null && trade.exitTimestamp > trade.tradeTimestamp) {
+                ContractNoteRow(
+                    label = "Acquisition Date",
+                    value = dateFormat.format(Date(trade.tradeTimestamp))
+                )
+                ContractNoteRow(
+                    label = "Execution Date",
+                    value = dateFormat.format(Date(trade.exitTimestamp))
+                )
+            }
             ContractNoteRow(label = "Entry / Buy Price", value = formatter.format(trade.entryPrice))
             if (trade.tradeStatus == TradeStatus.CLOSED && trade.exitPrice > 0.0) {
                 ContractNoteRow(

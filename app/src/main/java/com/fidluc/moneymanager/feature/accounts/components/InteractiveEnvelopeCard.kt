@@ -55,6 +55,7 @@ fun InteractiveEnvelopeCard(
     envelope: EnvelopeBalanceTuple,
     onFundClick: () -> Unit,
     onTransferClick: () -> Unit,
+    onCoverDeficitClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDetailClick: (() -> Unit)? = null
 ) {
@@ -166,6 +167,7 @@ fun InteractiveEnvelopeCard(
                     Text(
                         text = formatter.formatOverview(envelope.currentBalance),
                         style = MaterialTheme.financialTypography.medium,
+                        fontWeight = FontWeight.Bold,
                         color = if (envelope.currentBalance >= 0) finColors.income else finColors.expense,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -193,7 +195,7 @@ fun InteractiveEnvelopeCard(
                     if (envelope.monthlyTarget > 0.0) {
                         Text(
                             text = "Target: ${formatter.formatOverview(envelope.monthlyTarget)}",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
@@ -203,7 +205,7 @@ fun InteractiveEnvelopeCard(
                     if (envelope.capAmount > 0.0) {
                         Text(
                             text = "Cap: ${formatter.formatOverview(envelope.capAmount)}",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -211,7 +213,7 @@ fun InteractiveEnvelopeCard(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // Progress Bar with Percentage
+            // Progress Bar with Percentage or Flexible Budget indicator
             val progress = if (envelope.monthlyTarget > 0.0) {
                 (envelope.currentBalance / envelope.monthlyTarget).coerceIn(0.0, 1.0).toFloat()
             } else if (envelope.capAmount > 0.0) {
@@ -238,6 +240,20 @@ fun InteractiveEnvelopeCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                ) {
+                    Text(
+                        text = "Flexible Budget",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -272,14 +288,26 @@ fun InteractiveEnvelopeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onFundClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text("+ Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if (envelope.currentBalance < 0.0 && onCoverDeficitClick != null) {
+                        Button(
+                            onClick = onCoverDeficitClick,
+                            colors = ButtonDefaults.buttonColors(containerColor = finColors.expense),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("Cover Deficit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = onFundClick,
+                            colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("+ Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     OutlinedButton(

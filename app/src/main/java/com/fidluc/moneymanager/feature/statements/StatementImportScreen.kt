@@ -21,8 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.security.securityManager
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.feature.statements.components.StatementColumnMappingStep
 import com.fidluc.moneymanager.feature.statements.components.StatementPreviewCommitStep
@@ -59,9 +60,8 @@ fun StatementImportScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -69,26 +69,26 @@ fun StatementImportScreen(
     ) { uri ->
         if (uri != null) {
             selectedFileUri = uri
-            viewModel.onStatementFileSelected(context, uri)
+            viewModel.onStatementFileSelected(uri)
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearUserMessage()
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
+    AppScreenContainer(
+        isStandalone = true,
         topBar = {
             DrilldownTopBar(
                 title = "Import Bank Statement",
                 onNavigateBack = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHostState = snackbarHostState,
+        modifier = modifier
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -117,6 +117,7 @@ fun StatementImportScreen(
                         selectedAccountId = uiState.selectedTargetAccountId,
                         onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                         onSelectFileClick = {
+                            context.securityManager.suppressNextAutoLock()
                             filePickerLauncher.launch(
                                 arrayOf(
                                     "text/*",
@@ -137,10 +138,7 @@ fun StatementImportScreen(
                         onBackClick = { viewModel.setImportStep(1) },
                         onDryRunClick = {
                             selectedFileUri?.let { uri ->
-                                viewModel.generateImportPreview(
-                                    context,
-                                    uri
-                                )
+                                viewModel.generateImportPreview(uri)
                             }
                         }
                     )
@@ -148,12 +146,30 @@ fun StatementImportScreen(
                     3 -> {
                         val preview = uiState.importPreview
                         if (preview != null) {
+                            var showCommitConfirmDialog by remember { mutableStateOf(false) }
                             StatementPreviewCommitStep(
                                 preview = preview,
-                                currencySymbol = uiState.currencySymbol,
+                                expenseCategories = uiState.expenseCategories,
+                                incomeCategories = uiState.incomeCategories,
+                                onToggleRowIncluded = { viewModel.toggleRowIncluded(it) },
+                                onOverrideRowCategory = { idx, catId, catName ->
+                                    viewModel.overrideRowCategory(idx, catId, catName)
+                                },
                                 onBackClick = { viewModel.setImportStep(2) },
-                                onCommitClick = { viewModel.commitImportedTransactions() }
+                                onCommitClick = { showCommitConfirmDialog = true }
                             )
+                            if (showCommitConfirmDialog) {
+                                ConfirmationDialog(
+                                    title = "Commit Statement Import",
+                                    message = "Import ${preview.newRowsCount} transactions into the ledger? Duplicate rows have already been filtered.",
+                                    confirmButtonText = "Import ${preview.newRowsCount}",
+                                    onConfirm = {
+                                        showCommitConfirmDialog = false
+                                        viewModel.commitImportedTransactions()
+                                    },
+                                    onDismiss = { showCommitConfirmDialog = false }
+                                )
+                            }
                         }
                     }
                 }

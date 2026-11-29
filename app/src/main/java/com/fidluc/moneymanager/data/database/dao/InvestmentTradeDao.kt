@@ -22,23 +22,43 @@ interface InvestmentTradeDao {
     @Update
     suspend fun updateTrade(trade: InvestmentTradeEntity)
 
+    @Query(
+        """
+        UPDATE investment_trades
+        SET symbol = :newSymbol, company_name = :newName, asset_type = :newAssetType
+        WHERE UPPER(TRIM(symbol)) = UPPER(TRIM(:oldSymbol))
+        """
+    )
+    suspend fun updateTradeMetadataForSymbol(
+        oldSymbol: String,
+        newSymbol: String,
+        newName: String,
+        newAssetType: String
+    )
+
     @Delete
     suspend fun deleteTrade(trade: InvestmentTradeEntity)
 
     @Query("SELECT * FROM investment_trades WHERE id = :id LIMIT 1")
     suspend fun getTradeById(id: Long): InvestmentTradeEntity?
 
-    @Query("SELECT * FROM investment_trades ORDER BY trade_timestamp DESC")
+    @Query("SELECT * FROM investment_trades WHERE id = :id LIMIT 1")
+    fun observeTradeById(id: Long): Flow<InvestmentTradeEntity?>
+
+    @Query("SELECT * FROM investment_trades WHERE journal_id = :journalId LIMIT 1")
+    suspend fun getTradeByJournalId(journalId: Long): InvestmentTradeEntity?
+
+    @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
     fun observeAllTrades(): Flow<List<InvestmentTradeEntity>>
 
-    @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY trade_timestamp DESC")
+    @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
     fun observeTradesByAccount(accountId: Long): Flow<List<InvestmentTradeEntity>>
 
     @Query(
         """
         SELECT * FROM investment_trades 
         WHERE UPPER(TRIM(symbol)) = UPPER(TRIM(:symbol)) 
-        ORDER BY trade_timestamp DESC
+        ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC
     """
     )
     fun observeTradesBySymbol(symbol: String): Flow<List<InvestmentTradeEntity>>
@@ -46,8 +66,9 @@ interface InvestmentTradeDao {
     @Query(
         """
         SELECT * FROM investment_trades 
-        WHERE trade_timestamp >= :startTime AND trade_timestamp <= :endTime
-        ORDER BY trade_timestamp DESC
+        WHERE (exit_timestamp IS NOT NULL AND exit_timestamp >= :startTime AND exit_timestamp <= :endTime)
+           OR (exit_timestamp IS NULL AND trade_timestamp >= :startTime AND trade_timestamp <= :endTime)
+        ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC
     """
     )
     fun observeTradesBetween(startTime: Long, endTime: Long): Flow<List<InvestmentTradeEntity>>
@@ -57,7 +78,7 @@ interface InvestmentTradeDao {
         SELECT * FROM investment_trades 
         WHERE intent_tag = 'TRADING' 
         AND (:tradeStatus IS NULL OR trade_status = :tradeStatus)
-        ORDER BY trade_timestamp DESC
+        ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC
     """
     )
     fun observeSwingTrades(tradeStatus: TradeStatus? = null): Flow<List<InvestmentTradeEntity>>
@@ -68,7 +89,7 @@ interface InvestmentTradeDao {
         WHERE account_id = :accountId 
         AND intent_tag = 'TRADING' 
         AND (:tradeStatus IS NULL OR trade_status = :tradeStatus)
-        ORDER BY trade_timestamp DESC
+        ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC
     """
     )
     fun observeSwingTradesByAccount(
@@ -98,16 +119,31 @@ interface InvestmentTradeDao {
     @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId")
     fun observeTotalChargesPaidByAccount(accountId: Long): Flow<Double>
 
+    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE intent_tag = 'TRADING'")
+    fun observeTradingChargesPaid(): Flow<Double>
+
+    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING'")
+    fun observeTradingChargesPaidByAccount(accountId: Long): Flow<Double>
+
     @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl > 0.0001")
     fun observeWinningTradesCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl > 0.0001")
+    fun observeWinningTradesCountByAccount(accountId: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl < -0.0001")
     fun observeLosingTradesCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl < -0.0001")
+    fun observeLosingTradesCountByAccount(accountId: Long): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'OPEN'")
     fun observeOpenSwingTradesCount(): Flow<Int>
 
-    @Query("SELECT * FROM investment_trades ORDER BY trade_timestamp DESC")
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'OPEN'")
+    fun observeOpenSwingTradesCountByAccount(accountId: Long): Flow<Int>
+
+    @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
     suspend fun getAllTrades(): List<InvestmentTradeEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

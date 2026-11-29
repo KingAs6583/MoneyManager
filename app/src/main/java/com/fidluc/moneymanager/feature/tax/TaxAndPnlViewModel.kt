@@ -21,29 +21,33 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxEngine
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
-import com.fidluc.moneymanager.feature.tax.engine.IndiaNewRegimeEngine
-import com.fidluc.moneymanager.feature.tax.engine.IndiaOldRegimeEngine
+import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
 import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
+import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine
 import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
+import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
 import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
 import com.fidluc.moneymanager.feature.tax.engine.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxAssessment
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
+import com.fidluc.moneymanager.feature.tax.engine.toTaxAssessmentResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,10 +66,12 @@ class TaxAndPnlViewModel(
 
     private val _fiscalYearOffset = MutableStateFlow(0)
     private val _selectedRegime = MutableStateFlow(TaxRegime.NEW)
+    private val _comparisonProfileId = MutableStateFlow<String?>(null)
+    val comparisonProfileId: StateFlow<String?> = _comparisonProfileId.asStateFlow()
     private val _userDeductions = MutableStateFlow<TaxDeductions?>(null)
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage = _userMessage.receiveAsFlow()
 
     data class FyBoundary(
         val startTime: Long,
@@ -90,7 +96,15 @@ class TaxAndPnlViewModel(
         val label = fyContext.getFiscalYearLabel(targetTimestamp)
         val periodDesc = fyContext.getFiscalYearPeriodDescription(targetTimestamp)
         FyBoundary(start, end, label, periodDesc, fyContext)
-    }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    val fiscalYearLabel: StateFlow<String> = fyBoundaryFlow
+        .map { it.label }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = ""
+        )
 
     // --- Core Aggregated Streams for the Active Fiscal Year ---
 
@@ -157,16 +171,21 @@ class TaxAndPnlViewModel(
             initialValue = TaxPolicyConfig()
         )
 
-    val capitalGainsUiState: StateFlow<CapitalGainsUiState> = combine(
+    val sharedCapitalGainsSummaryFlow: StateFlow<CapitalGainsSummary> = combine(
         activeFyTradesFlow,
-        activeTaxProfile,
-        taxPolicyConfig
-    ) { trades, profile, config ->
-        val summary = if (profile.id.startsWith("in_")) {
-            CapitalGainsTaxEngine.computeCapitalGains(trades, config = config)
-        } else {
-            UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
-        }
+        activeTaxProfile
+    ) { trades, profile ->
+        UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CapitalGainsSummary()
+    )
+
+    val capitalGainsUiState: StateFlow<CapitalGainsUiState> = combine(
+        sharedCapitalGainsSummaryFlow,
+        activeFyTradesFlow
+    ) { summary, trades ->
         val closedCount = trades.count { it.tradeStatus.name == "CLOSED" }
         CapitalGainsUiState(
             summary = summary,
@@ -181,14 +200,15 @@ class TaxAndPnlViewModel(
 
     val taxHarvestingUiState: StateFlow<TaxHarvestingUiState> = combine(
         investmentRepository.observeAllPositions(),
-        activeFyTradesFlow,
-        taxPolicyConfig
-    ) { positions, trades, config ->
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades, config = config)
+        sharedCapitalGainsSummaryFlow,
+        taxPolicyConfig,
+        activeTaxProfile
+    ) { positions, cgSummary, config, profile ->
         val harvestingSummary = TaxHarvestingEngine.computeHarvestingOpportunities(
             positions = positions,
             realizedCgSummary = cgSummary,
-            config = config
+            config = config,
+            profile = profile
         )
         TaxHarvestingUiState(summary = harvestingSummary, isLoading = false)
     }.flowOn(Dispatchers.Default).stateIn(
@@ -199,10 +219,25 @@ class TaxAndPnlViewModel(
 
     val assetAccountsFlow = accountRepository.observeAccountsByType(AccountType.ASSET)
 
+    private val sharedPrepaidTaxesFlow: StateFlow<Pair<Double, Double>> = combine(
+        activeFyTransactionsFlow,
+        assetAccountsFlow
+    ) { txs, assetAccounts ->
+        extractPrepaidTaxes(txs, assetAccounts)
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = 0.0 to 0.0
+    )
+
     val bankAccountsFlow: StateFlow<List<AccountEntity>> = assetAccountsFlow
         .map { accounts ->
-            accounts.filter { it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH }
-                .ifEmpty { accounts }
+            accounts.filter { account ->
+                when (account.subType) {
+                    AccountSubType.BANK, AccountSubType.CASH -> true
+                    else -> false
+                }
+            }.ifEmpty { accounts }
         }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
@@ -226,55 +261,113 @@ class TaxAndPnlViewModel(
 
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
         combine(activeFyIncomeCategoriesFlow, activeFySpendingCategoriesFlow, ::Pair),
-        combine(activeFyTradesFlow, activeFyTransactionsFlow, ::Pair),
-        combine(assetAccountsFlow, taxPolicyConfig, ::Pair),
-        _selectedRegime,
-        _userDeductions
-    ) { (incomeCats, spendingCats), (trades, txs), (assetAccounts, config), chosenRegime, customDeductions ->
+        combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::Pair),
+        activeTaxProfile,
+        combine(allTaxTemplates, _comparisonProfileId, ::Pair),
+        combine(_selectedRegime, _userDeductions, ::Pair)
+    ) { (incomeCats, spendingCats), (cgSummary, prepaidPair), activeProfile, (allTemplates, comparisonId), (chosenRegime, customDeductions) ->
         val grossIncome = incomeCats.sumOf { it.totalAmount }
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades, config = config)
 
-        // Detect prepaid taxes (TDS + Advance Tax) from transactions using hybrid account heads
-        val (tdsWithheld, advanceTaxPaid) = extractPrepaidTaxes(txs, assetAccounts)
+        val (tdsWithheld, advanceTaxPaid) = prepaidPair
         val totalPrepaid = tdsWithheld + advanceTaxPaid
 
-        // Detect or apply Chapter VI-A deductions
+        // Detect or apply deductions
         val deductions = customDeductions ?: extractAutoDeductions(spendingCats, incomeCats)
 
-        val newRegimeResult = IndiaNewRegimeEngine.calculateTax(
-            grossOperatingIncome = grossIncome,
-            businessTradingGains = cgSummary.tradingBusinessGains,
-            capitalGainsSummary = cgSummary,
-            prepaidTaxes = totalPrepaid,
-            config = config
-        )
-
-        val oldRegimeResult = IndiaOldRegimeEngine.calculateTax(
-            grossOperatingIncome = grossIncome,
-            businessTradingGains = cgSummary.tradingBusinessGains,
-            deductions = deductions,
-            capitalGainsSummary = cgSummary,
-            prepaidTaxes = totalPrepaid,
-            config = config
-        )
-
-        val recommended =
-            if (newRegimeResult.totalTaxLiability <= oldRegimeResult.totalTaxLiability) {
-                TaxRegime.NEW
+        // Resolve comparison template dynamically
+        val compEntity = if (!comparisonId.isNullOrBlank()) {
+            allTemplates.find { it.id == comparisonId }
+        } else {
+            if (activeProfile.id == "in_new_2024") {
+                allTemplates.find { it.id == "in_old_2024" }
+            } else if (activeProfile.id == "in_old_2024") {
+                allTemplates.find { it.id == "in_new_2024" }
             } else {
-                TaxRegime.OLD
+                allTemplates.find { it.id == "universal_flat_15" }
+                    ?: allTemplates.find { it.id != activeProfile.id }
             }
+        }
+        val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: TaxProfileModel(
+            id = "universal_flat_15",
+            displayName = "Flat 15% Universal Benchmark",
+            countryCode = "GLOBAL",
+            currencyCode = activeProfile.currencyCode,
+            isCustom = false,
+            isDefault = false,
+            fiscalYearStartMonth = activeProfile.fiscalYearStartMonth,
+            standardDeduction = 0.0,
+            brackets = listOf(TaxBracketModel(1.7976931348623157E308, 15.0)),
+            zeroTaxRebateLimit = 0.0,
+            cessOrSurtaxPct = 0.0,
+            equityHoldingPeriodDays = 365,
+            otherAssetHoldingPeriodDays = 365,
+            stcgRate = 0.15,
+            ltcgRate = 0.15,
+            ltcgAnnualExemption = 0.0,
+            advanceTaxThreshold = 0.0,
+            advanceTaxSchedule = emptyList(),
+            defaultIndirectTaxRate = 0.0,
+            defaultIndirectTaxMode = "EXCLUSIVE",
+            indirectTaxName = "Tax",
+            defaultWithholdingRate = 0.0,
+            withholdingTaxName = "Withholding"
+        )
 
-        val taxSavings = FinancialMathUtils.roundTo(
-            kotlin.math.abs(newRegimeResult.totalTaxLiability - oldRegimeResult.totalTaxLiability),
-            2
+        // Calculate Active Profile Assessment
+        val activeAllowableDeductions =
+            if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+        val activeUniversal = UniversalTaxEngine.calculateTax(
+            grossIncome = grossIncome,
+            allowableDeductions = activeAllowableDeductions,
+            capitalGainsTax = cgSummary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = activeProfile
+        )
+
+        // Calculate Comparison Profile Assessment
+        val compAllowableDeductions =
+            if (compProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+        val compUniversal = UniversalTaxEngine.calculateTax(
+            grossIncome = grossIncome,
+            allowableDeductions = compAllowableDeductions,
+            capitalGainsTax = cgSummary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = compProfile
+        )
+
+        val activeResult = activeUniversal.toTaxAssessmentResult(
+            regime = TaxRegime.NEW,
+            customProfileName = activeProfile.displayName,
+            customProfileId = activeProfile.id
+        )
+        val compResult = compUniversal.toTaxAssessmentResult(
+            regime = TaxRegime.OLD,
+            customProfileName = compProfile.displayName,
+            customProfileId = compProfile.id
+        )
+
+        val recommended = if (activeResult.totalTaxLiability <= compResult.totalTaxLiability) {
+            TaxRegime.NEW
+        } else {
+            TaxRegime.OLD
+        }
+
+        val taxSavings = FinancialMathUtils.roundFiat(
+            kotlin.math.abs(activeResult.totalTaxLiability - compResult.totalTaxLiability)
         )
 
         val comparison = RegimeComparison(
-            newRegime = newRegimeResult,
-            oldRegime = oldRegimeResult,
+            newRegime = activeResult,
+            oldRegime = compResult,
             recommendedRegime = recommended,
-            taxSavings = taxSavings
+            taxSavings = taxSavings,
+            activeProfileName = activeProfile.displayName,
+            comparisonProfileName = compProfile.displayName,
+            recommendedProfileName = if (activeResult.totalTaxLiability <= compResult.totalTaxLiability) {
+                activeProfile.displayName
+            } else {
+                compProfile.displayName
+            }
         )
 
         RegimeComparisonUiState(
@@ -301,14 +394,28 @@ class TaxAndPnlViewModel(
 
         // Extract depreciation cost (journals with SourceType.DEPRECIATION)
         val depreciation = txs
+            .asSequence()
             .filter { it.journal.sourceType == SourceType.DEPRECIATION }
-            .sumOf { j -> j.legs.filter { it.entryType.name == "DEBIT" }.sumOf { it.amount } }
+            .flatMap { it.legs.asSequence() }
+            .filter { it.entryType == EntryType.DEBIT }
+            .sumOf { it.amount }
 
         val pbt = FinancialMathUtils.roundTo(grossIncome - operatingExpenses - depreciation, 2)
 
-        val taxProvision = when (regimeState.selectedRegime) {
-            TaxRegime.NEW -> regimeState.comparison?.newRegime?.totalTaxLiability ?: 0.0
-            TaxRegime.OLD -> regimeState.comparison?.oldRegime?.totalTaxLiability ?: 0.0
+        val comp = regimeState.comparison
+        val isIndianActive =
+            comp != null && (comp.newRegime.profileId.startsWith("in_") || comp.newRegime.profileId.contains(
+                "_in_"
+            ))
+        val taxProvision = if (isIndianActive) {
+            when (regimeState.selectedRegime) {
+                TaxRegime.NEW -> comp.newRegime.totalTaxLiability
+                TaxRegime.OLD -> comp.oldRegime.totalTaxLiability
+            }
+        } else if (comp != null) {
+            comp.newRegime.totalTaxLiability
+        } else {
+            0.0
         }
 
         val pat = FinancialMathUtils.roundTo(pbt - taxProvision, 2)
@@ -334,16 +441,20 @@ class TaxAndPnlViewModel(
     )
 
     val advanceTaxUiState: StateFlow<AdvanceTaxUiState> = combine(
-        combine(fyBoundaryFlow, activeFyTransactionsFlow, ::Pair),
-        combine(assetAccountsFlow, regimeComparisonUiState, ::Pair),
+        combine(fyBoundaryFlow, sharedPrepaidTaxesFlow, ::Pair),
+        regimeComparisonUiState,
         combine(activeTaxProfile, taxPolicyConfig, ::Pair)
-    ) { (boundary, txs), (assetAccounts, regimeState), (profile, config) ->
-        val chosenAssessment = when (regimeState.selectedRegime) {
-            TaxRegime.NEW -> regimeState.comparison?.newRegime
-            TaxRegime.OLD -> regimeState.comparison?.oldRegime
+    ) { (boundary, prepaidPair), regimeState, (profile, config) ->
+        val chosenAssessment = if (profile.id.startsWith("in_")) {
+            when (regimeState.selectedRegime) {
+                TaxRegime.NEW -> regimeState.comparison?.newRegime
+                TaxRegime.OLD -> regimeState.comparison?.oldRegime
+            }
+        } else {
+            regimeState.comparison?.newRegime
         }
 
-        val (tdsWithheld, advanceTaxPaid) = extractPrepaidTaxes(txs, assetAccounts)
+        val (tdsWithheld, advanceTaxPaid) = prepaidPair
         val liability = chosenAssessment?.totalTaxLiability ?: 0.0
 
         val milestones = if (profile.id.startsWith("in_")) {
@@ -351,7 +462,8 @@ class TaxAndPnlViewModel(
                 totalTaxLiability = liability,
                 tdsWithheld = tdsWithheld,
                 advanceTaxPaid = advanceTaxPaid,
-                currentTimestamp = System.currentTimeMillis(),
+                currentTimestamp = System.currentTimeMillis()
+                    .coerceIn(boundary.startTime, boundary.endTime),
                 fyContext = boundary.fyContext,
                 config = config
             )
@@ -394,16 +506,19 @@ class TaxAndPnlViewModel(
 
     val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> = combine(
         combine(activeFyIncomeCategoriesFlow, activeFySpendingCategoriesFlow, ::Pair),
-        combine(capitalGainsUiState, activeFyTransactionsFlow, ::Pair),
-        combine(assetAccountsFlow, activeTaxProfile, ::Pair)
-    ) { (incomeCats, spendingCats), (cgState, txs), (assetAccounts, profile) ->
+        combine(capitalGainsUiState, sharedPrepaidTaxesFlow, ::Pair),
+        activeTaxProfile,
+        _userDeductions
+    ) { (incomeCats, spendingCats), (cgState, prepaidPair), profile, userDeductions ->
         val grossOperating = incomeCats.sumOf { it.totalAmount }
-        val operatingExpenses = spendingCats.sumOf { it.totalAmount }
-        val (tdsWithheld, advanceTaxPaid) = extractPrepaidTaxes(txs, assetAccounts)
+        val baseDeductions = userDeductions ?: extractAutoDeductions(spendingCats, incomeCats)
+        val allowableDeductions =
+            if (profile.allowItemizedDeductions) baseDeductions.totalAllowable else 0.0
+        val (tdsWithheld, advanceTaxPaid) = prepaidPair
         val totalPrepaid = tdsWithheld + advanceTaxPaid
         UniversalTaxEngine.calculateTax(
             grossIncome = grossOperating,
-            allowableDeductions = operatingExpenses,
+            allowableDeductions = allowableDeductions,
             capitalGainsTax = cgState.summary.totalCapitalGainsTax,
             prepaidCredits = totalPrepaid,
             profile = profile
@@ -428,25 +543,46 @@ class TaxAndPnlViewModel(
         _selectedRegime.value = regime
     }
 
+    fun selectComparisonProfile(id: String) {
+        _comparisonProfileId.value = id
+    }
+
+    fun saveTaxTemplate(template: TaxTemplateEntity) {
+        viewModelScope.launch {
+            taxTemplateRepository.insertOrUpdateTemplate(template)
+            _userMessage.trySend("Tax template '${template.displayName}' saved successfully")
+        }
+    }
+
+    fun deleteCustomTemplate(id: String) {
+        viewModelScope.launch {
+            taxTemplateRepository.deleteCustomTemplate(id)
+            if (_comparisonProfileId.value == id) {
+                _comparisonProfileId.value = null
+            }
+            _userMessage.trySend("Custom tax template deleted")
+        }
+    }
+
     fun onSelectTaxProfile(id: String) {
         viewModelScope.launch {
             taxTemplateRepository.setActiveTemplateId(id)
-            _userMessage.value = "Active tax profile updated"
+            _userMessage.trySend("Active tax profile updated")
         }
     }
 
     fun updateDeductions(deductions: TaxDeductions) {
         _userDeductions.value = deductions
-        _userMessage.value = "Tax deductions updated successfully."
+        _userMessage.trySend("Tax deductions updated successfully.")
     }
 
     fun resetDeductionsToAuto() {
         _userDeductions.value = null
-        _userMessage.value = "Deductions reset to auto-calculated ledger totals."
+        _userMessage.trySend("Deductions reset to auto-calculated ledger totals.")
     }
 
     fun clearUserMessage() {
-        _userMessage.value = null
+        // Channel consumes messages upon receipt; maintained for API compatibility
     }
 
     fun recordAdvanceTaxPayment(
@@ -455,20 +591,28 @@ class TaxAndPnlViewModel(
         challanRef: String = "",
         timestamp: Long = System.currentTimeMillis()
     ) {
+        val rounded = FinancialMathUtils.roundFiat(amount)
+        if (rounded <= 0.0) return
         viewModelScope.launch {
             try {
-                val advanceTaxAccount = accountRepository.getOrCreateAdvanceTaxAccount()
+                val profile = activeTaxProfile.value
+                val isIndia = profile.id.startsWith("in_")
+                val label = if (isIndia) "Advance Tax (Challan 280)" else "Estimated Tax Payment"
+                val advanceTaxAccount =
+                    accountRepository.getOrCreateAdvanceTaxAccount(profile.currencyCode)
                 transactionRepository.recordAdvanceTaxPayment(
-                    amount = amount,
+                    amount = rounded,
                     bankAccountId = bankAccountId,
                     advanceTaxAccountId = advanceTaxAccount.id,
                     challanRef = challanRef,
+                    labelPrefix = label,
                     timestamp = timestamp
                 )
-                _userMessage.value =
-                    "Advance Tax payment of ${FinancialMathUtils.formatCurrency(amount)} recorded successfully."
+                _userMessage.trySend(
+                    "Tax payment of ${FinancialMathUtils.formatCurrency(rounded)} recorded successfully."
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record Advance Tax payment"
+                _userMessage.trySend(e.message ?: "Failed to record tax payment")
             }
         }
     }
@@ -476,14 +620,14 @@ class TaxAndPnlViewModel(
     fun updateTaxPolicyConfig(config: TaxPolicyConfig) {
         viewModelScope.launch {
             appSettingsDataStore.setTaxPolicyConfig(config)
-            _userMessage.value = "Tax policy limits updated successfully."
+            _userMessage.trySend("Tax policy limits updated successfully.")
         }
     }
 
     fun resetTaxPolicyConfigToDefaults() {
         viewModelScope.launch {
             appSettingsDataStore.resetTaxPolicyConfigToDefaults()
-            _userMessage.value = "Tax policy reset to statutory defaults."
+            _userMessage.trySend("Tax policy reset to statutory defaults.")
         }
     }
 
@@ -493,26 +637,28 @@ class TaxAndPnlViewModel(
         txs: List<JournalWithLegs>,
         accounts: List<AccountEntity> = emptyList()
     ): Pair<Double, Double> {
-        val tdsAccountIds = accounts
-            .filter {
-                it.id == 9L || (it.type == AccountType.ASSET && (
+        val tdsAccountIds = mutableSetOf<Long>()
+        val advanceTaxAccountIds = mutableSetOf<Long>()
+        for (it in accounts) {
+            val isAsset = it.type == AccountType.ASSET
+            if (it.id == 9L || (isAsset && (
                         it.name.contains("TDS", ignoreCase = true) ||
                                 it.name.contains("Withholding", ignoreCase = true) ||
                                 it.name.contains("Tax Deducted", ignoreCase = true) ||
                                 it.name.contains("Tax Credit", ignoreCase = true)
                         ))
+            ) {
+                tdsAccountIds.add(it.id)
             }
-            .map { it.id }.toSet()
-
-        val advanceTaxAccountIds = accounts
-            .filter {
-                it.id == 8L || (it.type == AccountType.ASSET && (
+            if (it.id == 8L || (isAsset && (
                         it.name.contains("Advance Tax", ignoreCase = true) ||
                                 it.name.contains("Estimated Tax", ignoreCase = true) ||
                                 it.name.contains("Challan 280", ignoreCase = true)
                         ))
+            ) {
+                advanceTaxAccountIds.add(it.id)
             }
-            .map { it.id }.toSet()
+        }
 
         var tds = 0.0
         var advanceTax = 0.0
@@ -537,22 +683,28 @@ class TaxAndPnlViewModel(
 
             // Tier 2: Keyword fallback ONLY IF no formal tax account was matched in this journal
             if (!matchedFormalTds && !matchedFormalAdvanceTax) {
-                val desc = item.journal.description.lowercase()
+                val desc = item.journal.description
                 // Strict isolation: Ignore GST & GSTR payments (indirect business tax)
-                if (!desc.contains("gst") && !desc.contains("gstr")) {
+                if (!desc.contains("gst", ignoreCase = true) && !desc.contains(
+                        "gstr",
+                        ignoreCase = true
+                    )
+                ) {
+                    val tdsRegex =
+                        Regex("\\btds\\b|tax deducted|withholding", RegexOption.IGNORE_CASE)
+                    val advanceTaxRegex =
+                        Regex("advance tax|estimated tax|challan 280", RegexOption.IGNORE_CASE)
+
                     for (leg in item.legs) {
                         // Only inspect debit legs to avoid duplicate counting on credit legs
                         if (leg.entryType == EntryType.DEBIT) {
-                            val notes = leg.notes.lowercase()
-                            if (desc.contains("tds") || notes.contains("tds") || notes.contains("tax deducted") || desc.contains(
-                                    "withholding"
-                                ) || notes.contains("withholding")
-                            ) {
+                            val notes = leg.notes
+                            if (tdsRegex.containsMatchIn(desc) || tdsRegex.containsMatchIn(notes)) {
                                 tds += leg.amount
                                 break
-                            } else if (desc.contains("advance tax") || notes.contains("advance tax") || desc.contains(
-                                    "estimated tax"
-                                ) || notes.contains("estimated tax") || desc.contains("challan 280")
+                            } else if (advanceTaxRegex.containsMatchIn(desc) || advanceTaxRegex.containsMatchIn(
+                                    notes
+                                )
                             ) {
                                 advanceTax += leg.amount
                                 break

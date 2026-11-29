@@ -34,11 +34,13 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -60,11 +63,8 @@ import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 enum class TradingTimeframe(val label: String) {
     ALL_TIME("All Time"),
@@ -79,18 +79,18 @@ private enum class TradeFilterMode {
     OPEN_SWINGS
 }
 
-private fun isTradeInTimeframe(timestamp: Long, timeframe: TradingTimeframe): Boolean {
-    if (timeframe == TradingTimeframe.ALL_TIME) return true
+private fun getTimeframeStartMillis(timeframe: TradingTimeframe): Long {
+    if (timeframe == TradingTimeframe.ALL_TIME) return Long.MIN_VALUE
     val cal = Calendar.getInstance()
     return when (timeframe) {
-        TradingTimeframe.ALL_TIME -> true
+        TradingTimeframe.ALL_TIME -> Long.MIN_VALUE
         TradingTimeframe.THIS_MONTH -> {
             cal.set(Calendar.DAY_OF_MONTH, 1)
             cal.set(Calendar.HOUR_OF_DAY, 0)
             cal.set(Calendar.MINUTE, 0)
             cal.set(Calendar.SECOND, 0)
             cal.set(Calendar.MILLISECOND, 0)
-            timestamp >= cal.timeInMillis
+            cal.timeInMillis
         }
 
         TradingTimeframe.LAST_3_MONTHS -> {
@@ -99,7 +99,7 @@ private fun isTradeInTimeframe(timestamp: Long, timeframe: TradingTimeframe): Bo
             cal.set(Calendar.MINUTE, 0)
             cal.set(Calendar.SECOND, 0)
             cal.set(Calendar.MILLISECOND, 0)
-            timestamp >= cal.timeInMillis
+            cal.timeInMillis
         }
 
         TradingTimeframe.THIS_FY -> {
@@ -108,7 +108,7 @@ private fun isTradeInTimeframe(timestamp: Long, timeframe: TradingTimeframe): Bo
             val startYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
             cal.set(startYear, Calendar.APRIL, 1, 0, 0, 0)
             cal.set(Calendar.MILLISECOND, 0)
-            timestamp >= cal.timeInMillis
+            cal.timeInMillis
         }
     }
 }
@@ -124,11 +124,11 @@ private fun isTradeInTimeframe(timestamp: Long, timeframe: TradingTimeframe): Bo
 fun TradingHistoryScreen(
     modifier: Modifier = Modifier,
     viewModel: InvestmentsViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
     val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
@@ -144,117 +144,60 @@ fun TradingHistoryScreen(
         val tradeMap = mutableMapOf<Long, InvestmentTradeEntity>()
         orderBookTrades.forEach { tradeMap[it.id] = it }
         swingTrades.forEach { tradeMap[it.id] = it }
-        tradeMap.values.sortedByDescending { it.tradeTimestamp }
+        tradeMap.values.sortedByDescending { it.exitTimestamp ?: it.tradeTimestamp }
     }
 
-    // Trades filtered by Timeframe & Broker (analytics slice)
-    val timeframeTrades = remember(allTrades, selectedTimeframe, selectedBrokerId) {
-        allTrades.filter { trade ->
-            val tradeTime = trade.exitTimestamp ?: trade.tradeTimestamp
-            val inTimeframe = isTradeInTimeframe(tradeTime, selectedTimeframe)
-            val inBroker = selectedBrokerId == null || trade.accountId == selectedBrokerId
-            inTimeframe && inBroker
+    // Trades filtered by Timeframe & Broker (analytics slice) computed on background dispatcher
+    val timeframeTrades by produceState(
+        initialValue = emptyList(),
+        allTrades,
+        selectedTimeframe,
+        selectedBrokerId
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val startMillis = getTimeframeStartMillis(selectedTimeframe)
+            allTrades.filter { trade ->
+                val tradeTime = trade.exitTimestamp ?: trade.tradeTimestamp
+                val inTimeframe = tradeTime >= startMillis
+                val inBroker = selectedBrokerId == null || trade.accountId == selectedBrokerId
+                inTimeframe && inBroker
+            }
         }
     }
 
-    val closedTrades = remember(timeframeTrades) {
-        timeframeTrades.filter { it.tradeStatus == TradeStatus.CLOSED }
+    // Single-pass institutional analytics calculation offloaded to Dispatchers.Default
+    val analytics by produceState(initialValue = TradingAnalyticsData(), timeframeTrades) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            calculateTradingAnalytics(timeframeTrades)
+        }
     }
 
-    val openSwingTrades = remember(timeframeTrades) {
-        timeframeTrades.filter { it.tradeStatus == TradeStatus.OPEN }
-    }
-
-    // Financial calculations
-    val netRealizedPnl = remember(closedTrades) {
-        closedTrades.sumOf { it.netPnl }
-    }
-
-    val grossRealizedPnl = remember(closedTrades) {
-        closedTrades.sumOf { it.grossPnl }
-    }
-
-    val totalChargesPaid = remember(timeframeTrades) {
-        timeframeTrades.sumOf { it.totalCharges }
-    }
-
-    val chargesDragPct = remember(grossRealizedPnl, totalChargesPaid) {
-        if (grossRealizedPnl > 0.0) {
-            (totalChargesPaid / grossRealizedPnl) * 100.0
-        } else 0.0
-    }
-
-    val winningTrades = remember(closedTrades) {
-        closedTrades.filter { it.netPnl > 0.0 }
-    }
-
-    val losingTrades = remember(closedTrades) {
-        closedTrades.filter { it.netPnl < 0.0 }
-    }
-
-    val winRatePct = remember(winningTrades, losingTrades) {
-        val total = winningTrades.size + losingTrades.size
-        if (total > 0) (winningTrades.size.toDouble() / total) * 100.0 else 0.0
-    }
-
-    val totalGains = remember(winningTrades) {
-        winningTrades.sumOf { it.netPnl }
-    }
-
-    val totalLosses = remember(losingTrades) {
-        losingTrades.sumOf { abs(it.netPnl) }
-    }
-
-    val profitFactor = remember(totalGains, totalLosses) {
-        if (totalLosses > 0.0) {
-            totalGains / totalLosses
-        } else if (totalGains > 0.0) {
-            Double.POSITIVE_INFINITY
-        } else 0.0
-    }
-
-    val avgWin = remember(winningTrades, totalGains) {
-        if (winningTrades.isNotEmpty()) totalGains / winningTrades.size else 0.0
-    }
-
-    val avgLoss = remember(losingTrades, totalLosses) {
-        if (losingTrades.isNotEmpty()) totalLosses / losingTrades.size else 0.0
-    }
-
-    val payoffRatio = remember(avgWin, avgLoss) {
-        if (avgLoss > 0.0) {
-            avgWin / avgLoss
-        } else if (avgWin > 0.0) {
-            Double.POSITIVE_INFINITY
-        } else 0.0
-    }
-
-    val bestTrade = remember(closedTrades) {
-        closedTrades.maxByOrNull { it.netPnl }
-    }
-
-    val worstTrade = remember(closedTrades) {
-        closedTrades.minByOrNull { it.netPnl }
-    }
-
-    val avgHoldingDays = remember(closedTrades) {
-        val tradesWithDuration =
-            closedTrades.filter { it.exitTimestamp != null && it.exitTimestamp > it.tradeTimestamp }
-        if (tradesWithDuration.isNotEmpty()) {
-            val totalDays = tradesWithDuration.sumOf {
-                maxOf(1L, (it.exitTimestamp!! - it.tradeTimestamp) / (1000 * 60 * 60 * 24))
-            }
-            totalDays.toDouble() / tradesWithDuration.size
-        } else 0.0
-    }
+    val netRealizedPnl = analytics.netRealizedPnl
+    val grossRealizedPnl = analytics.grossRealizedPnl
+    val totalChargesPaid = analytics.totalChargesPaid
+    val chargesDragPct = analytics.chargesDragPct
+    val winRatePct = analytics.winRatePct
+    val profitFactor = analytics.profitFactor
+    val avgWin = analytics.avgWin
+    val avgLoss = analytics.avgLoss
+    val payoffRatio = analytics.payoffRatio
+    val bestTrade = analytics.bestTrade
+    val worstTrade = analytics.worstTrade
+    val avgHoldingDays = analytics.avgHoldingDays
 
     // Trades matching the active status sub-filter for the list
     val displayedTrades = remember(timeframeTrades, selectedFilter) {
-        timeframeTrades.filter { trade ->
-            when (selectedFilter) {
-                TradeFilterMode.ALL -> true
-                TradeFilterMode.CLOSED_ONLY -> trade.tradeStatus == TradeStatus.CLOSED
-                TradeFilterMode.OPEN_SWINGS -> trade.tradeStatus == TradeStatus.OPEN
+        if (selectedFilter == TradeFilterMode.ALL) {
+            timeframeTrades
+        } else {
+            timeframeTrades.filter { trade ->
+                when (selectedFilter) {
+                    TradeFilterMode.ALL -> true
+                    TradeFilterMode.CLOSED_ONLY -> trade.tradeStatus == TradeStatus.CLOSED &&
+                            (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
+
+                    TradeFilterMode.OPEN_SWINGS -> trade.tradeStatus == TradeStatus.OPEN
+                }
             }
         }
     }
@@ -264,6 +207,7 @@ fun TradingHistoryScreen(
     }
 
     AppScreenContainer(
+        isStandalone = true,
         topBar = {
             DrilldownTopBar(
                 title = "Trading Journal & P&L",
@@ -272,9 +216,12 @@ fun TradingHistoryScreen(
             )
         },
         modifier = modifier.fillMaxSize()
-    ) {
+    ) { innerPadding ->
         LazyColumn(
-            contentPadding = screenListContentPadding(),
+            contentPadding = screenListContentPadding(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                extraBottom = innerPadding.calculateBottomPadding()
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -460,7 +407,8 @@ fun TradingHistoryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
-                                val pfStr = if (profitFactor.isInfinite()) "∞" else String.format(
+                                val pfStr =
+                                    if (profitFactor.isInfinite()) "100% Win" else String.format(
                                     Locale.US,
                                     "%.2fx",
                                     profitFactor
@@ -534,7 +482,7 @@ fun TradingHistoryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
-                                val winRateStr = if (closedTrades.isNotEmpty()) String.format(
+                                val winRateStr = if (analytics.closedTradesCount > 0) String.format(
                                     Locale.US,
                                     "%.1f%%",
                                     winRatePct
@@ -548,7 +496,7 @@ fun TradingHistoryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${winningTrades.size}W / ${losingTrades.size}L",
+                                    text = "${analytics.winningCount}W / ${analytics.losingCount}L",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -571,7 +519,7 @@ fun TradingHistoryScreen(
                                     Locale.US,
                                     "%.1f Days",
                                     avgHoldingDays
-                                ) else if (closedTrades.isNotEmpty()) "Intraday" else "N/A"
+                                ) else if (analytics.closedTradesCount > 0) "Intraday" else "N/A"
                                 Text(
                                     text = holdingStr,
                                     style = MaterialTheme.typography.titleMedium,
@@ -581,7 +529,7 @@ fun TradingHistoryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${closedTrades.size} Closed Trades",
+                                    text = "${analytics.closedTradesCount} Closed Trades",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -654,7 +602,13 @@ fun TradingHistoryScreen(
                             FilterChip(
                                 selected = selectedBrokerId == null,
                                 onClick = { selectedBrokerId = null },
-                                label = { Text("All Demats") },
+                                label = {
+                                    Text(
+                                        text = "All Demats",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -665,7 +619,13 @@ fun TradingHistoryScreen(
                             FilterChip(
                                 selected = selectedBrokerId == acc.id,
                                 onClick = { selectedBrokerId = acc.id },
-                                label = { Text(acc.name) },
+                                label = {
+                                    Text(
+                                        text = acc.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -680,22 +640,34 @@ fun TradingHistoryScreen(
             item(key = "status_filter_chips") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     FilterChip(
                         selected = selectedFilter == TradeFilterMode.ALL,
                         onClick = { selectedFilter = TradeFilterMode.ALL },
-                        label = { Text("All (${timeframeTrades.size})") }
+                        label = { Text("All (${timeframeTrades.size})", maxLines = 1) }
                     )
                     FilterChip(
                         selected = selectedFilter == TradeFilterMode.CLOSED_ONLY,
                         onClick = { selectedFilter = TradeFilterMode.CLOSED_ONLY },
-                        label = { Text("Closed P&L (${closedTrades.size})") }
+                        label = {
+                            Text(
+                                "Closed P&L (${analytics.closedTradesCount})",
+                                maxLines = 1
+                            )
+                        }
                     )
                     FilterChip(
                         selected = selectedFilter == TradeFilterMode.OPEN_SWINGS,
                         onClick = { selectedFilter = TradeFilterMode.OPEN_SWINGS },
-                        label = { Text("Open Swings (${openSwingTrades.size})") }
+                        label = {
+                            Text(
+                                "Open Swings (${analytics.openSwingTradesCount})",
+                                maxLines = 1
+                            )
+                        }
                     )
                 }
             }
@@ -720,7 +692,10 @@ fun TradingHistoryScreen(
                             Text(
                                 text = "No trades match the selected timeframe and filters",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -832,6 +807,7 @@ fun TradingHistoryScreen(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
                                             color = when {
                                                 !isClosed -> finColors.gold
                                                 isBuy -> MaterialTheme.colorScheme.primary
@@ -938,6 +914,23 @@ fun TradingHistoryScreen(
                                             )
                                         }
                                     }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onNavigateToCloseSwingTrade(trade.id) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 4.dp
+                                        ),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text(
+                                            text = "Exit Trade",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
 
@@ -951,7 +944,7 @@ fun TradingHistoryScreen(
                                     " • Held ${days}d"
                                 } else ""
                             Text(
-                                text = "${dateFormat.format(Date(trade.tradeTimestamp))}$holdingDurationStr",
+                                text = "${DateUtils.formatDateTime(trade.exitTimestamp ?: trade.tradeTimestamp)}$holdingDurationStr",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                 maxLines = 1,
@@ -973,4 +966,103 @@ fun TradingHistoryScreen(
             )
         }
     }
+}
+
+private data class TradingAnalyticsData(
+    val netRealizedPnl: Double = 0.0,
+    val grossRealizedPnl: Double = 0.0,
+    val totalChargesPaid: Double = 0.0,
+    val chargesDragPct: Double = 0.0,
+    val winRatePct: Double = 0.0,
+    val profitFactor: Double = 0.0,
+    val avgWin: Double = 0.0,
+    val avgLoss: Double = 0.0,
+    val payoffRatio: Double = 0.0,
+    val bestTrade: InvestmentTradeEntity? = null,
+    val worstTrade: InvestmentTradeEntity? = null,
+    val avgHoldingDays: Double = 0.0,
+    val closedTradesCount: Int = 0,
+    val openSwingTradesCount: Int = 0,
+    val winningCount: Int = 0,
+    val losingCount: Int = 0
+)
+
+private fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): TradingAnalyticsData {
+    var netRealizedPnl = 0.0
+    var grossRealizedPnl = 0.0
+    var totalChargesPaid = 0.0
+    var totalGains = 0.0
+    var totalLosses = 0.0
+    var winningCount = 0
+    var losingCount = 0
+    var closedCount = 0
+    var openCount = 0
+    var holdingDaysSum = 0L
+    var holdingDaysCount = 0
+    var bestTrade: InvestmentTradeEntity? = null
+    var worstTrade: InvestmentTradeEntity? = null
+
+    for (trade in trades) {
+        val isRealizedTrade = trade.tradeStatus == TradeStatus.CLOSED &&
+                (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
+        if (isRealizedTrade) {
+            totalChargesPaid += trade.totalCharges
+            closedCount++
+            netRealizedPnl += trade.netPnl
+            grossRealizedPnl += trade.grossPnl
+            if (trade.netPnl > 0.0) {
+                winningCount++
+                totalGains += trade.netPnl
+            } else if (trade.netPnl < 0.0) {
+                losingCount++
+                totalLosses += kotlin.math.abs(trade.netPnl)
+            }
+            if (bestTrade == null || trade.netPnl > bestTrade.netPnl) {
+                bestTrade = trade
+            }
+            if (worstTrade == null || trade.netPnl < worstTrade.netPnl) {
+                worstTrade = trade
+            }
+            if (trade.exitTimestamp != null && trade.exitTimestamp > trade.tradeTimestamp) {
+                val durationDays =
+                    maxOf(1L, (trade.exitTimestamp - trade.tradeTimestamp) / (1000L * 60 * 60 * 24))
+                holdingDaysSum += durationDays
+                holdingDaysCount++
+            }
+        } else if (trade.tradeStatus == TradeStatus.OPEN) {
+            openCount++
+        }
+    }
+
+    val chargesDragPct =
+        if (grossRealizedPnl > 0.0) (totalChargesPaid / grossRealizedPnl) * 100.0 else 0.0
+    val totalClosed = winningCount + losingCount
+    val winRatePct = if (totalClosed > 0) (winningCount.toDouble() / totalClosed) * 100.0 else 0.0
+    val profitFactor =
+        if (totalLosses > 0.0) totalGains / totalLosses else if (totalGains > 0.0) Double.POSITIVE_INFINITY else 0.0
+    val avgWin = if (winningCount > 0) totalGains / winningCount else 0.0
+    val avgLoss = if (losingCount > 0) totalLosses / losingCount else 0.0
+    val payoffRatio =
+        if (avgLoss > 0.0) avgWin / avgLoss else if (avgWin > 0.0) Double.POSITIVE_INFINITY else 0.0
+    val avgHoldingDays =
+        if (holdingDaysCount > 0) holdingDaysSum.toDouble() / holdingDaysCount else 0.0
+
+    return TradingAnalyticsData(
+        netRealizedPnl = netRealizedPnl,
+        grossRealizedPnl = grossRealizedPnl,
+        totalChargesPaid = totalChargesPaid,
+        chargesDragPct = chargesDragPct,
+        winRatePct = winRatePct,
+        profitFactor = profitFactor,
+        avgWin = avgWin,
+        avgLoss = avgLoss,
+        payoffRatio = payoffRatio,
+        bestTrade = bestTrade,
+        worstTrade = worstTrade,
+        avgHoldingDays = avgHoldingDays,
+        closedTradesCount = closedCount,
+        openSwingTradesCount = openCount,
+        winningCount = winningCount,
+        losingCount = losingCount
+    )
 }

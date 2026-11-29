@@ -131,6 +131,10 @@ class EnvelopeDetailViewModel(
     }
 
     fun fundEnvelope(amount: Double, notes: String) {
+        if (amount > unallocatedCash.value + 0.0001) {
+            _userMessage.value = "Amount exceeds available unallocated cash"
+            return
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.allocateFunds(
@@ -141,6 +145,26 @@ class EnvelopeDetailViewModel(
                 _userMessage.value = "Funded envelope successfully"
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Funding failed"
+            }
+        }
+    }
+
+    fun releaseToPool(amount: Double, notes: String) {
+        val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
+        if (amount <= 0.0 || amount > currentBal + 0.0001) {
+            _userMessage.value = "Amount exceeds envelope balance"
+            return
+        }
+        viewModelScope.launch {
+            try {
+                envelopeRepository.releaseToPool(
+                    envelopeId = envelopeId,
+                    amount = amount,
+                    notes = notes
+                )
+                _userMessage.value = "Released funds to unallocated pool"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Release failed"
             }
         }
     }

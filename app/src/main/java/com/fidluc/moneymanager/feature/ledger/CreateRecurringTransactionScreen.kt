@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -99,12 +100,35 @@ fun CreateRecurringTransactionScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val handleDismiss: () -> Unit = {
+        if (title.isNotBlank() || amountText.isNotBlank()) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    if (showDiscardConfirmDialog) {
+        com.fidluc.moneymanager.core.ui.components.ConfirmationDialog(
+            title = "Discard Recurring Rule",
+            message = "You have unsaved recurring rule details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         isStandalone = true,
         topBar = {
             EditorTopBar(
                 title = "Create Recurring Rule",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,
@@ -115,6 +139,7 @@ fun CreateRecurringTransactionScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -272,6 +297,7 @@ fun CreateRecurringTransactionScreen(
             },
             onDismiss = { showFromAccountSheet = false },
             itemLabel = { it.name },
+            itemKey = { it.id },
             searchPlaceholder = "Search account..."
         )
     }
@@ -286,6 +312,7 @@ fun CreateRecurringTransactionScreen(
             },
             onDismiss = { showToAccountSheet = false },
             itemLabel = { it.name },
+            itemKey = { it.id },
             searchPlaceholder = "Search category or account..."
         )
     }
@@ -300,6 +327,7 @@ fun CreateRecurringTransactionScreen(
             },
             onDismiss = { showEnvelopeSheet = false },
             itemLabel = { it.name },
+            itemKey = { it.id },
             searchPlaceholder = "Search envelope..."
         )
     }

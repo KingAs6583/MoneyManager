@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Suppress TrustAllX509TrustManager from google-http-client library (used transitively by Google Drive API) -->
+    <issue id="TrustAllX509TrustManager" severity="ignore">
+        <ignore path="*google-http-client*" />
+    </issue>
+</lint>

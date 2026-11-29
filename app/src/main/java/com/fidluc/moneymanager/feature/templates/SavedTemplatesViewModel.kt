@@ -130,14 +130,11 @@ class SavedTemplatesViewModel(
                         userMessage = "Booked '${template.title}'"
                     )
                 }
-                achievementEngine?.let { engine ->
-                    viewModelScope.launch(Dispatchers.Default) {
-                        runCatching {
-                            engine.evaluateDailyStreak()
-                            engine.evaluateFinancialMilestones()
-                        }
-                    }
-                }
+                achievementEngine?.emitEvent(
+                    com.fidluc.moneymanager.core.achievements.AchievementEvent.TransactionSaved(
+                        hasEnvelope = false
+                    )
+                )
             } catch (e: Exception) {
                 _interactiveState.update {
                     it.copy(
@@ -181,6 +178,7 @@ class SavedTemplatesViewModel(
         viewModelScope.launch {
             val orderedIds = reordered.map { it.id }
             bookmarkRepository.reorderBookmarks(orderedIds)
+            _interactiveState.update { it.copy(localReordered = null) }
         }
     }
 

@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.settings
 
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,7 +38,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,29 +51,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.BuildConfig
+import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsNavigationItem
 import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
-import com.fidluc.moneymanager.core.ui.icons.Bookmark
-import com.fidluc.moneymanager.core.ui.icons.Calculate
-import com.fidluc.moneymanager.core.ui.icons.FormatListBulleted
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Schedule
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.DatabaseStats
+import com.fidluc.moneymanager.feature.settings.components.DatabaseMetricsCard
+import com.fidluc.moneymanager.feature.settings.components.QaAuditResultCard
+import com.fidluc.moneymanager.feature.settings.components.SystemDiagnosticsCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 
-/**
- * Dedicated Developer, QA & Test Hub.
- * Consolidates all database seeding, reset workflows, streak simulators,
- * badge unlocks, lifecycle triggers, and diagnostics into a single debug screen.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TestSettingsScreen(
@@ -82,45 +76,46 @@ fun TestSettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToTestLab: () -> Unit = {},
+    onNavigateToCapitalLab: () -> Unit = {},
     onNavigateToOnboarding: () -> Unit = {},
-    onNavigateToAchievements: () -> Unit = {},
-    onNavigateToDebtLoans: () -> Unit = {},
-    onNavigateToCalculator: () -> Unit = {},
-    onNavigateToTaxAndPnl: () -> Unit = {},
-    onNavigateToTradingPnL: () -> Unit = {},
-    onNavigateToDataPortability: () -> Unit = {},
+    onNavigateToFinancialReports: () -> Unit = {},
+    onNavigateToStatementImport: () -> Unit = {},
+    onNavigateToRecordTrade: () -> Unit = {},
+    onNavigateToTaxTemplateEditor: () -> Unit = {},
     onNavigateToCreateAccount: () -> Unit = {},
     onNavigateToCreateDebtLoan: () -> Unit = {},
-    onNavigateToCreateAsset: () -> Unit = {},
-    onNavigateToScheduledRules: () -> Unit = {},
-    onNavigateToSavedTemplates: () -> Unit = {},
-    onNavigateToEnvelopeRules: () -> Unit = {}
+    onNavigateToCreateAsset: () -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val stats by viewModel.statsState.collectAsStateWithLifecycle()
+    val gamification by viewModel.gamificationState.collectAsStateWithLifecycle()
+    val controls by viewModel.qaControlsState.collectAsStateWithLifecycle()
+    val auditResult by viewModel.auditResultState.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
     var showSeedConfirmDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.statusMessage) {
-        val msg = uiState.statusMessage
-        if (msg != null) {
+    LaunchedEffect(statusMessage) {
+        statusMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearStatusMessage()
         }
     }
 
     AppScreenContainer(
+        isStandalone = true,
         topBar = {
             DrilldownTopBar(
                 title = "Testing & QA Lab",
-                subtitle = "Diagnostics, Seeding & Simulations",
+                subtitle = "Diagnostics, Seeding & Audits",
                 onNavigateBack = onNavigateBack,
                 actions = {
                     IconButton(
                         onClick = { viewModel.refreshStats() },
-                        enabled = !uiState.isBusy
+                        enabled = !controls.isBusy
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -133,20 +128,21 @@ fun TestSettingsScreen(
         },
         snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
-    ) {
+    ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
-                contentPadding = screenListContentPadding(hasFab = false),
+                contentPadding = screenListContentPadding(
+                    hasFab = false,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    extraBottom = innerPadding.calculateBottomPadding()
+                ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                // QA Environment Notice
                 item(key = "qa_notice") {
                     Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = finColors.gold.copy(alpha = 0.12f)
-                        ),
+                        colors = CardDefaults.cardColors(containerColor = finColors.gold.copy(alpha = 0.12f)),
                         border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -161,7 +157,7 @@ fun TestSettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Centralized test operations hub. Alter local database ledger states, simulate gamification variables, trigger catch-up workers, and inspect diagnostic metadata.",
+                                text = "Seed ledgers, run double-entry & envelope audits, simulate catch-up time jumps, and launch QA flows.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 16.sp
@@ -170,42 +166,55 @@ fun TestSettingsScreen(
                     }
                 }
 
-                // Section 1: Live Database Health & Metrics Card
                 item(key = "database_metrics_card") {
                     DatabaseMetricsCard(
-                        stats = uiState.stats,
-                        isBusy = uiState.isBusy,
+                        stats = stats,
+                        isBusy = controls.isBusy,
                         onRefresh = { viewModel.refreshStats() }
                     )
                 }
 
-                // Section 2: Database Operations & Seeding
+                auditResult?.let { result ->
+                    item(key = "audit_result_card") {
+                        QaAuditResultCard(result = result)
+                    }
+                }
+
                 item(key = "database_operations_group") {
-                    SettingsGroup(title = "Database Operations & Seeder") {
+                    SettingsGroup(title = "Database Operations & Integrity Audits") {
+                        SettingsNavigationItem(
+                            title = "Run Double-Entry Parity Audit",
+                            subtitle = "Verify SUM(DEBIT) == SUM(CREDIT) and 0 orphan ledger legs",
+                            icon = Icons.Default.CheckCircle,
+                            onClick = { viewModel.runLedgerParityAudit() }
+                        )
+                        SettingsNavigationItem(
+                            title = "Run Liquid vs Envelope Pool Audit",
+                            subtitle = "Check Bank/Cash liquidity against allocated virtual envelopes",
+                            icon = Icons.Default.CheckCircle,
+                            onClick = { viewModel.runEnvelopePoolAudit() }
+                        )
                         SettingsNavigationItem(
                             title = "Seed Full Demo Ledger",
-                            subtitle = "Populate 3 months of balanced double-entry accounting (30 journals, 18 entities)",
+                            subtitle = "Populate 3 months of balanced accounting (30 journals, 19 entities)",
                             icon = Icons.Filled.Storage,
                             onClick = { showSeedConfirmDialog = true }
                         )
-
                         SettingsNavigationItem(
                             title = "Reset to Production Defaults",
-                            subtitle = "Wipe all transaction journals and restore initial clean accounts & categories",
+                            subtitle = "Wipe all journals and restore initial clean accounts & categories",
                             icon = Icons.Default.Delete,
                             onClick = { showResetConfirmDialog = true }
                         )
-
                         SettingsNavigationItem(
                             title = "Optimize & Defragment (VACUUM)",
-                            subtitle = "Execute WAL checkpoint, ANALYZE indexes, and rebuild database storage",
+                            subtitle = "Execute WAL checkpoint, ANALYZE indexes, and rebuild storage",
                             icon = Icons.Default.Refresh,
                             onClick = { viewModel.optimizeDatabase() }
                         )
                     }
                 }
 
-                // Section 3: Gamification & Streak Simulator
                 item(key = "gamification_simulator_group") {
                     SettingsGroup(title = "Gamification & Streak Simulator") {
                         Column(
@@ -221,27 +230,15 @@ fun TestSettingsScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Current Streak",
+                                        text = "Current / Longest Streak",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${uiState.currentStreakDays} Days",
+                                        text = "${gamification.currentStreakDays}d / ${gamification.longestStreakDays}d",
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = finColors.income
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Longest Streak",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "${uiState.longestStreakDays} Days",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
@@ -251,7 +248,7 @@ fun TestSettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${uiState.unlockedBadgesCount} / 8",
+                                        text = "${gamification.unlockedBadgesCount} / ${AchievementBadge.entries.size}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = finColors.gold
@@ -259,20 +256,54 @@ fun TestSettingsScreen(
                                 }
                             }
 
-                            Text(
-                                text = "Simulate Streak Milestones:",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            var pendingBadgeConfirm by remember {
+                                mutableStateOf<Pair<String, () -> Unit>?>(
+                                    null
+                                )
+                            }
+                            pendingBadgeConfirm?.let { (label, action) ->
+                                ConfirmationDialog(
+                                    title = "Confirm $label",
+                                    message = "Reset milestone state ($label)?",
+                                    confirmButtonText = "Confirm",
+                                    isDestructive = true,
+                                    onConfirm = {
+                                        action()
+                                        pendingBadgeConfirm = null
+                                    },
+                                    onDismiss = { pendingBadgeConfirm = null }
+                                )
+                            }
 
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                listOf(
+                                    1 to "1d",
+                                    7 to "7d",
+                                    30 to "30d",
+                                    90 to "90d",
+                                    180 to "180d",
+                                    365 to "365d"
+                                )
+                                    .forEach { (days, label) ->
+                                        OutlinedButton(
+                                            onClick = { viewModel.setStreakDays(days) },
+                                            contentPadding = PaddingValues(
+                                                horizontal = 12.dp,
+                                                vertical = 6.dp
+                                            )
+                                        ) {
+                                            Text(label, fontSize = 12.sp)
+                                        }
+                                    }
                                 OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(0) },
+                                    onClick = {
+                                        pendingBadgeConfirm =
+                                            "Reset Streak" to { viewModel.setStreakDays(0) }
+                                    },
                                     contentPadding = PaddingValues(
                                         horizontal = 12.dp,
                                         vertical = 6.dp
@@ -280,63 +311,7 @@ fun TestSettingsScreen(
                                 ) {
                                     Text("0 (Reset)", fontSize = 12.sp)
                                 }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(1) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("1 Day", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(7) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("7 Days", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(30) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("30d (Bronze)", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(90) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("90d (Silver)", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(180) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("180d (Titan)", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.setStreakDays(365) },
-                                    contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 6.dp
-                                    )
-                                ) {
-                                    Text("365d (Gold)", fontSize = 12.sp)
-                                }
                             }
-
-                            Spacer(modifier = Modifier.height(4.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -360,7 +335,10 @@ fun TestSettingsScreen(
                                     )
                                 }
                                 OutlinedButton(
-                                    onClick = { viewModel.resetAllMilestones() },
+                                    onClick = {
+                                        pendingBadgeConfirm =
+                                            "Reset Badges" to { viewModel.resetAllMilestones() }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Reset Badges", fontSize = 12.sp)
@@ -369,176 +347,112 @@ fun TestSettingsScreen(
                         }
 
                         SettingsNavigationItem(
-                            title = "Open Particle & Animation Test Lab",
-                            subtitle = "Test celebration popups and particle physics on click",
-                            icon = Icons.Outlined.Star,
-                            onClick = onNavigateToTestLab
-                        )
-                    }
-                }
-
-                // Section 4: Lifecycle & Onboarding Simulation
-                item(key = "lifecycle_simulation_group") {
-                    SettingsGroup(title = "App Lifecycle & Onboarding") {
-                        SettingsSwitchItem(
-                            title = "Onboarding Completed Flag",
-                            subtitle = "When unchecked, app restarts directly into onboarding walkthrough",
-                            checked = uiState.isOnboardingCompleted,
-                            onCheckedChange = { viewModel.setOnboardingCompleted(it) },
-                            icon = Icons.Default.Info
-                        )
-
-                        SettingsNavigationItem(
-                            title = "Replay Onboarding Tour",
-                            subtitle = "Immediately open the 4-step onboarding introduction",
-                            icon = Icons.Default.PlayArrow,
-                            onClick = onNavigateToOnboarding
-                        )
-                    }
-                }
-
-                // Section 5: Automation & Scheduled Tasks
-                item(key = "automation_tasks_group") {
-                    SettingsGroup(title = "Automation & Background Jobs") {
-                        SettingsNavigationItem(
-                            title = "Run Startup Catch-Up Engine",
-                            subtitle = "Process overdue recurring transactions, envelope sweeps, and daily streaks",
-                            icon = Icons.Filled.Schedule,
-                            onClick = { viewModel.runStartupCatchUp() }
-                        )
-                    }
-                }
-
-                // Section 6: Diagnostics & Logging
-                item(key = "diagnostics_group") {
-                    SettingsGroup(title = "Diagnostics & System Info") {
-                        SettingsSwitchItem(
-                            title = "Verbose App Console Logging",
-                            subtitle = "Enable AppLogger debug and verbose logs in logcat",
-                            checked = uiState.isLoggingEnabled,
-                            onCheckedChange = { viewModel.toggleLogging(it) },
-                            icon = Icons.Default.Settings
-                        )
-
-                        SystemDiagnosticsCard()
-                    }
-                }
-
-                // Section 7: Screen & Feature Navigation Launchpad
-                item(key = "navigation_launchpad_group") {
-                    SettingsGroup(title = "Screen & Feature Navigation Launchpad") {
-                        Text(
-                            text = "1-Tap direct navigation to verify screens, dialogs, and entry flows in isolation.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-
-                        // Feature Hubs & Calculators
-                        SettingsNavigationItem(
-                            title = "Achievements Trophy Cabinet",
-                            subtitle = "View badges, streaks, and milestone history",
-                            icon = Icons.Default.Star,
-                            onClick = onNavigateToAchievements
-                        )
-
-                        SettingsNavigationItem(
                             title = "Particle & Animation Test Lab",
                             subtitle = "Test celebration popups and particle physics on click",
                             icon = Icons.Outlined.Star,
                             onClick = onNavigateToTestLab
                         )
+                    }
+                }
 
+                item(key = "automation_lifecycle_group") {
+                    SettingsGroup(title = "Automation, Time-Travel & Onboarding") {
                         SettingsNavigationItem(
-                            title = "Personal Lending & Debts Hub",
-                            subtitle = "Track money lent to or borrowed from contacts",
-                            icon = Icons.Default.Info,
-                            onClick = onNavigateToDebtLoans
+                            title = "Simulate 1 Month Elapsed + Catch-Up",
+                            subtitle = "Rewind catch-up timestamp 31 days & run SWEEP_TO_POOL + recurring",
+                            icon = Icons.Filled.Schedule,
+                            onClick = { viewModel.simulateMonthElapsedAndCatchUp() }
                         )
-
                         SettingsNavigationItem(
-                            title = "Financial Calculator & GST",
-                            subtitle = "Tape calculator with live GST & tax previews",
-                            icon = Icons.Filled.Calculate,
-                            onClick = onNavigateToCalculator
+                            title = "Run Startup Catch-Up Engine",
+                            subtitle = "Execute catch-up check for current timestamp",
+                            icon = Icons.Default.PlayArrow,
+                            onClick = { viewModel.runStartupCatchUp() }
                         )
-
-                        SettingsNavigationItem(
-                            title = "Taxation & Profit/Loss (P&L)",
-                            subtitle = "Regime comparison, capital gains & advance tax drilldown",
-                            icon = Icons.Outlined.ReceiptLong,
-                            onClick = onNavigateToTaxAndPnl
+                        SettingsSwitchItem(
+                            title = "Onboarding Completed Flag",
+                            subtitle = "Uncheck to restart into onboarding walkthrough",
+                            checked = gamification.isOnboardingCompleted,
+                            onCheckedChange = { viewModel.setOnboardingCompleted(it) },
+                            icon = Icons.Default.Info
                         )
-
                         SettingsNavigationItem(
-                            title = "Trading History & Contract Notes",
-                            subtitle = "Realized P&L, contract notes, and trade logs",
-                            icon = Icons.Filled.Timeline,
-                            onClick = onNavigateToTradingPnL
-                        )
-
-                        // Creation & Entry Workflows
-                        SettingsNavigationItem(
-                            title = "Create Financial Account Flow",
-                            subtitle = "Test Bank / Cash / Card creation form with pre-validation",
-                            icon = Icons.Default.Add,
-                            onClick = onNavigateToCreateAccount
-                        )
-
-                        SettingsNavigationItem(
-                            title = "Create Debt / Loan Flow",
-                            subtitle = "Test friend loan / debt creation with double-entry leg",
-                            icon = Icons.Default.Add,
-                            onClick = onNavigateToCreateDebtLoan
-                        )
-
-                        SettingsNavigationItem(
-                            title = "Add Capitalized Asset Flow",
-                            subtitle = "Test physical asset capitalization & depreciation schedule setup",
-                            icon = Icons.Default.Add,
-                            onClick = onNavigateToCreateAsset
-                        )
-
-                        SettingsNavigationItem(
-                            title = "Replay Onboarding Walkthrough",
-                            subtitle = "Directly launch the 4-step onboarding introduction",
+                            title = "Replay Onboarding Tour",
+                            subtitle = "Launch the multi-step onboarding introduction",
                             icon = Icons.Default.PlayArrow,
                             onClick = onNavigateToOnboarding
                         )
+                    }
+                }
 
-                        // Data Management & Automation
+                item(key = "diagnostics_group") {
+                    SettingsGroup(title = "Diagnostics & System Info") {
+                        SettingsSwitchItem(
+                            title = "Verbose App Console Logging",
+                            subtitle = "Enable AppLogger debug and verbose logs in logcat",
+                            checked = controls.isLoggingEnabled,
+                            onCheckedChange = { viewModel.toggleLogging(it) },
+                            icon = Icons.Default.Settings
+                        )
+                        SystemDiagnosticsCard()
+                    }
+                }
+
+                item(key = "qa_launchpad_group") {
+                    SettingsGroup(title = "QA Labs & Entry Flow Launchpad") {
                         SettingsNavigationItem(
-                            title = "Data Management & Portability Hub",
-                            subtitle = "Encrypted backups, CSV export, statement import wizard",
+                            title = "Capital & Equity Inspector",
+                            subtitle = "Inspect Opening Balances Equity, Assets & STCG/LTCG",
                             icon = Icons.Filled.Storage,
-                            onClick = onNavigateToDataPortability
+                            onClick = onNavigateToCapitalLab
                         )
-
                         SettingsNavigationItem(
-                            title = "Scheduled Transactions & Rules",
-                            subtitle = "Automated salary, rent, and bill recurring schedules",
-                            icon = Icons.Default.Refresh,
-                            onClick = onNavigateToScheduledRules
+                            title = "Financial Reports (P&L / Balance Sheet)",
+                            subtitle = "Verify formal accounting statements and PDF/CSV exports",
+                            icon = Icons.Outlined.ReceiptLong,
+                            onClick = onNavigateToFinancialReports
                         )
-
                         SettingsNavigationItem(
-                            title = "Transaction Templates",
-                            subtitle = "1-tap quick entry vouchers",
-                            icon = Icons.Filled.Bookmark,
-                            onClick = onNavigateToSavedTemplates
+                            title = "Bank Statement Import Wizard",
+                            subtitle = "Test CSV/OFX streaming parser and column mapping",
+                            icon = Icons.Filled.FileUpload,
+                            onClick = onNavigateToStatementImport
                         )
-
                         SettingsNavigationItem(
-                            title = "Envelope Allocation Rules",
-                            subtitle = "Auto income percentage splits across budget envelopes",
-                            icon = Icons.Outlined.FormatListBulleted,
-                            onClick = onNavigateToEnvelopeRules
+                            title = "Record Investment Trade Flow",
+                            subtitle = "Test equity/MF/FD order entry and charges",
+                            icon = Icons.Filled.Timeline,
+                            onClick = onNavigateToRecordTrade
+                        )
+                        SettingsNavigationItem(
+                            title = "Tax Profile & Slab Template Editor",
+                            subtitle = "Test custom tax brackets and JSON profile builder",
+                            icon = Icons.Outlined.ReceiptLong,
+                            onClick = onNavigateToTaxTemplateEditor
+                        )
+                        SettingsNavigationItem(
+                            title = "Create Account Flow",
+                            subtitle = "Launch CreateAccountRoute directly",
+                            icon = Icons.Default.Add,
+                            onClick = onNavigateToCreateAccount
+                        )
+                        SettingsNavigationItem(
+                            title = "Create Debt / Loan Flow",
+                            subtitle = "Launch CreateDebtLoanRoute directly",
+                            icon = Icons.Default.Add,
+                            onClick = onNavigateToCreateDebtLoan
+                        )
+                        SettingsNavigationItem(
+                            title = "Add Capitalized Asset Flow",
+                            subtitle = "Launch AddCapitalizedAssetRoute directly",
+                            icon = Icons.Default.Add,
+                            onClick = onNavigateToCreateAsset
                         )
                     }
                 }
             }
 
-            if (uiState.isBusy) {
+            if (controls.isBusy) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -551,9 +465,12 @@ fun TestSettingsScreen(
     if (showSeedConfirmDialog) {
         ConfirmationDialog(
             title = "Seed Full Demo Ledger?",
-            message = "This will populate the database with a 3-month realistic financial ledger across all accounts, investments, envelopes, debts, and categories. Existing records are wiped to ensure clean double-entry balancing.",
+            message = "This will populate the database with a 3-month realistic financial ledger. Existing records are wiped.",
             confirmButtonText = "Seed Demo Data",
-            onConfirm = { viewModel.seedFullDemoData() },
+            onConfirm = {
+                viewModel.seedFullDemoData()
+                showSeedConfirmDialog = false
+            },
             onDismiss = { showSeedConfirmDialog = false }
         )
     }
@@ -561,199 +478,14 @@ fun TestSettingsScreen(
     if (showResetConfirmDialog) {
         ConfirmationDialog(
             title = "Reset to Production Defaults?",
-            message = "This will wipe ALL transactions, trade histories, and envelopes, resetting the database to clean production defaults with 0 transactions. This action cannot be undone.",
+            message = "This will wipe ALL transactions, trade histories, and envelopes, resetting the database to clean production defaults.",
             confirmButtonText = "Reset Database",
-            onConfirm = { viewModel.resetToCleanDefaults() },
+            isDestructive = true,
+            onConfirm = {
+                viewModel.resetToCleanDefaults()
+                showResetConfirmDialog = false
+            },
             onDismiss = { showResetConfirmDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun DatabaseMetricsCard(
-    stats: DatabaseStats,
-    isBusy: Boolean,
-    onRefresh: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Storage,
-                        contentDescription = null,
-                        tint = MaterialTheme.financialColors.income,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "LIVE DATABASE METRICS",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.financialColors.income
-                    )
-                }
-                IconButton(
-                    onClick = onRefresh,
-                    enabled = !isBusy,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh stats",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip(
-                        title = "Accounts",
-                        value = stats.accountsCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Journals",
-                        value = stats.journalEntriesCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Legs",
-                        value = stats.ledgerLegsCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip(
-                        title = "Assets",
-                        value = stats.assetHoldingsCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Positions",
-                        value = stats.investmentPositionsCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Trades",
-                        value = stats.investmentTradesCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip(
-                        title = "Envelopes",
-                        value = stats.envelopesCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Debts/Loans",
-                        value = stats.debtLoansCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip(
-                        title = "Goals / Sched",
-                        value = "${stats.goalsCount}/${stats.recurringCount}",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetricChip(
-    title: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun SystemDiagnosticsCard() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        DiagnosticRow(label = "Application ID", value = BuildConfig.APPLICATION_ID)
-        DiagnosticRow(
-            label = "Version",
-            value = "${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})"
-        )
-        DiagnosticRow(label = "Build Type", value = BuildConfig.BUILD_TYPE)
-        DiagnosticRow(
-            label = "Android OS",
-            value = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-        )
-        DiagnosticRow(label = "Device", value = "${Build.MANUFACTURER} ${Build.MODEL}")
-    }
-}
-
-@Composable
-private fun DiagnosticRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

@@ -5,6 +5,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -23,9 +24,6 @@ fun NavGraphBuilder.onboardingNavGraph(
         val scope = rememberCoroutineScope()
         OnboardingScreen(
             onFinish = {
-                navController.navigate(AppRoutes.LedgerRoute) {
-                    popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
-                }
                 scope.launch {
                     val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()
                     val detectedCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
@@ -35,19 +33,21 @@ fun NavGraphBuilder.onboardingNavGraph(
                         arrayOf(detectedCode)
                     )
                     app.appConfigDataStore.setOnboardingCompleted(true)
+                    navController.navigate(AppRoutes.LedgerRoute) {
+                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    }
                 }
             },
             onCompleteSetup = { currencySymbol, bankAccountName, bankBalance, cashBalance, enableBiometrics ->
-                navController.navigate(AppRoutes.LedgerRoute) {
-                    popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
-                }
                 scope.launch {
                     val resolvedSymbol =
                         currencySymbol.ifBlank { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
                     val resolvedCurrencyCode =
                         LocaleCurrencyHelper.getCurrencyCodeForSymbol(resolvedSymbol)
                     app.appSettingsDataStore.setCurrencySymbol(resolvedSymbol)
-                    if (enableBiometrics) {
+                    if (enableBiometrics &&
+                        app.biometricAuthManager.checkBiometricAvailability() == BiometricStatus.AVAILABLE
+                    ) {
                         app.appSettingsDataStore.setBiometricLockEnabled(true)
                     }
 
@@ -127,6 +127,9 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
 
                     app.appConfigDataStore.setOnboardingCompleted(true)
+                    navController.navigate(AppRoutes.LedgerRoute) {
+                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    }
                 }
             }
         )

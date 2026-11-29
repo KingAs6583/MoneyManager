@@ -36,6 +36,7 @@ class BiometricSecurityManager(
         prefs?.getBoolean("biometric_enabled", false) ?: false
     private var autoLockTimeoutCached: Long = prefs?.getLong("auto_lock_timeout_ms", 0L) ?: 0L
     private var lastBackgroundTimestamp: Long = 0L
+    private var autoLockSuppressedUntil: Long = 0L
 
     private val _isAppLocked = MutableStateFlow(isBiometricEnabledCached)
     val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
@@ -63,16 +64,51 @@ class BiometricSecurityManager(
         }
     }
 
+    private fun getMonotonicTimestamp(): Long {
+        return try {
+            android.os.SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * Temporarily suppresses auto-lock transitions when launching external system activities
+     * such as Storage Access Framework file pickers, system share sheets, or Google OAuth.
+     */
+    fun suppressNextAutoLock(durationMs: Long = 120_000L) {
+        autoLockSuppressedUntil = getMonotonicTimestamp() + durationMs
+    }
+
+    /**
+     * Clears any active external activity auto-lock suppression.
+     */
+    fun clearAutoLockSuppression() {
+        autoLockSuppressedUntil = 0L
+    }
+
     override fun onStop(owner: LifecycleOwner) {
-        lastBackgroundTimestamp = System.currentTimeMillis()
+        val now = getMonotonicTimestamp()
+        lastBackgroundTimestamp = now
+        // If an external system intent (file picker / share sheet) was launched within grace period, do not lock
+        if (now < autoLockSuppressedUntil) {
+            return
+        }
         if (isBiometricEnabledCached && autoLockTimeoutCached == 0L) {
             _isAppLocked.value = true
         }
     }
 
     override fun onStart(owner: LifecycleOwner) {
+        val now = getMonotonicTimestamp()
+        // If returning from external activity within suppression grace period, clear suppression and stay unlocked
+        if (now < autoLockSuppressedUntil) {
+            autoLockSuppressedUntil = 0L
+            return
+        }
+        autoLockSuppressedUntil = 0L
         if (isBiometricEnabledCached && !_isAppLocked.value && lastBackgroundTimestamp > 0L) {
-            val elapsed = System.currentTimeMillis() - lastBackgroundTimestamp
+            val elapsed = now - lastBackgroundTimestamp
             if (elapsed >= autoLockTimeoutCached) {
                 _isAppLocked.value = true
             }
@@ -104,3 +140,10 @@ class BiometricSecurityManager(
         }
     }
 }
+
+/**
+ * Convenience accessor for the application-wide BiometricSecurityManager.
+ */
+val Context.securityManager: BiometricSecurityManager
+    get() = (applicationContext as com.fidluc.moneymanager.MoneyManagerApplication).biometricSecurityManager
+

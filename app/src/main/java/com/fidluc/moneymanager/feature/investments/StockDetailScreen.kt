@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.investments
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,34 +12,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,14 +66,12 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
+import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.CorporateActionType
-import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.components.RecordCorporateActionSheet
-import com.fidluc.moneymanager.feature.investments.components.RecordTradeSheet
 import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
-import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,7 +82,8 @@ import java.util.Locale
 fun StockDetailScreen(
     modifier: Modifier = Modifier,
     viewModel: StockDetailViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToRecordTrade: ((symbol: String, name: String, price: Double) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
@@ -85,11 +91,18 @@ fun StockDetailScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    var isEditingLtp by remember { mutableStateOf(false) }
+    var showUpdateLtpSheet by remember { mutableStateOf(false) }
+    var showEditHoldingSheet by remember { mutableStateOf(false) }
+    var showConvertToSwingDialog by remember { mutableStateOf(false) }
     var ltpInputText by remember { mutableStateOf("") }
-    var showRecordTradeSheet by remember { mutableStateOf(false) }
     var showCorporateActionSheet by remember { mutableStateOf(false) }
     var selectedTradeForContractNote by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.convertedToSwingEvent.collect {
+            onNavigateBack()
+        }
+    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -177,7 +190,11 @@ fun StockDetailScreen(
                                 icon = Icons.Default.Add,
                                 onClick = {
                                     showOverflowMenu = false
-                                    showRecordTradeSheet = true
+                                    onNavigateToRecordTrade?.invoke(
+                                        holding?.symbol ?: viewModel.symbol,
+                                        holding?.name ?: "",
+                                        holding?.currentPrice ?: 0.0
+                                    )
                                 }
                             )
                             TopBarOverflowMenuItem(
@@ -189,13 +206,36 @@ fun StockDetailScreen(
                                 }
                             )
                             TopBarOverflowMenuItem(
+                                text = "Edit Holding",
+                                icon = Icons.Default.Edit,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showEditHoldingSheet = true
+                                }
+                            )
+                            TopBarOverflowMenuItem(
                                 text = "Update Current Price",
                                 icon = Icons.Default.Edit,
                                 onClick = {
                                     showOverflowMenu = false
-                                    isEditingLtp = true
+                                    val curr = holding?.currentPrice ?: 0.0
+                                    ltpInputText = if (curr > 0.0) curr.toString() else ""
+                                    showUpdateLtpSheet = true
                                 }
                             )
+                            if (holding != null &&
+                                holding.totalQuantity > 0.0 &&
+                                holding.assetType in setOf("EQUITY", "ETF", "CRYPTO")
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Convert to Swing Trade",
+                                    icon = Icons.Default.Timeline,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showConvertToSwingDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -319,100 +359,58 @@ fun StockDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // In-Place LTP (Market Price) Updater
-                                if (!isEditingLtp) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "LTP: ",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = formatter.format(
-                                                    holding?.currentPrice ?: 0.0
-                                                ),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "(Avg: ${formatter.format(holding?.weightedAveragePrice ?: 0.0)})",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = {
-                                                ltpInputText =
-                                                    (holding?.currentPrice ?: 0.0).toString()
-                                                isEditingLtp = true
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(
-                                                horizontal = 10.dp,
-                                                vertical = 4.dp
-                                            ),
-                                            modifier = Modifier.height(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                "Edit LTP",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedTextField(
-                                            value = ltpInputText,
-                                            onValueChange = { ltpInputText = it },
-                                            label = {
-                                                Text(
-                                                    "Market Price (${formatter.currencySymbol})",
-                                                    fontSize = 11.sp
-                                                )
-                                            },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
+                                // LTP & Avg Display Row + Clean Bottom Sheet Trigger
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "LTP: ",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Button(
-                                            onClick = {
-                                                val parsed = ltpInputText.toDoubleOrNull()
-                                                if (parsed != null && parsed >= 0.0) {
-                                                    viewModel.updateLtp(parsed)
-                                                }
-                                                isEditingLtp = false
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(52.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = "Save",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        IconButton(onClick = { isEditingLtp = false }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Cancel")
-                                        }
+                                        Text(
+                                            text = formatter.format(
+                                                holding?.currentPrice ?: 0.0
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "(Avg: ${formatter.format(holding?.weightedAveragePrice ?: 0.0)})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val curr = holding?.currentPrice ?: 0.0
+                                            ltpInputText = if (curr > 0.0) curr.toString() else ""
+                                            showUpdateLtpSheet = true
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 4.dp
+                                        ),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            "Edit LTP",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -731,7 +729,7 @@ fun StockDetailScreen(
                                         }
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "$bName • ${dateFormat.format(Date(trade.tradeTimestamp))}",
+                                            text = "$bName • ${dateFormat.format(Date(trade.exitTimestamp ?: trade.tradeTimestamp))}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -804,7 +802,13 @@ fun StockDetailScreen(
                         }
 
                         Button(
-                            onClick = { showRecordTradeSheet = true },
+                            onClick = {
+                                onNavigateToRecordTrade?.invoke(
+                                    holding?.symbol ?: viewModel.symbol,
+                                    holding?.name ?: "",
+                                    holding?.currentPrice ?: 0.0
+                                )
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -841,38 +845,6 @@ fun StockDetailScreen(
         )
     }
 
-    // Modal Record Trade Sheet pre-filled
-    if (showRecordTradeSheet) {
-        RecordTradeSheet(
-            brokerAccounts = uiState.brokerAccounts,
-            initialBrokerId = holding?.brokerBadges?.firstOrNull()?.accountId,
-            initialSymbol = holding?.symbol ?: viewModel.symbol,
-            initialCompanyName = holding?.name ?: "",
-            initialAssetType = holding?.assetType ?: "EQUITY",
-            onDismiss = { showRecordTradeSheet = false },
-            onSaveTrade = { brokerId, sym, company, type, mode, qty, price, _, fee, stt, stamp, exch, gst, dp, notes, _ ->
-                val tradeType =
-                    if (mode == TradeEntryMode.SELL_HOLDING) TradeType.SELL else TradeType.BUY
-                viewModel.recordTrade(
-                    brokerId = brokerId,
-                    companyName = company,
-                    assetType = type,
-                    tradeType = tradeType,
-                    quantity = qty,
-                    price = price,
-                    brokerageFee = fee,
-                    stt = stt,
-                    stampDuty = stamp,
-                    exchangeCharges = exch,
-                    gst = gst,
-                    dpCharges = dp,
-                    notes = notes
-                )
-                showRecordTradeSheet = false
-            }
-        )
-    }
-
     // Modal Record Corporate Action / Dividend Sheet
     if (showCorporateActionSheet) {
         RecordCorporateActionSheet(
@@ -905,6 +877,184 @@ fun StockDetailScreen(
                     bonusRatioDenominator = den,
                     notes = notes
                 )
+            }
+        )
+    }
+
+    if (showUpdateLtpSheet) {
+        ModalBottomSheet(onDismissRequest = { showUpdateLtpSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Update Current Price (LTP)",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Updates market valuation and unrealized P&L for ${holding?.symbol ?: viewModel.symbol}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = ltpInputText,
+                    onValueChange = { ltpInputText = it },
+                    label = { Text("Market Price (${formatter.currencySymbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val parsed = ltpInputText.toDoubleOrNull()
+                        if (parsed != null && parsed >= 0.0) {
+                            viewModel.updateLtp(parsed)
+                            showUpdateLtpSheet = false
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Save Market Price", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showEditHoldingSheet && holding != null) {
+        var editSymbol by remember(holding.symbol) { mutableStateOf(holding.symbol) }
+        var editName by remember(holding.name) { mutableStateOf(holding.name) }
+        var editAssetType by remember(holding.assetType) { mutableStateOf(holding.assetType) }
+        var editLtpText by remember(holding.currentPrice) {
+            mutableStateOf(if (holding.currentPrice > 0.0) holding.currentPrice.toString() else "")
+        }
+        var editAvgBuyText by remember(holding.weightedAveragePrice) {
+            mutableStateOf(if (holding.weightedAveragePrice > 0.0) holding.weightedAveragePrice.toString() else "")
+        }
+
+        ModalBottomSheet(onDismissRequest = { showEditHoldingSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Edit Holding Details",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = editSymbol,
+                    onValueChange = { editSymbol = it.uppercase() },
+                    label = { Text("Symbol / Ticker") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    label = { Text("Company / Fund Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("EQUITY", "ETF", "MUTUAL_FUND", "CRYPTO").forEach { type ->
+                        FilterChip(
+                            selected = editAssetType == type,
+                            onClick = { editAssetType = type },
+                            label = { Text(type.replace("_", " "), fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editAvgBuyText,
+                        onValueChange = { editAvgBuyText = it },
+                        label = { Text("Avg Buy (${formatter.currencySymbol})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = editLtpText,
+                        onValueChange = { editLtpText = it },
+                        label = { Text("Current Price (${formatter.currencySymbol})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Button(
+                    onClick = {
+                        val curr = editLtpText.toDoubleOrNull() ?: holding.currentPrice
+                        val avg = editAvgBuyText.toDoubleOrNull()
+                        if (editSymbol.isNotBlank()) {
+                            viewModel.updateHoldingDetails(
+                                newSymbol = editSymbol,
+                                newName = editName,
+                                newAssetType = editAssetType,
+                                newCurrentPrice = curr,
+                                newAverageBuyPrice = avg
+                            )
+                            showEditHoldingSheet = false
+                        }
+                    },
+                    enabled = editSymbol.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Save Changes", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showConvertToSwingDialog && holding != null) {
+        AlertDialog(
+            onDismissRequest = { showConvertToSwingDialog = false },
+            title = { Text("Convert to Swing Trade?") },
+            text = {
+                Text(
+                    "Moves ${holding.symbol} from Equities to Swing Trades (Open) and transfers its cost basis from Portfolio to Trading Asset. Your Net Worth and cash balances remain unchanged."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConvertToSwingDialog = false
+                        viewModel.convertToSwingTrade()
+                    }
+                ) {
+                    Text("Convert", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConvertToSwingDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }

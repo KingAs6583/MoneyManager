@@ -67,14 +67,22 @@ object EnvelopeAllocationEngine {
         var remainingCash = FinancialMathUtils.roundTo(incomeAmount, 2)
         val calculatedAllocations = mutableListOf<CalculatedEnvelopeAllocation>()
 
-        // Sort rules by priority ascending (priority 0 executes before 1)
-        val sortedRules = activeRules.filter { it.isActive }.sortedWith(
-            compareBy<EnvelopeRuleEntity> { it.priority }.thenBy { it.id }
-        )
+        // Partition active rules into Fixed Amount and Percentage rules in a single pass
+        val fixedRules = mutableListOf<EnvelopeRuleEntity>()
+        val percentageRules = mutableListOf<EnvelopeRuleEntity>()
+        for (rule in activeRules) {
+            if (!rule.isActive) continue
+            if (rule.ruleType == RuleType.FIXED_AMOUNT) {
+                fixedRules.add(rule)
+            } else if (rule.ruleType == RuleType.PERCENTAGE) {
+                percentageRules.add(rule)
+            }
+        }
+        val comparator = compareBy<EnvelopeRuleEntity> { it.priority }.thenBy { it.id }
+        fixedRules.sortWith(comparator)
+        percentageRules.sortWith(comparator)
 
-        // Split into Fixed Amount rules (first pass) and Percentage rules (second pass)
-        val fixedRules = sortedRules.filter { it.ruleType == RuleType.FIXED_AMOUNT }
-        val percentageRules = sortedRules.filter { it.ruleType == RuleType.PERCENTAGE }
+        val runningBalances = currentBalances.toMutableMap()
 
         // Pass 1: Fixed amount rules
         for (rule in fixedRules) {
@@ -84,13 +92,30 @@ object EnvelopeAllocationEngine {
                 FinancialMathUtils.roundTo(min(rule.allocationValue, remainingCash), 2)
             if (desiredAmount <= 0.0) continue
 
-            val (directAmount, overflowAmount) = computeCapAndSpillover(
+            val currentBal = runningBalances[targetEnvelope.id] ?: 0.0
+            val (directAmount, rawOverflow) = computeCapAndSpillover(
                 desiredAmount = desiredAmount,
                 targetEnvelope = targetEnvelope,
-                currentBalance = currentBalances[rule.envelopeId] ?: 0.0
+                currentBalance = currentBal
             )
+            runningBalances[targetEnvelope.id] =
+                FinancialMathUtils.roundTo(currentBal + directAmount, 2)
 
             val spilloverEnvelope = rule.spilloverEnvelopeId?.let { envelopeMap[it] }
+            val finalSpilloverAmount = if (spilloverEnvelope != null && rawOverflow > 0.0) {
+                val spilloverBal = runningBalances[spilloverEnvelope.id] ?: 0.0
+                val (spilloverDirect, _) = computeCapAndSpillover(
+                    desiredAmount = rawOverflow,
+                    targetEnvelope = spilloverEnvelope,
+                    currentBalance = spilloverBal
+                )
+                runningBalances[spilloverEnvelope.id] =
+                    FinancialMathUtils.roundTo(spilloverBal + spilloverDirect, 2)
+                spilloverDirect
+            } else {
+                0.0
+            }
+
             calculatedAllocations.add(
                 CalculatedEnvelopeAllocation(
                     envelopeId = targetEnvelope.id,
@@ -98,13 +123,14 @@ object EnvelopeAllocationEngine {
                     allocatedAmount = directAmount,
                     spilloverEnvelopeId = rule.spilloverEnvelopeId,
                     spilloverEnvelopeName = spilloverEnvelope?.name,
-                    spilloverAmount = overflowAmount,
+                    spilloverAmount = finalSpilloverAmount,
                     ruleType = rule.ruleType,
                     ruleValue = rule.allocationValue
                 )
             )
 
-            remainingCash = FinancialMathUtils.roundTo(remainingCash - desiredAmount, 2)
+            val actualConsumed = FinancialMathUtils.roundTo(directAmount + finalSpilloverAmount, 2)
+            remainingCash = FinancialMathUtils.roundTo(remainingCash - actualConsumed, 2)
         }
 
         // Pass 2: Percentage rules on net cash remaining after Pass 1 fixed deductions
@@ -118,13 +144,30 @@ object EnvelopeAllocationEngine {
             val desiredAmount = FinancialMathUtils.roundTo(min(computedAmount, remainingCash), 2)
             if (desiredAmount <= 0.0) continue
 
-            val (directAmount, overflowAmount) = computeCapAndSpillover(
+            val currentBal = runningBalances[targetEnvelope.id] ?: 0.0
+            val (directAmount, rawOverflow) = computeCapAndSpillover(
                 desiredAmount = desiredAmount,
                 targetEnvelope = targetEnvelope,
-                currentBalance = currentBalances[rule.envelopeId] ?: 0.0
+                currentBalance = currentBal
             )
+            runningBalances[targetEnvelope.id] =
+                FinancialMathUtils.roundTo(currentBal + directAmount, 2)
 
             val spilloverEnvelope = rule.spilloverEnvelopeId?.let { envelopeMap[it] }
+            val finalSpilloverAmount = if (spilloverEnvelope != null && rawOverflow > 0.0) {
+                val spilloverBal = runningBalances[spilloverEnvelope.id] ?: 0.0
+                val (spilloverDirect, _) = computeCapAndSpillover(
+                    desiredAmount = rawOverflow,
+                    targetEnvelope = spilloverEnvelope,
+                    currentBalance = spilloverBal
+                )
+                runningBalances[spilloverEnvelope.id] =
+                    FinancialMathUtils.roundTo(spilloverBal + spilloverDirect, 2)
+                spilloverDirect
+            } else {
+                0.0
+            }
+
             calculatedAllocations.add(
                 CalculatedEnvelopeAllocation(
                     envelopeId = targetEnvelope.id,
@@ -132,13 +175,14 @@ object EnvelopeAllocationEngine {
                     allocatedAmount = directAmount,
                     spilloverEnvelopeId = rule.spilloverEnvelopeId,
                     spilloverEnvelopeName = spilloverEnvelope?.name,
-                    spilloverAmount = overflowAmount,
+                    spilloverAmount = finalSpilloverAmount,
                     ruleType = rule.ruleType,
                     ruleValue = rule.allocationValue
                 )
             )
 
-            remainingCash = FinancialMathUtils.roundTo(remainingCash - desiredAmount, 2)
+            val actualConsumed = FinancialMathUtils.roundTo(directAmount + finalSpilloverAmount, 2)
+            remainingCash = FinancialMathUtils.roundTo(remainingCash - actualConsumed, 2)
         }
 
         val totalAllocated = FinancialMathUtils.roundTo(incomeAmount - remainingCash, 2)

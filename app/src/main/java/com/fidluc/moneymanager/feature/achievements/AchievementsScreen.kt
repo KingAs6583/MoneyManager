@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,9 +24,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,6 +67,7 @@ import com.fidluc.moneymanager.core.achievements.AchievementItem
 import com.fidluc.moneymanager.core.achievements.BadgeTier
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -82,11 +89,14 @@ fun AchievementsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToTestLab: () -> Unit = {}
 ) {
-    val finColors = MaterialTheme.financialColors
-    val achievements by achievementEngine.observeAllAchievements()
+    val achievementsFlow = remember(achievementEngine) {
+        achievementEngine.observeAllAchievements()
+    }
+    val achievements by achievementsFlow
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedCategory by remember { mutableStateOf<AchievementCategory?>(null) }
+    var selectedMilestoneForDetail by remember { mutableStateOf<AchievementItem?>(null) }
 
     val displayedAchievements = remember(achievements, selectedCategory) {
         if (selectedCategory == null) {
@@ -101,6 +111,7 @@ fun AchievementsScreen(
     val overallRatio = if (totalCount > 0) unlockedCount.toFloat() / totalCount else 0f
 
     AppScreenContainer(
+        isStandalone = true,
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
             DrilldownTopBar(
@@ -135,10 +146,13 @@ fun AchievementsScreen(
             )
         },
         modifier = modifier.fillMaxSize()
-    ) {
+    ) { innerPadding ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 158.dp),
-            contentPadding = screenListContentPadding(),
+            contentPadding = screenListContentPadding(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                extraBottom = innerPadding.calculateBottomPadding()
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
@@ -197,10 +211,21 @@ fun AchievementsScreen(
                 GamifiedBadgeCard(
                     item = item,
                     onClick = {
-                        achievementEngine.simulateTestCelebration(item.badge)
+                        selectedMilestoneForDetail = item
                     }
                 )
             }
+        }
+
+        selectedMilestoneForDetail?.let { item ->
+            MilestoneDetailBottomSheet(
+                item = item,
+                onDismiss = { selectedMilestoneForDetail = null },
+                onReplayCelebration = { badge ->
+                    selectedMilestoneForDetail = null
+                    achievementEngine.simulateTestCelebration(badge)
+                }
+            )
         }
     }
 }
@@ -611,6 +636,328 @@ private fun GamifiedBadgeCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     letterSpacing = 0.5.sp
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Detailed modal bottom sheet explaining what was accomplished, why the achievement
+ * was unlocked, or step-by-step instructions on how to unlock it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MilestoneDetailBottomSheet(
+    modifier: Modifier = Modifier,
+    item: AchievementItem,
+    onDismiss: () -> Unit,
+    onReplayCelebration: (AchievementBadge) -> Unit
+) {
+    val tier = item.tier
+    val isUnlocked = item.isUnlocked
+    val isDarkTheme = isSystemInDarkTheme()
+    val finColors = MaterialTheme.financialColors
+
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Medallion Shield
+            Surface(
+                shape = CircleShape,
+                color = if (isUnlocked) tier.containerColor(isDarkTheme) else MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(
+                    width = 2.dp,
+                    brush = if (isUnlocked) Brush.linearGradient(tier.borderGradientColors) else Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                        )
+                    )
+                ),
+                modifier = Modifier.size(68.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = item.badge.icon,
+                        contentDescription = item.title,
+                        tint = if (isUnlocked) tier.onContainerColor(isDarkTheme) else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                            alpha = 0.5f
+                        ),
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Tier & Category & Status row
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isUnlocked) tier.badgeGlowColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isUnlocked) tier.borderGradientColors[0].copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = 0.4f
+                        )
+                    )
+                ) {
+                    Text(
+                        text = tier.displayName.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isUnlocked) tier.borderGradientColors[0] else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isUnlocked) finColors.income.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = 0.6f
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isUnlocked) Icons.Default.Check else Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = if (isUnlocked) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.6f
+                            ),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isUnlocked) "UNLOCKED" else "LOCKED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isUnlocked) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.6f
+                            ),
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = item.category.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = item.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                lineHeight = 20.sp
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (isUnlocked) {
+                // Explanation card: What was accomplished
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = tier.badgeGlowColor.copy(alpha = 0.12f),
+                    border = BorderStroke(
+                        1.dp,
+                        tier.borderGradientColors[0].copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = tier.borderGradientColors[0],
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "WHAT WAS ACCOMPLISHED",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = tier.borderGradientColors[0],
+                                letterSpacing = 0.8.sp
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = item.criteriaMetExplanation.ifBlank { item.description },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Guidance card: How to unlock
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "HOW TO UNLOCK",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                letterSpacing = 0.8.sp
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = item.howToUnlock.ifBlank { item.description },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+
+                // Progress Bar if applicable
+                if (item.targetProgress > 1.0) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Progress",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${item.currentProgress.toInt()} / ${item.targetProgress.toInt()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { item.progressRatio },
+                            color = tier.borderGradientColors[0],
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Action Buttons
+            if (isUnlocked) {
+                Button(
+                    onClick = { onReplayCelebration(item.badge) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tier.borderGradientColors[0]
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Replay Celebration",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = "Close",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Got It",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

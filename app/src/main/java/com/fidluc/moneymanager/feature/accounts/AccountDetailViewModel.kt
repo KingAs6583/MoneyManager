@@ -4,9 +4,11 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -32,7 +34,8 @@ import java.util.Locale
 
 enum class AccountDetailViewMode {
     DAY,
-    MONTH
+    MONTH,
+    ALL_TIME
 }
 
 data class AccountCategorySlice(
@@ -52,13 +55,22 @@ data class AccountDetailHeaderUiState(
     val selectedDateMillis: Long = System.currentTimeMillis(),
     val periodInflow: Double = 0.0,
     val periodOutflow: Double = 0.0,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val isPersonAccount: Boolean = false,
+    val isCreditCard: Boolean = false,
+    val isLoanAccount: Boolean = false,
+    val creditLimit: Double = 0.0,
+    val availableCredit: Double = 0.0,
+    val creditUtilizationPercent: Double = 0.0,
+    val billingCycleDay: Int = 0,
+    val paymentDueDay: Int = 0
 )
 
 @Immutable
 data class AccountTransactionsTabUiState(
     val transactions: List<JournalWithLegs> = emptyList(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val runningBalances: Map<Long, Double> = emptyMap(),
     val isLoading: Boolean = false
 )
 
@@ -108,7 +120,11 @@ class AccountDetailViewModel(
         val endTime: Long
         val label: String
 
-        if (mode == AccountDetailViewMode.MONTH) {
+        if (mode == AccountDetailViewMode.ALL_TIME) {
+            startTime = 0L
+            endTime = Long.MAX_VALUE
+            label = "All Time"
+        } else if (mode == AccountDetailViewMode.MONTH) {
             val monthCal = cal.clone() as Calendar
             monthCal.set(Calendar.DAY_OF_MONTH, 1)
             monthCal.set(Calendar.HOUR_OF_DAY, 0)
@@ -160,15 +176,33 @@ class AccountDetailViewModel(
         accountRepository.observeAccountBalance(accountId),
         rangeFlow
     ) { account, balanceTuple, (mode, dateLabel, dateMillis, _, kpis) ->
+        val balance = balanceTuple?.currentBalance ?: 0.0
+        val subType = account?.subType
+        val isPerson = subType in listOf(AccountSubType.RECEIVABLE, AccountSubType.PAYABLE)
+        val isCc = subType == AccountSubType.CREDIT_CARD
+        val isLoan = subType == AccountSubType.LOAN
+        val limit = account?.creditLimit ?: 0.0
+        val available = if (isCc) (limit - balance).coerceAtLeast(0.0) else 0.0
+        val utilPct =
+            if (isCc && limit > 0.0) ((balance / limit) * 100.0).coerceIn(0.0, 100.0) else 0.0
+
         AccountDetailHeaderUiState(
             account = account,
-            balance = balanceTuple?.currentBalance ?: 0.0,
+            balance = balance,
             viewMode = mode,
             selectedDateLabel = dateLabel,
             selectedDateMillis = dateMillis,
             periodInflow = kpis.first,
             periodOutflow = kpis.second,
-            isLoading = false
+            isLoading = false,
+            isPersonAccount = isPerson,
+            isCreditCard = isCc,
+            isLoanAccount = isLoan,
+            creditLimit = limit,
+            availableCredit = available,
+            creditUtilizationPercent = utilPct,
+            billingCycleDay = account?.billingCycleDay ?: 0,
+            paymentDueDay = account?.paymentDueDay ?: 0
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -180,9 +214,25 @@ class AccountDetailViewModel(
         rangeFlow,
         accountRepository.observeAllActiveAccounts()
     ) { (_, _, _, txList, _), allAccounts ->
+        val runningMap = mutableMapOf<Long, Double>()
+        var running = 0.0
+        txList.sortedBy { it.journal.timestamp }.forEach { jwl ->
+            for (leg in jwl.legs) {
+                if (leg.accountId == accountId) {
+                    if (leg.entryType == EntryType.DEBIT) {
+                        running += leg.amount
+                    } else {
+                        running -= leg.amount
+                    }
+                }
+            }
+            runningMap[jwl.journal.id] = FinancialMathUtils.roundFiat(running)
+        }
+
         AccountTransactionsTabUiState(
             transactions = txList,
             accountMap = allAccounts.associateBy { it.id },
+            runningBalances = runningMap,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -228,6 +278,7 @@ class AccountDetailViewModel(
     }
 
     fun onPreviousPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
         val newCal = _calendar.value.clone() as Calendar
         if (_viewMode.value == AccountDetailViewMode.MONTH) {
             newCal.add(Calendar.MONTH, -1)
@@ -238,6 +289,7 @@ class AccountDetailViewModel(
     }
 
     fun onNextPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
         val newCal = _calendar.value.clone() as Calendar
         if (_viewMode.value == AccountDetailViewMode.MONTH) {
             newCal.add(Calendar.MONTH, 1)
@@ -245,6 +297,26 @@ class AccountDetailViewModel(
             newCal.add(Calendar.DAY_OF_YEAR, 1)
         }
         _calendar.value = newCal
+    }
+
+    fun buildShareableStatementText(currencySymbol: String): String {
+        val state = headerUiState.value
+        val accName = state.account?.name ?: "Contact"
+        val balance = state.balance
+        val positionText = when {
+            balance > 0.0 -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
+            balance < 0.0 -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", -balance)}"
+            else -> "Settled in Full ($currencySymbol 0.00)"
+        }
+        return """
+            Statement with $accName
+            Status: $positionText
+            Period: ${state.selectedDateLabel}
+            Inflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodInflow)}
+            Outflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodOutflow)}
+            
+            Generated via Money Manager
+        """.trimIndent()
     }
 
     fun onResetCurrentPeriod() {

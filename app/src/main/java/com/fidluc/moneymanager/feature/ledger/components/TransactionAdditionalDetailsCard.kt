@@ -127,6 +127,8 @@ fun TransactionAdditionalDetailsCard(
                             selectedItem = envelopes.find { it.id == selectedEnvelopeId },
                             onSelect = { onEnvelopeSelected(it.id) },
                             itemLabel = { it.name },
+                            itemSecondaryLabel = { if (it.isProtected) "Protected Reserve" else "" },
+                            itemKey = { it.id },
                             searchPlaceholder = "Search envelope..."
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -140,6 +142,7 @@ fun TransactionAdditionalDetailsCard(
                             onSelect = { onAssetSelected(it.id) },
                             itemLabel = { it.assetName },
                             itemSecondaryLabel = { it.category.name.replace("_", " ") },
+                            itemKey = { it.id },
                             searchPlaceholder = "Link physical asset..."
                         )
                         Spacer(modifier = Modifier.height(10.dp))

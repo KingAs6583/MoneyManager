@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +30,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,11 +52,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
-import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
@@ -69,6 +70,7 @@ import com.fidluc.moneymanager.feature.ledger.components.PostIncomeAllocationPro
 import com.fidluc.moneymanager.feature.ledger.components.TransactionAdditionalDetailsCard
 import com.fidluc.moneymanager.feature.ledger.components.TransactionBottomSheetSelector
 import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
+import com.fidluc.moneymanager.feature.ledger.components.TransferAccountSelectorCard
 import com.fidluc.moneymanager.feature.templates.components.TemplateDrawerBottomSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.flow.first
@@ -162,6 +164,7 @@ fun AddTransactionScreen(
     var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var selectedLinkedAssetId by rememberSaveable { mutableStateOf<Long?>(prefilledAssetId) }
 
     // Inline Creation Sheet State
@@ -376,6 +379,7 @@ fun AddTransactionScreen(
                         linkedAssetId = selectedLinkedAssetId,
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
+                        taxAccountId = selectedTaxAccountId,
                         timestamp = selectedTimestamp
                     )
                 } else {
@@ -441,12 +445,37 @@ fun AddTransactionScreen(
         else -> finColors.walletBlue
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty =
+        amountText.isNotBlank() || descriptionText.isNotBlank() || notesText.isNotBlank()
+    val handleDismissRequest: () -> Unit = {
+        if (isFormDirty && prefillJournalId == null) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Transaction",
+            message = "You have unsaved transaction details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         isStandalone = true,
         topBar = {
             EditorTopBar(
                 title = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismissRequest
             )
         },
         bottomBar = {
@@ -730,6 +759,7 @@ fun AddTransactionScreen(
                         selectedItem = depositAccounts.find { it.id == selectedAssetAccountId },
                         onSelect = { selectedAssetAccountId = it.id },
                         itemLabel = { it.name },
+                        itemKey = { it.id },
                         itemSecondaryLabel = { it.subType.name.replace("_", " ") },
                         searchPlaceholder = "Search account...",
                         onAddNewClick = {
@@ -747,6 +777,7 @@ fun AddTransactionScreen(
                         selectedItem = incomeCategoryDisplayItems.find { it.account.id == selectedIncomeCategoryId },
                         onSelect = { selectedIncomeCategoryId = it.account.id },
                         itemLabel = { it.displayName },
+                        itemKey = { "${it.account.id}_${it.isHeader}" },
                         isItemSelectable = { !it.isHeader },
                         isSectionHeader = { it.isHeader },
                         searchPlaceholder = "Search category...",
@@ -787,6 +818,7 @@ fun AddTransactionScreen(
                         selectedItem = paymentAccounts.find { it.id == selectedAssetAccountId },
                         onSelect = { selectedAssetAccountId = it.id },
                         itemLabel = { it.name },
+                        itemKey = { it.id },
                         itemSecondaryLabel = {
                             if (it.type == AccountType.LIABILITY && it.subType == AccountSubType.CREDIT_CARD) {
                                 "Credit Card"
@@ -817,6 +849,7 @@ fun AddTransactionScreen(
                             }
                         },
                         itemLabel = { it.displayName },
+                        itemKey = { "${it.account.id}_${it.isHeader}" },
                         isItemSelectable = { !it.isHeader },
                         isSectionHeader = { it.isHeader },
                         searchPlaceholder = "Search category...",
@@ -842,7 +875,14 @@ fun AddTransactionScreen(
                         },
                         envelopes = envelopes,
                         selectedEnvelopeId = selectedEnvelopeId,
-                        onEnvelopeSelected = { selectedEnvelopeId = it },
+                        onEnvelopeSelected = { envId ->
+                            val targetEnv = envelopes.find { it.id == envId }
+                            if (targetEnv != null && targetEnv.isProtected) {
+                                pendingProtectedEnvelopeId = envId
+                            } else {
+                                selectedEnvelopeId = envId
+                            }
+                        },
                         activeAssets = activeAssets,
                         selectedLinkedAssetId = selectedLinkedAssetId,
                         onAssetSelected = { selectedLinkedAssetId = it },
@@ -851,115 +891,30 @@ fun AddTransactionScreen(
                 }
 
                 2 -> { // Transfer Mode
-                    TransactionBottomSheetSelector(
-                        label = "From Account",
-                        items = transferAccounts,
-                        selectedItem = transferAccounts.find { it.id == selectedAssetAccountId },
-                        onSelect = {
-                            selectedAssetAccountId = it.id
-                            if (selectedToAssetAccountId == it.id) {
+                    TransferAccountSelectorCard(
+                        transferAccounts = transferAccounts,
+                        selectedFromAccountId = selectedAssetAccountId,
+                        onFromAccountSelected = {
+                            selectedAssetAccountId = it
+                            if (selectedToAssetAccountId == it) {
                                 selectedToAssetAccountId =
-                                    transferAccounts.firstOrNull { acc -> acc.id != it.id }?.id
+                                    transferAccounts.firstOrNull { acc -> acc.id != it }?.id
                             }
                         },
-                        itemLabel = { it.name },
-                        itemSecondaryLabel = {
-                            when (it.subType) {
-                                AccountSubType.RECEIVABLE -> "Money Lent (Receivable)"
-                                AccountSubType.PAYABLE -> "Money Borrowed (Payable)"
-                                AccountSubType.LOAN -> "Loan / Debt"
-                                AccountSubType.CREDIT_CARD -> "Credit Card"
-                                AccountSubType.BANK -> "Bank Account"
-                                AccountSubType.CASH -> "Cash"
-                                else -> it.subType.name.replace("_", " ")
-                            }
-                        },
-                        searchPlaceholder = "Search account...",
-                        onAddNewClick = {
-                            inlineAccountTargetField = "ASSET"
-                            showInlineAccountSheet = true
-                        },
-                        addNewLabel = "+ Add New Account"
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    TransactionBottomSheetSelector(
-                        label = "To Account",
-                        items = transferAccounts,
-                        selectedItem = transferAccounts.find { it.id == selectedToAssetAccountId },
-                        onSelect = {
-                            selectedToAssetAccountId = it.id
-                            if (selectedAssetAccountId == it.id) {
+                        selectedToAccountId = selectedToAssetAccountId,
+                        onToAccountSelected = {
+                            selectedToAssetAccountId = it
+                            if (selectedAssetAccountId == it) {
                                 selectedAssetAccountId =
-                                    transferAccounts.firstOrNull { acc -> acc.id != it.id }?.id
+                                    transferAccounts.firstOrNull { acc -> acc.id != it }?.id
                             }
                         },
-                        itemLabel = { it.name },
-                        itemSecondaryLabel = {
-                            when (it.subType) {
-                                AccountSubType.RECEIVABLE -> "Money Lent (Receivable)"
-                                AccountSubType.PAYABLE -> "Money Borrowed (Payable)"
-                                AccountSubType.LOAN -> "Loan / Debt"
-                                AccountSubType.CREDIT_CARD -> "Credit Card"
-                                AccountSubType.BANK -> "Bank Account"
-                                AccountSubType.CASH -> "Cash"
-                                else -> it.subType.name.replace("_", " ")
-                            }
-                        },
-                        searchPlaceholder = "Search account...",
-                        onAddNewClick = {
-                            inlineAccountTargetField = "TRANSFER_TO"
+                        onAddNewAccountClick = { targetField ->
+                            inlineAccountTargetField = targetField
                             showInlineAccountSheet = true
                         },
-                        addNewLabel = "+ Add New Account"
+                        onNavigateToDebtLoan = onNavigateToDebtLoan
                     )
-
-                    if (onNavigateToDebtLoan != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            onClick = onNavigateToDebtLoan,
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = finColors.walletBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Lending or Borrowing Money?",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Track loans, due dates, and repayments in Lending & Debts",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -1013,6 +968,45 @@ fun AddTransactionScreen(
             onConfirm = { selectedMillis ->
                 selectedMillis?.let { selectedTimestamp = it }
                 showDatePickerDialog = false
+            }
+        )
+    }
+
+    // Modal: Protected Envelope Selection Confirmation
+    pendingProtectedEnvelopeId?.let { envId ->
+        val envName = envelopes.find { it.id == envId }?.name ?: "this envelope"
+        MoneyManagerAlertDialog(
+            onDismissRequest = { pendingProtectedEnvelopeId = null },
+            title = {
+                Text(
+                    text = "Protected Reserve Envelope",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = "\"$envName\" is marked as a protected reserve for fixed obligations or emergencies. Are you sure you want to debit this envelope for this expense?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedEnvelopeId = envId
+                        pendingProtectedEnvelopeId = null
+                    },
+                    shape = MoneyManagerDialogDefaults.ButtonShape,
+                    colors = MoneyManagerDialogDefaults.confirmButtonColors()
+                ) {
+                    Text("Use Envelope", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingProtectedEnvelopeId = null }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }

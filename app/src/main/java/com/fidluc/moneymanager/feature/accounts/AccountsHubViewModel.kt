@@ -10,6 +10,7 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
@@ -19,6 +20,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,6 +56,7 @@ data class AccountsTabUiState(
     val loanAndDebtAccounts: List<AccountTreeNode> = emptyList(),
     val lentAccounts: List<AccountTreeNode> = emptyList(),
     val investmentAndOtherAccounts: List<AccountTreeNode> = emptyList(),
+    val creditCardLimits: Map<Long, CreditCardUtilizationTuple> = emptyMap(),
     val allFinancialNodes: List<AccountTreeNode> = emptyList(),
     val isLoading: Boolean = false
 )
@@ -64,6 +69,7 @@ data class AccountsTabUiState(
 data class CategoriesTabUiState(
     val expenseCategoryNodes: List<AccountTreeNode> = emptyList(),
     val incomeCategoryNodes: List<AccountTreeNode> = emptyList(),
+    val periodFilter: CategoryPeriodFilter = CategoryPeriodFilter.THIS_MONTH,
     val isLoading: Boolean = false
 )
 
@@ -75,13 +81,14 @@ data class CategoriesTabUiState(
 data class EnvelopesTabUiState(
     val envelopes: List<EnvelopeBalanceTuple> = emptyList(),
     val goals: List<GoalEntity> = emptyList(),
+    val completedGoals: List<GoalEntity> = emptyList(),
     val totalLiquidCash: Double = 0.0,
     val totalAllocatedEnvelopes: Double = 0.0,
     val unallocatedCash: Double = 0.0,
     val isLoading: Boolean = false
 )
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class AccountCategoryHubViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
@@ -92,6 +99,7 @@ class AccountCategoryHubViewModel(
     private val _userMessage = MutableStateFlow<String?>(null)
     private val _searchQuery = MutableStateFlow("")
     private val _isLoading = MutableStateFlow(false)
+    private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
 
     private val debouncedSearchQuery = _searchQuery
         .debounce(250L)
@@ -109,91 +117,19 @@ class AccountCategoryHubViewModel(
         combine(
             accountRepository.observeNetWorth(),
             accountRepository.observeTotalLiquidCash(),
-            ::Pair
+            accountRepository.observeCreditCardUtilization(),
+            ::Triple
         ),
         debouncedSearchQuery
-    ) { assets, liabilities, accountBalances, (netWorth, totalLiquidCash), query ->
-        val totalAssets = accountBalances
-            .filter { it.accountType == AccountType.ASSET && it.includeInNetWorth }
-            .sumOf { it.currentBalance }
-
-        val totalLiabilities = accountBalances
-            .filter { it.accountType == AccountType.LIABILITY }
-            .sumOf { it.currentBalance }
-
-        val allFinancial = assets + liabilities
-        val bankAndCash = allFinancial.filter {
-            it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
-        }
-        val creditCards = allFinancial.filter {
-            it.subType == AccountSubType.CREDIT_CARD
-        }
-        val lentAccounts = allFinancial.filter {
-            it.subType == AccountSubType.RECEIVABLE
-        }
-        val loansAndDebts = allFinancial.filter {
-            (it.type == AccountType.LIABILITY && it.subType != AccountSubType.CREDIT_CARD) ||
-                    it.subType == AccountSubType.PAYABLE || it.subType == AccountSubType.LOAN
-        }
-        val investmentsAndOther = allFinancial.filter {
-            it !in bankAndCash && it !in creditCards && it !in loansAndDebts && it !in lentAccounts
-        }
-
-        val filteredBankAndCash = if (query.isBlank()) bankAndCash else bankAndCash.filter {
-            it.name.contains(
-                query,
-                ignoreCase = true
-            )
-        }
-        val filteredCreditCards = if (query.isBlank()) creditCards else creditCards.filter {
-            it.name.contains(
-                query,
-                ignoreCase = true
-            )
-        }
-        val filteredLent = if (query.isBlank()) lentAccounts else lentAccounts.filter {
-            it.name.contains(
-                query,
-                ignoreCase = true
-            )
-        }
-        val filteredLoans = if (query.isBlank()) loansAndDebts else loansAndDebts.filter {
-            it.name.contains(
-                query,
-                ignoreCase = true
-            )
-        }
-        val filteredInvestments =
-            if (query.isBlank()) investmentsAndOther else investmentsAndOther.filter {
-                it.name.contains(
-                    query,
-                    ignoreCase = true
-                )
-            }
-
-        val totalCash = filteredBankAndCash.sumOf { it.directBalance }
-        val totalDebt = filteredCreditCards.sumOf { it.directBalance }
-        val totalLent = filteredLent.sumOf { it.directBalance }
-        val totalLoans = filteredLoans.sumOf { it.directBalance }
-        val totalInvestments = filteredInvestments.sumOf { it.directBalance }
-
-        AccountsTabUiState(
+    ) { assets, liabilities, accountBalances, (netWorth, totalLiquidCash, creditUtils), query ->
+        AccountHubMappers.buildAccountsTabUiState(
+            assets = assets,
+            liabilities = liabilities,
+            accountBalances = accountBalances,
+            creditUtilizations = creditUtils,
             netWorth = netWorth,
-            totalAssets = totalAssets,
-            totalLiabilities = totalLiabilities,
             totalLiquidCash = totalLiquidCash,
-            totalCash = totalCash,
-            totalDebt = totalDebt,
-            totalLoans = totalLoans,
-            totalLent = totalLent,
-            totalInvestments = totalInvestments,
-            bankAndCashAccounts = filteredBankAndCash,
-            creditCardAccounts = filteredCreditCards,
-            loanAndDebtAccounts = filteredLoans,
-            lentAccounts = filteredLent,
-            investmentAndOtherAccounts = filteredInvestments,
-            allFinancialNodes = allFinancial,
-            isLoading = false
+            query = query
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -202,66 +138,82 @@ class AccountCategoryHubViewModel(
     )
 
     // 2. Decoupled Categories State Flow (Changes to banks/envelopes NEVER trigger this flow)
-    val categoriesUiState: StateFlow<CategoriesTabUiState> = combine(
-        accountRepository.observeHierarchicalTree(AccountType.EXPENSE),
-        accountRepository.observeHierarchicalTree(AccountType.INCOME),
-        debouncedSearchQuery
-    ) { expenseCats, incomeCats, query ->
-        val filteredExpenseCats = if (query.isBlank()) expenseCats else expenseCats.filter {
-            it.name.contains(query, ignoreCase = true) || it.children.any { c ->
-                c.name.contains(
-                    query,
-                    ignoreCase = true
+    val categoriesUiState: StateFlow<CategoriesTabUiState> = _categoryPeriodFilter
+        .flatMapLatest { period ->
+            val (monthStart, monthEnd) = AccountHubMappers.currentMonthRangeMillis()
+            val expensePeriodFlow = if (period == CategoryPeriodFilter.THIS_MONTH) {
+                transactionRepository.observeCategorySpendingBetween(monthStart, monthEnd)
+            } else {
+                flowOf(null)
+            }
+            val incomePeriodFlow = if (period == CategoryPeriodFilter.THIS_MONTH) {
+                transactionRepository.observeCategoryIncomeBetween(monthStart, monthEnd)
+            } else {
+                flowOf(null)
+            }
+            combine(
+                accountRepository.observeHierarchicalTree(AccountType.EXPENSE),
+                accountRepository.observeHierarchicalTree(AccountType.INCOME),
+                expensePeriodFlow,
+                incomePeriodFlow,
+                debouncedSearchQuery
+            ) { expenseCats, incomeCats, expPeriod, incPeriod, query ->
+                val scopedExpenses =
+                    AccountHubMappers.overlayCategoryPeriodTotals(expenseCats, expPeriod)
+                val scopedIncome =
+                    AccountHubMappers.overlayCategoryPeriodTotals(incomeCats, incPeriod)
+                CategoriesTabUiState(
+                    expenseCategoryNodes = AccountHubMappers.filterCategoryNodes(
+                        scopedExpenses,
+                        query
+                    ),
+                    incomeCategoryNodes = AccountHubMappers.filterCategoryNodes(
+                        scopedIncome,
+                        query
+                    ),
+                    periodFilter = period,
+                    isLoading = false
                 )
             }
-        }
-        val filteredIncomeCats = if (query.isBlank()) incomeCats else incomeCats.filter {
-            it.name.contains(query, ignoreCase = true) || it.children.any { c ->
-                c.name.contains(
-                    query,
-                    ignoreCase = true
-                )
-            }
-        }
-
-        CategoriesTabUiState(
-            expenseCategoryNodes = filteredExpenseCats,
-            incomeCategoryNodes = filteredIncomeCats,
-            isLoading = false
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CategoriesTabUiState()
         )
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = CategoriesTabUiState()
-    )
 
     // 3. Decoupled Envelopes State Flow (Changes to categories NEVER trigger this flow)
     val envelopesUiState: StateFlow<EnvelopesTabUiState> = combine(
         envelopeRepository.observeEnvelopeBalances(),
         accountRepository.observeAccountBalances(),
-        goalRepository?.observeActiveGoals() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
-        _searchQuery
+        goalRepository?.observeAllGoals() ?: flowOf(emptyList()),
+        debouncedSearchQuery
     ) { envs, accountBalances, goalsList, query ->
-        val liquidCash = accountBalances
-            .filter { (it.accountSubType == AccountSubType.BANK || it.accountSubType == AccountSubType.CASH) && it.includeInNetWorth }
-            .sumOf { it.currentBalance }
-        val totalAllocated = envs.sumOf { it.currentBalance }
+        var liquidCash = 0.0
+        for (b in accountBalances) {
+            if ((b.accountSubType == AccountSubType.BANK || b.accountSubType == AccountSubType.CASH) && b.includeInNetWorth) {
+                liquidCash += b.currentBalance
+            }
+        }
+        var totalAllocated = 0.0
+        for (env in envs) {
+            totalAllocated += env.currentBalance
+        }
         val unallocated = maxOf(0.0, liquidCash - totalAllocated)
 
         val filteredEnvelopes = if (query.isBlank()) envs else envs.filter {
-            it.envelopeName.contains(
-                query,
-                ignoreCase = true
-            )
+            it.envelopeName.contains(query, ignoreCase = true)
         }
 
         val filteredGoals = if (query.isBlank()) goalsList else goalsList.filter {
             it.name.contains(query, ignoreCase = true)
         }
+        val activeGoals = filteredGoals.filter { !it.isCompleted }
+        val completedGoals = filteredGoals.filter { it.isCompleted }
 
         EnvelopesTabUiState(
             envelopes = filteredEnvelopes,
-            goals = filteredGoals,
+            goals = activeGoals,
+            completedGoals = completedGoals,
             totalLiquidCash = liquidCash,
             totalAllocatedEnvelopes = totalAllocated,
             unallocatedCash = unallocated,
@@ -272,6 +224,10 @@ class AccountCategoryHubViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = EnvelopesTabUiState()
     )
+
+    fun setCategoryPeriodFilter(filter: CategoryPeriodFilter) {
+        _categoryPeriodFilter.value = filter
+    }
 
 
     fun setSearchQuery(query: String) {
@@ -306,6 +262,11 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                val availablePool = envelopesUiState.value.unallocatedCash
+                if (amount > availablePool) {
+                    _userMessage.value = "Cannot allocate more than available unallocated cash"
+                    return@launch
+                }
                 envelopeRepository.allocateFunds(
                     envelopeId = envelopeId,
                     amount = amount,
@@ -330,7 +291,8 @@ class AccountCategoryHubViewModel(
         notes: String = "",
         includeInNetWorth: Boolean = true,
         displayPercentage: Double = 100.0,
-        defaultEnvelopeId: Long? = null
+        defaultEnvelopeId: Long? = null,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
@@ -380,6 +342,7 @@ class AccountCategoryHubViewModel(
                 }
 
                 _userMessage.value = "Account \"$name\" created successfully"
+                onSuccess?.invoke()
             } catch (e: IllegalArgumentException) {
                 _userMessage.value = e.message
             }
@@ -398,9 +361,11 @@ class AccountCategoryHubViewModel(
         notes: String,
         includeInNetWorth: Boolean = true,
         displayPercentage: Double = 100.0,
-        defaultEnvelopeId: Long? = null
+        defaultEnvelopeId: Long? = null,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            try {
             val existing = accountRepository.getAccountById(accountId)
             if (existing != null) {
                 val standardizedName = name.toStandardizedName()
@@ -436,6 +401,10 @@ class AccountCategoryHubViewModel(
                 }
 
                 _userMessage.value = "Account \"$standardizedName\" updated"
+                onSuccess?.invoke()
+            }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update account"
             }
         }
     }
@@ -463,20 +432,26 @@ class AccountCategoryHubViewModel(
         name: String,
         type: AccountType,
         parentId: Long? = null,
-        displayPercentage: Double = 100.0
+        displayPercentage: Double = 100.0,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val standardizedName = name.toStandardizedName()
-            val subType =
-                if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
-            accountRepository.createAccount(
-                name = standardizedName,
-                type = type,
-                subType = subType,
-                parentId = parentId,
-                displayPercentage = displayPercentage
-            )
-            _userMessage.value = "Category \"$standardizedName\" created successfully"
+            try {
+                val standardizedName = name.toStandardizedName()
+                val subType =
+                    if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
+                accountRepository.createAccount(
+                    name = standardizedName,
+                    type = type,
+                    subType = subType,
+                    parentId = parentId,
+                    displayPercentage = displayPercentage
+                )
+                _userMessage.value = "Category \"$standardizedName\" created successfully"
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to create category"
+            }
         }
     }
 
@@ -485,24 +460,30 @@ class AccountCategoryHubViewModel(
         name: String,
         type: AccountType,
         parentId: Long? = null,
-        displayPercentage: Double = 100.0
+        displayPercentage: Double = 100.0,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val existing = accountRepository.getAccountById(categoryId)
-            if (existing != null) {
-                val standardizedName = name.toStandardizedName()
-                val subType =
-                    if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
-                accountRepository.updateAccount(
-                    existing.copy(
-                        name = standardizedName,
-                        type = type,
-                        subType = subType,
-                        parentId = parentId,
-                        displayPercentage = displayPercentage
+            try {
+                val existing = accountRepository.getAccountById(categoryId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    val subType =
+                        if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
+                    accountRepository.updateAccount(
+                        existing.copy(
+                            name = standardizedName,
+                            type = type,
+                            subType = subType,
+                            parentId = parentId,
+                            displayPercentage = displayPercentage
+                        )
                     )
-                )
-                _userMessage.value = "Category \"$standardizedName\" updated successfully"
+                    _userMessage.value = "Category \"$standardizedName\" updated successfully"
+                    onSuccess?.invoke()
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update category"
             }
         }
     }
@@ -524,22 +505,36 @@ class AccountCategoryHubViewModel(
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
         isProtected: Boolean = false,
-        initialBalance: Double = 0.0
+        initialBalance: Double = 0.0,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val standardizedName = name.toStandardizedName()
-            envelopeRepository.createEnvelope(
-                name = standardizedName,
-                colorHex = "#06423B",
-                iconName = "Wallet",
-                targetMonthlyBudget = targetAmount,
-                capAmount = capAmount,
-                rolloverMode = rolloverMode,
-                envelopeType = envelopeType,
-                isProtected = isProtected,
-                initialBalance = initialBalance
-            )
-            _userMessage.value = "Virtual Envelope \"$standardizedName\" created successfully"
+            try {
+                if (initialBalance > 0.0) {
+                    val availablePool = envelopesUiState.value.unallocatedCash
+                    if (initialBalance > availablePool) {
+                        _userMessage.value =
+                            "Initial allocation cannot exceed available unallocated cash"
+                        return@launch
+                    }
+                }
+                val standardizedName = name.toStandardizedName()
+                envelopeRepository.createEnvelope(
+                    name = standardizedName,
+                    colorHex = "#06423B",
+                    iconName = "Wallet",
+                    targetMonthlyBudget = targetAmount,
+                    capAmount = capAmount,
+                    rolloverMode = rolloverMode,
+                    envelopeType = envelopeType,
+                    isProtected = isProtected,
+                    initialBalance = initialBalance
+                )
+                _userMessage.value = "Virtual Envelope \"$standardizedName\" created successfully"
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to create envelope"
+            }
         }
     }
 
@@ -550,23 +545,29 @@ class AccountCategoryHubViewModel(
         capAmount: Double = 0.0,
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
-        isProtected: Boolean = false
+        isProtected: Boolean = false,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val existing = envelopeRepository.getEnvelopeById(envelopeId)
-            if (existing != null) {
-                val standardizedName = name.toStandardizedName()
-                envelopeRepository.updateEnvelope(
-                    existing.copy(
-                        name = standardizedName,
-                        targetMonthlyBudget = targetAmount,
-                        capAmount = capAmount,
-                        rolloverMode = rolloverMode,
-                        envelopeType = envelopeType,
-                        isProtected = isProtected
+            try {
+                val existing = envelopeRepository.getEnvelopeById(envelopeId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    envelopeRepository.updateEnvelope(
+                        existing.copy(
+                            name = standardizedName,
+                            targetMonthlyBudget = targetAmount,
+                            capAmount = capAmount,
+                            rolloverMode = rolloverMode,
+                            envelopeType = envelopeType,
+                            isProtected = isProtected
+                        )
                     )
-                )
-                _userMessage.value = "Envelope \"$standardizedName\" updated successfully"
+                    _userMessage.value = "Envelope \"$standardizedName\" updated successfully"
+                    onSuccess?.invoke()
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to update envelope"
             }
         }
     }

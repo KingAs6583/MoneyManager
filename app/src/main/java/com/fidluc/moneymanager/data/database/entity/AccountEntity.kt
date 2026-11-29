@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.isInternalSecurityAccount
 
 /**
  * Master Chart of Accounts entity representing physical bank accounts,
@@ -32,7 +33,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
         Index(value = ["type", "is_active"], name = "index_accounts_type_active"),
         Index(value = ["parent_id"], name = "index_accounts_parent"),
         Index(value = ["default_envelope_id"], name = "index_accounts_default_envelope"),
-        Index(value = ["name"], unique = true, name = "index_accounts_name_unique")
+        Index(value = ["type", "name"], unique = true, name = "index_accounts_type_name_unique")
     ]
 )
 data class AccountEntity(
@@ -85,3 +86,6 @@ data class AccountEntity(
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+fun AccountEntity.isInternalSecurityAccount(): Boolean =
+    isInternalSecurityAccount(subType = subType, name = name)

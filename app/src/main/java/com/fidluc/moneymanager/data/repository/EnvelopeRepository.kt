@@ -26,6 +26,9 @@ class EnvelopeRepository(
     fun observeActiveEnvelopes(): Flow<List<EnvelopeEntity>> =
         envelopeDao.observeAllActiveEnvelopes()
 
+    fun observeArchivedEnvelopes(): Flow<List<EnvelopeEntity>> =
+        envelopeDao.observeArchivedEnvelopes()
+
     fun observeEnvelopeBalances(): Flow<List<EnvelopeBalanceTuple>> =
         envelopeDao.observeAllEnvelopeBalances()
 
@@ -108,15 +111,23 @@ class EnvelopeRepository(
     }
 
     suspend fun updateEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelope(
-            envelope.copy(
-                name = envelope.name.toStandardizedName()
+        try {
+            envelopeDao.updateEnvelope(
+                envelope.copy(
+                    name = envelope.name.toStandardizedName()
+                )
             )
-        )
+        } catch (_: SQLiteConstraintException) {
+            throw IllegalArgumentException("An envelope with this name already exists.")
+        }
     }
 
     suspend fun archiveEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
         envelopeDao.updateEnvelope(envelope.copy(isArchived = true))
+    }
+
+    suspend fun restoreEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
+        envelopeDao.updateEnvelope(envelope.copy(isArchived = false))
     }
 
     /**
@@ -133,6 +144,26 @@ class EnvelopeRepository(
             EnvelopeTransactionEntity(
                 envelopeId = envelopeId,
                 amount = amount,
+                timestamp = timestamp,
+                notes = notes
+            )
+        )
+    }
+
+    /**
+     * Release funds from a virtual envelope back to the unallocated liquid cash pool.
+     */
+    suspend fun releaseToPool(
+        envelopeId: Long,
+        amount: Double,
+        notes: String = "Released to unallocated pool",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        require(amount > 0.0) { "Release amount must be positive: $amount" }
+        envelopeDao.insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envelopeId,
+                amount = -amount,
                 timestamp = timestamp,
                 notes = notes
             )

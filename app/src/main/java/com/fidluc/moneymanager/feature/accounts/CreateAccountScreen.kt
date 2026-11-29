@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
@@ -169,6 +171,7 @@ fun CreateAccountScreen(
     AppScreenContainer(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
+            var showArchiveConfirmDialog by remember { mutableStateOf(false) }
             EditorTopBar(
                 title = if (accountId != null) "Edit Account" else "Create New Account",
                 onDismiss = onNavigateBack,
@@ -192,9 +195,22 @@ fun CreateAccountScreen(
                                     isDestructive = true,
                                     onClick = {
                                         showOverflowMenu = false
+                                        showArchiveConfirmDialog = true
+                                    }
+                                )
+                            }
+                            if (showArchiveConfirmDialog) {
+                                ConfirmationDialog(
+                                    title = "Archive Account",
+                                    message = "Archiving hides this account from active pickers while preserving historical ledger balances. Continue?",
+                                    confirmButtonText = "Archive",
+                                    isDestructive = true,
+                                    onConfirm = {
+                                        showArchiveConfirmDialog = false
                                         viewModel.archiveAccount(accountId)
                                         onNavigateBack()
-                                    }
+                                    },
+                                    onDismiss = { showArchiveConfirmDialog = false }
                                 )
                             }
                         }
@@ -210,6 +226,7 @@ fun CreateAccountScreen(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -437,6 +454,13 @@ fun CreateAccountScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                val cycleDayVal = billingCycleDayText.toIntOrNull()
+                val isCycleDayInvalid =
+                    billingCycleDayText.isNotBlank() && (cycleDayVal == null || cycleDayVal !in 1..31)
+                val dueDayVal = paymentDueDayText.toIntOrNull()
+                val isDueDayInvalid =
+                    paymentDueDayText.isNotBlank() && (dueDayVal == null || dueDayVal !in 1..31)
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -445,6 +469,7 @@ fun CreateAccountScreen(
                         value = billingCycleDayText,
                         onValueChange = { billingCycleDayText = it },
                         label = "Statement Date (Day 1-31)",
+                        isError = isCycleDayInvalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -454,6 +479,7 @@ fun CreateAccountScreen(
                         value = paymentDueDayText,
                         onValueChange = { paymentDueDayText = it },
                         label = "Due Date (Day 1-31)",
+                        isError = isDueDayInvalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -578,10 +604,13 @@ fun CreateAccountScreen(
                         return@Button
                     }
                     if (name.isNotBlank()) {
+                        val cycleDayParsed =
+                            billingCycleDayText.toIntOrNull()?.coerceIn(1, 31) ?: 15
+                        val dueDayParsed = paymentDueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
                         val initialBal = initialBalanceText.toDoubleOrNull() ?: 0.0
                         val credLimit = creditLimitText.toDoubleOrNull() ?: 0.0
-                        val cycleDay = billingCycleDayText.toIntOrNull() ?: 15
-                        val dueDay = paymentDueDayText.toIntOrNull() ?: 5
+                        val cycleDay = cycleDayParsed
+                        val dueDay = dueDayParsed
                         val stealthPct =
                             stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
                         val defaultEnv =
@@ -600,7 +629,8 @@ fun CreateAccountScreen(
                                 notes = notes,
                                 includeInNetWorth = includeInNetWorth,
                                 displayPercentage = stealthPct,
-                                defaultEnvelopeId = defaultEnv
+                                defaultEnvelopeId = defaultEnv,
+                                onSuccess = onNavigateBack
                             )
                         } else {
                             viewModel.createAccount(
@@ -614,10 +644,10 @@ fun CreateAccountScreen(
                                 notes = notes,
                                 includeInNetWorth = includeInNetWorth,
                                 displayPercentage = stealthPct,
-                                defaultEnvelopeId = defaultEnv
+                                defaultEnvelopeId = defaultEnv,
+                                onSuccess = onNavigateBack
                             )
                         }
-                        onNavigateBack()
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -642,11 +672,23 @@ fun CreateAccountScreen(
             }
 
             if (accountId != null && accountId > 0L) {
+                var showBottomArchiveConfirm by remember { mutableStateOf(false) }
+                if (showBottomArchiveConfirm) {
+                    ConfirmationDialog(
+                        title = "Archive Account",
+                        message = "Archiving hides this account from active pickers while preserving historical ledger balances. Continue?",
+                        confirmButtonText = "Archive",
+                        isDestructive = true,
+                        onConfirm = {
+                            showBottomArchiveConfirm = false
+                            viewModel.archiveAccount(accountId)
+                            onNavigateBack()
+                        },
+                        onDismiss = { showBottomArchiveConfirm = false }
+                    )
+                }
                 OutlinedButton(
-                    onClick = {
-                        viewModel.archiveAccount(accountId)
-                        onNavigateBack()
-                    },
+                    onClick = { showBottomArchiveConfirm = true },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = finColors.expense),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier

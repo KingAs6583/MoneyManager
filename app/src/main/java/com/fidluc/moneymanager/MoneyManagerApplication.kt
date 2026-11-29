@@ -2,6 +2,7 @@ package com.fidluc.moneymanager
 
 import android.app.Application
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -65,7 +66,9 @@ class MoneyManagerApplication : Application(), AppContainer {
     override val transactionRepository: TransactionRepository by lazy {
         TransactionRepository(
             ledgerDao = database.ledgerDao(),
-            accountDao = database.accountDao()
+            accountDao = database.accountDao(),
+            investmentTradeDao = database.investmentTradeDao(),
+            investmentDao = database.investmentDao()
         )
     }
 
@@ -156,7 +159,9 @@ class MoneyManagerApplication : Application(), AppContainer {
             debtLoanDao = database.debtLoanDao(),
             investmentTradeDao = database.investmentTradeDao(),
             assetDao = database.assetDao(),
-            ledgerDao = database.ledgerDao()
+            ledgerDao = database.ledgerDao(),
+            envelopeDao = database.envelopeDao(),
+            investmentDao = database.investmentDao()
         )
     }
 
@@ -170,8 +175,8 @@ class MoneyManagerApplication : Application(), AppContainer {
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
                     startupCatchUpEngine.catchUpIfNecessary()
-                    achievementEngine.evaluateDailyStreak()
-                    achievementEngine.evaluateFinancialMilestones()
+                    kotlinx.coroutines.delay(1200L)
+                    achievementEngine.emitEvent(AchievementEvent.DailyAppCheck)
                     if (appSettingsDataStore.autoDriveBackupEnabledFlow.first()) {
                         com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler.schedule(
                             this@MoneyManagerApplication

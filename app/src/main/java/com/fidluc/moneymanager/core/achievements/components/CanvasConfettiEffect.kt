@@ -15,6 +15,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import com.fidluc.moneymanager.core.achievements.BadgeTier
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.cos
@@ -39,27 +41,28 @@ private class ConfettiParticle(
 
 /**
  * High-performance, zero-asset Compose Canvas particle emitter.
- * Runs a smooth 1.8-second burst animation featuring rotating starburst flares,
- * diamond sparkles, metallic ribbons, and shimmer dots.
- * Strictly enforces zero heap allocation during draw passes and zero emojis.
+ * Pre-allocates unit geometry paths once and translates/scales on GPU draw passes.
+ * Automatically stops drawing once the 1.45-second burst finishes.
  */
 @Composable
 fun CanvasConfettiEffect(
     modifier: Modifier = Modifier,
     tier: BadgeTier = BadgeTier.GOLD,
-    particleCount: Int = 54
+    particleCount: Int = 38,
+    originYFraction: Float = 0.36f,
+    burstKey: Any = tier,
+    onAnimationFinished: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val palette = remember(finColors, tier) {
         when (tier) {
             BadgeTier.GOLD -> listOf(
-                Color(0xFFFFD700), // Pure Gold
-                Color(0xFFFFA000), // Amber Gold
+                Color(0xFFFFD700),
+                Color(0xFFFFA000),
                 finColors.gold,
-                Color(0xFFFFE082), // Light Gold
-                Color(0xFFFFF8E1), // Shimmer White-Gold
-                Color(0xFFB45309), // Bronze Shadow
-                Color(0xFFFDE68A)  // Pale Gold Flare
+                Color(0xFFFFE082),
+                Color(0xFFFFF8E1),
+                Color(0xFFFDE68A)
             )
 
             BadgeTier.SILVER -> listOf(
@@ -68,7 +71,6 @@ fun CanvasConfettiEffect(
                 Color(0xFF90A4AE),
                 Color(0xFF81D4FA),
                 finColors.walletBlue,
-                Color(0xFFB0BEC5),
                 Color(0xFFFFFFFF)
             )
 
@@ -76,7 +78,6 @@ fun CanvasConfettiEffect(
                 Color(0xFFCD7F32),
                 Color(0xFFD7CCC8),
                 Color(0xFFBCAAA4),
-                Color(0xFFA1887F),
                 finColors.coral,
                 Color(0xFF8D5524),
                 Color(0xFFFFCCBC)
@@ -88,7 +89,6 @@ fun CanvasConfettiEffect(
                 Color(0xFFBAE6FD),
                 Color(0xFF34D399),
                 finColors.transfer,
-                Color(0xFF0C4A6E),
                 Color(0xFFE0F2FE)
             )
 
@@ -98,93 +98,108 @@ fun CanvasConfettiEffect(
                 finColors.walletBlue,
                 finColors.transfer,
                 finColors.coral,
-                Color(0xFFFFB300),
                 Color(0xFF26A69A)
             )
         }
     }
 
-    val particles = remember(palette, particleCount) {
-        val rand = Random(42)
+    val particles = remember(palette, particleCount, burstKey) {
+        val rand = Random(burstKey.hashCode())
         val shapes = ParticleShape.entries
         List(particleCount) { index ->
             ConfettiParticle(
                 initialAngle = rand.nextFloat() * 2f * Math.PI.toFloat(),
-                speed = rand.nextFloat() * 320f + 160f,
-                size = rand.nextFloat() * 7f + 7f,
+                speed = rand.nextFloat() * 440f + 180f,
+                size = rand.nextFloat() * 7f + 6f,
                 color = palette[rand.nextInt(palette.size)],
-                rotationSpeed = (rand.nextFloat() - 0.5f) * 720f,
+                rotationSpeed = (rand.nextFloat() - 0.5f) * 620f,
                 shape = shapes[index % shapes.size]
             )
         }
     }
 
-    val progress = remember { Animatable(0f) }
-    val starPath = remember { Path() }
-    val diamondPath = remember { Path() }
-
-    LaunchedEffect(Unit) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 1800, easing = FastOutSlowInEasing)
-        )
+    val unitStarPath = remember {
+        Path().apply {
+            moveTo(0f, -1f)
+            lineTo(0.26f, -0.26f)
+            lineTo(1f, 0f)
+            lineTo(0.26f, 0.26f)
+            lineTo(0f, 1f)
+            lineTo(-0.26f, 0.26f)
+            lineTo(-1f, 0f)
+            lineTo(-0.26f, -0.26f)
+            close()
+        }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val t = progress.value
-        val alpha = (1f - t).coerceIn(0f, 1f)
+    val unitDiamondPath = remember {
+        Path().apply {
+            moveTo(0f, -1f)
+            lineTo(0.65f, 0f)
+            lineTo(0f, 1f)
+            lineTo(-0.65f, 0f)
+            close()
+        }
+    }
 
-        particles.forEach { p ->
-            val distance = p.speed * t
-            val x = center.x + cos(p.initialAngle) * distance
-            val y = center.y + sin(p.initialAngle) * distance + (t * t * 140f) // gravity pull
-            val currentRotation = p.rotationSpeed * t
-            val pivot = Offset(x, y)
-            val s = p.size
+    val progress = remember(burstKey) { Animatable(0f) }
 
-            rotate(degrees = currentRotation, pivot = pivot) {
-                when (p.shape) {
-                    ParticleShape.STARBURST -> {
-                        starPath.reset()
-                        starPath.moveTo(x, y - s)
-                        starPath.lineTo(x + s * 0.25f, y - s * 0.25f)
-                        starPath.lineTo(x + s, y)
-                        starPath.lineTo(x + s * 0.25f, y + s * 0.25f)
-                        starPath.lineTo(x, y + s)
-                        starPath.lineTo(x - s * 0.25f, y + s * 0.25f)
-                        starPath.lineTo(x - s, y)
-                        starPath.lineTo(x - s * 0.25f, y - s * 0.25f)
-                        starPath.close()
-                        drawPath(path = starPath, color = p.color, alpha = alpha)
-                    }
+    LaunchedEffect(burstKey) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1450, easing = FastOutSlowInEasing)
+        )
+        onAnimationFinished()
+    }
 
-                    ParticleShape.DIAMOND -> {
-                        diamondPath.reset()
-                        diamondPath.moveTo(x, y - s)
-                        diamondPath.lineTo(x + s * 0.65f, y)
-                        diamondPath.lineTo(x, y + s)
-                        diamondPath.lineTo(x - s * 0.65f, y)
-                        diamondPath.close()
-                        drawPath(path = diamondPath, color = p.color, alpha = alpha)
-                    }
+    if (progress.value < 1f) {
+        Canvas(modifier = modifier.fillMaxSize()) {
+            val originX = size.width / 2f
+            val originY = size.height * originYFraction
+            val t = progress.value
+            val alpha = (1f - t).coerceIn(0f, 1f)
+            val gravity = t * t * 220f
 
-                    ParticleShape.RIBBON -> {
-                        drawRect(
-                            color = p.color,
-                            topLeft = Offset(x - s / 2f, y - s / 3f),
-                            size = Size(s, s * 0.60f),
-                            alpha = alpha
-                        )
-                    }
+            particles.forEach { p ->
+                val distance = p.speed * t
+                val x = originX + cos(p.initialAngle) * distance
+                val y = originY + sin(p.initialAngle) * distance + gravity
+                val s = p.size
 
-                    ParticleShape.DOT -> {
-                        drawCircle(
-                            color = p.color,
-                            radius = s * 0.45f,
-                            center = pivot,
-                            alpha = alpha
-                        )
+                translate(left = x, top = y) {
+                    rotate(degrees = p.rotationSpeed * t, pivot = Offset.Zero) {
+                        when (p.shape) {
+                            ParticleShape.STARBURST -> {
+                                scale(scale = s, pivot = Offset.Zero) {
+                                    drawPath(path = unitStarPath, color = p.color, alpha = alpha)
+                                }
+                            }
+
+                            ParticleShape.DIAMOND -> {
+                                scale(scale = s, pivot = Offset.Zero) {
+                                    drawPath(path = unitDiamondPath, color = p.color, alpha = alpha)
+                                }
+                            }
+
+                            ParticleShape.RIBBON -> {
+                                drawRect(
+                                    color = p.color,
+                                    topLeft = Offset(-s / 2f, -s / 3f),
+                                    size = Size(s, s * 0.58f),
+                                    alpha = alpha
+                                )
+                            }
+
+                            ParticleShape.DOT -> {
+                                drawCircle(
+                                    color = p.color,
+                                    radius = s * 0.42f,
+                                    center = Offset.Zero,
+                                    alpha = alpha
+                                )
+                            }
+                        }
                     }
                 }
             }

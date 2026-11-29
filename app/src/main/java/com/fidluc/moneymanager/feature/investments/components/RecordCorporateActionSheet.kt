@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -460,11 +461,11 @@ fun RecordCorporateActionSheet(
                 CorporateActionMode.STOCK_SPLIT, CorporateActionMode.BONUS_SHARES -> ratioNum > 0.0 && ratioDen > 0.0
             }
 
-            Button(
-                onClick = {
-                    when (selectedMode) {
-                        CorporateActionMode.DIVIDEND -> {
-                            val bankId = selectedBankId ?: return@Button
+            var showCorporateActionConfirm by remember { mutableStateOf(false) }
+            val commitAction: () -> Unit = {
+                when (selectedMode) {
+                    CorporateActionMode.DIVIDEND -> {
+                        selectedBankId?.let { bankId ->
                             onRecordDividend(
                                 selectedBrokerId,
                                 bankId,
@@ -473,16 +474,26 @@ fun RecordCorporateActionSheet(
                                 notesInput
                             )
                         }
-
-                        CorporateActionMode.STOCK_SPLIT -> {
-                            onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
-                        }
-
-                        CorporateActionMode.BONUS_SHARES -> {
-                            onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
-                        }
                     }
-                    onDismiss()
+
+                    CorporateActionMode.STOCK_SPLIT -> {
+                        onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                    }
+
+                    CorporateActionMode.BONUS_SHARES -> {
+                        onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                    }
+                }
+                onDismiss()
+            }
+
+            Button(
+                onClick = {
+                    if (selectedMode == CorporateActionMode.DIVIDEND) {
+                        commitAction()
+                    } else {
+                        showCorporateActionConfirm = true
+                    }
                 },
                 enabled = canSubmit,
                 shape = RoundedCornerShape(12.dp),
@@ -507,6 +518,21 @@ fun RecordCorporateActionSheet(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = Color.White
+                )
+            }
+
+            if (showCorporateActionConfirm) {
+                val actionLabel =
+                    if (selectedMode == CorporateActionMode.STOCK_SPLIT) "Stock Split" else "Bonus Issue"
+                ConfirmationDialog(
+                    title = "Confirm $actionLabel",
+                    message = "Applying a $ratioNum:$ratioDen $actionLabel will adjust held share quantities and cost basis across your positions. Continue?",
+                    confirmButtonText = "Apply",
+                    onConfirm = {
+                        showCorporateActionConfirm = false
+                        commitAction()
+                    },
+                    onDismiss = { showCorporateActionConfirm = false }
                 )
             }
         }

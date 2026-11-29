@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.feature.accounts
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,10 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
-import com.fidluc.moneymanager.core.ui.icons.Envelope
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
@@ -65,6 +67,11 @@ import kotlinx.coroutines.launch
 /**
  * Dedicated Chart of Accounts, Categories & Envelopes Management Hub screen.
  * Highly decoupled container shell delegating each tab to an isolated, scoped component.
+ *
+ * FAB Pattern (Rule-Based Hybrid):
+ * - Accounts tab (4+ categorized options): opens [AddAccountTypeSelectionSheet].
+ * - Categories tab (1 action): direct FAB to CreateCategoryRoute.
+ * - Envelopes tab (2 flat actions): SpeedDial (+ Envelope / + Goal).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,23 +93,26 @@ fun AccountCategoryHubScreen(
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
     onNavigateToCreateGoal: () -> Unit = {},
+    onNavigateToEditGoal: (goalId: Long) -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
     onNavigateToEnvelopesHub: () -> Unit = {},
+    onNavigateToImportStatement: (accountId: Long) -> Unit = {},
     showBackButton: Boolean = false,
     onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
-    val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
-    val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
-    val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     var isSearchActive by remember { mutableStateOf(false) }
     var showEnvelopeSpeedDial by remember { mutableStateOf(false) }
     var showAddAccountSheet by remember { mutableStateOf(false) }
+    var pendingDeleteGoal by remember {
+        mutableStateOf<com.fidluc.moneymanager.data.database.entity.GoalEntity?>(
+            null
+        )
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -126,8 +136,15 @@ fun AccountCategoryHubScreen(
             topBar = {
                 var showOverflowMenu by remember { mutableStateOf(false) }
 
+                val hubTitle = when (pagerState.currentPage) {
+                    0 -> "Accounts"
+                    1 -> "Categories"
+                    2 -> "Envelopes & Budgets"
+                    else -> "Accounts & Budgets"
+                }
+
                 RootHubTopBar(
-                    title = "Accounts & Budgets",
+                    title = hubTitle,
                     navigationIcon = {
                         if (showBackButton) {
                             IconButton(onClick = onNavigateBack) {
@@ -141,7 +158,12 @@ fun AccountCategoryHubScreen(
                     },
                     isSearchActive = isSearchActive,
                     searchQuery = searchQuery,
-                    searchPlaceholder = "Search accounts, categories...",
+                    searchPlaceholder = when (pagerState.currentPage) {
+                        0 -> "Search accounts..."
+                        1 -> "Search categories..."
+                        2 -> "Search envelopes or goals..."
+                        else -> "Search accounts, categories..."
+                    },
                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
                     onSearchActiveChange = { active ->
                         isSearchActive = active
@@ -190,14 +212,6 @@ fun AccountCategoryHubScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         onNavigateToDebtLoans()
-                                    }
-                                )
-                                TopBarOverflowMenuItem(
-                                    text = "Envelopes Hub",
-                                    icon = Icons.Filled.Envelope,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNavigateToEnvelopesHub()
                                     }
                                 )
                                 TopBarOverflowMenuItem(
@@ -313,6 +327,7 @@ fun AccountCategoryHubScreen(
         contentPadding = contentPadding,
             modifier = modifier.fillMaxSize()
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -357,19 +372,25 @@ fun AccountCategoryHubScreen(
                 ) { page ->
                     when (page) {
                         0 -> {
+                            val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
                             AccountsTabContent(
                                 uiState = accountsState,
+                                searchQuery = searchQuery,
                                 onNavigateToAccountDetail = onNavigateToAccountDetail,
-                                onNavigateToCreateAccount = onNavigateToCreateAccount,
                                 onNavigateToTransfer = onNavigateToTransfer,
                                 onNavigateToDebtLoans = onNavigateToDebtLoans,
-                                onNavigateToEditAccount = onNavigateToEditAccount
+                                onNavigateToEditAccount = onNavigateToEditAccount,
+                                onNavigateToImportStatement = onNavigateToImportStatement,
+                                onArchiveAccount = { viewModel.archiveAccount(it) }
                             )
                         }
 
                         1 -> {
+                            val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
                             CategoriesTabContent(
                                 uiState = categoriesState,
+                                searchQuery = searchQuery,
+                                onPeriodFilterChange = { viewModel.setCategoryPeriodFilter(it) },
                                 onNavigateToCreateCategory = onNavigateToCreateCategory,
                                 onNavigateToCategoryDetail = onNavigateToCategoryDetail,
                                 onNavigateToEditCategory = onNavigateToEditCategory
@@ -377,8 +398,10 @@ fun AccountCategoryHubScreen(
                         }
 
                         2 -> {
+                            val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
                             EnvelopesTabContent(
                                 uiState = envelopesState,
+                                searchQuery = searchQuery,
                                 onTransferFunds = { fromId, toId, amount, note ->
                                     viewModel.transferBetweenEnvelopes(fromId, toId, amount, note)
                                 },
@@ -390,14 +413,28 @@ fun AccountCategoryHubScreen(
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
                                 onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
                                 onNavigateToEnvelopesHub = onNavigateToEnvelopesHub,
-                                onDeleteGoal = { viewModel.deleteGoal(it) },
+                                onEditGoal = { onNavigateToEditGoal(it.id) },
+                                onDeleteGoal = { pendingDeleteGoal = it },
                                 onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) }
                             )
                         }
                     }
                 }
             }
+
+            if (showEnvelopeSpeedDial) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showEnvelopeSpeedDial = false }
+                )
+            }
         }
+    }
 
     if (showAddAccountSheet) {
         AddAccountTypeSelectionSheet(
@@ -405,6 +442,20 @@ fun AccountCategoryHubScreen(
             onSelectCreateAccount = onNavigateToCreateAccount,
             onSelectCreateAsset = onNavigateToCreateAsset,
             onSelectCreateDebtLoan = onNavigateToCreateDebtLoan
+        )
+    }
+
+    pendingDeleteGoal?.let { goal ->
+        ConfirmationDialog(
+            title = "Delete Savings Goal",
+            message = "Delete '${goal.name}'? Existing ledger balances and envelope funds will not be altered.",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteGoal(goal)
+                pendingDeleteGoal = null
+            },
+            onDismiss = { pendingDeleteGoal = null }
         )
     }
 }

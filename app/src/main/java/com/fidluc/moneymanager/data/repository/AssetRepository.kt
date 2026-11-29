@@ -128,23 +128,38 @@ class AssetRepository(
                 depreciationMethod == DepreciationMethod.SINKING_FUND ||
                 depreciationMethod == DepreciationMethod.ANNUITY
         if (usefulLifeMonths > 0 && isAmortizing) {
-            val depreciableAmount = (purchaseCost - salvageValue).coerceAtLeast(0.0)
-            val monthlyAmount = (depreciableAmount / usefulLifeMonths)
+            val depreciableAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                (purchaseCost - salvageValue).coerceAtLeast(0.0)
+            )
+            val baseMonthly =
+                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(depreciableAmount / usefulLifeMonths)
             val schedules = ArrayList<DepreciationScheduleEntity>(usefulLifeMonths)
 
             var accumulated = 0.0
             val calendar = java.util.Calendar.getInstance().apply { timeInMillis = purchaseDate }
 
             for (i in 1..usefulLifeMonths) {
-                accumulated += monthlyAmount
+                val periodAmount = if (i == usefulLifeMonths) {
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                        (depreciableAmount - accumulated).coerceAtLeast(
+                            0.0
+                        )
+                    )
+                } else {
+                    baseMonthly
+                }
+                accumulated =
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(accumulated + periodAmount)
                 calendar.add(java.util.Calendar.MONTH, 1)
-                val bookValue = (purchaseCost - accumulated).coerceAtLeast(salvageValue)
+                val bookValue = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                    (purchaseCost - accumulated).coerceAtLeast(salvageValue)
+                )
                 schedules.add(
                     DepreciationScheduleEntity(
                         assetId = assetId,
                         periodIndex = i,
                         periodTimestamp = calendar.timeInMillis,
-                        depreciationAmount = monthlyAmount,
+                        depreciationAmount = periodAmount,
                         accumulatedDepreciation = accumulated,
                         bookValue = bookValue
                     )
@@ -182,6 +197,10 @@ class AssetRepository(
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
         assetDao.deleteAsset(asset)
+        val linkedAcc = accountDao?.getAccountById(asset.accountId)
+        if (linkedAcc != null) {
+            accountDao.updateAccount(linkedAcc.copy(isActive = false))
+        }
     }
 
     /**
@@ -321,6 +340,7 @@ class AssetRepository(
                     debtLoanDao.insertDebtLoan(
                         DebtLoanEntity(
                             accountId = newAccId,
+                            assetId = assetId,
                             counterpartyName = stdCounterparty,
                             debtType = DebtType.FORMAL_LOAN,
                             principalAmount = financedAmount,
@@ -348,13 +368,15 @@ class AssetRepository(
             val totalDebits = purchaseCost + frictionalCost
             val totalCredits = legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
 
-            // If user did not split down payment/loan amounts but provided an account, allocate the full required sum
-            if (kotlin.math.abs(totalDebits - totalCredits) > 0.0001 && downPaymentAccountId != null && totalCredits == 0.0) {
+            // If user did not cover full purchase cost via down payment + loan splits, allocate remainder from funding account
+            val remainingToFund =
+                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(totalDebits - totalCredits)
+            if (remainingToFund > 0.0001 && downPaymentAccountId != null) {
                 legs.add(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = downPaymentAccountId,
-                        amount = totalDebits,
+                        amount = remainingToFund,
                         entryType = EntryType.CREDIT,
                         notes = "Asset Purchase Funding"
                     )
@@ -368,6 +390,44 @@ class AssetRepository(
                 linkedAssetId = assetId
             )
 
+            ledgerDao.insertBalancedTransaction(journal, legs)
+        } else if (isOpeningBalance && ledgerDao != null && purchaseCost > 0.0) {
+            val allAccounts = accDao.getAllAccounts()
+            val equityAccount = allAccounts.firstOrNull {
+                it.type == AccountType.EQUITY && it.name.contains(
+                    "Opening Balances Equity",
+                    ignoreCase = true
+                )
+            } ?: allAccounts.firstOrNull { it.type == AccountType.EQUITY }
+            val equityAccountId = equityAccount?.id ?: accDao.insertAccount(
+                AccountEntity(
+                    name = "Opening Balances Equity",
+                    type = AccountType.EQUITY,
+                    subType = AccountSubType.CAPITAL
+                )
+            )
+            val journal = JournalEntryEntity(
+                timestamp = purchaseDate,
+                description = "Opening Balance: $stdAssetName",
+                sourceType = SourceType.MANUAL,
+                linkedAssetId = assetId
+            )
+            val legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetAccountId,
+                    amount = purchaseCost,
+                    entryType = EntryType.DEBIT,
+                    notes = "Opening balance capitalized asset"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityAccountId,
+                    amount = purchaseCost,
+                    entryType = EntryType.CREDIT,
+                    notes = "Opening balance equity credit"
+                )
+            )
             ledgerDao.insertBalancedTransaction(journal, legs)
         }
 

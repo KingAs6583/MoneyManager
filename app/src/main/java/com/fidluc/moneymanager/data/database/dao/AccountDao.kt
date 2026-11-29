@@ -41,6 +41,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE is_active = 1 ORDER BY type ASC, name ASC")
     fun observeAllActiveAccounts(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts WHERE is_active = 0 ORDER BY type ASC, name ASC")
+    fun observeArchivedAccounts(): Flow<List<AccountEntity>>
+
     @Query("SELECT * FROM accounts ORDER BY id ASC")
     suspend fun getAllAccounts(): List<AccountEntity>
 
@@ -68,20 +71,24 @@ interface AccountDao {
             COALESCE(
                 SUM(
                     CASE 
-                        WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
-                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                        ELSE 
-                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        WHEN j.id IS NOT NULL THEN
+                            CASE 
+                                WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                                ELSE 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                            END
+                        ELSE 0.0
                     END
                 ), 0.0
             ) AS current_balance,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
             a.include_in_net_worth AS include_in_net_worth,
             a.display_percentage AS display_percentage
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.is_active = 1
         GROUP BY a.id
         ORDER BY a.type ASC, a.name ASC
@@ -100,20 +107,24 @@ interface AccountDao {
             COALESCE(
                 SUM(
                     CASE 
-                        WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
-                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                        ELSE 
-                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        WHEN j.id IS NOT NULL THEN
+                            CASE 
+                                WHEN a.type IN ('ASSET', 'EXPENSE') THEN 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                                ELSE 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                            END
+                        ELSE 0.0
                     END
                 ), 0.0
             ) AS current_balance,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_debit,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS total_credit,
             a.include_in_net_worth AS include_in_net_worth,
             a.display_percentage AS display_percentage
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
         GROUP BY a.id
     """)
@@ -127,17 +138,21 @@ interface AccountDao {
             COALESCE(
                 SUM(
                     CASE 
-                        WHEN a.type = 'ASSET' THEN 
-                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                        WHEN a.type = 'LIABILITY' THEN 
-                            CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                        WHEN j.id IS NOT NULL THEN
+                            CASE 
+                                WHEN a.type = 'ASSET' THEN 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                                WHEN a.type = 'LIABILITY' THEN 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                                ELSE 0.0
+                            END
                         ELSE 0.0
                     END
                 ), 0.0
             )
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.is_active = 1 AND a.type IN ('ASSET', 'LIABILITY') AND a.include_in_net_worth = 1
     """)
     fun observeNetWorth(): Flow<Double>
@@ -152,17 +167,21 @@ interface AccountDao {
             COALESCE(
                 SUM(
                     CASE 
-                        WHEN a.type = 'ASSET' THEN 
-                            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                        WHEN a.type = 'LIABILITY' THEN 
-                            CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                        WHEN j.id IS NOT NULL THEN
+                            CASE 
+                                WHEN a.type = 'ASSET' THEN 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                                WHEN a.type = 'LIABILITY' THEN 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                                ELSE 0.0
+                            END
                         ELSE 0.0
                     END
                 ), 0.0
             )
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.is_active = 1 
           AND a.sub_type IN ('CASH', 'BANK') 
           AND a.include_in_net_worth = 1
@@ -186,14 +205,18 @@ interface AccountDao {
             a.credit_limit AS credit_limit,
             COALESCE(
                 SUM(
-                    CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    CASE 
+                        WHEN j.id IS NOT NULL THEN
+                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        ELSE 0.0
+                    END
                 ), 0.0
             ) AS current_balance,
             a.billing_cycle_day AS billing_cycle_day,
             a.payment_due_day AS payment_due_day
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD'
         GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
         ORDER BY a.name ASC
@@ -213,7 +236,7 @@ interface AccountDao {
             ), 0.0
         ) 
         FROM ledger_entries l
-        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         JOIN accounts a ON l.account_id = a.id
         WHERE (l.account_id = :categoryId OR l.account_id IN (SELECT id FROM accounts WHERE parent_id = :categoryId))
           AND j.timestamp BETWEEN :startTime AND :endTime
@@ -233,7 +256,7 @@ interface AccountDao {
             ), 0.0
         ) 
         FROM ledger_entries l
-        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+        JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         JOIN accounts a ON l.account_id = a.id
         WHERE a.type = 'EXPENSE'
           AND j.timestamp BETWEEN :startTime AND :endTime
@@ -268,6 +291,7 @@ interface AccountDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id 
             AND j.is_voided = 0 
+            AND j.reversal_of_id IS NULL
             AND j.timestamp BETWEEN :startTime AND :endTime
         WHERE a.parent_id = :parentId AND a.is_active = 1
         GROUP BY a.id, a.name

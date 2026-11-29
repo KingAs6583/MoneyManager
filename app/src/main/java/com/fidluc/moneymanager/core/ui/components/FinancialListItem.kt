@@ -38,6 +38,7 @@ fun FinancialListItem(
     subtitle: String,
     amountText: String,
     amountColor: Color,
+    supportingAmountText: String? = null,
     isVoided: Boolean = false,
     leadingIconSlot: (@Composable () -> Unit)? = null,
     expandedContentSlot: (@Composable () -> Unit)? = null,
@@ -132,17 +133,30 @@ fun FinancialListItem(
 
                 Spacer(modifier = Modifier.width(16.dp))
 
-                Text(
-                    text = amountText,
-                    color = amountColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = amountText,
+                        color = amountColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
                     )
-                )
+                    if (supportingAmountText != null) {
+                        Text(
+                            text = supportingAmountText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             if (expandedContentSlot != null) {

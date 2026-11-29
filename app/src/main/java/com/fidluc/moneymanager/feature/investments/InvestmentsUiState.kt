@@ -5,9 +5,6 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
-import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
@@ -21,6 +18,7 @@ data class InvestmentsOverviewTabUiState(
     val netWorth: Double = 0.0,
     val totalAssets: Double = 0.0,
     val totalLiabilities: Double = 0.0,
+    val totalLiquidCash: Double = 0.0,
     val totalPortfolioValue: Double = 0.0,
     val capitalizedAssets: List<AssetBookValueTuple> = emptyList(),
     val pendingDepreciationReviews: List<DepreciationScheduleEntity> = emptyList(),
@@ -34,6 +32,16 @@ data class InvestmentsOverviewTabUiState(
 @Immutable
 data class CapitalAssetsTabUiState(
     val capitalizedAssets: List<AssetBookValueTuple> = emptyList(),
+    val goldAssets: List<AssetBookValueTuple> = emptyList(),
+    val realEstateAssets: List<AssetBookValueTuple> = emptyList(),
+    val vehicleAssets: List<AssetBookValueTuple> = emptyList(),
+    val electronicsAssets: List<AssetBookValueTuple> = emptyList(),
+    val otherAssets: List<AssetBookValueTuple> = emptyList(),
+    val totalGoldValue: Double = 0.0,
+    val totalRealEstateValue: Double = 0.0,
+    val totalVehicleValue: Double = 0.0,
+    val totalElectronicsValue: Double = 0.0,
+    val totalOtherValue: Double = 0.0,
     val assetAccounts: List<AccountTreeNode> = emptyList(),
     val isLoading: Boolean = false
 )
@@ -68,6 +76,7 @@ data class DebtsTabUiState(
     val creditCards: List<CreditCardUtilizationTuple> = emptyList(),
     val borrowedDebts: List<DebtLoanSummaryTuple> = emptyList(),
     val lentDebts: List<DebtLoanSummaryTuple> = emptyList(),
+    val settledDebts: List<DebtLoanSummaryTuple> = emptyList(),
     val liabilityAccounts: List<AccountTreeNode> = emptyList(),
     val urgentObligations: List<UrgentObligationItem> = emptyList(),
     val isLoading: Boolean = false
@@ -110,32 +119,18 @@ data class PortfolioMetricsUiState(
         get() = if (totalInvestedAmount > 0.0) ((totalUnrealizedPnl / totalInvestedAmount) * 100.0) else 0.0
 }
 
-/**
- * Sliced UI State for Market Securities & Portfolio Tab
- */
-@Immutable
-data class SecuritiesPortfolioTabUiState(
-    val selectedBrokerId: Long? = null,
-    val selectedChip: PortfolioChip = PortfolioChip.HOLDINGS,
-    val aggregatedHoldings: List<AggregatedHolding> = emptyList(),
-    val mutualFundHoldings: List<AggregatedHolding> = emptyList(),
-    val fixedIncomeHoldings: List<AggregatedHolding> = emptyList(),
-    val swingTrades: List<InvestmentTradeEntity> = emptyList(),
-    val orderBookTrades: List<InvestmentTradeEntity> = emptyList(),
-    val totalPortfolioValue: Double = 0.0,
-    val totalInvestedAmount: Double = 0.0,
-    val totalUnrealizedPnl: Double = 0.0,
-    val daysPnl: Double = 0.0,
-    val daysPnlPercentage: Double = 0.0,
-    val tradingNetPnl: Double = 0.0,
-    val tradingChargesPaid: Double = 0.0,
-    val winningTradesCount: Int = 0,
-    val losingTradesCount: Int = 0,
-    val openSwingTradesCount: Int = 0,
-    val longTermPositions: List<InvestmentPositionEntity> = emptyList(),
-    val tradingPositions: List<InvestmentPositionEntity> = emptyList(),
-    val isLoading: Boolean = false
-)
+enum class HoldingFilter(val label: String) {
+    ALL("All"),
+    GAINERS("Gainers"),
+    LOSERS("Losers")
+}
+
+enum class HoldingSort(val label: String) {
+    VALUE_DESC("Value"),
+    PNL_DESC("P&L"),
+    PNL_PCT_DESC("P&L %"),
+    NAME_ASC("Name")
+}
 
 /**
  * Auxiliary Modal/Sheet UI State (Loaded lazily for dialogs & sheets)
@@ -147,5 +142,6 @@ data class InvestmentsAuxiliaryUiState(
     val loanAccounts: List<AccountEntity> = emptyList(),
     val assetAccounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
-    val physicalAssets: List<AssetHoldingEntity> = emptyList()
+    val physicalAssets: List<AssetHoldingEntity> = emptyList(),
+    val brokerBalances: Map<Long, Double> = emptyMap()
 )

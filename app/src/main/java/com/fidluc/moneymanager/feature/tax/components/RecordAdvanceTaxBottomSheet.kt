@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +70,9 @@ fun RecordAdvanceTaxBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding()
         ) {
             Text(
                 text = "Record Advance Tax Payment",
@@ -76,7 +81,7 @@ fun RecordAdvanceTaxBottomSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${milestone.quarterName} (${milestone.dueDateLabel}) - Target: ${(milestone.cumulativePercentage * 100).toInt()}% • Due: ${
+                text = "${milestone.quarterName} (${milestone.dueDateLabel}) - Target: ${milestone.cumulativePercentage.toInt()}% • Due: ${
                     formatter.format(
                         initialAmount
                     )
@@ -94,7 +99,7 @@ fun RecordAdvanceTaxBottomSheet(
                     amountText = it
                     errorMessage = null
                 },
-                label = { Text("Challan 280 Amount") },
+                label = { Text("Tax Payment Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -102,12 +107,12 @@ fun RecordAdvanceTaxBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Challan / BSR Reference
+            // Payment Reference / Challan / BSR
             OutlinedTextField(
                 value = challanRef,
                 onValueChange = { challanRef = it },
-                label = { Text("Challan Ref / BSR Code (Optional)") },
-                placeholder = { Text("e.g. BSR 0002134 / CIN 20241215") },
+                label = { Text("Payment Ref / Challan / BSR (Optional)") },
+                placeholder = { Text("e.g. Ref #102938 / BSR CIN 20241215") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

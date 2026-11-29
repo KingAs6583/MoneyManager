@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.database
 
+import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
@@ -181,8 +182,8 @@ class LedgerDaoTest : BaseDatabaseTest() {
         assertEquals(1, results.size)
         assertEquals("Blue Tokai Cold Brew", results[0].journal.description)
 
-        // Search by reference number
-        results = ledgerDao.searchTransactions("REC-4412*").first()
+        // Search by reference number using FTS tokenizer
+        results = ledgerDao.searchTransactions("REC-4412".toFtsQuery()).first()
         assertEquals(1, results.size)
 
         // Search by notes keyword

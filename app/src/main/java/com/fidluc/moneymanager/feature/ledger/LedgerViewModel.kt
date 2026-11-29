@@ -55,7 +55,7 @@ class LedgerViewModel(
     private val _viewMode = MutableStateFlow(LedgerViewMode.DAY)
     private val _isCalendarView = MutableStateFlow(false)
     private val _selectedDateKey =
-        MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()))
+        MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
 
     private val _isSearchVisible = MutableStateFlow(false)
     private val _isFilterVisible = MutableStateFlow(false)
@@ -88,7 +88,13 @@ class LedgerViewModel(
             state.query.isNotBlank() -> {
                 val ftsQuery = state.query.toFtsQuery()
                 if (ftsQuery.isNotBlank()) {
-                    transactionRepository.searchTransactions(ftsQuery, limit = 100)
+                    transactionRepository.searchTransactions(ftsQuery, limit = 100).map { list ->
+                        if (state.accountId != null) {
+                            list.filter { jwl -> jwl.legs.any { it.accountId == state.accountId } }
+                        } else {
+                            list
+                        }
+                    }
                 } else {
                     flowOf(emptyList())
                 }
@@ -240,6 +246,11 @@ class LedgerViewModel(
 
     fun selectDate(dateKey: String) {
         _selectedDateKey.value = dateKey
+        val parsed =
+            runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateKey) }.getOrNull()
+        if (parsed != null) {
+            _calendar.value = Calendar.getInstance().apply { time = parsed }
+        }
     }
 
     fun selectDateAndNavigate(year: Int, monthIndex: Int, day: Int) {
@@ -250,7 +261,7 @@ class LedgerViewModel(
         }
         _calendar.value = cal
         _selectedDateKey.value =
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.time)
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
     fun onPreviousPeriod() {
@@ -284,7 +295,7 @@ class LedgerViewModel(
         }
         _calendar.value = cal
         _selectedDateKey.value =
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.time)
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
     fun toggleSearch() {

@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.portability.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -31,7 +29,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,17 +43,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.core.cloud.GoogleDriveConfig
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * Enterprise Google Drive Cloud Backup & Restore Card.
- * Anti-God Object: strictly manages cloud authentication state and snapshot synchronization.
- */
+/** Enterprise Google Drive Cloud Backup & Restore Card. */
 @Composable
 fun GoogleDriveBackupCard(
     isConnected: Boolean,
@@ -65,11 +67,9 @@ fun GoogleDriveBackupCard(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
     isAutoBackupEnabled: Boolean = false,
-    onAutoBackupToggle: (Boolean) -> Unit = {}
+    onAutoBackupToggle: (Boolean) -> Unit = {},
+    lastSyncedTimestamp: Long? = null
 ) {
-    val finColors = MaterialTheme.financialColors
-    val isConfigured = GoogleDriveConfig.isConfigured
-
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -80,23 +80,14 @@ fun GoogleDriveBackupCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            DriveHeader(isConnected = isConnected, isConfigured = isConfigured)
-
-            if (!isConfigured) {
-                GcpConfigNotice()
-            } else {
+            DriveHeader(isConnected = isConnected)
+            if (!isConnected) {
                 Text(
-                    text = "Store encrypted database backups in a private 'MoneyManager Backups' folder on your personal Google Drive for multi-device disaster recovery.",
+                    "Automatically back up your encrypted database to Google Drive for secure cloud recovery.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            if (isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            if (!isConnected) {
+                if (isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Button(
                     onClick = onConnectClick,
                     modifier = Modifier
@@ -110,17 +101,41 @@ fun GoogleDriveBackupCard(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("Connect Google Drive", fontWeight = FontWeight.Bold)
                 }
             } else {
                 DriveAccountRow(accountEmail = accountEmail, onDisconnectClick = onDisconnectClick)
+                val lastSyncedLabel = remember(lastSyncedTimestamp) {
+                    if (lastSyncedTimestamp == null) "Never synced"
+                    else {
+                        val sameDay = (System.currentTimeMillis() - lastSyncedTimestamp) < 86400000L
+                        if (sameDay) "Last synced today at ${
+                            SimpleDateFormat(
+                                "HH:mm",
+                                Locale.getDefault()
+                            ).format(Date(lastSyncedTimestamp))
+                        }"
+                        else "Last synced ${
+                            SimpleDateFormat(
+                                "dd MMM, HH:mm",
+                                Locale.getDefault()
+                            ).format(Date(lastSyncedTimestamp))
+                        }"
+                    }
+                }
+                Text(
+                    lastSyncedLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                if (isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 AutoBackupToggleRow(
                     isAutoBackupEnabled = isAutoBackupEnabled,
                     isBusy = isBusy,
                     onAutoBackupToggle = onAutoBackupToggle
                 )
-
                 Button(
                     onClick = onBackupClick,
                     enabled = !isBusy,
@@ -135,11 +150,10 @@ fun GoogleDriveBackupCard(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Backup Now to Google Drive", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Backup Now to Drive", fontWeight = FontWeight.Bold)
                 }
-
-                DriveBackupsListSection(
+                CollapsibleDriveBackupList(
                     cloudBackups = cloudBackups,
                     isBusy = isBusy,
                     onRefreshClick = onRefreshClick,
@@ -152,7 +166,7 @@ fun GoogleDriveBackupCard(
 }
 
 @Composable
-private fun DriveHeader(isConnected: Boolean, isConfigured: Boolean) {
+private fun DriveHeader(isConnected: Boolean) {
     val finColors = MaterialTheme.financialColors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -166,7 +180,7 @@ private fun DriveHeader(isConnected: Boolean, isConfigured: Boolean) {
                 tint = if (isConnected) finColors.income else finColors.walletBlue,
                 modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 "Google Drive Cloud Backup",
                 style = MaterialTheme.typography.titleMedium,
@@ -175,56 +189,16 @@ private fun DriveHeader(isConnected: Boolean, isConfigured: Boolean) {
         }
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = if (isConnected) finColors.income.copy(alpha = 0.15f)
-            else if (!isConfigured) finColors.gold.copy(alpha = 0.15f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+            color = if (isConnected) finColors.income.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                alpha = 0.6f
+            )
         ) {
             Text(
-                text = if (isConnected) "Connected" else if (!isConfigured) "Setup Mode" else "Disconnected",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (isConnected) finColors.income else if (!isConfigured) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (isConnected) "Connected" else "Disconnected",
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                color = if (isConnected) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun GcpConfigNotice() {
-    val finColors = MaterialTheme.financialColors
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = finColors.gold.copy(alpha = 0.12f)),
-        border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                Icons.Default.Info,
-                contentDescription = null,
-                tint = finColors.gold,
-                modifier = Modifier.size(18.dp)
-            )
-            Column {
-                Text(
-                    "GCP Credentials Pending",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = finColors.gold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "To activate live uploads, create your OAuth 2.0 Client ID in Google Cloud Console and register it in GoogleDriveConfig.kt. Running in local preview mode.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
-                )
-            }
         }
     }
 }
@@ -254,9 +228,10 @@ private fun DriveAccountRow(accountEmail: String?, onDisconnectClick: () -> Unit
                 overflow = TextOverflow.Ellipsis
             )
         }
-        OutlinedButton(onClick = onDisconnectClick, shape = RoundedCornerShape(8.dp)) {
-            Text("Disconnect", fontSize = 12.sp)
-        }
+        OutlinedButton(
+            onClick = onDisconnectClick,
+            shape = RoundedCornerShape(8.dp)
+        ) { Text("Disconnect", fontSize = 12.sp) }
     }
 }
 
@@ -281,15 +256,15 @@ private fun AutoBackupToggleRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = "Syncs a fresh snapshot to Drive every 24h when charging and connected",
+                "Syncs a fresh snapshot to Drive every 24h when charging and connected",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 15.sp
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(Modifier.width(10.dp))
         Switch(
             checked = isAutoBackupEnabled,
             onCheckedChange = onAutoBackupToggle,
@@ -299,14 +274,15 @@ private fun AutoBackupToggleRow(
 }
 
 @Composable
-private fun DriveBackupsListSection(
+private fun CollapsibleDriveBackupList(
     cloudBackups: List<DriveBackupMetadata>,
     isBusy: Boolean,
     onRefreshClick: () -> Unit,
     onRestoreClick: (DriveBackupMetadata) -> Unit,
     onDeleteClick: (DriveBackupMetadata) -> Unit
 ) {
-    val finColors = MaterialTheme.financialColors
+    var showAll by remember { mutableStateOf(false) }
+    val visible = if (showAll || cloudBackups.size <= 3) cloudBackups else cloudBackups.take(3)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -325,7 +301,6 @@ private fun DriveBackupsListSection(
             )
         }
     }
-
     if (cloudBackups.isEmpty()) {
         Box(
             modifier = Modifier
@@ -336,7 +311,7 @@ private fun DriveBackupsListSection(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "No backups found on Google Drive. Tap 'Backup Now' above to upload one.",
+                "No backups found on Google Drive. Tap 'Backup Now' above to upload one.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -344,13 +319,21 @@ private fun DriveBackupsListSection(
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            cloudBackups.forEach { item ->
+            visible.forEach { item ->
                 DriveBackupItemRow(
                     item = item,
                     isBusy = isBusy,
                     onRestoreClick = onRestoreClick,
                     onDeleteClick = onDeleteClick
                 )
+            }
+            if (cloudBackups.size > 3) {
+                TextButton(
+                    onClick = { showAll = !showAll },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text(if (showAll) "Show less" else "Show ${cloudBackups.size - 3} more")
+                }
             }
         }
     }
@@ -378,7 +361,7 @@ private fun DriveBackupItemRow(
             tint = if (item.isEncrypted) finColors.income else finColors.walletBlue,
             modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.name,

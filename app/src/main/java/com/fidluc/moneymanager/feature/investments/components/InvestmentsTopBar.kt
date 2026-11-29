@@ -2,11 +2,8 @@ package com.fidluc.moneymanager.feature.investments.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,9 +20,9 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 
 /**
- * Modular TopAppBar for the Investments (Assets & Net Worth) screen.
- * Backed by standardized RootHubTopBar with inline search, keyboard auto-focus,
- * streak flame pill, back-handler safety, and 3-dot overflow menu for secondary actions.
+ * Modular TopAppBar for the Wealth (Investments, Assets & Net Worth) screen.
+ * Backed by standardized RootHubTopBar with tab-aware inline search,
+ * privacy eye toggle, and 3-dot overflow menu for secondary actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,25 +30,22 @@ fun InvestmentsTopBar(
     modifier: Modifier = Modifier,
     isSearchActive: Boolean,
     searchQuery: String,
-    isPrivacyActive: Boolean,
-    onNavigateToAchievements: () -> Unit = {},
+    showSearchAction: Boolean = true,
+    searchPlaceholder: String = "Search assets, securities, debts...",
     onSearchQueryChange: (String) -> Unit,
     onSearchActiveChange: (Boolean) -> Unit,
     onClearSearch: () -> Unit,
-    onTogglePrivacy: () -> Unit,
     onNavigateToTradingPnL: () -> Unit,
-    onNavigateToDebtLoan: () -> Unit = {},
-    onNavigateToAddAsset: () -> Unit = {},
-    onNavigateToAddSecurity: () -> Unit = {}
+    onNavigateToImportPortfolio: () -> Unit = {}
 ) {
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     RootHubTopBar(
-        title = "Assets & Net Worth",
+        title = "Wealth",
         modifier = modifier,
         isSearchActive = isSearchActive,
         searchQuery = searchQuery,
-        searchPlaceholder = "Search assets, securities, debts...",
+        searchPlaceholder = searchPlaceholder,
         onSearchQueryChange = onSearchQueryChange,
         onSearchActiveChange = { active ->
             onSearchActiveChange(active)
@@ -59,12 +53,14 @@ fun InvestmentsTopBar(
         },
         showPrivacyToggle = true,
         actions = {
-            IconButton(onClick = { onSearchActiveChange(true) }) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+            if (showSearchAction) {
+                IconButton(onClick = { onSearchActiveChange(true) }) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { showOverflowMenu = true }) {
@@ -87,35 +83,11 @@ fun InvestmentsTopBar(
                         }
                     )
                     TopBarOverflowMenuItem(
-                        text = "Personal Lending & Debts",
-                        icon = Icons.Default.ThumbUp,
+                        text = "Import Holdings (CSV)",
+                        icon = Icons.AutoMirrored.Filled.ListAlt,
                         onClick = {
                             showOverflowMenu = false
-                            onNavigateToDebtLoan()
-                        }
-                    )
-                    TopBarOverflowMenuItem(
-                        text = "Add Capital Asset",
-                        icon = Icons.Default.Add,
-                        onClick = {
-                            showOverflowMenu = false
-                            onNavigateToAddAsset()
-                        }
-                    )
-                    TopBarOverflowMenuItem(
-                        text = "Add Security Position",
-                        icon = Icons.Default.Add,
-                        onClick = {
-                            showOverflowMenu = false
-                            onNavigateToAddSecurity()
-                        }
-                    )
-                    TopBarOverflowMenuItem(
-                        text = "Trophy Cabinet",
-                        icon = Icons.Default.Star,
-                        onClick = {
-                            showOverflowMenu = false
-                            onNavigateToAchievements()
+                            onNavigateToImportPortfolio()
                         }
                     )
                 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.investments.PortfolioChip
 import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -48,7 +49,7 @@ fun PortfolioHeroCard(
     equityCount: Int,
     mutualFundCount: Int,
     fixedIncomeCount: Int = 0,
-    formatter: FinancialPrivacyFormatter,
+    formatter: FinancialPrivacyFormatter = LocalFinancialPrivacyFormatter.current,
     onNavigateToTradingPnL: () -> Unit,
     onRecordTradeClick: (() -> Unit)? = null,
     activeValue: Double? = null,
@@ -119,7 +120,7 @@ fun PortfolioHeroCard(
                         val pnlText =
                             (if (isProf) "+" else "") + formatter.formatOverview(displayPnl)
                         Text(
-                            text = "OVERALL P&L",
+                            text = if (selectedChip == PortfolioChip.FIXED_INCOME) "ACCRUED INTEREST" else "OVERALL P&L",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -437,7 +438,7 @@ fun PortfolioHeroCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -445,7 +446,11 @@ fun PortfolioHeroCard(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = finColors.walletBlue,
-                    modifier = Modifier.clickable { onNavigateToTradingPnL() }
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTradingPnL() }
                 )
 
                 if (onRecordTradeClick != null) {
@@ -454,6 +459,9 @@ fun PortfolioHeroCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
                         modifier = Modifier.clickable { onRecordTradeClick.invoke() }
                     )
                 }

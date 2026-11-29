@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,6 +51,7 @@ fun <T> SelectionSheet(
     onDismiss: () -> Unit,
     itemLabel: (T) -> String,
     itemSecondaryLabel: ((T) -> String)? = null,
+    itemKey: ((T) -> Any)? = null,
     itemIcon: @Composable ((T) -> Unit)? = null,
     isItemSelectable: (T) -> Boolean = { true },
     isSectionHeader: (T) -> Boolean = { false },
@@ -75,7 +76,7 @@ fun <T> SelectionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
+                .padding(bottom = 24.dp)
         ) {
             Text(
                 text = title,
@@ -107,7 +108,10 @@ fun <T> SelectionSheet(
             Spacer(Modifier.height(16.dp))
 
             LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                items(filteredItems, key = { item -> itemLabel(item) }) { item ->
+                itemsIndexed(
+                    items = filteredItems,
+                    key = { index, item -> itemKey?.invoke(item) ?: "${itemLabel(item)}_$index" }
+                ) { _, item ->
                     val isHeader = isSectionHeader(item)
                     val isSelectable = isItemSelectable(item)
                     if (isHeader) {
