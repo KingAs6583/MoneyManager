@@ -5,6 +5,7 @@ import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 /**
@@ -16,13 +17,13 @@ class RecurringTransactionRepository(
 ) {
 
     fun observeActiveRecurring(): Flow<List<RecurringTransactionEntity>> =
-        recurringTransactionDao.observeActiveRecurring()
+        recurringTransactionDao.observeActiveRecurring().distinctUntilChanged()
 
     fun observeAllRecurring(): Flow<List<RecurringTransactionEntity>> =
-        recurringTransactionDao.observeAllRecurring()
+        recurringTransactionDao.observeAllRecurring().distinctUntilChanged()
 
     fun observeDueReminders(thresholdTimestamp: Long): Flow<List<RecurringTransactionEntity>> =
-        recurringTransactionDao.observeDueReminders(thresholdTimestamp)
+        recurringTransactionDao.observeDueReminders(thresholdTimestamp).distinctUntilChanged()
 
     suspend fun getRecurringById(id: Long): RecurringTransactionEntity? = withContext(ioDispatcher) {
         recurringTransactionDao.getRecurringById(id)

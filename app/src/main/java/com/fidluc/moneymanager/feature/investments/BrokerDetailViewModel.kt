@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -153,20 +155,22 @@ class BrokerDetailViewModel(
         }
     }
 
-    class Factory(
-        private val brokerId: Long,
-        private val accountRepository: AccountRepository,
-        private val investmentRepository: InvestmentRepository,
-        private val transactionRepository: TransactionRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return BrokerDetailViewModel(
-                brokerId = brokerId,
-                accountRepository = accountRepository,
-                investmentRepository = investmentRepository,
-                transactionRepository = transactionRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            brokerId: Long,
+            accountRepository: AccountRepository,
+            investmentRepository: InvestmentRepository,
+            transactionRepository: TransactionRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                BrokerDetailViewModel(
+                    brokerId = brokerId,
+                    accountRepository = accountRepository,
+                    investmentRepository = investmentRepository,
+                    transactionRepository = transactionRepository
+                )
+            }
         }
     }
 }

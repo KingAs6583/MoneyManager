@@ -136,12 +136,14 @@ fun MilestoneCelebrationDialog(
             )
         }
 
+        val tierBorderBrush = remember(tier) { Brush.linearGradient(tier.borderGradientColors) }
+        val tierSweepBrush = remember(tier) { Brush.sweepGradient(tier.borderGradientColors) }
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(
                 width = 1.5.dp,
-                brush = Brush.linearGradient(tier.borderGradientColors)
+                brush = tierBorderBrush
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             modifier = Modifier
@@ -228,7 +230,7 @@ fun MilestoneCelebrationDialog(
                                 rotationZ = ringRotation.value
                             }
                             .background(
-                                brush = Brush.sweepGradient(tier.borderGradientColors),
+                                brush = tierSweepBrush,
                                 shape = CircleShape
                             )
                     )
@@ -238,7 +240,7 @@ fun MilestoneCelebrationDialog(
                         color = tier.containerColor(isDarkTheme),
                         border = BorderStroke(
                             width = 1.5.dp,
-                            brush = Brush.linearGradient(tier.borderGradientColors)
+                            brush = tierBorderBrush
                         ),
                         modifier = Modifier
                             .size(72.dp)

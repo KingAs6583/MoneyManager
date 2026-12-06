@@ -26,6 +26,7 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 /**
@@ -41,22 +42,22 @@ class AssetRepository(
 ) {
 
     fun observeActiveAssets(): Flow<List<AssetHoldingEntity>> =
-        assetDao.observeAssetsByStatus(AssetStatus.ACTIVE)
+        assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).distinctUntilChanged()
 
     fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>> =
-        assetDao.observeAssetBookValues()
+        assetDao.observeAssetBookValues().distinctUntilChanged()
 
     fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
-        assetDao.observeAssetWithSchedules(assetId)
+        assetDao.observeAssetWithSchedules(assetId).distinctUntilChanged()
 
     fun observeAssetByReserveEnvelopeId(envelopeId: Long): Flow<AssetHoldingEntity?> =
-        assetDao.observeAssetByReserveEnvelopeId(envelopeId)
+        assetDao.observeAssetByReserveEnvelopeId(envelopeId).distinctUntilChanged()
 
     fun observeAssetWithSchedulesByReserveEnvelopeId(envelopeId: Long): Flow<AssetWithSchedules?> =
-        assetDao.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId)
+        assetDao.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId).distinctUntilChanged()
 
     fun observeAssetByAccountId(accountId: Long): Flow<AssetHoldingEntity?> =
-        assetDao.observeAssetByAccountId(accountId)
+        assetDao.observeAssetByAccountId(accountId).distinctUntilChanged()
 
     suspend fun getAssetByAccountId(accountId: Long): AssetHoldingEntity? =
         withContext(ioDispatcher) {
@@ -64,13 +65,13 @@ class AssetRepository(
         }
 
     fun observePendingDepreciation(upToTimestamp: Long = System.currentTimeMillis()): Flow<List<DepreciationScheduleEntity>> =
-        assetDao.observePendingSchedules(upToTimestamp)
+        assetDao.observePendingSchedules(upToTimestamp).distinctUntilChanged()
 
     fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple> =
-        assetDao.observeSinkingFundBasket(assetId)
+        assetDao.observeSinkingFundBasket(assetId).distinctUntilChanged()
 
     fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>> =
-        assetDao.observeSinkingFundPositions(assetId)
+        assetDao.observeSinkingFundPositions(assetId).distinctUntilChanged()
 
     suspend fun getAssetById(id: Long): AssetHoldingEntity? = withContext(ioDispatcher) {
         assetDao.getAssetById(id)

@@ -14,6 +14,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,7 +53,7 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
         investmentRepository =
             InvestmentRepository(investmentDao, investmentTradeDao, ledgerDao, accountDao)
 
-        runTest {
+        runBlocking {
             cashAccountId = accountRepository.createAccount(
                 name = "Cash Wallet",
                 type = AccountType.ASSET,

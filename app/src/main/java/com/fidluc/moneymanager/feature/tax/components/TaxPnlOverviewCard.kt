@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -38,6 +39,16 @@ fun TaxPnlOverviewCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isSurplus = state.profitAfterTax >= 0.0
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+    val cardBackgroundBrush = remember(surfaceColor, surfaceVariantColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                surfaceColor,
+                surfaceVariantColor.copy(alpha = 0.4f)
+            )
+        )
+    }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -50,12 +61,7 @@ fun TaxPnlOverviewCard(
                 RoundedCornerShape(20.dp)
             )
             .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    )
-                ),
+                brush = cardBackgroundBrush,
                 shape = RoundedCornerShape(20.dp)
             )
     ) {

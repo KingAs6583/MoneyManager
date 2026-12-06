@@ -117,8 +117,14 @@ fun CloseSwingTradeScreen(
     var gstText by remember { mutableStateOf("0.00") }
     var dpChargesText by remember { mutableStateOf("0.00") }
 
-    val exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0
-    val exitQty = exitQtyText.toDoubleOrNull() ?: 0.0
+    val parsedExit = remember(exitPriceText, exitQtyText) {
+        Pair(
+            exitPriceText.toDoubleOrNull() ?: 0.0,
+            exitQtyText.toDoubleOrNull() ?: 0.0
+        )
+    }
+    val exitPrice = parsedExit.first
+    val exitQty = parsedExit.second
 
     LaunchedEffect(exitPrice, exitQty, isDeliverySwing) {
         if (exitPrice > 0.0 && exitQty > 0.0) {
@@ -138,13 +144,21 @@ fun CloseSwingTradeScreen(
         }
     }
 
-    val exitBrokerage = brokerageText.toDoubleOrNull() ?: 0.0
-    val exitStt = sttText.toDoubleOrNull() ?: 0.0
-    val exitExchange = exchangeText.toDoubleOrNull() ?: 0.0
-    val exitGst = gstText.toDoubleOrNull() ?: 0.0
-    val exitDp = dpChargesText.toDoubleOrNull() ?: 0.0
-    val exitChargesTotal =
-        FinancialMathUtils.roundTo(exitBrokerage + exitStt + exitExchange + exitGst + exitDp, 2)
+    val parsedExitCharges = remember(brokerageText, sttText, exchangeText, gstText, dpChargesText) {
+        val brok = brokerageText.toDoubleOrNull() ?: 0.0
+        val stt = sttText.toDoubleOrNull() ?: 0.0
+        val exch = exchangeText.toDoubleOrNull() ?: 0.0
+        val gst = gstText.toDoubleOrNull() ?: 0.0
+        val dp = dpChargesText.toDoubleOrNull() ?: 0.0
+        val total = FinancialMathUtils.roundTo(brok + stt + exch + gst + dp, 2)
+        doubleArrayOf(brok, stt, exch, gst, dp, total)
+    }
+    val exitBrokerage = parsedExitCharges[0]
+    val exitStt = parsedExitCharges[1]
+    val exitExchange = parsedExitCharges[2]
+    val exitGst = parsedExitCharges[3]
+    val exitDp = parsedExitCharges[4]
+    val exitChargesTotal = parsedExitCharges[5]
 
     AppScreenContainer(
         topBar = {

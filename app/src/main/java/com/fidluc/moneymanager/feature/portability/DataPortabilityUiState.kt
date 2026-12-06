@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
 
 /**
  * Sliced UI state for Tab 2: Full Database Backup & Disaster Recovery.
@@ -23,5 +24,9 @@ data class PortabilityBackupUiState(
     val isDriveBusy: Boolean = false,
     val driveBackups: List<DriveBackupMetadata> = emptyList(),
     val isAutoDriveBackupEnabled: Boolean = false,
-    val lastDriveSyncTimestamp: Long? = null
+    val lastDriveSyncTimestamp: Long? = null,
+    val userWorkspaceDisplayPath: String? = null,
+    val isLocalAutoBackupEnabled: Boolean = false,
+    val lastLocalAutoBackupTimestamp: Long = 0L,
+    val userFolderBackups: List<UserFolderBackupItem> = emptyList()
 )

@@ -79,6 +79,15 @@ class InvestmentTradingEngine(
         ioDispatcher = ioDispatcher
     )
 
+    private val tradeReversalAndEditEngine = TradeReversalAndEditEngine(
+        investmentDao = investmentDao,
+        investmentTradeDao = investmentTradeDao,
+        ledgerDao = ledgerDao,
+        securityTradeExecutionEngine = securityTradeExecutionEngine,
+        swingTradeLifecycleEngine = swingTradeLifecycleEngine,
+        ioDispatcher = ioDispatcher
+    )
+
     data class PortfolioImportResult(
         val insertedCount: Int,
         val updatedCount: Int,
@@ -295,4 +304,49 @@ class InvestmentTradingEngine(
     suspend fun convertHoldingToSwingTrade(
         symbol: String
     ): Int = swingTradeLifecycleEngine.convertHoldingToSwingTrade(symbol)
+
+    suspend fun voidTrade(
+        tradeId: Long,
+        reason: String = "Voided by user"
+    ) = tradeReversalAndEditEngine.voidTrade(tradeId = tradeId, reason = reason)
+
+    suspend fun replaceTrade(
+        oldTradeId: Long,
+        brokerAccountId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String,
+        intentTag: IntentTag,
+        tradeType: TradeType,
+        quantity: Double,
+        price: Double,
+        brokerageFee: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        tradeDate: Long = System.currentTimeMillis(),
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
+    ): Long = tradeReversalAndEditEngine.replaceTrade(
+        oldTradeId = oldTradeId,
+        brokerAccountId = brokerAccountId,
+        symbol = symbol,
+        companyName = companyName,
+        assetType = assetType,
+        intentTag = intentTag,
+        tradeType = tradeType,
+        quantity = quantity,
+        price = price,
+        brokerageFee = brokerageFee,
+        stt = stt,
+        stampDuty = stampDuty,
+        exchangeCharges = exchangeCharges,
+        gst = gst,
+        dpCharges = dpCharges,
+        tradeDate = tradeDate,
+        notes = notes,
+        sinkingFundAssetId = sinkingFundAssetId
+    )
 }

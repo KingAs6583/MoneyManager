@@ -548,21 +548,35 @@ fun CreateTemplateScreen(
                         }
 
                         // Live Calculation Preview Card
-                        val testAmount =
-                            uiState.amountInput.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1000.0
-                        val rate =
-                            if (uiState.inheritTaxFromProfile) profileDefaultRate else (uiState.taxRateInput.toDoubleOrNull()
-                                ?: 18.0)
                         val effectiveMode =
                             if (uiState.inheritTaxFromProfile) (profile?.defaultIndirectTaxMode
                                 ?: "EXCLUSIVE") else uiState.taxMode
                         val isInc = effectiveMode.equals("INCLUSIVE", ignoreCase = true)
-                        val previewTax = if (isInc) {
-                            testAmount - (testAmount / (1.0 + (rate / 100.0)))
-                        } else {
-                            (testAmount * rate) / 100.0
+                        val taxPreview = remember(
+                            uiState.amountInput,
+                            uiState.taxRateInput,
+                            uiState.inheritTaxFromProfile,
+                            uiState.taxMode,
+                            profileDefaultRate,
+                            profile
+                        ) {
+                            val testAmount =
+                                uiState.amountInput.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1000.0
+                            val rate =
+                                if (uiState.inheritTaxFromProfile) profileDefaultRate
+                                else (uiState.taxRateInput.toDoubleOrNull() ?: 18.0)
+                            val previewTax = if (isInc) {
+                                testAmount - (testAmount / (1.0 + (rate / 100.0)))
+                            } else {
+                                (testAmount * rate) / 100.0
+                            }
+                            val previewNet = if (isInc) testAmount - previewTax else testAmount
+                            doubleArrayOf(testAmount, rate, previewTax, previewNet)
                         }
-                        val previewNet = if (isInc) testAmount - previewTax else testAmount
+                        val testAmount = taxPreview[0]
+                        val rate = taxPreview[1]
+                        val previewTax = taxPreview[2]
+                        val previewNet = taxPreview[3]
                         val previewTotal = if (isInc) testAmount else testAmount + previewTax
 
                         Card(

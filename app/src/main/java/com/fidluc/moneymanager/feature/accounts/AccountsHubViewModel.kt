@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -593,20 +595,22 @@ class AccountCategoryHubViewModel(
         }
     }
 
-    class Factory(
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository,
-        private val envelopeRepository: EnvelopeRepository,
-        private val goalRepository: GoalRepository? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AccountCategoryHubViewModel(
-                accountRepository = accountRepository,
-                transactionRepository = transactionRepository,
-                envelopeRepository = envelopeRepository,
-                goalRepository = goalRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            envelopeRepository: EnvelopeRepository,
+            goalRepository: GoalRepository? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AccountCategoryHubViewModel(
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository,
+                    envelopeRepository = envelopeRepository,
+                    goalRepository = goalRepository
+                )
+            }
         }
     }
 }

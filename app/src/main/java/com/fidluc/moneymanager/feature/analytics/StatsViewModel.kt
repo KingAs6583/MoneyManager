@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -410,18 +412,20 @@ class StatsViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository,
-        private val investmentRepository: InvestmentRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return StatsViewModel(
-                accountRepository = accountRepository,
-                transactionRepository = transactionRepository,
-                investmentRepository = investmentRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            investmentRepository: InvestmentRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                StatsViewModel(
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository,
+                    investmentRepository = investmentRepository
+                )
+            }
         }
     }
 }

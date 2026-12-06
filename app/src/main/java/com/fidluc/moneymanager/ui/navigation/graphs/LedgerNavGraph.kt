@@ -9,6 +9,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import com.fidluc.moneymanager.feature.calculator.CalculatorScreen
 import com.fidluc.moneymanager.feature.ledger.AddTransactionScreen
 import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
@@ -16,6 +18,7 @@ import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionScreen
 import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionViewModel
 import com.fidluc.moneymanager.feature.ledger.LedgerScreen
 import com.fidluc.moneymanager.feature.ledger.LedgerViewModel
+import com.fidluc.moneymanager.feature.ledger.LoanDebtAssetHubScreen
 import com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen
 import com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailScreen
@@ -25,6 +28,7 @@ import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
+import kotlinx.coroutines.launch
 
 /**
  * Navigation graph extension for Ledger, Transactions, Rules, Templates, and Calculator.
@@ -63,6 +67,9 @@ fun NavGraphBuilder.ledgerNavGraph(
             },
             onNavigateToImportStatement = {
                 navController.navigate(AppRoutes.StatementImportRoute())
+            },
+            onNavigateToWealthActions = {
+                navController.navigate(AppRoutes.WealthActionsRoute)
             },
             onNavigateToAddTransaction = { type, timestamp ->
                 navController.navigate(
@@ -106,7 +113,7 @@ fun NavGraphBuilder.ledgerNavGraph(
             prefilledTimestamp = route.prefilledTimestamp,
             prefillJournalId = route.prefillJournalId,
             viewModel = addTxViewModel,
-            calculatorResult = calcResult,
+            calculatorResult = calcResult ?: route.prefilledAmount,
             onClearCalculatorResult = {
                 backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
             },
@@ -115,7 +122,16 @@ fun NavGraphBuilder.ledgerNavGraph(
                 navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
             },
             onNavigateToDebtLoan = {
-                navController.navigate(AppRoutes.CreateDebtLoanRoute())
+                navController.navigate(AppRoutes.InvestmentsRoute())
+            },
+            onNavigateToDebtHub = {
+                navController.navigate(AppRoutes.InvestmentsRoute())
+            },
+            onNavigateToAssetCreation = { query ->
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(initialName = query))
+            },
+            onNavigateToInvestments = {
+                navController.navigate(AppRoutes.InvestmentsRoute())
             },
             onNavigateToSavedTemplates = {
                 navController.navigate(AppRoutes.SavedTemplatesRoute)
@@ -126,6 +142,7 @@ fun NavGraphBuilder.ledgerNavGraph(
     // 3. Transaction Detail Screen
     composable<AppRoutes.TransactionDetailRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.TransactionDetailRoute>()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         val detailViewModel: TransactionDetailViewModel = viewModel(
             factory = TransactionDetailViewModel.Factory(
                 journalId = route.journalId,
@@ -143,6 +160,53 @@ fun NavGraphBuilder.ledgerNavGraph(
                         prefillJournalId = journalId
                     )
                 )
+            },
+            onNavigateToEditAccount = { accountId ->
+                navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+            },
+            onNavigateToEditAsset = { assetId ->
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
+            },
+            onNavigateToEditLoanByAccount = { accountId, isOpeningBalance ->
+                scope.launch {
+                    val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                    if (debtLoan != null) {
+                        when {
+                            isOpeningBalance -> navController.navigate(
+                                AppRoutes.CreateDebtLoanRoute(debtLoanId = debtLoan.id)
+                            )
+
+                            debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
+                                AppRoutes.LoanTransactionRoute(debtLoanId = debtLoan.id)
+                            )
+
+                            else -> navController.navigate(
+                                AppRoutes.PersonalDebtTransactionRoute(
+                                    initialMode = debtLoan.debtType.name,
+                                    debtLoanId = debtLoan.id
+                                )
+                            )
+                        }
+                    } else {
+                        navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                    }
+                }
+            },
+            onNavigateToEditSecurityTrade = { journalId, brokerId ->
+                scope.launch {
+                    val trade = app.investmentRepository.getTradeByJournalId(journalId)
+                    if (trade != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
+                        navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = trade.id))
+                    } else if (brokerId != null) {
+                        navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = brokerId)) {
+                            launchSingleTop = true
+                        }
+                    } else {
+                        navController.navigate(AppRoutes.InvestmentsRoute()) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
             },
             onSaveAsTemplate = { journalId ->
                 navController.navigate(AppRoutes.CreateTemplateRoute(prefillJournalId = journalId))
@@ -185,6 +249,10 @@ fun NavGraphBuilder.ledgerNavGraph(
         val calcRoute = backStackEntry.toRoute<AppRoutes.CalculatorRoute>()
         CalculatorScreen(
             initialExpression = calcRoute.initialExpression,
+            isStandaloneUtility = calcRoute.isStandaloneUtility,
+            onCreateTransaction = { amount ->
+                navController.navigate(AppRoutes.AddTransactionRoute(prefilledAmount = amount))
+            },
             onConfirmResult = { result ->
                 navController.previousBackStackEntry
                     ?.savedStateHandle
@@ -236,6 +304,32 @@ fun NavGraphBuilder.ledgerNavGraph(
         CreateTemplateScreen(
             viewModel = createTemplateViewModel,
             onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 9. Loans, Debts & Assets Hub (from Ledger Speed Dial)
+    composable<AppRoutes.WealthActionsRoute> {
+        val activeLoans by app.debtLoanRepository
+            .observeDebtsByType(DebtType.FORMAL_LOAN)
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        LoanDebtAssetHubScreen(
+            activeLoans = activeLoans,
+            onNavigateBack = { navController.popBackStack() },
+            onPayLoanClick = {
+                navController.navigate(AppRoutes.LoanTransactionRoute())
+            },
+            onLendClick = {
+                navController.navigate(AppRoutes.PersonalDebtTransactionRoute(initialMode = "LENT_TO_OTHER"))
+            },
+            onBorrowClick = {
+                navController.navigate(AppRoutes.PersonalDebtTransactionRoute(initialMode = "BORROWED_FROM_OTHER"))
+            },
+            onBuyAssetClick = {
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute())
+            },
+            onRecordTradeClick = {
+                navController.navigate(AppRoutes.RecordTradeRoute())
+            }
         )
     }
 }

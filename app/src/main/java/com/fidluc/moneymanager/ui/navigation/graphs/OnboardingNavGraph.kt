@@ -5,13 +5,16 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Navigation graph extension for Onboarding flow.
@@ -23,6 +26,40 @@ fun NavGraphBuilder.onboardingNavGraph(
     composable<AppRoutes.OnboardingRoute> {
         val scope = rememberCoroutineScope()
         OnboardingScreen(
+            onNavigateToDriveRestore = {
+                navController.navigate(AppRoutes.DataPortabilityRoute)
+            },
+            onRestoreLocalBackup = { treeUri, backupUri, password ->
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        UserWorkspaceFolders.ensureWorkspaceSubfolders(app, treeUri)
+                        val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                            treeUri.toString(),
+                            displayPath
+                        )
+                        app.contentResolver.openInputStream(backupUri)?.use { stream ->
+                            app.dataPortabilityRepository.restoreDatabaseFromStream(
+                                app,
+                                stream,
+                                password
+                            )
+                        }
+                    }
+                    if (result?.isSuccess == true) {
+                        app.appConfigDataStore.setOnboardingCompleted(true)
+                        val launchIntent =
+                            app.packageManager.getLaunchIntentForPackage(app.packageName)
+                        if (launchIntent != null) {
+                            val restartIntent =
+                                android.content.Intent.makeRestartActivityTask(launchIntent.component)
+                            restartIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            app.startActivity(restartIntent)
+                            Runtime.getRuntime().exit(0)
+                        }
+                    }
+                }
+            },
             onFinish = {
                 scope.launch {
                     val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()

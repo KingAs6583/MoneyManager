@@ -1,12 +1,24 @@
-package com.fidluc.moneymanager.feature.settings
+package com.fidluc.moneymanager.feature.qalab
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
+import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
+import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupWorker
+import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupScheduler
+import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupWorker
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.data.database.DatabaseStats
@@ -18,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -36,11 +49,19 @@ data class QaControlsUiState(
     val isBusy: Boolean = false
 )
 
+@Immutable
+data class WorkerStatusUi(
+    val stateLabel: String = "NOT SCHEDULED",
+    val runAttemptCount: Int = 0,
+    val isScheduledOrRunning: Boolean = false
+)
+
 class TestSettingsViewModel(
     private val database: MoneyManagerDatabase,
     private val appConfigDataStore: AppConfigDataStore,
     private val achievementEngine: AchievementEngine,
-    private val startupCatchUpEngine: StartupCatchUpEngine
+    private val startupCatchUpEngine: StartupCatchUpEngine,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _stats = MutableStateFlow(DatabaseStats())
@@ -84,7 +105,38 @@ class TestSettingsViewModel(
         initialValue = QaControlsUiState()
     )
 
+    val localWorkerStatus: StateFlow<WorkerStatusUi> =
+        observeWorker(LocalAutoBackupWorker.WORK_NAME)
+    val driveWorkerStatus: StateFlow<WorkerStatusUi> =
+        observeWorker(GoogleDriveAutoBackupWorker.WORK_NAME)
+
+    private fun observeWorker(workName: String): StateFlow<WorkerStatusUi> {
+        val ctx = appContext ?: return MutableStateFlow(WorkerStatusUi()).asStateFlow()
+        return WorkManager.getInstance(ctx)
+            .getWorkInfosForUniqueWorkFlow(workName)
+            .map { infos -> mapWorkInfos(infos) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = WorkerStatusUi()
+            )
+    }
+
+    private fun mapWorkInfos(infos: List<WorkInfo>): WorkerStatusUi {
+        val info = infos.firstOrNull() ?: return WorkerStatusUi()
+        val active = info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.RUNNING
+        return WorkerStatusUi(
+            stateLabel = info.state.name,
+            runAttemptCount = info.runAttemptCount,
+            isScheduledOrRunning = active
+        )
+    }
+
     init {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA Lab is disabled in release builds")
+        }
         refreshStats()
     }
 
@@ -137,11 +189,9 @@ class TestSettingsViewModel(
             try {
                 val result = database.optimizeDatabase()
                 if (result.isSuccess) {
-                    _statusMessage.value =
-                        "Database checkpointed, optimized & vacuumed successfully"
+                    _statusMessage.value = "Database compacted (VACUUM + WAL Checkpoint)"
                 } else {
-                    _statusMessage.value =
-                        "Optimization error: ${result.exceptionOrNull()?.message}"
+                    _statusMessage.value = "Optimization failed"
                 }
             } finally {
                 _isBusy.value = false
@@ -177,24 +227,67 @@ class TestSettingsViewModel(
         }
     }
 
-    fun simulateMonthElapsedAndCatchUp() {
+    fun simulateTimeJump(days: Int, runCatchUp: Boolean = true) {
+        require(days in 1..3650) { "Time jump must be between 1 and 3650 days" }
         if (_isBusy.value) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
             try {
-                val simulatedPast = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(31)
+                val shiftMs = TimeUnit.DAYS.toMillis(days.toLong())
+                val simulatedPast = System.currentTimeMillis() - shiftMs
                 appConfigDataStore.setLastCatchUpTimestamp(simulatedPast)
-                startupCatchUpEngine.catchUpIfNecessary()
-                achievementEngine.evaluateDailyStreak()
-                achievementEngine.evaluateFinancialMilestones()
+                val recurringShifted =
+                    database.recurringTransactionDao().shiftActiveDueDatesBack(shiftMs)
+                val deprecShifted = database.assetDao().shiftPendingDepreciationDatesBack(shiftMs)
+                if (runCatchUp) {
+                    startupCatchUpEngine.catchUpIfNecessary()
+                    achievementEngine.evaluateDailyStreak()
+                    achievementEngine.evaluateFinancialMilestones()
+                }
                 _stats.value = database.getDatabaseStats()
-                _statusMessage.value = "Simulated 31 days elapsed & executed catch-up engine"
+                val suffix = if (runCatchUp) " & Catch-Up executed" else " (pending items ready)"
+                _statusMessage.value =
+                    "Jumped ${days}d: $recurringShifted recurring, $deprecShifted deprec shifted$suffix"
             } catch (e: Exception) {
-                _statusMessage.value = "Catch-up simulation error: ${e.message}"
+                _statusMessage.value = "Time-travel error: ${e.message}"
             } finally {
                 _isBusy.value = false
             }
         }
+    }
+
+    fun simulateMonthElapsedAndCatchUp() = simulateTimeJump(days = 31, runCatchUp = true)
+
+    fun runLocalBackupWorkerNow() {
+        val ctx = appContext ?: return
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            "qa_test_local_backup",
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<LocalAutoBackupWorker>().build()
+        )
+        _statusMessage.value = "Enqueued one-time LocalAutoBackupWorker test run"
+    }
+
+    fun cancelLocalBackupWorker() {
+        val ctx = appContext ?: return
+        LocalAutoBackupScheduler.cancel(ctx)
+        _statusMessage.value = "Cancelled scheduled LocalAutoBackupWorker"
+    }
+
+    fun runDriveBackupWorkerNow() {
+        val ctx = appContext ?: return
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            "qa_test_drive_backup",
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<GoogleDriveAutoBackupWorker>().build()
+        )
+        _statusMessage.value = "Enqueued one-time GoogleDriveAutoBackupWorker test run"
+    }
+
+    fun cancelDriveBackupWorker() {
+        val ctx = appContext ?: return
+        GoogleDriveAutoBackupScheduler.cancel(ctx)
+        _statusMessage.value = "Cancelled scheduled GoogleDriveAutoBackupWorker"
     }
 
     fun toggleLogging(enabled: Boolean) {
@@ -263,20 +356,24 @@ class TestSettingsViewModel(
         _statusMessage.value = null
     }
 
-    class Factory(
-        private val database: MoneyManagerDatabase,
-        private val appConfigDataStore: AppConfigDataStore,
-        private val achievementEngine: AchievementEngine,
-        private val startupCatchUpEngine: StartupCatchUpEngine
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TestSettingsViewModel(
-                database = database,
-                appConfigDataStore = appConfigDataStore,
-                achievementEngine = achievementEngine,
-                startupCatchUpEngine = startupCatchUpEngine
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            database: MoneyManagerDatabase,
+            appConfigDataStore: AppConfigDataStore,
+            achievementEngine: AchievementEngine,
+            startupCatchUpEngine: StartupCatchUpEngine,
+            appContext: Context? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TestSettingsViewModel(
+                    database = database,
+                    appConfigDataStore = appConfigDataStore,
+                    achievementEngine = achievementEngine,
+                    startupCatchUpEngine = startupCatchUpEngine,
+                    appContext = appContext
+                )
+            }
         }
     }
 }

@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.templates
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -157,31 +159,6 @@ class SavedTemplatesViewModel(
         }
     }
 
-    fun onMoveUp(index: Int) {
-        val currentList = templatesUiState.value.templates.toMutableList()
-        if (index <= 0 || index >= currentList.size) return
-        val item = currentList.removeAt(index)
-        currentList.add(index - 1, item)
-        updateReorderedList(currentList)
-    }
-
-    fun onMoveDown(index: Int) {
-        val currentList = templatesUiState.value.templates.toMutableList()
-        if (index < 0 || index >= currentList.size - 1) return
-        val item = currentList.removeAt(index)
-        currentList.add(index + 1, item)
-        updateReorderedList(currentList)
-    }
-
-    private fun updateReorderedList(reordered: List<TransactionBookmarkEntity>) {
-        _interactiveState.update { it.copy(localReordered = reordered) }
-        viewModelScope.launch {
-            val orderedIds = reordered.map { it.id }
-            bookmarkRepository.reorderBookmarks(orderedIds)
-            _interactiveState.update { it.copy(localReordered = null) }
-        }
-    }
-
     fun clearUserMessage() {
         _interactiveState.update { it.copy(userMessage = null) }
     }
@@ -192,15 +169,14 @@ class SavedTemplatesViewModel(
             accountRepository: AccountRepository,
             envelopeRepository: EnvelopeRepository,
             achievementEngine: AchievementEngine? = null
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return SavedTemplatesViewModel(
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                SavedTemplatesViewModel(
                     bookmarkRepository,
                     accountRepository,
                     envelopeRepository,
                     achievementEngine
-                ) as T
+                )
             }
         }
     }

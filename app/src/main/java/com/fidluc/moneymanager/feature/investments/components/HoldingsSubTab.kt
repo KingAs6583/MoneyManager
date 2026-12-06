@@ -95,22 +95,7 @@ internal fun LazyListScope.holdingsSubTabItems(
         }
     }
 
-    val filtered = holdings.filter { h ->
-        when (selectedFilter) {
-            HoldingFilter.ALL -> true
-            HoldingFilter.GAINERS -> h.unrealizedPnl >= 0.0
-            HoldingFilter.LOSERS -> h.unrealizedPnl < 0.0
-        }
-    }
-
-    val sorted = when (selectedSort) {
-        HoldingSort.VALUE_DESC -> filtered.sortedByDescending { it.currentMarketValue }
-        HoldingSort.PNL_DESC -> filtered.sortedByDescending { it.unrealizedPnl }
-        HoldingSort.PNL_PCT_DESC -> filtered.sortedByDescending { it.returnPercentage }
-        HoldingSort.NAME_ASC -> filtered.sortedBy { it.symbol }
-    }
-
-    if (sorted.isEmpty()) {
+    if (holdings.isEmpty()) {
         item(key = "filtered_holdings_empty") {
             Box(
                 modifier = Modifier
@@ -128,7 +113,7 @@ internal fun LazyListScope.holdingsSubTabItems(
     } else {
         val keyPrefix = if (isMutualFund) "mf_" else "holding_"
         items(
-            items = sorted,
+            items = holdings,
             key = { "$keyPrefix${it.symbol}" },
             contentType = { "holding_card" }
         ) { holding ->
@@ -142,5 +127,25 @@ internal fun LazyListScope.holdingsSubTabItems(
                 }
             )
         }
+    }
+}
+
+internal fun filterAndSortHoldings(
+    holdings: List<AggregatedHolding>,
+    selectedFilter: HoldingFilter,
+    selectedSort: HoldingSort
+): List<AggregatedHolding> {
+    val filtered = holdings.filter { h ->
+        when (selectedFilter) {
+            HoldingFilter.ALL -> true
+            HoldingFilter.GAINERS -> h.unrealizedPnl >= 0.0
+            HoldingFilter.LOSERS -> h.unrealizedPnl < 0.0
+        }
+    }
+    return when (selectedSort) {
+        HoldingSort.VALUE_DESC -> filtered.sortedByDescending { it.currentMarketValue }
+        HoldingSort.PNL_DESC -> filtered.sortedByDescending { it.unrealizedPnl }
+        HoldingSort.PNL_PCT_DESC -> filtered.sortedByDescending { it.returnPercentage }
+        HoldingSort.NAME_ASC -> filtered.sortedBy { it.symbol }
     }
 }

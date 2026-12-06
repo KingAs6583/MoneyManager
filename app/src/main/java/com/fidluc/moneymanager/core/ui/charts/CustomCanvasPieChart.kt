@@ -46,10 +46,14 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+private const val DEG_TO_RAD = PI / 180.0
+private const val RAD_TO_DEG = 180.0 / PI
 
 /**
  * Data Model for Custom Canvas Pie & Donut Chart Slices.
@@ -154,7 +158,7 @@ fun CustomCanvasPieChart(
 
                             if (distance in innerRadius..outerRadius) {
                                 var angleDeg =
-                                    Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                    (atan2(dy.toDouble(), dx.toDouble()) * RAD_TO_DEG).toFloat()
                                 if (angleDeg < 0) angleDeg += 360f
 
                                 var normalizedAngle = (angleDeg + 90f) % 360f
@@ -206,12 +210,14 @@ fun CustomCanvasPieChart(
 
                     // Midpoint angle for explosion and leader line positioning
                     val midAngleDeg = startAngle + rawSweep / 2f
-                    val midAngleRad = Math.toRadians(midAngleDeg.toDouble())
+                    val midAngleRad = midAngleDeg.toDouble() * DEG_TO_RAD
+                    val midCos = cos(midAngleRad)
+                    val midSin = sin(midAngleRad)
 
                     // Animated Explosion offset vector
                     val explosionDist = if (isSelected) explodedOffsetDp.toPx() else 0f
-                    val offsetX = (cos(midAngleRad) * explosionDist).toFloat()
-                    val offsetY = (sin(midAngleRad) * explosionDist).toFloat()
+                    val offsetX = (midCos * explosionDist).toFloat()
+                    val offsetY = (midSin * explosionDist).toFloat()
 
                     val sliceCenter = Offset(centerX + offsetX, centerY + offsetY)
                     val outerRectSize = Size(baseRadius * 2f, baseRadius * 2f)
@@ -245,7 +251,7 @@ fun CustomCanvasPieChart(
                         )
 
                         // Draw subtle separator ray between solid pie sectors for a premium clean look
-                        val boundaryAngleRad = Math.toRadians(startAngle.toDouble())
+                        val boundaryAngleRad = startAngle.toDouble() * DEG_TO_RAD
                         val borderX = (sliceCenter.x + cos(boundaryAngleRad) * baseRadius).toFloat()
                         val borderY = (sliceCenter.y + sin(boundaryAngleRad) * baseRadius).toFloat()
 
@@ -272,14 +278,14 @@ fun CustomCanvasPieChart(
 
                     // 3. Draw Horizontal L-shaped Leader Lines & Value Text
                     if (showLeaderLines && progress > 0.6f) {
-                        val p1X = (sliceCenter.x + cos(midAngleRad) * baseRadius).toFloat()
-                        val p1Y = (sliceCenter.y + sin(midAngleRad) * baseRadius).toFloat()
+                        val p1X = (sliceCenter.x + midCos * baseRadius).toFloat()
+                        val p1Y = (sliceCenter.y + midSin * baseRadius).toFloat()
 
                         val elbowRadius = baseRadius + 18.dp.toPx()
-                        val p2X = (sliceCenter.x + cos(midAngleRad) * elbowRadius).toFloat()
-                        val p2Y = (sliceCenter.y + sin(midAngleRad) * elbowRadius).toFloat()
+                        val p2X = (sliceCenter.x + midCos * elbowRadius).toFloat()
+                        val p2Y = (sliceCenter.y + midSin * elbowRadius).toFloat()
 
-                        val isRightSide = cos(midAngleRad) >= 0
+                        val isRightSide = midCos >= 0
                         val horizontalLineLength = 22.dp.toPx()
                         val p3X = if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
                         val p3Y = p2Y

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -341,24 +343,26 @@ class SettingsViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val appSettingsDataStore: AppSettingsDataStore,
-        private val database: MoneyManagerDatabase,
-        private val biometricAuthManager: BiometricAuthManager? = null,
-        private val achievementEngine: AchievementEngine? = null,
-        private val accountRepository: AccountRepository? = null,
-        private val envelopeRepository: EnvelopeRepository? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SettingsViewModel(
-                appSettingsDataStore = appSettingsDataStore,
-                database = database,
-                biometricAuthManager = biometricAuthManager,
-                achievementEngine = achievementEngine,
-                accountRepository = accountRepository,
-                envelopeRepository = envelopeRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            appSettingsDataStore: AppSettingsDataStore,
+            database: MoneyManagerDatabase,
+            biometricAuthManager: BiometricAuthManager? = null,
+            achievementEngine: AchievementEngine? = null,
+            accountRepository: AccountRepository? = null,
+            envelopeRepository: EnvelopeRepository? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    appSettingsDataStore = appSettingsDataStore,
+                    database = database,
+                    biometricAuthManager = biometricAuthManager,
+                    achievementEngine = achievementEngine,
+                    accountRepository = accountRepository,
+                    envelopeRepository = envelopeRepository
+                )
+            }
         }
     }
 }

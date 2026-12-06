@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +31,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
+import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.text.SimpleDateFormat
@@ -46,7 +48,8 @@ fun TradeContractNoteSheet(
     trade: InvestmentTradeEntity,
     brokerName: String,
     onDismiss: () -> Unit,
-    onNavigateToTradingPnL: () -> Unit = {}
+    onNavigateToTradingPnL: () -> Unit = {},
+    onEditTrade: ((InvestmentTradeEntity) -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -241,6 +244,27 @@ fun TradeContractNoteSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            val editHandler = onEditTrade
+            if (editHandler != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        editHandler(trade)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = "Edit Trade",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             OutlinedButton(
                 onClick = {

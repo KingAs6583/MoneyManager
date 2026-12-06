@@ -26,6 +26,16 @@ strategies, and mathematical integrity rules for **Money Manager**.
       `envelopeId + timestamp`).
     - SQLite FTS5 virtual tables for instant search across thousands of transaction notes and
       payees.
+5. **Snapshot Isolation & Flow Deduplication:**
+    - **Multi-Table `@Transaction` Scoping:** All multi-table `JOIN` and subquery `@Query` methods
+      across `AccountDao`, `DebtLoanDao`, `AssetDao`, `EnvelopeDao`, `InvestmentDao`, and
+      `LedgerDao` are annotated with `@Transaction` so SQLite reads a single atomic snapshot.
+    - **Repository `.distinctUntilChanged()` Boundaries:** All `observe*` `Flow` methods across
+      repositories (`AccountRepository`, `AssetRepository`, `DebtLoanRepository`,
+      `EnvelopeRepository`, `TransactionRepository`, `InvestmentRepository`, `GoalRepository`,
+      `RecurringTransactionRepository`, `TaxTemplateRepository`, `TransactionBookmarkRepository`)
+      apply `.distinctUntilChanged()` to suppress redundant UI emissions when unaffected tables
+      invalidate.
 
 ---
 

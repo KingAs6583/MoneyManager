@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
@@ -96,20 +98,22 @@ class TransactionDetailViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val journalId: Long,
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository,
-        private val envelopeRepository: EnvelopeRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TransactionDetailViewModel(
-                journalId,
-                transactionRepository,
-                accountRepository,
-                envelopeRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            journalId: Long,
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            envelopeRepository: EnvelopeRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TransactionDetailViewModel(
+                    journalId,
+                    transactionRepository,
+                    accountRepository,
+                    envelopeRepository
+                )
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-package com.fidluc.moneymanager.feature.settings.components
+package com.fidluc.moneymanager.feature.qalab.components
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
@@ -24,16 +24,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.data.database.DatabaseStats
-import com.fidluc.moneymanager.feature.settings.QaAuditResult
+import com.fidluc.moneymanager.feature.qalab.QaAuditResult
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.io.File
+import java.util.Locale
 
 @Composable
 internal fun QaAuditResultCard(
@@ -104,7 +110,7 @@ internal fun DatabaseMetricsCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "LIVE DATABASE METRICS (DB v3)",
+                        text = "LIVE DATABASE METRICS (DB v1)",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
@@ -189,33 +195,57 @@ private fun MetricChip(
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-internal fun SystemDiagnosticsCard() {
+internal fun SystemDiagnosticsCard(refreshKey: Int = 0) {
+    val context = LocalContext.current
+    val runtimeStats = remember(refreshKey) {
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+        val maxMb = rt.maxMemory() / (1024 * 1024)
+        val cores = rt.availableProcessors()
+        val dbFile = context.getDatabasePath("money_manager.db")
+        val walFile = File("${dbFile.path}-wal")
+        val totalKb = ((dbFile.length() + walFile.length()) / 1024.0).coerceAtLeast(0.0)
+        val dbSizeLabel = if (totalKb >= 1024.0) {
+            String.format(Locale.US, "%.2f MB", totalKb / 1024.0)
+        } else {
+            String.format(Locale.US, "%.0f KB", totalKb)
+        }
+        Triple("$usedMb / $maxMb MB", dbSizeLabel, "$cores cores")
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        DiagnosticRow(label = "Application ID", value = BuildConfig.APPLICATION_ID)
+        DiagnosticRow(label = "App ID", value = BuildConfig.APPLICATION_ID)
         DiagnosticRow(
             label = "Version",
-            value = "${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})"
+            value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • ${BuildConfig.BUILD_TYPE}"
         )
-        DiagnosticRow(label = "Build Type", value = BuildConfig.BUILD_TYPE)
-        DiagnosticRow(label = "Room Schema", value = "v3 (19 entities, 2 migrations)")
+        DiagnosticRow(label = "Room Schema", value = "v1 (19 entities, baseline)")
+        DiagnosticRow(label = "SQLite + WAL", value = runtimeStats.second)
+        DiagnosticRow(
+            label = "ART Heap / CPU",
+            value = "${runtimeStats.first} • ${runtimeStats.third}"
+        )
         DiagnosticRow(
             label = "Android OS",
             value = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
@@ -234,13 +264,18 @@ private fun DiagnosticRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
     }
 }

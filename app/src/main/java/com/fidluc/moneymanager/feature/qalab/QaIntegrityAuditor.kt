@@ -1,4 +1,4 @@
-package com.fidluc.moneymanager.feature.settings
+package com.fidluc.moneymanager.feature.qalab
 
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase

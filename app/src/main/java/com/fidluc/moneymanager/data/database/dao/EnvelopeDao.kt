@@ -45,6 +45,7 @@ interface EnvelopeDao {
     @Query("SELECT * FROM envelopes WHERE is_archived = 0 ORDER BY order_index ASC, name ASC")
     suspend fun getActiveEnvelopesSync(): List<EnvelopeEntity>
 
+    @Transaction
     @Query(
         """
         SELECT COALESCE(SUM(et.amount), 0.0) 
@@ -102,6 +103,7 @@ interface EnvelopeDao {
     /**
      * Rich audit ledger joining journal descriptions and counterparty transfer envelopes.
      */
+    @Transaction
     @Query(
         """
         SELECT 
@@ -139,6 +141,7 @@ interface EnvelopeDao {
      * Native balance aggregation across all active virtual envelopes.
      * Computes total allocated, total spent, and current balance directly in SQLite.
      */
+    @Transaction
     @Query("""
         SELECT 
             e.id AS envelope_id,
@@ -162,6 +165,7 @@ interface EnvelopeDao {
     """)
     fun observeAllEnvelopeBalances(): Flow<List<EnvelopeBalanceTuple>>
 
+    @Transaction
     @Query(
         """
         SELECT 
@@ -190,6 +194,7 @@ interface EnvelopeDao {
     /**
      * Native balance calculation for a single specific virtual envelope.
      */
+    @Transaction
     @Query("""
         SELECT 
             e.id AS envelope_id,
@@ -215,6 +220,7 @@ interface EnvelopeDao {
     /**
      * Native aggregation summing the current balances of all active envelopes.
      */
+    @Transaction
     @Query(
         """
         SELECT COALESCE(SUM(et.amount), 0.0) 

@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.tax
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
@@ -53,6 +55,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
+
+private val TDS_KEYWORD_REGEX =
+    Regex("\\btds\\b|tax deducted|withholding", RegexOption.IGNORE_CASE)
+private val ADVANCE_TAX_KEYWORD_REGEX =
+    Regex("advance tax|estimated tax|challan 280", RegexOption.IGNORE_CASE)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaxAndPnlViewModel(
@@ -441,10 +448,12 @@ class TaxAndPnlViewModel(
     )
 
     val advanceTaxUiState: StateFlow<AdvanceTaxUiState> = combine(
-        combine(fyBoundaryFlow, sharedPrepaidTaxesFlow, ::Pair),
+        fyBoundaryFlow,
+        sharedPrepaidTaxesFlow,
         regimeComparisonUiState,
-        combine(activeTaxProfile, taxPolicyConfig, ::Pair)
-    ) { (boundary, prepaidPair), regimeState, (profile, config) ->
+        activeTaxProfile,
+        taxPolicyConfig
+    ) { boundary, prepaidPair, regimeState, profile, config ->
         val chosenAssessment = if (profile.id.startsWith("in_")) {
             when (regimeState.selectedRegime) {
                 TaxRegime.NEW -> regimeState.comparison?.newRegime
@@ -690,19 +699,17 @@ class TaxAndPnlViewModel(
                         ignoreCase = true
                     )
                 ) {
-                    val tdsRegex =
-                        Regex("\\btds\\b|tax deducted|withholding", RegexOption.IGNORE_CASE)
-                    val advanceTaxRegex =
-                        Regex("advance tax|estimated tax|challan 280", RegexOption.IGNORE_CASE)
-
                     for (leg in item.legs) {
                         // Only inspect debit legs to avoid duplicate counting on credit legs
                         if (leg.entryType == EntryType.DEBIT) {
                             val notes = leg.notes
-                            if (tdsRegex.containsMatchIn(desc) || tdsRegex.containsMatchIn(notes)) {
+                            if (TDS_KEYWORD_REGEX.containsMatchIn(desc) || TDS_KEYWORD_REGEX.containsMatchIn(
+                                    notes
+                                )
+                            ) {
                                 tds += leg.amount
                                 break
-                            } else if (advanceTaxRegex.containsMatchIn(desc) || advanceTaxRegex.containsMatchIn(
+                            } else if (ADVANCE_TAX_KEYWORD_REGEX.containsMatchIn(desc) || ADVANCE_TAX_KEYWORD_REGEX.containsMatchIn(
                                     notes
                                 )
                             ) {
@@ -772,24 +779,26 @@ class TaxAndPnlViewModel(
         )
     }
 
-    class Factory(
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository,
-        private val investmentRepository: InvestmentRepository,
-        private val assetRepository: AssetRepository,
-        private val appSettingsDataStore: AppSettingsDataStore,
-        private val taxTemplateRepository: TaxTemplateRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TaxAndPnlViewModel(
-                transactionRepository,
-                accountRepository,
-                investmentRepository,
-                assetRepository,
-                appSettingsDataStore,
-                taxTemplateRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            investmentRepository: InvestmentRepository,
+            assetRepository: AssetRepository,
+            appSettingsDataStore: AppSettingsDataStore,
+            taxTemplateRepository: TaxTemplateRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TaxAndPnlViewModel(
+                    transactionRepository,
+                    accountRepository,
+                    investmentRepository,
+                    assetRepository,
+                    appSettingsDataStore,
+                    taxTemplateRepository
+                )
+            }
         }
     }
 }

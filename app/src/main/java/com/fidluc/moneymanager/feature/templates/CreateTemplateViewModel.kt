@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -379,10 +381,9 @@ class CreateTemplateViewModel(
             envelopeRepository: EnvelopeRepository,
             ledgerDao: LedgerDao,
             taxTemplateRepository: TaxTemplateRepository? = null
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return CreateTemplateViewModel(
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CreateTemplateViewModel(
                     templateId,
                     prefillJournalId,
                     bookmarkRepository,
@@ -390,7 +391,7 @@ class CreateTemplateViewModel(
                     envelopeRepository,
                     ledgerDao,
                     taxTemplateRepository
-                ) as T
+                )
             }
         }
     }

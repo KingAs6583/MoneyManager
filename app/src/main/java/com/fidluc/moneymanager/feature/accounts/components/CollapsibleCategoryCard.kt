@@ -226,7 +226,7 @@ fun CollapsibleCategoryCard(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("+ Sub-category") },
+                                    text = { Text("+ Subcategory") },
                                     leadingIcon = {
                                         Icon(
                                             Icons.Default.Add,

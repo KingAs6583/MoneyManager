@@ -63,7 +63,7 @@ fun InvestmentsScreen(
     onNavigateToEditAsset: (assetId: Long) -> Unit = {},
     onNavigateToAddSecurity: () -> Unit = {},
     onNavigateToRecordTrade: (assetType: String, symbol: String, companyName: String, price: Double?) -> Unit = { _, _, _, _ -> },
-    onNavigateToDebtLoan: () -> Unit = {},
+    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
     onNavigateToDebtDetail: (debtId: Long) -> Unit = {},
     onNavigateToCreateDebtLoan: (initialType: String) -> Unit = {},
     onNavigateToStockDetail: (symbol: String) -> Unit = {},
@@ -220,7 +220,6 @@ fun InvestmentsScreen(
                             state = debtsState,
                             searchQuery = searchQuery,
                             onNavigateToAccountDetail = onNavigateToAccountDetail,
-                            onNavigateToDebtLoan = onNavigateToDebtLoan,
                             onNavigateToDebtDetail = onNavigateToDebtDetail,
                             onNavigateToCreateDebtLoan = { onNavigateToCreateDebtLoan("BORROWED_FROM_OTHER") }
                         )
@@ -234,7 +233,8 @@ fun InvestmentsScreen(
                             onNavigateToCloseSwingTrade = onNavigateToCloseSwingTrade,
                             onNavigateToStockDetail = onNavigateToStockDetail,
                             onNavigateToTradingPnL = onNavigateToTradingPnL,
-                            onNavigateToAccountDetail = onNavigateToAccountDetail
+                            onNavigateToAccountDetail = onNavigateToAccountDetail,
+                            onNavigateToEditTrade = onNavigateToEditTrade
                         )
                     }
                 }

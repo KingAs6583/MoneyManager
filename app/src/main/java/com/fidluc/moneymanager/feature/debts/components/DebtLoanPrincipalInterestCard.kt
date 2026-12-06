@@ -10,17 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -91,10 +87,10 @@ fun DebtLoanPrincipalInterestCard(
             Column(modifier = Modifier.padding(14.dp)) {
                 val principalLabel = when {
                     !isEditMode && isOpeningBalance && debtType == DebtType.FORMAL_LOAN ->
-                        "Original Principal (${formatter.currencySymbol})"
+                        "Opening Principal (Optional, ${formatter.currencySymbol})"
 
                     !isEditMode && isOpeningBalance ->
-                        "Original Amount (${formatter.currencySymbol})"
+                        "Opening Balance (Optional, ${formatter.currencySymbol})"
 
                     else -> "Principal Amount (${formatter.currencySymbol})"
                 }
@@ -120,7 +116,7 @@ fun DebtLoanPrincipalInterestCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (!isEditMode && isOpeningBalance) {
+                if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull() ?: 0.0) > 0.0) {
                     Spacer(modifier = Modifier.height(12.dp))
                     MoneyManagerTextField(
                         value = remainingAmountText,
@@ -238,7 +234,9 @@ fun DebtLoanPrincipalInterestCard(
                         }
                     }
 
-                    if (!isEditMode && isOpeningBalance) {
+                    if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull()
+                            ?: 0.0) > 0.0
+                    ) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Enter your current remaining balance and remaining months so EMI and payoff tracking match your bank.",
@@ -375,15 +373,6 @@ fun DebtLoanPrincipalInterestCard(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                     )
                                 },
-                                leadingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = finColors.walletBlue,
                                     selectedLabelColor = Color.White

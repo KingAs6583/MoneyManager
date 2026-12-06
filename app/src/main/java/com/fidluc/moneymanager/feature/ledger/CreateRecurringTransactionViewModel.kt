@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -122,18 +124,20 @@ class CreateRecurringTransactionViewModel(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    class Factory(
-        private val recurringRepo: RecurringTransactionRepository,
-        private val accountRepo: AccountRepository,
-        private val envelopeRepo: EnvelopeRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CreateRecurringTransactionViewModel(
-                recurringRepo = recurringRepo,
-                accountRepo = accountRepo,
-                envelopeRepo = envelopeRepo
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            recurringRepo: RecurringTransactionRepository,
+            accountRepo: AccountRepository,
+            envelopeRepo: EnvelopeRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CreateRecurringTransactionViewModel(
+                    recurringRepo = recurringRepo,
+                    accountRepo = accountRepo,
+                    envelopeRepo = envelopeRepo
+                )
+            }
         }
     }
 }

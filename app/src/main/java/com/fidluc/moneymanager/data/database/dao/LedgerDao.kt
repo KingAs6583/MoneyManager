@@ -510,6 +510,7 @@ interface LedgerDao {
     /**
      * Daily cash flow breakdown (Income vs Expense) between two timestamps.
      */
+    @Transaction
     @Query("""
         SELECT 
             strftime('%Y-%m-%d', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS date_key,

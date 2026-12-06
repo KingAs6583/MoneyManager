@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.onboarding
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +83,8 @@ data class OnboardingStep(
 fun OnboardingScreen(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToDriveRestore: () -> Unit = {},
+    onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit = { _, _, _ -> },
     onCompleteSetup: ((
         currencySymbol: String,
         bankAccountName: String,
@@ -254,6 +257,8 @@ fun OnboardingScreen(
             QuickSetupContent(
                 onBack = { currentStage = 0 },
                 onSkip = onFinish,
+                onNavigateToDriveRestore = onNavigateToDriveRestore,
+                onRestoreLocalBackup = onRestoreLocalBackup,
                 onComplete = { symbol, bankName, bankBal, cashBal, biometrics ->
                     if (onCompleteSetup != null) {
                         onCompleteSetup(symbol, bankName, bankBal, cashBal, biometrics)
@@ -270,6 +275,8 @@ fun OnboardingScreen(
 private fun QuickSetupContent(
     onBack: () -> Unit,
     onSkip: () -> Unit,
+    onNavigateToDriveRestore: () -> Unit,
+    onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
     onComplete: (currencySymbol: String, bankAccountName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
 ) {
     val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
@@ -343,6 +350,11 @@ private fun QuickSetupContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 20.sp
+            )
+
+            OnboardingRestoreCard(
+                onNavigateToDriveRestore = onNavigateToDriveRestore,
+                onRestoreLocalBackup = onRestoreLocalBackup
             )
 
             // Currency Selector

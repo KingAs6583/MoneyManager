@@ -21,11 +21,12 @@ import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.database.model.TradeStatus
-import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
@@ -42,19 +43,22 @@ class TransactionRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
+    private val updateHelper = LedgerTransactionUpdateHelper(ledgerDao, accountDao)
+
     fun observeRecentTransactions(limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
-        ledgerDao.observeRecentTransactions(limit, offset)
+        ledgerDao.observeRecentTransactions(limit, offset).distinctUntilChanged()
 
     fun observeTransactionsForAccount(accountId: Long, limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
-        ledgerDao.observeTransactionsForAccount(accountId, limit, offset)
+        ledgerDao.observeTransactionsForAccount(accountId, limit, offset).distinctUntilChanged()
 
     fun observeTransactionsForAccounts(
         accountIds: List<Long>,
         limit: Int = 100,
         offset: Int = 0
     ): Flow<List<JournalWithLegs>> =
-        if (accountIds.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+        if (accountIds.isEmpty()) flowOf(emptyList())
         else ledgerDao.observeTransactionsForAccounts(accountIds, limit, offset)
+            .distinctUntilChanged()
 
     fun observeTransactionsForAccountInRange(
         accountId: Long,
@@ -64,6 +68,7 @@ class TransactionRepository(
         offset: Int = 0
     ): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForAccountInRange(accountId, startTime, endTime, limit, offset)
+            .distinctUntilChanged()
 
     fun observeAccountLegTotalInRange(
         accountId: Long,
@@ -72,46 +77,47 @@ class TransactionRepository(
         endTime: Long
     ): Flow<Double> =
         ledgerDao.observeAccountLegTotalInRange(accountId, entryType, startTime, endTime)
+            .distinctUntilChanged()
 
     fun observeTransactionById(journalId: Long): Flow<JournalWithLegs?> =
-        ledgerDao.observeJournalWithLegs(journalId)
+        ledgerDao.observeJournalWithLegs(journalId).distinctUntilChanged()
 
     fun searchTransactions(query: String, limit: Int = 50): Flow<List<JournalWithLegs>> =
-        ledgerDao.searchTransactions(query, limit)
+        ledgerDao.searchTransactions(query, limit).distinctUntilChanged()
 
     fun observeTransactionCount(): Flow<Int> =
         try {
-            ledgerDao.observeTransactionCount().catch { emit(0) }
+            ledgerDao.observeTransactionCount().distinctUntilChanged().catch { emit(0) }
         } catch (_: Exception) {
             flowOf(0)
         }
 
     fun observeCategorySpendingBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
-        ledgerDao.observeCategorySpendingBetween(startTime, endTime)
+        ledgerDao.observeCategorySpendingBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeCategoryIncomeBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
-        ledgerDao.observeCategoryIncomeBetween(startTime, endTime)
+        ledgerDao.observeCategoryIncomeBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeMonthlySpendingBetween(
         startTime: Long,
         endTime: Long
     ): Flow<List<MonthlyAggregationTuple>> =
-        ledgerDao.observeMonthlySpendingBetween(startTime, endTime)
+        ledgerDao.observeMonthlySpendingBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeMonthlyIncomeBetween(
         startTime: Long,
         endTime: Long
     ): Flow<List<MonthlyAggregationTuple>> =
-        ledgerDao.observeMonthlyIncomeBetween(startTime, endTime)
+        ledgerDao.observeMonthlyIncomeBetween(startTime, endTime).distinctUntilChanged()
 
     fun observePrepaidTaxTotalsBetween(
         startTime: Long,
         endTime: Long
     ): Flow<PrepaidTaxTotalsTuple> =
-        ledgerDao.observePrepaidTaxTotalsBetween(startTime, endTime)
+        ledgerDao.observePrepaidTaxTotalsBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeTransactionsForDateRange(startTime: Long, endTime: Long): Flow<List<JournalWithLegs>> =
-        ledgerDao.observeTransactionsForDateRange(startTime, endTime)
+        ledgerDao.observeTransactionsForDateRange(startTime, endTime).distinctUntilChanged()
 
     suspend fun getTransactionsForDateRange(startTime: Long, endTime: Long): List<JournalWithLegs> =
         withContext(ioDispatcher) {
@@ -119,10 +125,10 @@ class TransactionRepository(
         }
 
     fun observeDailyCashFlowBetween(startTime: Long, endTime: Long): Flow<List<DailyCashFlowTuple>> =
-        ledgerDao.observeDailyCashFlowBetween(startTime, endTime)
+        ledgerDao.observeDailyCashFlowBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeTransactionsForAsset(assetId: Long): Flow<List<JournalWithLegs>> =
-        ledgerDao.observeTransactionsForAsset(assetId)
+        ledgerDao.observeTransactionsForAsset(assetId).distinctUntilChanged()
 
     /**
      * Record an everyday expense:
@@ -162,7 +168,7 @@ class TransactionRepository(
             frictionalCost = frictionalCost
         )
 
-        val legs = buildExpenseLegs(
+        val legs = updateHelper.buildExpenseLegs(
             journalId = 0L,
             amount = amount,
             grossTotal = grossTotal,
@@ -619,24 +625,11 @@ class TransactionRepository(
      */
     suspend fun voidTransaction(journalId: Long, reason: String): Long = withContext(ioDispatcher) {
         val trade = investmentTradeDao?.getTradeByJournalId(journalId)
-        if (trade != null) {
-            val position = investmentDao?.getPositionBySymbolAndAccount(
-                trade.symbol,
-                trade.accountId,
-                trade.intentTag
-            )
-            if (position != null) {
-                if (trade.tradeType == TradeType.BUY) {
-                    val newQty = (position.quantity - trade.quantity).coerceAtLeast(0.0)
-                    if (newQty <= 0.0) {
-                        investmentDao.deletePosition(position)
-                    } else {
-                        investmentDao.updatePosition(position.copy(quantity = newQty))
-                    }
-                } else if (trade.tradeType == TradeType.SELL) {
-                    val newQty = position.quantity + trade.quantity
-                    investmentDao.updatePosition(position.copy(quantity = newQty))
-                }
+        if (trade != null && trade.tradeStatus != TradeStatus.CANCELLED) {
+            TradeReversalAndEditEngine.validateTradeEditable(trade)
+            val iDao = investmentDao
+            if (iDao != null) {
+                TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
             }
             investmentTradeDao.updateTrade(trade.copy(tradeStatus = TradeStatus.CANCELLED))
         }
@@ -647,84 +640,18 @@ class TransactionRepository(
      * Hard delete of an existing transaction with atomic cascade to legs and envelope allocations.
      */
     suspend fun deleteTransaction(journalId: Long) = withContext(ioDispatcher) {
-        ledgerDao.deleteTransaction(journalId)
-    }
-
-    /**
-     * Atomically update an existing expense transaction in place, preserving journal ID and all foreign references.
-     */
-    private suspend fun buildExpenseLegs(
-        journalId: Long,
-        amount: Double,
-        grossTotal: Double,
-        fromAccountId: Long,
-        categoryAccountId: Long,
-        envelopeId: Long?,
-        sanitizedNotes: String,
-        taxAmount: Double,
-        frictionalCost: Double,
-        taxAccountId: Long?
-    ): List<LedgerEntryEntity> {
-        if (taxAccountId != null && taxAmount > 0.0) {
-            val list = mutableListOf(
-                LedgerEntryEntity(
-                    journalId = journalId,
-                    accountId = categoryAccountId,
-                    envelopeId = envelopeId,
-                    amount = amount,
-                    entryType = EntryType.DEBIT,
-                    notes = sanitizedNotes
-                ),
-                LedgerEntryEntity(
-                    journalId = journalId,
-                    accountId = taxAccountId,
-                    amount = taxAmount,
-                    entryType = EntryType.DEBIT,
-                    notes = "Tax split"
-                )
-            )
-            if (frictionalCost > 0.0 && accountDao != null) {
-                val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
-                    .getOrCreateBankingChargesAccountId(accountDao)
-                list.add(
-                    LedgerEntryEntity(
-                        journalId = journalId,
-                        accountId = feeAccountId,
-                        amount = frictionalCost,
-                        entryType = EntryType.DEBIT,
-                        notes = "Transaction / Banking Sunk Fee"
-                    )
-                )
+        val trade = investmentTradeDao?.getTradeByJournalId(journalId)
+        if (trade != null) {
+            if (trade.tradeStatus != TradeStatus.CANCELLED) {
+                TradeReversalAndEditEngine.validateTradeEditable(trade)
+                val iDao = investmentDao
+                if (iDao != null) {
+                    TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
+                }
             }
-            val totalDebits = FinancialMathUtils.roundFiat(list.sumOf { it.amount })
-            list.add(
-                LedgerEntryEntity(
-                    journalId = journalId,
-                    accountId = fromAccountId,
-                    amount = totalDebits,
-                    entryType = EntryType.CREDIT,
-                    notes = sanitizedNotes
-                )
-            )
-            return list
+            investmentTradeDao.deleteTrade(trade)
         }
-        return listOf(
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = categoryAccountId,
-                envelopeId = envelopeId,
-                amount = grossTotal,
-                entryType = EntryType.DEBIT,
-                notes = sanitizedNotes
-            ),
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = fromAccountId,
-                amount = grossTotal,
-                entryType = EntryType.CREDIT,
-                notes = sanitizedNotes
-            )
-        )
+        ledgerDao.deleteTransaction(journalId)
     }
 
     /**
@@ -745,54 +672,21 @@ class TransactionRepository(
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Expense amount must be positive: $amount" }
-        val grossTotal = FinancialMathUtils.roundFiat(amount + taxAmount + frictionalCost)
-        val sanitizedDesc = description.toSentenceCase().ifBlank { "Expense" }
-        val sanitizedNotes = notes.trim()
-        val sanitizedRefNo = referenceNo.trim()
-
-        val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false,
-            linkedAssetId = linkedAssetId,
-            taxAmount = taxAmount,
-            frictionalCost = frictionalCost
-        )
-
-        val legs = buildExpenseLegs(
+        updateHelper.updateExpense(
             journalId = journalId,
             amount = amount,
-            grossTotal = grossTotal,
             fromAccountId = fromAccountId,
             categoryAccountId = categoryAccountId,
             envelopeId = envelopeId,
-            sanitizedNotes = sanitizedNotes,
+            description = description,
+            notes = notes,
+            referenceNo = referenceNo,
+            linkedAssetId = linkedAssetId,
             taxAmount = taxAmount,
             frictionalCost = frictionalCost,
-            taxAccountId = taxAccountId
+            taxAccountId = taxAccountId,
+            timestamp = timestamp
         )
-
-        val envelopeAllocations = if (envelopeId != null) {
-            listOf(
-                EnvelopeTransactionEntity(
-                    envelopeId = envelopeId,
-                    journalEntryId = journalId,
-                    amount = -grossTotal,
-                    timestamp = timestamp,
-                    notes = sanitizedDesc
-                )
-            )
-        } else {
-            emptyList()
-        }
-
-        ledgerDao.updateBalancedTransaction(journalId, journal, legs, envelopeAllocations)
-        journalId
     }
 
     /**
@@ -810,83 +704,18 @@ class TransactionRepository(
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Income amount must be positive: $amount" }
-        val roundedGross = FinancialMathUtils.roundFiat(amount)
-        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
-        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
-        val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax - roundedFriction)
-        require(netDeposit > 0.0) { "Net deposit after deductions must be positive: $netDeposit" }
-
-        val sanitizedDesc = description.toSentenceCase().ifBlank { "Income" }
-        val sanitizedNotes = notes.trim()
-        val sanitizedRefNo = referenceNo.trim()
-
-        val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false,
-            taxAmount = roundedTax,
-            frictionalCost = roundedFriction
+        updateHelper.updateIncome(
+            journalId = journalId,
+            amount = amount,
+            toAccountId = toAccountId,
+            categoryAccountId = categoryAccountId,
+            description = description,
+            notes = notes,
+            referenceNo = referenceNo,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            timestamp = timestamp
         )
-
-        val legs = mutableListOf<LedgerEntryEntity>()
-        legs.add(
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = toAccountId,
-                amount = netDeposit,
-                entryType = EntryType.DEBIT,
-                notes = sanitizedNotes
-            )
-        )
-
-        if (roundedTax > 0.0 && accountDao != null) {
-            val tdsAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
-                .getOrCreateTdsReceivableAccountId(accountDao)
-            legs.add(
-                LedgerEntryEntity(
-                    journalId = journalId,
-                    accountId = tdsAccountId,
-                    amount = roundedTax,
-                    entryType = EntryType.DEBIT,
-                    notes = "TDS / Advance Tax Withholding"
-                )
-            )
-        }
-
-        if (roundedFriction > 0.0 && accountDao != null) {
-            val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
-                .getOrCreateBankingChargesAccountId(accountDao)
-            legs.add(
-                LedgerEntryEntity(
-                    journalId = journalId,
-                    accountId = feeAccountId,
-                    amount = roundedFriction,
-                    entryType = EntryType.DEBIT,
-                    notes = "Transaction / Banking Sunk Fee"
-                )
-            )
-        }
-
-        val totalDebited = legs.sumOf { it.amount }
-        val grossCredit = FinancialMathUtils.roundFiat(totalDebited)
-        legs.add(
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = categoryAccountId,
-                amount = grossCredit,
-                entryType = EntryType.CREDIT,
-                notes = sanitizedNotes
-            )
-        )
-
-        val existingAllocations = ledgerDao.getEnvelopeTransactionsByJournalId(journalId)
-        ledgerDao.updateBalancedTransaction(journalId, journal, legs, existingAllocations)
-        journalId
     }
 
     /**
@@ -902,42 +731,15 @@ class TransactionRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Transfer amount must be positive: $amount" }
-        require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
-
-        val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
-        val sanitizedNotes = notes.trim()
-
-        val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false
+        updateHelper.updateTransfer(
+            journalId = journalId,
+            amount = amount,
+            fromAccountId = fromAccountId,
+            toAccountId = toAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            timestamp = timestamp
         )
-
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = toAccountId,
-                envelopeId = envelopeId,
-                amount = amount,
-                entryType = EntryType.DEBIT,
-                notes = sanitizedNotes
-            ),
-            LedgerEntryEntity(
-                journalId = journalId,
-                accountId = fromAccountId,
-                envelopeId = envelopeId,
-                amount = amount,
-                entryType = EntryType.CREDIT,
-                notes = sanitizedNotes
-            )
-        )
-
-        val existingAllocations = ledgerDao.getEnvelopeTransactionsByJournalId(journalId)
-        ledgerDao.updateBalancedTransaction(journalId, journal, legs, existingAllocations)
-        journalId
     }
 }

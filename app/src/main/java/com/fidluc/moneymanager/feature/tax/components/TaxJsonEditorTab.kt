@@ -1,5 +1,8 @@
 package com.fidluc.moneymanager.feature.tax.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,7 +32,7 @@ fun TaxJsonEditorTab(
     jsonError: String?,
     modifier: Modifier = Modifier
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -48,7 +50,11 @@ fun TaxJsonEditorTab(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(rawBracketsJson))
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Tax Brackets JSON", rawBracketsJson)
+                        )
                     },
                     shape = RoundedCornerShape(8.dp)
                 ) {
@@ -56,10 +62,15 @@ fun TaxJsonEditorTab(
                 }
                 OutlinedButton(
                     onClick = {
-                        clipboardManager.getText()?.text?.let { pasted ->
-                            if (pasted.isNotBlank()) {
-                                onRawBracketsJsonChange(pasted)
-                            }
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val pasted = clipboard?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                        if (!pasted.isNullOrBlank()) {
+                            onRawBracketsJsonChange(pasted)
                         }
                     },
                     shape = RoundedCornerShape(8.dp)

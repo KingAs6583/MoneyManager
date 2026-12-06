@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,21 @@ class FinancialReportsViewModel(
 
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    val reportsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
+        .map { raw ->
+            UserWorkspaceFolders.resolveSubfolderUri(
+                context = appContext,
+                treeUri = raw?.let(Uri::parse),
+                subfolder = WorkspaceSubfolder.REPORTS
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
 
     private val resolvedRangeFlow = combine(
         _reportsConfig,

@@ -198,7 +198,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
             },
             onNavigateToDebtLoans = {
-                navController.navigate(AppRoutes.DebtLoanRoute())
+                navController.navigate(AppRoutes.InvestmentsRoute())
             },
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))

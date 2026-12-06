@@ -61,6 +61,9 @@ interface RecurringTransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecurringList(entries: List<RecurringTransactionEntity>): List<Long>
 
+    @Query("UPDATE recurring_transactions SET next_due_date = next_due_date - :shiftMs WHERE is_active = 1")
+    suspend fun shiftActiveDueDatesBack(shiftMs: Long): Int
+
     @Query("DELETE FROM recurring_transactions")
     suspend fun deleteAllRecurring()
 }

@@ -1,4 +1,4 @@
-package com.fidluc.moneymanager.feature.achievements
+package com.fidluc.moneymanager.feature.qalab
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement

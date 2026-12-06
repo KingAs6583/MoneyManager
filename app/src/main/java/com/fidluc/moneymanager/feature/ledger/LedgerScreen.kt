@@ -118,6 +118,7 @@ fun LedgerScreen(
     onNavigateToTemplates: () -> Unit = {},
     onNavigateToScheduledRules: () -> Unit = {},
     onNavigateToImportStatement: () -> Unit = {},
+    onNavigateToWealthActions: () -> Unit = {},
     onNavigateToAddTransaction: (transactionType: String, timestamp: Long?) -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit = {},
     onNavigateToCreateRecurring: () -> Unit = {},
@@ -318,6 +319,28 @@ fun LedgerScreen(
                                     text = "Transfer",
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.tertiary,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.clickable {
+                                showSpeedDialFab = false
+                                onNavigateToWealthActions()
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Loans & Assets",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiary,
                                     fontSize = 12.sp
                                 )
                             }

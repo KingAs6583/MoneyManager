@@ -169,7 +169,7 @@ fun EnvelopeMovementItem(
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = "${if (isPositive) "+" else ""}${formatter.format(transaction.amount)}",
+                text = formatter.format(transaction.amount),
                 style = MaterialTheme.financialTypography.medium,
                 color = movementColor
             )

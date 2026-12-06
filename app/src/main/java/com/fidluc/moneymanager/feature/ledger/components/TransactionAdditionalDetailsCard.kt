@@ -71,14 +71,10 @@ fun TransactionAdditionalDetailsCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 val headerTitle = if (isIncomeMode) {
-                    if (!isExpanded) {
-                        if (taxAmount > 0.0 || frictionalCost > 0.0) {
-                            "Deductions (TDS, PF: ${formatter.format(taxAmount + frictionalCost)})"
-                        } else {
-                            "Deductions (TDS, PF)"
-                        }
+                    if (!isExpanded && taxAmount > 0.0) {
+                        "Tax / TDS: ${formatter.format(taxAmount)}"
                     } else {
-                        "Deductions (TDS, PF)"
+                        "Tax / TDS"
                     }
                 } else {
                     val selectedEnvName = envelopes.find { it.id == selectedEnvelopeId }?.name

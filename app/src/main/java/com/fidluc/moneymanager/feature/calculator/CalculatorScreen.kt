@@ -1,5 +1,8 @@
 package com.fidluc.moneymanager.feature.calculator
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +34,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +43,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,6 +62,9 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Single calculation tape record tracking previous formula steps in the session.
@@ -76,12 +86,17 @@ fun CalculatorScreen(
     modifier: Modifier = Modifier,
     onConfirmResult: (amount: Double) -> Unit,
     onNavigateBack: () -> Unit,
-    initialExpression: String = ""
+    initialExpression: String = "",
+    isStandaloneUtility: Boolean = false,
+    onCreateTransaction: ((amount: Double) -> Unit)? = null
 ) {
     var expression by remember { mutableStateOf(initialExpression) }
     val historyTape = remember { mutableStateListOf<CalculationTapeItem>() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val unclosedBrackets = remember(expression) {
         MathExpressionEvaluator.getUnclosedBracketCount(expression)
@@ -101,6 +116,7 @@ fun CalculatorScreen(
 
     AppScreenContainer(
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
             DrilldownTopBar(
@@ -341,6 +357,32 @@ fun CalculatorScreen(
                 }
             }
 
+            if (isStandaloneUtility && evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val formatted = String.format(Locale.US, "%.2f", evaluatedAmount)
+                            val clipboard =
+                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Amount", formatted))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Copied $formatted")
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Copy Result", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             // Embedded Financial Calculator Keypad (Dynamically expanded with 56dp height and Tape hook)
             FinancialCalculatorKeypad(
                 expression = expression,
@@ -348,7 +390,11 @@ fun CalculatorScreen(
                 onSaveTransaction = {
                     val result = evaluatedAmount ?: expression.toDoubleOrNull() ?: 0.0
                     if (result != 0.0 && unclosedBrackets == 0) {
-                        onConfirmResult(result)
+                        if (isStandaloneUtility) {
+                            onCreateTransaction?.invoke(abs(result))
+                        } else {
+                            onConfirmResult(result)
+                        }
                     }
                 },
                 actionButtonColor = MaterialTheme.colorScheme.primary,
@@ -359,11 +405,13 @@ fun CalculatorScreen(
                         historyTape.add(0, CalculationTapeItem(expression = exp, result = res))
                     }
                 },
-                actionButtonText = if (evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
+                actionButtonText = if (isStandaloneUtility) {
+                    if (unclosedBrackets > 0) "Close Brackets" else "New Transaction"
+                } else if (evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
                     val formattedActionAmount = if (evaluatedAmount < 0.0) {
                         "-${formatter.currencySymbol}${
                             String.format(
-                                java.util.Locale.US,
+                                Locale.US,
                                 "%.2f",
                                 -evaluatedAmount
                             )
@@ -371,7 +419,7 @@ fun CalculatorScreen(
                     } else {
                         "${formatter.currencySymbol}${
                             String.format(
-                                java.util.Locale.US,
+                                Locale.US,
                                 "%.2f",
                                 evaluatedAmount
                             )

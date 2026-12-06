@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Money Manager"
 include(":app")
+include(":baselineprofile")

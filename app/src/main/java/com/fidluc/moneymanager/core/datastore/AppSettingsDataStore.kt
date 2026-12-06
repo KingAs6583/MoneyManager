@@ -70,6 +70,17 @@ class AppSettingsDataStore(context: Context) {
         private val ACTIVE_TAX_TEMPLATE_ID_KEY = stringPreferencesKey("active_tax_template_id")
         private val DRIVE_ACCOUNT_EMAIL_KEY = stringPreferencesKey("drive_account_email")
 
+        // User-Space Workspace & Local Auto-Backup Keys
+        private val USER_WORKSPACE_TREE_URI_KEY = stringPreferencesKey("user_workspace_tree_uri")
+        private val USER_WORKSPACE_DISPLAY_PATH_KEY =
+            stringPreferencesKey("user_workspace_display_path")
+        private val LOCAL_AUTO_BACKUP_ENABLED_KEY =
+            booleanPreferencesKey("local_auto_backup_enabled")
+        private val LOCAL_AUTO_BACKUP_ENCRYPTED_KEY =
+            booleanPreferencesKey("local_auto_backup_encrypted")
+        private val LAST_LOCAL_AUTO_BACKUP_TS_KEY =
+            longPreferencesKey("last_local_auto_backup_ts")
+
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
         private val TAX_STCG_RATE_KEY = doublePreferencesKey("tax_stcg_rate")
@@ -365,6 +376,53 @@ class AppSettingsDataStore(context: Context) {
             } else {
                 prefs.remove(ACTIVE_TAX_TEMPLATE_ID_KEY)
             }
+        }
+    }
+
+    val userWorkspaceTreeUriFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[USER_WORKSPACE_TREE_URI_KEY]
+    }
+
+    val userWorkspaceDisplayPathFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[USER_WORKSPACE_DISPLAY_PATH_KEY]
+    }
+
+    val localAutoBackupEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[LOCAL_AUTO_BACKUP_ENABLED_KEY] ?: false
+    }
+
+    val localAutoBackupEncryptedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[LOCAL_AUTO_BACKUP_ENCRYPTED_KEY] ?: false
+    }
+
+    val lastLocalAutoBackupTsFlow: Flow<Long> = dataStore.data.map { prefs ->
+        prefs[LAST_LOCAL_AUTO_BACKUP_TS_KEY] ?: 0L
+    }
+
+    suspend fun setUserWorkspaceFolder(treeUri: String?, displayPath: String?) {
+        dataStore.edit { prefs ->
+            if (treeUri != null) prefs[USER_WORKSPACE_TREE_URI_KEY] = treeUri
+            else prefs.remove(USER_WORKSPACE_TREE_URI_KEY)
+            if (displayPath != null) prefs[USER_WORKSPACE_DISPLAY_PATH_KEY] = displayPath
+            else prefs.remove(USER_WORKSPACE_DISPLAY_PATH_KEY)
+        }
+    }
+
+    suspend fun setLocalAutoBackupEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[LOCAL_AUTO_BACKUP_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setLocalAutoBackupEncrypted(encrypted: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[LOCAL_AUTO_BACKUP_ENCRYPTED_KEY] = encrypted
+        }
+    }
+
+    suspend fun setLastLocalAutoBackupTs(timestamp: Long) {
+        dataStore.edit { prefs ->
+            prefs[LAST_LOCAL_AUTO_BACKUP_TS_KEY] = timestamp
         }
     }
 

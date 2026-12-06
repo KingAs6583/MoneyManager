@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -284,17 +286,16 @@ class StockDetailViewModel(
         }
     }
 
-    class Factory(
-        private val symbol: String,
-        private val investmentRepository: InvestmentRepository,
-        private val accountRepository: AccountRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(StockDetailViewModel::class.java)) {
-                return StockDetailViewModel(symbol, investmentRepository, accountRepository) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            symbol: String,
+            investmentRepository: InvestmentRepository,
+            accountRepository: AccountRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                StockDetailViewModel(symbol, investmentRepository, accountRepository)
             }
-            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 }

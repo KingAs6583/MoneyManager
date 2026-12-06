@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,7 +32,6 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
@@ -502,53 +501,35 @@ fun TaxTemplateEditorScreen(
     }
 
     if (showDeleteDialog && initialTemplate != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Tax Profile") },
-            text = { Text("Are you sure you want to delete '${initialTemplate!!.displayName}'? This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        coroutineScope.launch {
-                            taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
-                            showDeleteDialog = false
-                            withContext(Dispatchers.Main) {
-                                onNavigateBack()
-                            }
-                        }
+        ConfirmationDialog(
+            title = "Delete Tax Profile",
+            message = "Are you sure you want to delete '${initialTemplate!!.displayName}'? This action cannot be undone.",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                coroutineScope.launch {
+                    taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                    showDeleteDialog = false
+                    withContext(Dispatchers.Main) {
+                        onNavigateBack()
                     }
-                ) {
-                    Text("Delete", color = finColors.expense, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showDeleteDialog = false }
         )
     }
 
     if (showDiscardDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiscardDialog = false },
-            title = { Text("Discard Changes?") },
-            text = { Text("Any unsaved edits to this tax profile will be lost.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscardDialog = false
-                        onNavigateBack()
-                    }
-                ) {
-                    Text("Discard", color = finColors.expense)
-                }
+        ConfirmationDialog(
+            title = "Discard Changes?",
+            message = "Any unsaved edits to this tax profile will be lost.",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardDialog = false
+                onNavigateBack()
             },
-            dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) {
-                    Text("Keep Editing")
-                }
-            }
+            onDismiss = { showDiscardDialog = false }
         )
     }
 }

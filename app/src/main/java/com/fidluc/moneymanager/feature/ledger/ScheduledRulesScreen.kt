@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +42,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
-import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
@@ -75,25 +74,16 @@ fun ScheduledRulesScreen(
     var rulePendingDelete by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
 
     rulePendingDelete?.let { rule ->
-        AlertDialog(
-            onDismissRequest = { rulePendingDelete = null },
-            title = { Text("Delete Scheduled Rule") },
-            text = { Text("Are you sure you want to delete this scheduled recurring transaction rule?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteRule(rule)
-                        rulePendingDelete = null
-                    }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
+        ConfirmationDialog(
+            title = "Delete Scheduled Rule",
+            message = "Are you sure you want to delete this scheduled recurring transaction rule?",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteRule(rule)
+                rulePendingDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { rulePendingDelete = null }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { rulePendingDelete = null }
         )
     }
 
@@ -133,10 +123,11 @@ fun ScheduledRulesScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = screenListContentPadding(
-                    hasFab = true,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    extraBottom = innerPadding.calculateBottomPadding()
+                    bottom = innerPadding.calculateBottomPadding() + 88.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
@@ -219,9 +210,11 @@ fun ScheduledRuleCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "$fromAccount  ➔  $toAccount",
+                text = "$fromAccount  ->  $toAccount",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -238,10 +231,9 @@ fun ScheduledRuleCard(
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.surface,
                             checkedTrackColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.size(36.dp)
+                        )
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = if (rule.isActive) "Active" else "Paused",
                         style = MaterialTheme.typography.labelSmall,

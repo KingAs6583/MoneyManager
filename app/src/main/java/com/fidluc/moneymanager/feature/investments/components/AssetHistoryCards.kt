@@ -1,0 +1,362 @@
+package com.fidluc.moneymanager.feature.investments.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
+import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
+
+@Composable
+internal fun AssetHistoryValuationCard(
+    assetEntity: AssetHoldingEntity?,
+    isMarketValuedAsset: Boolean,
+    isGoldAsset: Boolean,
+    isRealEstateAsset: Boolean,
+    netBookValue: Double,
+    purchaseCost: Double,
+    accumulatedDeprec: Double,
+    onUpdateRateClick: () -> Unit
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (isMarketValuedAsset && assetEntity != null) {
+                val effectiveRate =
+                    if (assetEntity.currentMarketRate > 0.0) assetEntity.currentMarketRate else assetEntity.unitPrice
+                val marketValue = if (effectiveRate > 0.0 && assetEntity.quantity > 0.0) {
+                    assetEntity.quantity * effectiveRate
+                } else {
+                    purchaseCost
+                }
+                val totalOutlay = purchaseCost + assetEntity.frictionalCost
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.formatExact(marketValue),
+                            style = MaterialTheme.financialTypography.large,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isGoldAsset) finColors.gold else MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "${assetEntity.quantity} ${assetEntity.unit}${if (assetEntity.purity.isNotBlank()) " • ${assetEntity.purity}" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Total Outlay: ${formatter.formatOverview(totalOutlay)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sunk Charges: ${formatter.formatOverview(assetEntity.frictionalCost)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = finColors.expense
+                        )
+                        TextButton(onClick = onUpdateRateClick) {
+                            Text("Update Rate", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Current Net Book Value",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.formatOverview(netBookValue),
+                            style = MaterialTheme.financialTypography.large,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Original Cost",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.formatOverview(purchaseCost),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Amort: -${formatter.formatOverview(accumulatedDeprec)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = finColors.expense
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AssetSinkingFundBasketCard(
+    assetEntity: AssetHoldingEntity?,
+    purchaseCost: Double,
+    remainingMonths: Int,
+    sinkingFundBasket: SinkingFundBasketSummaryTuple
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+
+    val targetCost =
+        (assetEntity?.purchaseCost ?: purchaseCost) - (assetEntity?.salvageValue ?: 0.0)
+    val returnRate = assetEntity?.expectedReturnRate ?: 12.0
+    val remainingDeficit = (targetCost - sinkingFundBasket.totalCurrentValue).coerceAtLeast(0.0)
+    val rebalancedSip = remember(remainingDeficit, remainingMonths, returnRate) {
+        SinkingFundCalculator.calculateDynamicRebalancedDeposit(
+            remainingDeficit = remainingDeficit,
+            remainingMonths = remainingMonths,
+            annualReturnPercent = returnRate
+        )
+    }
+    val fundedRatio = if (targetCost > 0.0) {
+        (sinkingFundBasket.totalCurrentValue / targetCost).toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val fundedPct = (fundedRatio * 100).toInt()
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = finColors.walletBlue.copy(alpha = 0.08f)),
+        border = BorderStroke(1.dp, finColors.walletBlue.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Sinking Fund Replacement Basket",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.walletBlue
+                    )
+                    Text(
+                        text = "Equity hedge offsetting asset depreciation",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (remainingDeficit <= 0.0) finColors.income.copy(alpha = 0.2f)
+                    else finColors.walletBlue.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = if (remainingDeficit <= 0.0) "100% FUNDED" else "$fundedPct% FUNDED",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (remainingDeficit <= 0.0) finColors.income else finColors.walletBlue,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LinearProgressIndicator(
+                progress = { fundedRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = finColors.walletBlue,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Current: ${formatter.formatOverview(sinkingFundBasket.totalCurrentValue)} / ${
+                        formatter.formatOverview(
+                            targetCost
+                        )
+                    }",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (remainingDeficit <= 0.0) {
+                    Text(
+                        "Target Achieved",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.income
+                    )
+                } else {
+                    Text(
+                        "Next SIP: ${formatter.format(rebalancedSip)}/mo",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            if (sinkingFundBasket.holdingCount > 0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${sinkingFundBasket.holdingCount} earmarked position(s)",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Gain: ${if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) "+" else ""}${
+                            formatter.formatOverview(
+                                sinkingFundBasket.totalUnrealizedPnl
+                            )
+                        }",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) finColors.income else finColors.expense
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UpdateAssetRateBottomSheet(
+    assetEntity: AssetHoldingEntity,
+    isRealEstateAsset: Boolean,
+    onDismiss: () -> Unit,
+    onSaveRate: (Double) -> Unit
+) {
+    var rateInput by remember(assetEntity.currentMarketRate) {
+        mutableStateOf(
+            when {
+                assetEntity.currentMarketRate > 0.0 -> assetEntity.currentMarketRate.toString()
+                assetEntity.unitPrice > 0.0 -> assetEntity.unitPrice.toString()
+                else -> ""
+            }
+        )
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Update Market Rate",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isRealEstateAsset) {
+                    "Enter current price per ${assetEntity.unit.lowercase()}."
+                } else {
+                    "Enter current price per ${assetEntity.unit.lowercase()} (${assetEntity.purity.ifBlank { "Bullion" }})."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = rateInput,
+                onValueChange = { rateInput = it },
+                label = { Text("Rate per ${assetEntity.unit}") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    val parsed = rateInput.toDoubleOrNull()
+                    if (parsed != null && parsed > 0.0) {
+                        onSaveRate(parsed)
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Rate")
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
+import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -11,6 +12,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
  * 2. Header Column Mapping & Date Format
  * 3. Dry-run Reconciliation Preview & Batch Commit
  */
+@Immutable
 data class StatementImportUiState(
     val importStep: Int = 1,
     val selectedTargetAccountId: Long? = null,

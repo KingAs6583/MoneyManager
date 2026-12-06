@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -45,49 +46,63 @@ class AccountRepository(
 
     fun observeAllActiveAccounts(): Flow<List<AccountEntity>> =
         try {
-            accountDao.observeAllActiveAccounts().catch { emit(emptyList()) }
+            accountDao.observeAllActiveAccounts()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
         } catch (_: Exception) {
             flowOf(emptyList())
         }
 
     fun observeArchivedAccounts(): Flow<List<AccountEntity>> =
         try {
-            accountDao.observeArchivedAccounts().catch { emit(emptyList()) }
+            accountDao.observeArchivedAccounts()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
         } catch (_: Exception) {
             flowOf(emptyList())
         }
 
     fun observeAccount(id: Long): Flow<AccountEntity?> =
         try {
-            accountDao.observeAccountById(id).catch { emit(null) }
+            accountDao.observeAccountById(id)
+                .distinctUntilChanged()
+                .catch { emit(null) }
         } catch (_: Exception) {
             flowOf(null)
         }
 
     fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>> =
         try {
-            accountDao.observeAccountsByType(type).catch { emit(emptyList()) }
+            accountDao.observeAccountsByType(type)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
         } catch (_: Exception) {
             flowOf(emptyList())
         }
 
     fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>> =
         try {
-            accountDao.observeSubAccounts(parentId).catch { emit(emptyList()) }
+            accountDao.observeSubAccounts(parentId)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
         } catch (_: Exception) {
             flowOf(emptyList())
         }
 
     fun observeAccountBalances(): Flow<List<AccountBalanceTuple>> =
         try {
-            accountDao.observeAllAccountBalances().catch { emit(emptyList()) }
+            accountDao.observeAllAccountBalances()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
         } catch (_: Exception) {
             flowOf(emptyList())
         }
 
     fun observeAccountBalance(accountId: Long): Flow<AccountBalanceTuple?> =
         try {
-            accountDao.observeAccountBalanceById(accountId).catch { emit(null) }
+            accountDao.observeAccountBalanceById(accountId)
+                .distinctUntilChanged()
+                .catch { emit(null) }
         } catch (_: Exception) {
             flowOf(null)
         }
@@ -146,13 +161,13 @@ class AccountRepository(
                 children = childNodes
             )
         }
-    }.flowOn(ioDispatcher)
+    }.distinctUntilChanged().flowOn(ioDispatcher)
 
     fun observeNetWorth(): Flow<Double> =
-        accountDao.observeNetWorth()
+        accountDao.observeNetWorth().distinctUntilChanged()
 
     fun observeTotalLiquidCash(): Flow<Double> =
-        accountDao.observeTotalLiquidCash().flowOn(ioDispatcher)
+        accountDao.observeTotalLiquidCash().distinctUntilChanged().flowOn(ioDispatcher)
 
     suspend fun getAccountById(id: Long): AccountEntity? = withContext(ioDispatcher) {
         accountDao.getAccountById(id)
@@ -217,10 +232,11 @@ class AccountRepository(
         accountDao.updateAccount(account.copy(isActive = true))
     }
 
-    fun observeActiveAccountCount(): Flow<Int> = accountDao.observeActiveAccountCount()
+    fun observeActiveAccountCount(): Flow<Int> =
+        accountDao.observeActiveAccountCount().distinctUntilChanged()
 
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
-        accountDao.observeCreditCardUtilization()
+        accountDao.observeCreditCardUtilization().distinctUntilChanged()
 
     fun observeCategorySpendingForPeriod(
         categoryId: Long,
@@ -228,10 +244,13 @@ class AccountRepository(
         endTime: Long
     ): Flow<Double> =
         accountDao.observeCategorySpendingForPeriod(categoryId, startTime, endTime)
+            .distinctUntilChanged()
             .flowOn(ioDispatcher)
 
     fun observeTotalExpenseForPeriod(startTime: Long, endTime: Long): Flow<Double> =
-        accountDao.observeTotalExpenseForPeriod(startTime, endTime).flowOn(ioDispatcher)
+        accountDao.observeTotalExpenseForPeriod(startTime, endTime)
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
 
     fun observeSubcategorySpendingForPeriod(
         parentId: Long,
@@ -239,6 +258,7 @@ class AccountRepository(
         endTime: Long
     ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>> =
         accountDao.observeSubcategorySpendingForPeriod(parentId, startTime, endTime)
+            .distinctUntilChanged()
             .flowOn(ioDispatcher)
 
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =

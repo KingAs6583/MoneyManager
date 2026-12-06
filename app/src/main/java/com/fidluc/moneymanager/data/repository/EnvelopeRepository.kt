@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.database.model.RolloverMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 /**
@@ -24,38 +25,38 @@ class EnvelopeRepository(
 ) {
 
     fun observeActiveEnvelopes(): Flow<List<EnvelopeEntity>> =
-        envelopeDao.observeAllActiveEnvelopes()
+        envelopeDao.observeAllActiveEnvelopes().distinctUntilChanged()
 
     fun observeArchivedEnvelopes(): Flow<List<EnvelopeEntity>> =
-        envelopeDao.observeArchivedEnvelopes()
+        envelopeDao.observeArchivedEnvelopes().distinctUntilChanged()
 
     fun observeEnvelopeBalances(): Flow<List<EnvelopeBalanceTuple>> =
-        envelopeDao.observeAllEnvelopeBalances()
+        envelopeDao.observeAllEnvelopeBalances().distinctUntilChanged()
 
     fun observeEnvelopeBalance(envelopeId: Long): Flow<EnvelopeBalanceTuple?> =
-        envelopeDao.observeEnvelopeBalanceById(envelopeId)
+        envelopeDao.observeEnvelopeBalanceById(envelopeId).distinctUntilChanged()
 
     fun observeTotalEnvelopeAllocatedCash(): Flow<Double> =
-        envelopeDao.observeTotalEnvelopeAllocatedCash()
+        envelopeDao.observeTotalEnvelopeAllocatedCash().distinctUntilChanged()
 
     fun observeEnvelopeTransactions(
         envelopeId: Long,
         limit: Int = 50,
         offset: Int = 0
     ): Flow<List<EnvelopeTransactionEntity>> =
-        envelopeDao.observeEnvelopeTransactions(envelopeId, limit, offset)
+        envelopeDao.observeEnvelopeTransactions(envelopeId, limit, offset).distinctUntilChanged()
 
     fun observeEnvelopeTransactionsForJournal(journalId: Long): Flow<List<EnvelopeTransactionEntity>> =
-        envelopeDao.observeEnvelopeTransactionsByJournalId(journalId)
+        envelopeDao.observeEnvelopeTransactionsByJournalId(journalId).distinctUntilChanged()
 
     fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules()
+        envelopeDao.observeAllActiveRules().distinctUntilChanged()
 
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeRulesForEnvelope(envelopeId)
+        envelopeDao.observeRulesForEnvelope(envelopeId).distinctUntilChanged()
 
     fun observeRulesForIncomeCategory(categoryId: Long): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeRulesForIncomeCategory(categoryId)
+        envelopeDao.observeRulesForIncomeCategory(categoryId).distinctUntilChanged()
 
     suspend fun getRulesForIncomeCategorySync(categoryId: Long): List<EnvelopeRuleEntity> =
         withContext(ioDispatcher) {
@@ -193,16 +194,16 @@ class EnvelopeRepository(
         envelopeId: Long,
         limit: Int = 100
     ): Flow<List<EnvelopeTransactionEntity>> =
-        envelopeDao.observeEnvelopeTransactions(envelopeId, limit = limit)
+        envelopeDao.observeEnvelopeTransactions(envelopeId, limit = limit).distinctUntilChanged()
 
     fun observeEnvelopeMovementLedger(
         envelopeId: Long,
         limit: Int = 100
     ): Flow<List<EnvelopeMovementLedgerItem>> =
-        envelopeDao.observeEnvelopeMovementLedger(envelopeId, limit = limit)
+        envelopeDao.observeEnvelopeMovementLedger(envelopeId, limit = limit).distinctUntilChanged()
 
     fun observeAllRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules()
+        envelopeDao.observeAllActiveRules().distinctUntilChanged()
 
     suspend fun getRuleById(id: Long): EnvelopeRuleEntity? = withContext(ioDispatcher) {
         envelopeDao.getRuleById(id)

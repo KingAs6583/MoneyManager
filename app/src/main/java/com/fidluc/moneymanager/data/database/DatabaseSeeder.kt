@@ -26,7 +26,7 @@ object DatabaseSeeder {
     /**
      * Timeline helper encapsulating milestone epoch timestamps across the 75-day continuous dataset.
      */
-    private class SeederTimeline(val now: Long) {
+    internal class SeederTimeline(val now: Long) {
         val oneDayMs: Long = 86_400_000L
 
         // Continuous timeline milestones (75 days ago to present)
@@ -52,10 +52,13 @@ object DatabaseSeeder {
         val thirtyFiveDaysAgo: Long = now - 35 * oneDayMs
         val fortyDaysAgo: Long = now - 40 * oneDayMs
         val fortyFiveDaysAgo: Long = now - 45 * oneDayMs
+        val fiftyDaysAgo: Long = now - 50 * oneDayMs
         val fiftyEightDaysAgo: Long = now - 58 * oneDayMs
         val sixtyDaysAgo: Long = now - 60 * oneDayMs
+        val sixtyFiveDaysAgo: Long = now - 65 * oneDayMs
         val seventyDaysAgo: Long = now - 70 * oneDayMs
         val seventyFiveDaysAgo: Long = now - 75 * oneDayMs
+        val fourHundredDaysAgo: Long = now - 400 * oneDayMs
 
         // Scheduled future milestones
         val inFiveDays: Long = now + 5 * oneDayMs
@@ -85,15 +88,7 @@ object DatabaseSeeder {
             seedTransactionsFts(db)
             seedEnvelopeTransactions(db, timeline)
             seedDepreciationSchedules(db, timeline)
-            seedInvestmentPositions(db, timeline)
-            seedInvestmentTrades(db, timeline)
-            seedCorporateActions(db, timeline)
-            seedDebtLoans(db, timeline)
-            seedFinancialGoals(db, timeline)
-            seedTransactionBookmarks(db, timeline)
-            seedRecurringTransactions(db, timeline)
-            seedAccountFiscalSnapshots(db, timeline)
-            seedCustomTaxTemplates(db, timeline)
+            SeederSecondaryEntitiesHelper.seedAll(db, timeline)
 
             db.setTransactionSuccessful()
         } finally {
@@ -145,6 +140,8 @@ object DatabaseSeeder {
         db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (5, 'Gadgets Replacement', '#F59E0B', 'Laptop', 6000.0, 60000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 5, 0, ${t.seventyFiveDaysAgo})")
         db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (6, 'Investment Vault', '#8B5CF6', 'TrendUp', 25000.0, 0.0, 'ACCUMULATE', 'SAVINGS_GOAL', 1, 6, 0, ${t.seventyFiveDaysAgo})")
         db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (7, 'Vehicle & Sinking Reserve', '#3B82F6', 'Car', 5000.0, 50000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 7, 0, ${t.seventyFiveDaysAgo})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo})")
     }
 
     // ==========================================
@@ -167,6 +164,9 @@ object DatabaseSeeder {
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (18, 'Commercial Office Unit', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.seventyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (26, 'Titan Edge Watch Holding', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.thirtyThreeDaysAgo}, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (28, 'Disposed Asset Ledger', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 0, ${t.seventyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (29, 'Enterprise Server Rack Hardware', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.fortyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (51, 'Commercial Warehouse Leasehold', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (52, 'Legacy Office Furniture Holding', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.seventyFiveDaysAgo}, ${t.now})")
 
         // Liability & Credit Accounts (Normal vs High-Utilization vs Formal Bank Loan)
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (19, 'Receivable: Rahul Sharma', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.thirtyDaysAgo}, ${t.now})")
@@ -238,6 +238,15 @@ object DatabaseSeeder {
 
         // Asset 6: iPhone 13 Pro 256GB (Disposed / Liquidated asset demonstrating historical SOLD status)
         db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (6, 28, 'iPhone 13 Pro 256GB', 'ELECTRONICS', ${t.seventyDaysAgo}, 65000.0, 0.0, 20000.0, 24, 'STRAIGHT_LINE', 1.0, 'UNITS', 65000.0, 32000.0, '', 'SOLD', 5, 0, 'Previous smartphone sold via Cashify', 0.0, 0.0)")
+
+        // Asset 7: Enterprise Server Rack (Hardware with reducing balance / WDV depreciation method)
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (7, 29, 'Enterprise Server Rack', 'ELECTRONICS', ${t.fortyDaysAgo}, 180000.0, 5000.0, 18000.0, 60, 'REDUCING_BALANCE', 1.0, 'UNITS', 180000.0, 165000.0, '', 'ACTIVE', 5, 1, 'High-compute server hardware with WDV reducing balance depreciation', 0.0, 0.0)")
+
+        // Asset 8: Commercial Warehouse Leasehold (Annuity depreciation method amortization)
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (8, 51, 'Commercial Warehouse Leasehold', 'OTHER', ${t.seventyFiveDaysAgo}, 350000.0, 12000.0, 0.0, 120, 'ANNUITY', 1.0, 'UNITS', 350000.0, 350000.0, '', 'ACTIVE', NULL, 1, '10-year commercial warehouse operating leasehold under annuity method', 0.0, 0.0)")
+
+        // Asset 9: Legacy Office Desk & Chairs (Fully amortized asset demonstrating DEPRECIATED status)
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (9, 52, 'Legacy Office Desk & Chairs', 'OTHER', ${t.fourHundredDaysAgo}, 25000.0, 0.0, 2000.0, 36, 'STRAIGHT_LINE', 1.0, 'UNITS', 25000.0, 2000.0, '', 'DEPRECIATED', NULL, 1, 'Fully amortized office furniture written down to salvage value', 0.0, 0.0)")
     }
 
     // ==========================================
@@ -452,6 +461,37 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (40, ${t.twelveDaysAgo}, 'Honda City 10,000km Periodic Service', 'SVC-HND-01', 'MANUAL', 0, 3, ${t.twelveDaysAgo})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (40, 39, 7, 'DEBIT', 4850.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (40, 10, 'CREDIT', 4850.0)")
+
+        // Disbursal: Peer Loan to Rahul Sharma (Journal 41) - Initial Rs 15,000 disbursal
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (41, ${t.thirtyFiveDaysAgo}, 'Peer Loan Disbursal: Rahul Sharma', 'LN-DSB-RS-01', 'MANUAL', 0, ${t.thirtyFiveDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (41, 19, 'DEBIT', 15000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (41, 10, 'CREDIT', 15000.0)")
+
+        // Disbursal: Medical Emergency Loan to Priya Patel (Journal 42) - Overdue Rs 8,000
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (42, ${t.fortyFiveDaysAgo}, 'Peer Loan Disbursal: Priya Patel', 'LN-DSB-PP-01', 'MANUAL', 0, ${t.fortyFiveDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (42, 20, 'DEBIT', 8000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (42, 10, 'CREDIT', 8000.0)")
+
+        // Disbursal: Emergency Travel Loan to Vikram Singh (Journal 43) - Rs 25,000
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (43, ${t.seventyDaysAgo}, 'Peer Loan Disbursal: Vikram Singh', 'LN-DSB-VS-01', 'MANUAL', 0, ${t.seventyDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (43, 21, 'DEBIT', 25000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (43, 10, 'CREDIT', 25000.0)")
+
+        // Settlement: Full Repayment from Vikram Singh (Journal 44) - Fully Settled Rs 25,000
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (44, ${t.tenDaysAgo}, 'Peer Loan Settlement: Vikram Singh', 'LN-SET-VS-01', 'MANUAL', 0, ${t.tenDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (44, 10, 'DEBIT', 25000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (44, 21, 'CREDIT', 25000.0)")
+
+        // Invoiced: Freelance Design Services Payable to Amit Verma (Journal 45) - Payable Rs 12,000
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (45, ${t.thirtyDaysAgo}, 'Payable Invoicing: Amit Verma Freelance', 'INV-AMIT-01', 'MANUAL', 0, ${t.thirtyDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (45, 30, 5, 'DEBIT', 12000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (45, 25, 'CREDIT', 12000.0)")
+
+        // Financing: Honda City Sedan & HDFC Auto Loan (Journal 46) - Rs 500k loan + Rs 325k equity down payment
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (46, ${t.seventyFiveDaysAgo}, 'Vehicle Capitalization & HDFC Auto Loan', 'FIN-AUTO-01', 'MANUAL', 0, 3, ${t.seventyFiveDaysAgo})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 17, 'DEBIT', 825000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 24, 'CREDIT', 500000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 1, 'CREDIT', 325000.0)")
     }
 
     // ==========================================
@@ -499,6 +539,12 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (38, 'Zerodha Kite: Quarterly AMC Charge', 'KITE-AMC-01', 'Batch imported account maintenance charge')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (39, 'Depreciation: Commercial Office', 'DEP-OFF-01', 'Monthly straight-line property depreciation')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (40, 'Honda City 10,000km Periodic Service', 'SVC-HND-01', 'Periodic vehicle scheduled service linked to Honda City asset TCO')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (41, 'Peer Loan Disbursal: Rahul Sharma', 'LN-DSB-RS-01', 'Initial peer loan disbursal to Rahul Sharma')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (42, 'Peer Loan Disbursal: Priya Patel', 'LN-DSB-PP-01', 'Emergency medical loan disbursal to Priya Patel')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (43, 'Peer Loan Disbursal: Vikram Singh', 'LN-DSB-VS-01', 'Emergency travel loan disbursal to Vikram Singh')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (44, 'Peer Loan Settlement: Vikram Singh', 'LN-SET-VS-01', 'Full peer loan recovery and settlement from Vikram Singh')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (45, 'Payable Invoicing: Amit Verma Freelance', 'INV-AMIT-01', 'Freelance design consulting fee payable to Amit Verma')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (46, 'Vehicle Capitalization & HDFC Auto Loan', 'FIN-AUTO-01', 'Capitalized Honda City Sedan acquisition funded via HDFC Auto Loan and equity down payment')")
     }
 
     // ==========================================
@@ -541,289 +587,7 @@ object DatabaseSeeder {
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (3, 2, 3, ${t.inTwentyFiveDays}, 2500.0, 7500.0, 112500.0, 0, NULL)")
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (4, 4, 1, ${t.fiveDaysAgo}, 5208.33, 5208.33, 1244791.67, 1, 39)")
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (5, 3, 1, ${t.twentyFiveDaysAgo}, 5654.76, 5654.76, 819345.24, 0, NULL)")
-    }
-
-    // ==========================================
-    // 10. SHARES & INVESTMENTS (Multi-Broker Aggregated Holdings)
-    // ==========================================
-    private fun seedInvestmentPositions(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        // Zerodha Brokerage Vault (ID 13)
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (1, 13, 'RELIANCE', 'Reliance Industries Ltd', 'EQUITY', 'LONG_TERM', 30.0, 2400.0, 2850.0, 13500.0, 'INR', ${t.now}, 'Core energy bluechip holding', NULL)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (2, 14, 'RELIANCE', 'Reliance Industries Ltd', 'EQUITY', 'LONG_TERM', 20.0, 2500.0, 2850.0, 7000.0, 'INR', ${t.now}, 'Groww long-term equity allocation', NULL)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (3, 13, 'TCS', 'Tata Consultancy Services', 'EQUITY', 'LONG_TERM', 15.0, 3850.0, 4120.0, 4050.0, 'INR', ${t.now}, 'IT sector dividend champion', NULL)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (4, 13, 'INFY', 'Infosys Ltd', 'EQUITY', 'LONG_TERM', 40.0, 1540.25, 1465.0, -3010.0, 'INR', ${t.now}, 'Dip accumulation in Zerodha', NULL)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (5, 13, 'NIFTYBEES', 'Nippon India Nifty 50 ETF', 'ETF', 'LONG_TERM', 120.0, 235.50, 262.25, 3210.0, 'INR', ${t.now}, 'Core retirement index holding', NULL)")
-
-        // Groww Brokerage Account (ID 14)
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (6, 14, 'PARAG_PARIKH', 'Parag Parikh Flexi Cap Direct', 'MUTUAL_FUND', 'LONG_TERM', 850.0, 65.20, 78.45, 11262.50, 'INR', ${t.now}, 'Monthly SIP Flexi Cap Fund', NULL)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (7, 14, 'HDFC_MIDCAP', 'HDFC Mid-Cap Opportunities Direct', 'MUTUAL_FUND', 'LONG_TERM', 400.0, 125.00, 145.00, 8000.0, 'INR', ${t.now}, 'Mid-cap equity wealth creation', NULL)")
-
-        // Earmarked Sinking Fund & Fixed Return Holdings
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id) VALUES (8, 13, 'TITAN', 'Titan Company Ltd', 'EQUITY', 'LONG_TERM', 10.0, 3200.0, 3450.0, 2500.0, 'INR', ${t.now}, 'Titan Watch Sinking Fund hedge', 5)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id, interest_rate, maturity_date, start_date, compounding_frequency, is_cumulative, face_value, payout_bank_account_id) VALUES (9, 12, 'SBI-1YR-FD', 'SBI 1-Year Term Deposit', 'FIXED_DEPOSIT', 'LONG_TERM', 1.0, 100000.0, 100000.0, 0.0, 'INR', ${t.now}, '7.1% p.a. quarterly compounded deposit', NULL, 7.1, ${t.inTwoHundredNinetyDays}, ${t.seventyFiveDaysAgo}, 'QUARTERLY', 1, 100000.0, 10)")
-        db.execSQL("INSERT OR REPLACE INTO investment_positions (id, account_id, symbol, name, asset_type, intent_tag, quantity, average_buy_price, current_price, unrealized_pnl, currency, updated_at, notes, sinking_fund_asset_id, interest_rate, maturity_date, start_date, compounding_frequency, is_cumulative, face_value, payout_bank_account_id) VALUES (10, 13, 'SGBNOV30', 'SGB 2030 Series I', 'BOND', 'LONG_TERM', 10.0, 6200.0, 7250.0, 10500.0, 'INR', ${t.now}, '2.5% semi-annual coupon gold bond', NULL, 2.5, ${t.inFourYears}, ${t.seventyFiveDaysAgo}, 'SEMI_ANNUAL', 0, 1000.0, 10)")
-    }
-
-    // ==========================================
-    // 11. INVESTMENT TRADES & SWING TRADING LOGS
-    // Exactly 3 Swing Trades (intent_tag = 'TRADING')
-    // ==========================================
-    private fun seedInvestmentTrades(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        // Swing Trade 1: TATASTEEL (Winner, Closed) - Gross +5000, Charges 101.89, Net +4898.11
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (1, 13, 'TATASTEEL', 'Tata Steel Ltd', 'EQUITY', 'BUY', 'TRADING', 500.0, 140.0, ${t.fortyFiveDaysAgo}, 150.0, ${t.twentyFiveDaysAgo}, 5000.0, 101.89, 4898.11, 'CLOSED', 'Flag breakout on daily chart', 25, NULL)"
-        )
-
-        // Swing Trade 2: PAYTM (Disciplined Loser, Closed) - Gross -2000, Charges 85.50, Net -2085.50
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (2, 13, 'PAYTM', 'One97 Communications Ltd', 'EQUITY', 'BUY', 'TRADING', 100.0, 420.0, ${t.thirtyFiveDaysAgo}, 400.0, ${t.fifteenDaysAgo}, -2000.0, 85.50, -2085.50, 'CLOSED', 'Support breakdown, disciplined cut', 27, NULL)"
-        )
-
-        // Swing Trade 3: SBIN (Open Swing) - Active trade tracking unrealized PnL
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (3, 13, 'SBIN', 'State Bank of India', 'EQUITY', 'BUY', 'TRADING', 100.0, 820.0, ${t.sevenDaysAgo}, 0.0, NULL, 0.0, 52.30, 0.0, 'OPEN', 'PSU bank earnings run-up setup', 29, NULL)"
-        )
-
-        // Delivery Order Book Execution Logs (intent_tag = 'LONG_TERM')
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (4, 13, 'RELIANCE', 'Reliance Industries Ltd', 'EQUITY', 'BUY', 'LONG_TERM', 30.0, 2400.0, ${t.seventyDaysAgo}, 0.0, NULL, 0.0, 14.50, 0.0, 'CLOSED', 'Delivery tranche 1 Zerodha', 30, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (5, 14, 'RELIANCE', 'Reliance Industries Ltd', 'EQUITY', 'BUY', 'LONG_TERM', 20.0, 2500.0, ${t.fortyDaysAgo}, 0.0, NULL, 0.0, 10.00, 0.0, 'CLOSED', 'Delivery tranche 2 Groww', 31, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (6, 13, 'TCS', 'Tata Consultancy Services', 'EQUITY', 'BUY', 'LONG_TERM', 15.0, 3850.0, ${t.seventyDaysAgo}, 0.0, NULL, 0.0, 11.20, 0.0, 'CLOSED', 'Delivery bluechip core', NULL, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (7, 13, 'INFY', 'Infosys Ltd', 'EQUITY', 'BUY', 'LONG_TERM', 40.0, 1540.25, ${t.sixtyDaysAgo}, 0.0, NULL, 0.0, 12.00, 0.0, 'CLOSED', 'Tech dip buy', NULL, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (8, 13, 'NIFTYBEES', 'Nippon India Nifty 50 ETF', 'ETF', 'BUY', 'LONG_TERM', 120.0, 235.50, ${t.seventyDaysAgo}, 0.0, NULL, 0.0, 5.50, 0.0, 'CLOSED', 'Index fund ETF allocation', NULL, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (9, 14, 'PARAG_PARIKH', 'Parag Parikh Flexi Cap Direct', 'MUTUAL_FUND', 'BUY', 'LONG_TERM', 850.0, 65.20, ${t.fortyDaysAgo}, 0.0, NULL, 0.0, 0.0, 0.0, 'CLOSED', 'Monthly SIP allotment', NULL, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (10, 14, 'HDFC_MIDCAP', 'HDFC Mid-Cap Opportunities Direct', 'MUTUAL_FUND', 'BUY', 'LONG_TERM', 400.0, 125.00, ${t.thirtyFiveDaysAgo}, 0.0, NULL, 0.0, 0.0, 0.0, 'CLOSED', 'Midcap mutual fund SIP', NULL, NULL)"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO investment_trades (id, account_id, symbol, company_name, asset_type, trade_type, intent_tag, quantity, entry_price, trade_timestamp, exit_price, exit_timestamp, gross_pnl, total_charges, net_pnl, trade_status, notes, journal_id, sinking_fund_asset_id) " +
-                    "VALUES (11, 13, 'TITAN', 'Titan Company Ltd', 'EQUITY', 'BUY', 'LONG_TERM', 10.0, 3200.0, ${t.thirtyDaysAgo}, 0.0, NULL, 0.0, 6.40, 0.0, 'CLOSED', 'Sinking fund hedge buy', 32, 5)"
-        )
-    }
-
-    // ==========================================
-    // 12. CORPORATE ACTIONS (Dividends, Splits, Bonus Shares, Rights)
-    // ==========================================
-    private fun seedCorporateActions(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL("INSERT OR REPLACE INTO corporate_actions (id, position_id, action_type, timestamp, ratio_numerator, ratio_denominator, cash_amount, quantity_delta, journal_id, notes) VALUES (1, 1, 'DIVIDEND', ${t.twentyDaysAgo}, 1.0, 1.0, 10.0, 0.0, 37, 'Reliance Rs 10 per share final dividend')")
-        db.execSQL("INSERT OR REPLACE INTO corporate_actions (id, position_id, action_type, timestamp, ratio_numerator, ratio_denominator, cash_amount, quantity_delta, journal_id, notes) VALUES (2, 3, 'STOCK_SPLIT', ${t.thirtyFiveDaysAgo}, 2.0, 1.0, 0.0, 15.0, NULL, 'TCS 1:2 Sub-division split')")
-        db.execSQL("INSERT OR REPLACE INTO corporate_actions (id, position_id, action_type, timestamp, ratio_numerator, ratio_denominator, cash_amount, quantity_delta, journal_id, notes) VALUES (3, 1, 'BONUS_SHARES', ${t.fiftyEightDaysAgo}, 1.0, 1.0, 0.0, 15.0, NULL, 'Reliance 1:1 Bonus share allotment')")
-        db.execSQL("INSERT OR REPLACE INTO corporate_actions (id, position_id, action_type, timestamp, ratio_numerator, ratio_denominator, cash_amount, quantity_delta, journal_id, notes) VALUES (4, 5, 'RIGHTS_ISSUE', ${t.thirtyDaysAgo}, 1.0, 1.0, 0.0, 10.0, NULL, 'Nifty ETF Rights subscription')")
-    }
-
-    // ==========================================
-    // 13. DEBT & LOAN MANAGEMENT (Peer, Overdue, Settled, and Bank Loans)
-    // ==========================================
-    private fun seedDebtLoans(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        // Loan 1: Active peer loan (Rahul owes user Rs 10k remaining, on track)
-        db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (1, 19, NULL, 'Rahul Sharma', 'LENT_TO_OTHER', 15000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwentyFiveDays}, NULL, 'ACTIVE', 'Personal zero-interest loan for laptop repair')"
-        )
-
-        // Loan 2: Critical overdue peer loan (Priya owes user Rs 8k, overdue by 15 days)
-        db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (2, 20, NULL, 'Priya Patel', 'LENT_TO_OTHER', 8000.0, 0.0, NULL, NULL, ${t.fortyFiveDaysAgo}, ${t.fifteenDaysAgo}, NULL, 'DEFAULTED', 'Urgent medical aid loan; overdue notice triggered')"
-        )
-
-        // Loan 3: Settled peer loan (Vikram paid off full Rs 25k)
-        db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (3, 21, NULL, 'Vikram Singh', 'LENT_TO_OTHER', 25000.0, 0.0, NULL, NULL, ${t.seventyDaysAgo}, ${t.tenDaysAgo}, NULL, 'SETTLED', 'Emergency travel loan completely repaid')"
-        )
-
-        // Loan 4: User payable debt (User owes Amit Rs 12k for freelance development)
-        db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (4, 25, NULL, 'Amit Verma', 'BORROWED_FROM_OTHER', 12000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Pending design review milestone fee payable')"
-        )
-
-        // Loan 5: Institutional Collateralized Bank Loan (HDFC Car Loan linked to Asset 3)
-        db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (5, 24, 3, 'HDFC Bank Ltd', 'FORMAL_LOAN', 500000.0, 8.75, 60, 5, ${t.seventyFiveDaysAgo}, ${t.inFourYears}, 13500.0, 'ACTIVE', 'Car purchase financing with 8.75% fixed interest')"
-        )
-    }
-
-    // ==========================================
-    // 14. FINANCIAL GOALS (Dedicated Savings Targets)
-    // ==========================================
-    private fun seedFinancialGoals(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (1, 'Emergency 6-Month Safety Net', 150000.0, 50000.0, ${t.inNinetyDays}, 1, 0, ${t.seventyFiveDaysAgo})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (2, 'M4 MacBook Pro Upgrade Sinking Fund', 180000.0, 32000.0, ${t.inTwoHundredNinetyDays}, 5, 0, ${t.thirtyThreeDaysAgo})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (3, 'Vehicle Maintenance & Insurance Vault', 50000.0, 25000.0, ${t.inNinetyDays}, 7, 0, ${t.seventyFiveDaysAgo})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (4, 'Japan Spring Cherry Blossom Vacation', 150000.0, 150000.0, ${t.thirtyDaysAgo}, 6, 1, ${t.seventyFiveDaysAgo})"
-        )
-    }
-
-    // ==========================================
-    // 15. TRANSACTION BOOKMARKS (1-Tap Fast Logging Templates)
-    // Exactly 14 bookmarks matching DatabaseSeederTest assertions
-    // ==========================================
-    private fun seedTransactionBookmarks(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (1, 'Groceries Haul', 3500.0, 'EXPENSE', 10, 33, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Weekly supermarket grocery run', 0, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (2, 'Weekend Dining (5% GST Inclusive)', 2625.0, 'EXPENSE', 10, 34, 4, 1, 5.0, 'INCLUSIVE', 11, 0, 'Restaurant dinner with inclusive tax', 1, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (3, 'Hardware Purchase (18% GST Exclusive)', 50000.0, 'EXPENSE', 10, 41, 5, 1, 18.0, 'EXCLUSIVE', 8, 0, 'IT equipment with input tax credit', 2, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (4, 'Consulting Fee (10% TDS Withheld)', 50000.0, 'INCOME', 50, 10, NULL, 1, 10.0, 'INCLUSIVE', 9, 0, 'Freelance client invoice with TDS', 3, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (5, 'ATM Cash Withdrawal', 5000.0, 'TRANSFER', 10, 7, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Cash wallet top-up from ATM', 4, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (6, 'Credit Card Bill Settlement', 18450.50, 'TRANSFER', 10, 22, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly ICICI Credit Card bill payment', 5, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (7, 'Mutual Fund SIP Allocation', 5000.0, 'TRANSFER', 10, 14, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly Groww SIP allotment', 6, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (8, 'Espresso Coffee & Snacks', 220.0, 'EXPENSE', 10, 35, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Afternoon coffee break', 7, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (9, 'Automobile Fuel', 2500.0, 'EXPENSE', 22, 38, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Vehicle fuel on ICICI Credit Card', 8, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (10, 'Broadband Internet', 1249.49, 'EXPENSE', 10, 37, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly optical fiber connection', 9, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (11, 'Peer Loan Lending (Rahul)', 5000.0, 'TRANSFER', 10, 19, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Friendly temporary loan disbursement', 10, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (12, 'Secondary Bank Reserve Transfer', 10000.0, 'TRANSFER', 10, 27, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Savings transfer to SBI bank account', 11, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (13, 'House Rent Direct Transfer', 24500.0, 'EXPENSE', 10, 36, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly apartment rental payment', 12, ${t.now})"
-        )
-
-        db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (14, 'Zerodha Stock Investment', 10000.0, 'TRANSFER', 10, 13, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Direct equity portfolio top-up', 13, ${t.now})"
-        )
-    }
-
-    // ==========================================
-    // 16. SCHEDULED RECURRING TRANSACTIONS & BILLS
-    // ==========================================
-    private fun seedRecurringTransactions(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (1, 'TechCorp Monthly Salary', 95000.0, 46, 10, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly salary deposit reminder', ${t.seventyFiveDaysAgo})"
-        )
-
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (2, 'Apartment House Rent', 24500.0, 10, 36, 3, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly rent transfer to landlord', ${t.seventyFiveDaysAgo})"
-        )
-
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (3, 'HDFC Auto Loan EMI', 13500.0, 10, 24, 7, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo})"
-        )
-
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (4, 'Parag Parikh Flexi Cap SIP', 5000.0, 10, 14, 6, 'MONTHLY', 1, ${t.inTwelveDays}, 1, 1, 1, 'Auto-post mutual fund investment', ${t.seventyFiveDaysAgo})"
-        )
-
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (5, 'Broadband Internet Bill', 1249.49, 10, 37, 3, 'MONTHLY', 1, ${t.inTwentyFiveDays}, 1, 0, 1, 'High-speed internet auto-pay', ${t.seventyFiveDaysAgo})"
-        )
-
-        db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (6, 'Amazon ICICI Credit Card Bill', 18450.50, 10, 22, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Credit card bill due date reminder', ${t.seventyFiveDaysAgo})"
-        )
-    }
-
-    // ==========================================
-    // 17. ACCOUNT FISCAL YEAR SNAPSHOTS
-    // ==========================================
-    private fun seedAccountFiscalSnapshots(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        val fy2025Start = t.seventyFiveDaysAgo - 365 * t.oneDayMs
-        val fy2025End = t.seventyFiveDaysAgo - t.oneDayMs
-
-        db.execSQL("INSERT OR REPLACE INTO account_fiscal_snapshots (id, account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) VALUES (1, 10, '2024-2025', $fy2025Start, $fy2025End, 0.0, 150000.0, 30000.0, 120000.0, 1, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO account_fiscal_snapshots (id, account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) VALUES (2, 7, '2024-2025', $fy2025Start, $fy2025End, 0.0, 8000.0, 3000.0, 5000.0, 1, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO account_fiscal_snapshots (id, account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) VALUES (3, 1, '2024-2025', $fy2025Start, $fy2025End, 0.0, 0.0, 610000.0, 610000.0, 1, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO account_fiscal_snapshots (id, account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) VALUES (4, 27, '2024-2025', $fy2025Start, $fy2025End, 0.0, 60000.0, 15000.0, 45000.0, 1, ${t.now})")
-    }
-
-    // ==========================================
-    // 18. CUSTOM TAX TEMPLATES (Universal Multi-Jurisdiction Engine)
-    // ==========================================
-    private fun seedCustomTaxTemplates(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        val consultingSlabs =
-            "[{\"upTo\":500000.0,\"rate\":0.0},{\"upTo\":1.7976931348623157E308,\"rate\":30.0}]"
-        val quarterlyMilestones =
-            "[{\"quarter\":\"Q1\",\"month\":6,\"day\":15,\"pct\":15.0},{\"quarter\":\"Q2\",\"month\":9,\"day\":15,\"pct\":45.0},{\"quarter\":\"Q3\",\"month\":12,\"day\":15,\"pct\":75.0},{\"quarter\":\"Q4\",\"month\":3,\"day\":15,\"pct\":100.0}]"
-        db.execSQL(
-            "INSERT OR REPLACE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('custom_consulting_30', 'Freelance 30% Flat + 4% Surcharge', 'IN', 'INR', 1, 0, 4, 50000.0, '$consultingSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$quarterlyMilestones', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', ${t.now}, ${t.now})"
-        )
+        db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (6, 7, 1, ${t.tenDaysAgo}, 3000.0, 3000.0, 177000.0, 0, NULL)")
+        db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (7, 8, 1, ${t.fifteenDaysAgo}, 2916.67, 2916.67, 347083.33, 0, NULL)")
     }
 }

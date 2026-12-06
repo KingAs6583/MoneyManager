@@ -24,7 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
+import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
+import com.fidluc.moneymanager.core.data.portability.OpenDocumentWithInitialUriContract
+import com.fidluc.moneymanager.core.data.portability.OpenFolderWithHintContract
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
@@ -120,6 +124,17 @@ fun DataPortabilityScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.restartRequiredEvent.collect {
+            snackbarHostState.showSnackbar("Database restored. Restarting app...")
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            if (launchIntent != null) {
+                context.startActivity(Intent.makeRestartActivityTask(launchIntent.component))
+                Runtime.getRuntime().exit(0)
+            }
+        }
+    }
+
     LaunchedEffect(userMessage) {
         userMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -129,10 +144,19 @@ fun DataPortabilityScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadLocalBackups()
+        viewModel.refreshUserFolderBackups()
+    }
+
+    val backupsInitialUri by viewModel.backupsFolderInitialUri.collectAsStateWithLifecycle()
+
+    val workspaceFolderLauncher = rememberLauncherForActivityResult(
+        contract = OpenFolderWithHintContract()
+    ) { uri ->
+        uri?.let { viewModel.onUserWorkspaceFolderSelected(it) }
     }
 
     val exportDbLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("*/*")
+        contract = CreateDocumentWithInitialUriContract("*/*")
     ) { uri ->
         uri?.let {
             if (backupState.isEncryptionEnabled) {
@@ -146,7 +170,9 @@ fun DataPortabilityScreen(
     }
 
     val restoreDbLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = OpenDocumentWithInitialUriContract(
+            arrayOf("*/*", "application/octet-stream", "application/x-sqlite3")
+        )
     ) { uri ->
         uri?.let {
             pendingRestoreDbUri = it
@@ -196,7 +222,12 @@ fun DataPortabilityScreen(
                     val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
                     val defaultName = "money_manager_db_$timestamp.$ext"
                     context.securityManager.suppressNextAutoLock()
-                    exportDbLauncher.launch(defaultName)
+                    exportDbLauncher.launch(
+                        CreateDocumentInFolderRequest(
+                            defaultName,
+                            backupsInitialUri
+                        )
+                    )
                 },
                 onExportFyDbClick = {
                     val timestamp =
@@ -205,17 +236,16 @@ fun DataPortabilityScreen(
                     val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
                     val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
                     context.securityManager.suppressNextAutoLock()
-                    exportDbLauncher.launch(defaultName)
+                    exportDbLauncher.launch(
+                        CreateDocumentInFolderRequest(
+                            defaultName,
+                            backupsInitialUri
+                        )
+                    )
                 },
                 onRestoreDbClick = {
                     context.securityManager.suppressNextAutoLock()
-                    restoreDbLauncher.launch(
-                        arrayOf(
-                            "*/*",
-                            "application/octet-stream",
-                            "application/x-sqlite3"
-                        )
-                    )
+                    restoreDbLauncher.launch(backupsInitialUri)
                 },
                 onRestoreLocalClick = { backupItem ->
                     pendingRestoreDbFile = backupItem.file
@@ -290,6 +320,29 @@ fun DataPortabilityScreen(
                 },
                 onAutoDriveBackupToggle = { enabled ->
                     viewModel.setAutoDriveBackupEnabled(enabled)
+                },
+                onChooseWorkspaceFolderClick = {
+                    context.securityManager.suppressNextAutoLock()
+                    workspaceFolderLauncher.launch(backupsInitialUri)
+                },
+                onToggleLocalAutoBackup = { enabled ->
+                    viewModel.setLocalAutoBackupEnabled(enabled)
+                },
+                onBackupToUserFolderNowClick = {
+                    if (backupState.isEncryptionEnabled) {
+                        passwordPromptPurpose = "USER_FOLDER_BACKUP"
+                        showPasswordPromptDialog = true
+                    } else {
+                        viewModel.backupToUserFolderNow(password = null)
+                    }
+                },
+                onRefreshUserFolderBackupsClick = {
+                    viewModel.refreshUserFolderBackups()
+                },
+                onRestoreUserFolderBackupClick = { item ->
+                    pendingRestoreDbUri = item.uri
+                    pendingRestoreDbFile = null
+                    showDbRestoreModeSheet = true
                 }
             )
         }
@@ -345,6 +398,7 @@ fun DataPortabilityScreen(
                 showPasswordPromptDialog = false
                 when (passwordPromptPurpose) {
                     "QUICK_BACKUP" -> viewModel.createQuickDatabaseBackup(password)
+                    "USER_FOLDER_BACKUP" -> viewModel.backupToUserFolderNow(password)
                     "EXPORT_DB" -> targetSafUri?.let {
                         viewModel.exportDatabaseToUri(
                             it,

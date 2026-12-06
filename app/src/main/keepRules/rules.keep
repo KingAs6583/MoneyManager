@@ -1,12 +1,38 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Money Manager — ProGuard & R8 Keep Rules (AGP 9+ Directory)
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line number information for readable release crash stacktraces
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Strip Debug Logging in Release Builds
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+}
+
+# Room SQLite Database, DAOs & Entities
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+-keepclassmembers class * {
+    @androidx.room.Dao *;
+    @androidx.room.Entity *;
+}
+-keep class com.fidluc.moneymanager.data.database.entity.** { *; }
+-keep class com.fidluc.moneymanager.data.database.model.** { *; }
+
+# Kotlinx Serialization
+-keepattributes *Annotation*, ElementValueAttribute
+-keepclassmembers class * {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel { *; }
+-keep class com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel { *; }
+-keep class com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestoneModel { *; }
+
+# Jetpack Compose & Material 3
+-keepclassmembers class * extends androidx.compose.ui.node.ModifierNodeElement {
+    <fields>;
+}

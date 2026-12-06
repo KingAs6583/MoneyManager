@@ -111,6 +111,9 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
     }
 
     suspend fun seedDemoData() {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("Demo seeding is disabled in release builds")
+        }
         withContext(Dispatchers.IO) {
             val db = openHelper.writableDatabase
             db.execSQL("PRAGMA foreign_keys = OFF;")

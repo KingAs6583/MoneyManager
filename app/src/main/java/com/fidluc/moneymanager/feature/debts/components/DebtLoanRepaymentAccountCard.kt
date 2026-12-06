@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +58,7 @@ fun DebtLoanRepaymentAccountCard(
     onDueDateChange: (Long?) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
+    showDateFields: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
@@ -69,7 +69,20 @@ fun DebtLoanRepaymentAccountCard(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Settlement Account Selector (Bank/Cash)
-        if (!isEditMode && !isOpeningBalance) {
+        if (!isEditMode && isOpeningBalance) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Historical loans are recorded via Opening Balances Equity. No bank or cash account is used for this transaction.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else if (!isEditMode && !isOpeningBalance) {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -114,15 +127,6 @@ fun DebtLoanRepaymentAccountCard(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                         )
                                     },
-                                    leadingIcon = if (isSelected) {
-                                        {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = finColors.walletBlue,
                                         selectedLabelColor = Color.White
@@ -145,6 +149,7 @@ fun DebtLoanRepaymentAccountCard(
         }
 
         // Schedule & Due Dates
+        if (showDateFields) {
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -213,7 +218,7 @@ fun DebtLoanRepaymentAccountCard(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "Due Date",
+                                text = if (debtType == DebtType.FORMAL_LOAN) "Loan Maturity Date" else "Due Date",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -298,6 +303,7 @@ fun DebtLoanRepaymentAccountCard(
                     }
                 }
             }
+        }
         }
 
         // Notes Card

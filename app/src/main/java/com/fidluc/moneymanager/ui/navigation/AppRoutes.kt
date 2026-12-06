@@ -30,7 +30,8 @@ sealed interface AppRoutes {
         val transactionType: String = "EXPENSE",
         val prefilledAssetId: Long? = null,
         val prefilledTimestamp: Long? = null,
-        val prefillJournalId: Long? = null
+        val prefillJournalId: Long? = null,
+        val prefilledAmount: Double? = null
     ) : AppRoutes
 
     @Serializable
@@ -82,10 +83,10 @@ sealed interface AppRoutes {
     data class CategoryDetailRoute(val categoryId: Long) : AppRoutes
 
     @Serializable
-    data class CalculatorRoute(val initialExpression: String = "") : AppRoutes
-
-    @Serializable
-    data class DebtLoanRoute(val autoOpenCreate: Boolean = false) : AppRoutes
+    data class CalculatorRoute(
+        val initialExpression: String = "",
+        val isStandaloneUtility: Boolean = false
+    ) : AppRoutes
 
     @Serializable
     data class DebtDetailRoute(
@@ -95,6 +96,18 @@ sealed interface AppRoutes {
 
     @Serializable
     data class LoanDetailRoute(val debtLoanId: Long) : AppRoutes
+
+    @Serializable
+    data class LoanTransactionRoute(val debtLoanId: Long? = null) : AppRoutes
+
+    @Serializable
+    data class PersonalDebtTransactionRoute(
+        val initialMode: String = "LENT_TO_OTHER",
+        val debtLoanId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data object WealthActionsRoute : AppRoutes
 
     @Serializable
     data class CreateDebtLoanRoute(
@@ -148,7 +161,8 @@ sealed interface AppRoutes {
         val initialAssetType: String = "EQUITY",
         val initialPrice: Double? = null,
         val initialBrokerId: Long? = null,
-        val initialSinkingFundAssetId: Long? = null
+        val initialSinkingFundAssetId: Long? = null,
+        val editTradeId: Long? = null
     ) : AppRoutes
 
     @Serializable

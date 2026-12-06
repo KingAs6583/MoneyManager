@@ -171,7 +171,7 @@ fun TaxChargesSection(
             ) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
-                        text = if (isIncomeMode) "Paycheck Deductions (TDS, PF)" else "Tax & Fees",
+                        text = if (isIncomeMode) "Paycheck Tax (TDS)" else "Tax & Fees",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -184,7 +184,7 @@ fun TaxChargesSection(
                                 "+ $currencySymbol${decimalFormat.format(activeTaxAmount + activeFrictionalCost)} extra"
                             }
                         } else {
-                            if (isIncomeMode) "Optional TDS & PF" else "Optional tax & fees"
+                            if (isIncomeMode) "Optional TDS" else "Optional tax & fees"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (activeTaxAmount > 0 || activeFrictionalCost > 0) {
@@ -322,37 +322,31 @@ fun TaxChargesSection(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    // Frictional / making charges field with Trailing X Clear Button
-                    OutlinedTextField(
-                        value = makingChargesInput,
-                        onValueChange = { makingChargesInput = it },
-                        trailingIcon = {
-                            if (makingChargesInput.isNotBlank()) {
-                                IconButton(onClick = { makingChargesInput = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Clear,
-                                        contentDescription = "Clear Amount",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                    // Frictional / making charges field (Expense mode only; PF is tracked as an Asset)
+                    if (!isIncomeMode) {
+                        OutlinedTextField(
+                            value = makingChargesInput,
+                            onValueChange = { makingChargesInput = it },
+                            trailingIcon = {
+                                if (makingChargesInput.isNotBlank()) {
+                                    IconButton(onClick = { makingChargesInput = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "Clear Amount",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = {
-                            Text(
-                                if (isIncomeMode) "PF / Retirals" else "Making Charges / Fees"
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                if (isIncomeMode) "e.g. 10000" else "e.g. 1500"
-                            )
-                        },
-                        prefix = { Text("$currencySymbol ") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Making Charges / Fees") },
+                            placeholder = { Text("e.g. 1500") },
+                            prefix = { Text("$currencySymbol ") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
 
                     // Live Cost Breakdown Summary
                     Surface(

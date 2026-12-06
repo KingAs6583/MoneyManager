@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
@@ -62,6 +63,7 @@ interface AccountDao {
      * - Assets & Expenses increase with DEBIT, decrease with CREDIT
      * - Liabilities, Equity & Income increase with CREDIT, decrease with DEBIT
      */
+    @Transaction
     @Query("""
         SELECT 
             a.id AS account_id,
@@ -98,6 +100,7 @@ interface AccountDao {
     /**
      * Native balance calculation for a single specific account.
      */
+    @Transaction
     @Query("""
         SELECT 
             a.id AS account_id,
@@ -133,6 +136,7 @@ interface AccountDao {
     /**
      * Offline net worth calculation: Total Assets minus Total Liabilities.
      */
+    @Transaction
     @Query("""
         SELECT 
             COALESCE(
@@ -161,6 +165,7 @@ interface AccountDao {
      * High-performance SQLite C++ aggregation for Total Liquid Cash (CASH, BANK).
      * Excludes brokerage, securities, physical assets, loans, and categories.
      */
+    @Transaction
     @Query(
         """
         SELECT 
@@ -198,6 +203,7 @@ interface AccountDao {
     /**
      * Credit card utilization query: calculates current borrowed balance against credit limit.
      */
+    @Transaction
     @Query("""
         SELECT 
             a.id AS account_id,
@@ -223,6 +229,7 @@ interface AccountDao {
     """)
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
 
+    @Transaction
     @Query(
         """
         SELECT COALESCE(
@@ -248,6 +255,7 @@ interface AccountDao {
         endTime: Long
     ): Flow<Double>
 
+    @Transaction
     @Query(
         """
         SELECT COALESCE(
@@ -268,6 +276,7 @@ interface AccountDao {
      * Native C++ SQLite aggregation for period-scoped subcategory balances.
      * Computes individual subcategory spent amounts without loading transaction graphs.
      */
+    @Transaction
     @Query(
         """
         SELECT 

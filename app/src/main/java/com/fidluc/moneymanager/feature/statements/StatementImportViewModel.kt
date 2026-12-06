@@ -9,8 +9,11 @@ import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -61,6 +65,21 @@ class StatementImportViewModel(
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     val userMessage = _userMessage.receiveAsFlow()
 
+    val statementsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
+        .map { raw ->
+            UserWorkspaceFolders.resolveSubfolderUri(
+                context = appContext,
+                treeUri = raw?.let(Uri::parse),
+                subfolder = WorkspaceSubfolder.STATEMENTS
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
     val uiState: StateFlow<StatementImportUiState> = combine(
         _wizardState,
         accountRepository.observeAllActiveAccounts(),
@@ -69,9 +88,14 @@ class StatementImportViewModel(
     ) { wizard, accounts, currency, loading ->
         val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
         val incomeCats = accounts.filter { it.type == AccountType.INCOME }
+        val eligibleSubTypes = setOf(
+            AccountSubType.BANK,
+            AccountSubType.CASH,
+            AccountSubType.CREDIT_CARD,
+            AccountSubType.BROKERAGE
+        )
         val assetAccounts = accounts.filter {
-            (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) &&
-                    !it.isInternalSecurityAccount()
+            it.subType in eligibleSubTypes && !it.isInternalSecurityAccount()
         }
 
         StatementImportUiState(

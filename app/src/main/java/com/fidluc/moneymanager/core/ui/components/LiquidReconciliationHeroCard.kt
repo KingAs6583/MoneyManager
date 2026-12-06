@@ -500,6 +500,9 @@ fun DistributeFreeCashSheet(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
+                            val isAllocateAmountValid = remember(allocateAmountText) {
+                                (allocateAmountText.toDoubleOrNull() ?: 0.0) > 0.0
+                            }
                             Button(
                                 onClick = {
                                     val amt = allocateAmountText.toDoubleOrNull() ?: 0.0
@@ -510,7 +513,7 @@ fun DistributeFreeCashSheet(
                                         onDismiss()
                                     }
                                 },
-                                enabled = (allocateAmountText.toDoubleOrNull() ?: 0.0) > 0.0,
+                                enabled = isAllocateAmountValid,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -620,7 +623,7 @@ fun DistributeFreeCashSheet(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text("+ Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

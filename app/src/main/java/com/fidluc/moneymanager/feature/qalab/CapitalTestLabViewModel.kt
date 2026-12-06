@@ -1,9 +1,12 @@
-package com.fidluc.moneymanager.feature.settings
+package com.fidluc.moneymanager.feature.qalab
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -75,6 +78,12 @@ class CapitalTestLabViewModel(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    init {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA Capital Lab is disabled in release builds")
+        }
+    }
 
     fun clearStatusMessage() {
         _statusMessage.value = null
@@ -354,19 +363,19 @@ class CapitalTestLabViewModel(
         }
     }
 
-    class Factory(
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository,
-        private val assetRepository: AssetRepository,
-        private val debtLoanRepository: DebtLoanRepository,
-        private val investmentRepository: InvestmentRepository,
-        private val envelopeRepository: EnvelopeRepository? = null,
-        private val achievementEngine: AchievementEngine? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(CapitalTestLabViewModel::class.java)) {
-                return CapitalTestLabViewModel(
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            assetRepository: AssetRepository,
+            debtLoanRepository: DebtLoanRepository,
+            investmentRepository: InvestmentRepository,
+            envelopeRepository: EnvelopeRepository? = null,
+            achievementEngine: AchievementEngine? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CapitalTestLabViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
                     assetRepository = assetRepository,
@@ -374,9 +383,8 @@ class CapitalTestLabViewModel(
                     investmentRepository = investmentRepository,
                     envelopeRepository = envelopeRepository,
                     achievementEngine = achievementEngine
-                ) as T
+                )
             }
-            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 }

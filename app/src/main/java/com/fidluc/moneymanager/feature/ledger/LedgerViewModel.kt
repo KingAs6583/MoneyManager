@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.ledger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.utils.toFtsQuery
@@ -381,14 +383,16 @@ class LedgerViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository,
-        private val appSettingsDataStore: AppSettingsDataStore? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LedgerViewModel(transactionRepository, accountRepository, appSettingsDataStore) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            appSettingsDataStore: AppSettingsDataStore? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LedgerViewModel(transactionRepository, accountRepository, appSettingsDataStore)
+            }
         }
     }
 }

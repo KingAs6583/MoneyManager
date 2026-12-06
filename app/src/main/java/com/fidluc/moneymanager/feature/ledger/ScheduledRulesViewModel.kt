@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
@@ -59,13 +61,15 @@ class ScheduledRulesViewModel(
         }
     }
 
-    class Factory(
-        private val recurringRepo: RecurringTransactionRepository,
-        private val accountRepo: AccountRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ScheduledRulesViewModel(recurringRepo, accountRepo) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            recurringRepo: RecurringTransactionRepository,
+            accountRepo: AccountRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                ScheduledRulesViewModel(recurringRepo, accountRepo)
+            }
         }
     }
 }

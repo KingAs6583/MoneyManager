@@ -16,15 +16,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.feature.debts.CreateDebtLoanScreen
-import com.fidluc.moneymanager.feature.debts.DebtLoanScreen
 import com.fidluc.moneymanager.feature.debts.DebtLoanViewModel
 import com.fidluc.moneymanager.feature.debts.LoanDetailScreen
 import com.fidluc.moneymanager.feature.debts.LoanDetailViewModel
+import com.fidluc.moneymanager.feature.debts.LoanTransactionScreen
 import com.fidluc.moneymanager.feature.debts.PersonDebtDetailScreen
 import com.fidluc.moneymanager.feature.debts.PersonDebtDetailViewModel
+import com.fidluc.moneymanager.feature.debts.PersonalDebtTransactionScreen
 import com.fidluc.moneymanager.feature.investments.AddCapitalizedAssetScreen
 import com.fidluc.moneymanager.feature.investments.AddSecurityPositionScreen
 import com.fidluc.moneymanager.feature.investments.AssetHistoryScreen
@@ -137,8 +140,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                     )
                 )
             },
-            onNavigateToDebtLoan = {
-                navController.navigate(AppRoutes.DebtLoanRoute())
+            onNavigateToEditTrade = { tradeId ->
+                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
             },
             onNavigateToDebtDetail = { debtId ->
                 navController.navigate(AppRoutes.DebtDetailRoute(debtLoanId = debtId))
@@ -162,32 +165,89 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
     }
 
-    // 2. Personal Lending & Debts Hub
-    composable<AppRoutes.DebtLoanRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.DebtLoanRoute>()
-        val debtViewModel: DebtLoanViewModel = viewModel(
-            factory = DebtLoanViewModel.Factory(
-                debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository,
-                achievementEngine = app.achievementEngine
-            )
+    // 2a. Clean Loan Transaction Screen (Pay EMI, Prepay, Top-Up)
+    composable<AppRoutes.LoanTransactionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.LoanTransactionRoute>()
+        val activeLoans by app.debtLoanRepository
+            .observeDebtsByType(DebtType.FORMAL_LOAN)
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankAccounts by app.accountRepository
+            .observeAccountsByType(AccountType.ASSET)
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        LoanTransactionScreen(
+            initialLoanId = route.debtLoanId,
+            activeLoans = activeLoans,
+            bankAccounts = bankAccounts,
+            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, bankId, notes, timestamp ->
+                app.debtLoanRepository.recordLoanEmiRepayment(
+                    debtId = debtId,
+                    loanAccountId = loanAccId,
+                    principalAmount = principal,
+                    interestAmount = interest,
+                    interestExpenseAccountId = null,
+                    bankAccountId = bankId,
+                    notes = notes,
+                    timestamp = timestamp
+                )
+            },
+            onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
+                app.debtLoanRepository.recordLoanTopUp(
+                    debtId = debtId,
+                    amount = amount,
+                    bankAccountId = bankId,
+                    notes = notes,
+                    timestamp = timestamp
+                )
+            },
+            onCreateNewLoan = {
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = "FORMAL_LOAN"))
+            },
+            onNavigateBack = { navController.popBackStack() }
         )
-        DebtLoanScreen(
-            viewModel = debtViewModel,
-            onNavigateBack = { navController.popBackStack() },
-            onNavigateToCreateDebtLoan = { initialType ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = initialType))
+    }
+
+    // 2a-2. Clean Personal IOU Transaction Screen (Lend/Receive or Borrow/Pay Back)
+    composable<AppRoutes.PersonalDebtTransactionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.PersonalDebtTransactionRoute>()
+        val activeDebts by app.debtLoanRepository
+            .observeActiveDebts()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankAccounts by app.accountRepository
+            .observeAccountsByType(AccountType.ASSET)
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        PersonalDebtTransactionScreen(
+            initialMode = route.initialMode,
+            initialDebtId = route.debtLoanId,
+            activeDebts = activeDebts,
+            bankAccounts = bankAccounts,
+            onRecordAdditionalPrincipal = { debtId, amount, bankId, notes, timestamp, dueDate ->
+                app.debtLoanRepository.recordAdditionalPersonalPrincipal(
+                    debtId = debtId,
+                    amount = amount,
+                    bankAccountId = bankId,
+                    notes = notes,
+                    timestamp = timestamp,
+                    dueDate = dueDate
+                )
             },
-            onNavigateToEditDebtLoan = { debtId ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debtId))
+            onRecordRepayment = { debtId, amount, bankId, notes ->
+                val debt = activeDebts.find { it.id == debtId }
+                    ?: app.debtLoanRepository.getDebtLoanById(debtId)
+                if (debt != null) {
+                    app.debtLoanRepository.recordRepayment(
+                        debtId = debtId,
+                        accountId = debt.accountId,
+                        debtType = debt.debtType,
+                        repaymentAmount = amount,
+                        bankAccountId = bankId,
+                        notes = notes
+                    )
+                }
             },
-            onNavigateToDebtDetail = { debtId ->
-                navController.navigate(AppRoutes.DebtDetailRoute(debtLoanId = debtId))
+            onCreateNewContactDebt = { debtType ->
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = debtType))
             },
-            onNavigateToLoanDetail = { debtId ->
-                navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = debtId))
-            },
-            autoOpenCreate = route.autoOpenCreate
+            onNavigateBack = { navController.popBackStack() }
         )
     }
 
@@ -466,6 +526,15 @@ fun NavGraphBuilder.investmentsNavGraph(
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
         val equityHoldings by investmentsViewModel.equityHoldingsState.collectAsStateWithLifecycle()
         val mutualFunds by investmentsViewModel.mutualFundsState.collectAsStateWithLifecycle()
+        var editingTrade by remember(route.editTradeId) {
+            mutableStateOf<InvestmentTradeEntity?>(null)
+        }
+        LaunchedEffect(route.editTradeId) {
+            val id = route.editTradeId
+            if (id != null) {
+                editingTrade = investmentsViewModel.getTradeById(id)
+            }
+        }
 
         RecordTradeScreen(
             brokerAccounts = auxState.brokerageAccounts,
@@ -481,26 +550,55 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialAssetType = route.initialAssetType,
             initialPrice = route.initialPrice,
             initialSinkingFundAssetId = route.initialSinkingFundAssetId,
+            editingTrade = editingTrade,
+            onVoidTrade = { tradeId ->
+                investmentsViewModel.voidTrade(tradeId) {
+                    navController.popBackStack()
+                }
+            },
             onSaveTrade = { brokerId, symbol, companyName, assetType, mode, qty, price, exitPrice, fee, stt, stamp, exch, gst, dp, notes, sinkingFundAssetId ->
-                investmentsViewModel.recordTradeFromMode(
-                    brokerId = brokerId,
-                    symbol = symbol,
-                    companyName = companyName,
-                    assetType = assetType,
-                    mode = mode,
-                    quantity = qty,
-                    price = price,
-                    exitPrice = exitPrice,
-                    brokerage = fee,
-                    stt = stt,
-                    stampDuty = stamp,
-                    exchangeCharges = exch,
-                    gst = gst,
-                    dpCharges = dp,
-                    notes = notes,
-                    sinkingFundAssetId = sinkingFundAssetId
-                )
-                navController.popBackStack()
+                val editId = route.editTradeId
+                if (editId != null) {
+                    investmentsViewModel.editTradeFromMode(
+                        editTradeId = editId,
+                        brokerId = brokerId,
+                        symbol = symbol,
+                        companyName = companyName,
+                        assetType = assetType,
+                        mode = mode,
+                        quantity = qty,
+                        price = price,
+                        brokerage = fee,
+                        stt = stt,
+                        stampDuty = stamp,
+                        exchangeCharges = exch,
+                        gst = gst,
+                        dpCharges = dp,
+                        notes = notes,
+                        sinkingFundAssetId = sinkingFundAssetId,
+                        onSuccess = { navController.popBackStack() }
+                    )
+                } else {
+                    investmentsViewModel.recordTradeFromMode(
+                        brokerId = brokerId,
+                        symbol = symbol,
+                        companyName = companyName,
+                        assetType = assetType,
+                        mode = mode,
+                        quantity = qty,
+                        price = price,
+                        exitPrice = exitPrice,
+                        brokerage = fee,
+                        stt = stt,
+                        stampDuty = stamp,
+                        exchangeCharges = exch,
+                        gst = gst,
+                        dpCharges = dp,
+                        notes = notes,
+                        sinkingFundAssetId = sinkingFundAssetId
+                    )
+                    navController.popBackStack()
+                }
             },
             onNavigateBack = { navController.popBackStack() }
         )
@@ -527,6 +625,9 @@ fun NavGraphBuilder.investmentsNavGraph(
                         initialPrice = price
                     )
                 )
+            },
+            onNavigateToEditTrade = { tradeId ->
+                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
             }
         )
     }
@@ -597,6 +698,9 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateBack = { navController.popBackStack() },
             onNavigateToCloseSwingTrade = { tradeId ->
                 navController.navigate(AppRoutes.CloseSwingTradeRoute(tradeId = tradeId))
+            },
+            onNavigateToEditTrade = { tradeId ->
+                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
             }
         )
     }

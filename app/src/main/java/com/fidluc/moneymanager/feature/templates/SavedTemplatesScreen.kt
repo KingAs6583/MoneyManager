@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.templates
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,19 +25,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -55,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,16 +55,11 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
-import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
-import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
-import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.feature.templates.components.TemplateItemCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -105,7 +92,6 @@ fun SavedTemplatesScreen(
         }
     }
 
-    var showOverflowMenu by remember { mutableStateOf(false) }
     var pendingDeleteTemplateId by remember { mutableStateOf<Long?>(null) }
 
     AppScreenContainer(
@@ -114,31 +100,7 @@ fun SavedTemplatesScreen(
             DrilldownTopBar(
                 title = "Saved Templates",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true,
-                actions = {
-                    Box {
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "More Options",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        TopBarOverflowMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
-                        ) {
-                            TopBarOverflowMenuItem(
-                                text = "New Template",
-                                icon = Icons.Default.Add,
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onNavigateToCreateTemplate()
-                                }
-                            )
-                        }
-                    }
-                }
+                showPrivacyToggle = true
             )
         },
         floatingActionButton = {
@@ -194,24 +156,25 @@ fun SavedTemplatesScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = screenListContentPadding(hasFab = true),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 88.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                itemsIndexed(
+                items(
                     items = templatesUiState.templates,
-                    key = { _, item -> item.id }
-                ) { index, template ->
+                    key = { it.id }
+                ) { template ->
                     TemplateItemCard(
                         template = template,
-                        index = index,
-                        totalCount = templatesUiState.templates.size,
                         fromAccountName = accountsMap[template.fromAccountId]
                             ?: "Account #${template.fromAccountId}",
                         toAccountName = accountsMap[template.toAccountId]
                             ?: "Account #${template.toAccountId}",
                         envelopeName = template.envelopeId?.let { envelopesMap[it] },
-                        onMoveUp = { viewModel.onMoveUp(index) },
-                        onMoveDown = { viewModel.onMoveDown(index) },
                         onBookClicked = { viewModel.onBookTemplateClicked(template) },
                         onEditClicked = { onNavigateToEditTemplate(template.id) },
                         onDeleteClicked = { pendingDeleteTemplateId = template.id },
@@ -440,179 +403,6 @@ fun SavedTemplatesScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TemplateItemCard(
-    template: TransactionBookmarkEntity,
-    index: Int,
-    totalCount: Int,
-    fromAccountName: String,
-    toAccountName: String,
-    envelopeName: String?,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onBookClicked: () -> Unit,
-    onEditClicked: () -> Unit,
-    onDeleteClicked: () -> Unit,
-    formattedAmount: String
-) {
-    val finColors = MaterialTheme.financialColors
-    val badgeColor = when (template.transactionType.uppercase()) {
-        "INCOME" -> finColors.income
-        "TRANSFER" -> finColors.transfer
-        else -> finColors.expense
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onEditClicked),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = CardDefaults.outlinedCardBorder()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(badgeColor.copy(alpha = 0.15f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = template.transactionType.uppercase(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor
-                        )
-                    }
-                    if (template.hasTax) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "${template.taxRate}% Tax",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    Text(
-                        text = template.title,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Text(
-                    text = formattedAmount,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = if (template.amount > 0.0) badgeColor else MaterialTheme.colorScheme.outline
-                )
-            }
-
-            // Route representation: From -> To
-            Text(
-                text = "$fromAccountName → $toAccountName${if (envelopeName != null) " • $envelopeName" else ""}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Bottom action row: Reorder controls + Book Now + Delete
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Reorder arrows
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onMoveUp,
-                        enabled = index > 0,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropUp,
-                            contentDescription = "Move Up",
-                            tint = if (index > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                        )
-                    }
-                    IconButton(
-                        onClick = onMoveDown,
-                        enabled = index < totalCount - 1,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Move Down",
-                            tint = if (index < totalCount - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onBookClicked,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = badgeColor.copy(alpha = 0.15f),
-                            contentColor = badgeColor
-                        )
-                    ) {
-                        Text("Book Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-
-                    IconButton(
-                        onClick = onDeleteClicked,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                    }
                 }
             }
         }

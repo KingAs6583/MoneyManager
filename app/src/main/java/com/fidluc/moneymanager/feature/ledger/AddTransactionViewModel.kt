@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -26,19 +28,19 @@ import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -139,7 +141,7 @@ class AddTransactionViewModel(
                 accounts.filter { account ->
                     !account.isInternalSecurityAccount() && (
                             (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
-                            (account.type == AccountType.LIABILITY && (account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.LOAN || account.subType == AccountSubType.PAYABLE))
+                                    (account.type == AccountType.LIABILITY && (account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.LOAN))
                             )
                 }.sortedWith(
                     compareBy<AccountEntity> {
@@ -149,8 +151,7 @@ class AddTransactionViewModel(
                             AccountSubType.CREDIT_CARD -> 2
                             AccountSubType.BROKERAGE -> 3
                             AccountSubType.LOAN -> 4
-                            AccountSubType.PAYABLE -> 5
-                            else -> 6
+                            else -> 5
                         }
                     }.thenBy { it.name.lowercase() }
                 )
@@ -203,8 +204,8 @@ class AddTransactionViewModel(
     val postIncomeAllocationEvent: SharedFlow<IncomeAllocationPostSaveSummary> =
         _postIncomeAllocationEvent.asSharedFlow()
 
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+    private val _errorChannel = Channel<String>(Channel.BUFFERED)
+    val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     private fun triggerAchievementCheck(hasEnvelope: Boolean = false) {
         achievementEngine?.emitEvent(
@@ -249,7 +250,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to save transaction"
+                _errorChannel.trySend(e.message ?: "Failed to save transaction")
             }
         }
     }
@@ -333,7 +334,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to save income"
+                _errorChannel.trySend(e.message ?: "Failed to save income")
             }
         }
     }
@@ -367,7 +368,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to save income with allocations"
+                _errorChannel.trySend(e.message ?: "Failed to save income with allocations")
             }
         }
     }
@@ -395,7 +396,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to save transfer"
+                _errorChannel.trySend(e.message ?: "Failed to save transfer")
             }
         }
     }
@@ -540,7 +541,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to update transaction"
+                _errorChannel.trySend(e.message ?: "Failed to update transaction")
             }
         }
     }
@@ -572,7 +573,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to update income"
+                _errorChannel.trySend(e.message ?: "Failed to update income")
             }
         }
     }
@@ -602,7 +603,7 @@ class AddTransactionViewModel(
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to update transfer"
+                _errorChannel.trySend(e.message ?: "Failed to update transfer")
             }
         }
     }
@@ -639,7 +640,7 @@ class AddTransactionViewModel(
             }
             newId
         } catch (e: Exception) {
-            _errorMessage.value = e.message ?: "Failed to create account"
+            _errorChannel.trySend(e.message ?: "Failed to create account")
             null
         }
     }
@@ -658,35 +659,37 @@ class AddTransactionViewModel(
                 parentId = parentId
             )
         } catch (e: Exception) {
-            _errorMessage.value = e.message ?: "Failed to create category"
+            _errorChannel.trySend(e.message ?: "Failed to create category")
             null
         }
     }
 
     fun clearError() {
-        _errorMessage.value = null
+        // No-op: one-time error events are now delivered via buffered Channel
     }
 
-    class Factory(
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository,
-        private val envelopeRepository: EnvelopeRepository,
-        private val assetRepository: AssetRepository,
-        private val bookmarkRepository: TransactionBookmarkRepository,
-        private val achievementEngine: AchievementEngine? = null,
-        private val taxTemplateRepository: TaxTemplateRepository? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AddTransactionViewModel(
-                transactionRepository,
-                accountRepository,
-                envelopeRepository,
-                assetRepository,
-                bookmarkRepository,
-                achievementEngine,
-                taxTemplateRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            envelopeRepository: EnvelopeRepository,
+            assetRepository: AssetRepository,
+            bookmarkRepository: TransactionBookmarkRepository,
+            achievementEngine: AchievementEngine? = null,
+            taxTemplateRepository: TaxTemplateRepository? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AddTransactionViewModel(
+                    transactionRepository,
+                    accountRepository,
+                    envelopeRepository,
+                    assetRepository,
+                    bookmarkRepository,
+                    achievementEngine,
+                    taxTemplateRepository
+                )
+            }
         }
     }
 }

@@ -8,17 +8,18 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.feature.achievements.AchievementTestLabScreen
 import com.fidluc.moneymanager.feature.achievements.AchievementsScreen
 import com.fidluc.moneymanager.feature.analytics.DashboardScreen
 import com.fidluc.moneymanager.feature.analytics.StatsViewModel
-import com.fidluc.moneymanager.feature.settings.CapitalTestLabScreen
-import com.fidluc.moneymanager.feature.settings.CapitalTestLabViewModel
+import com.fidluc.moneymanager.feature.qalab.AchievementTestLabScreen
+import com.fidluc.moneymanager.feature.qalab.CapitalTestLabScreen
+import com.fidluc.moneymanager.feature.qalab.CapitalTestLabViewModel
+import com.fidluc.moneymanager.feature.qalab.TestSettingsScreen
+import com.fidluc.moneymanager.feature.qalab.TestSettingsViewModel
 import com.fidluc.moneymanager.feature.settings.SettingsScreen
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel
-import com.fidluc.moneymanager.feature.settings.TestSettingsScreen
-import com.fidluc.moneymanager.feature.settings.TestSettingsViewModel
 import com.fidluc.moneymanager.feature.tax.TaxAndPnlScreen
 import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
 import com.fidluc.moneymanager.feature.tax.TaxTemplateEditorScreen
@@ -46,9 +47,6 @@ fun NavGraphBuilder.settingsNavGraph(
         )
         SettingsScreen(
             viewModel = settingsViewModel,
-            onNavigateToOnboarding = {
-                navController.navigate(AppRoutes.OnboardingRoute)
-            },
             onNavigateToScheduledRules = {
                 navController.navigate(AppRoutes.ScheduledRulesRoute)
             },
@@ -64,9 +62,6 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToDataPortability = {
                 navController.navigate(AppRoutes.DataPortabilityRoute)
             },
-            onNavigateToDebtLoans = {
-                navController.navigate(AppRoutes.DebtLoanRoute())
-            },
             onNavigateToEnvelopeRules = {
                 navController.navigate(AppRoutes.EnvelopeRulesRoute)
             },
@@ -74,7 +69,7 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.TaxAndPnlRoute())
             },
             onNavigateToCalculator = {
-                navController.navigate(AppRoutes.CalculatorRoute())
+                navController.navigate(AppRoutes.CalculatorRoute(isStandaloneUtility = true))
             },
             onNavigateToTradingPnL = {
                 navController.navigate(AppRoutes.TradingPnLRoute)
@@ -164,63 +159,66 @@ fun NavGraphBuilder.settingsNavGraph(
         )
     }
 
-    // 5. Milestone Test Lab (Debug Only)
-    composable<AppRoutes.AchievementTestLabRoute> {
-        AchievementTestLabScreen(
-            achievementEngine = app.achievementEngine,
-            onNavigateBack = { navController.popBackStack() }
-        )
-    }
-
-    // 6. Developer & Testing Lab (Debug Only)
-    composable<AppRoutes.TestSettingsRoute> {
-        val testViewModel: TestSettingsViewModel = viewModel(
-            factory = TestSettingsViewModel.Factory(
-                database = app.database,
-                appConfigDataStore = app.appConfigDataStore,
+    if (BuildConfig.DEBUG) {
+        // 5. Milestone Test Lab (Debug Only)
+        composable<AppRoutes.AchievementTestLabRoute> {
+            AchievementTestLabScreen(
                 achievementEngine = app.achievementEngine,
-                startupCatchUpEngine = app.startupCatchUpEngine
+                onNavigateBack = { navController.popBackStack() }
             )
-        )
-        TestSettingsScreen(
-            viewModel = testViewModel,
-            onNavigateBack = { navController.popBackStack() },
-            onNavigateToTestLab = { navController.navigate(AppRoutes.AchievementTestLabRoute) },
-            onNavigateToCapitalLab = { navController.navigate(AppRoutes.CapitalTestLabRoute) },
-            onNavigateToOnboarding = { navController.navigate(AppRoutes.OnboardingRoute) },
-            onNavigateToFinancialReports = { navController.navigate(AppRoutes.FinancialReportsRoute) },
-            onNavigateToStatementImport = { navController.navigate(AppRoutes.StatementImportRoute()) },
-            onNavigateToRecordTrade = { navController.navigate(AppRoutes.RecordTradeRoute()) },
-            onNavigateToTaxTemplateEditor = { navController.navigate(AppRoutes.TaxTemplateEditorRoute()) },
-            onNavigateToCreateAccount = { navController.navigate(AppRoutes.CreateAccountRoute()) },
-            onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
-            onNavigateToCreateAsset = { navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) }
-        )
-    }
+        }
 
-    // 7. Capital & Equity Inspector Lab (Debug Only)
-    composable<AppRoutes.CapitalTestLabRoute> {
-        val capitalViewModel: CapitalTestLabViewModel = viewModel(
-            factory = CapitalTestLabViewModel.Factory(
-                accountRepository = app.accountRepository,
-                transactionRepository = app.transactionRepository,
-                assetRepository = app.assetRepository,
-                debtLoanRepository = app.debtLoanRepository,
-                investmentRepository = app.investmentRepository,
-                envelopeRepository = app.envelopeRepository,
-                achievementEngine = app.achievementEngine
+        // 6. Developer & Testing Lab (Debug Only)
+        composable<AppRoutes.TestSettingsRoute> {
+            val testViewModel: TestSettingsViewModel = viewModel(
+                factory = TestSettingsViewModel.Factory(
+                    database = app.database,
+                    appConfigDataStore = app.appConfigDataStore,
+                    achievementEngine = app.achievementEngine,
+                    startupCatchUpEngine = app.startupCatchUpEngine,
+                    appContext = app.applicationContext
+                )
             )
-        )
-        CapitalTestLabScreen(
-            viewModel = capitalViewModel,
-            onNavigateBack = { navController.popBackStack() },
-            onNavigateToTransactionDetail = { journalId ->
-                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
-            },
-            onNavigateToAssetHistory = { assetId ->
-                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
-            }
-        )
+            TestSettingsScreen(
+                viewModel = testViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToTestLab = { navController.navigate(AppRoutes.AchievementTestLabRoute) },
+                onNavigateToCapitalLab = { navController.navigate(AppRoutes.CapitalTestLabRoute) },
+                onNavigateToOnboarding = { navController.navigate(AppRoutes.OnboardingRoute) },
+                onNavigateToFinancialReports = { navController.navigate(AppRoutes.FinancialReportsRoute) },
+                onNavigateToStatementImport = { navController.navigate(AppRoutes.StatementImportRoute()) },
+                onNavigateToRecordTrade = { navController.navigate(AppRoutes.RecordTradeRoute()) },
+                onNavigateToTaxTemplateEditor = { navController.navigate(AppRoutes.TaxTemplateEditorRoute()) },
+                onNavigateToCreateAccount = { navController.navigate(AppRoutes.CreateAccountRoute()) },
+                onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
+                onNavigateToCreateAsset = { navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) }
+            )
+        }
+
+        // 7. Capital & Equity Inspector Lab (Debug Only)
+        composable<AppRoutes.CapitalTestLabRoute> {
+            val capitalViewModel: CapitalTestLabViewModel = viewModel(
+                factory = CapitalTestLabViewModel.Factory(
+                    accountRepository = app.accountRepository,
+                    transactionRepository = app.transactionRepository,
+                    assetRepository = app.assetRepository,
+                    debtLoanRepository = app.debtLoanRepository,
+                    investmentRepository = app.investmentRepository,
+                    envelopeRepository = app.envelopeRepository,
+                    achievementEngine = app.achievementEngine
+                )
+            )
+            CapitalTestLabScreen(
+                viewModel = capitalViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToTransactionDetail = { journalId ->
+                    navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+                },
+                onNavigateToAssetHistory = { assetId ->
+                    navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
+                }
+            )
+        }
     }
 }
 

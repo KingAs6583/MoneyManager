@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -312,6 +314,39 @@ class PersonDebtDetailViewModel(
         _userMessage.value = null
     }
 
+    fun writeOffBadDebt(amount: Double, notes: String) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.writeOffBadDebt(
+                    debtId = summary.id,
+                    amount = amount,
+                    notes = notes
+                )
+                _userMessage.value = "Bad debt written off"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to write off bad debt"
+            }
+        }
+    }
+
+    fun recoverBadDebt(amount: Double, depositAccountId: Long, notes: String) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recoverBadDebt(
+                    debtId = summary.id,
+                    amount = amount,
+                    depositAccountId = depositAccountId,
+                    notes = notes
+                )
+                _userMessage.value = "Bad debt recovery recorded"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to record recovery"
+            }
+        }
+    }
+
     private data class Tuple5<A, B, C, D, E>(
         val first: A,
         val second: B,
@@ -320,22 +355,24 @@ class PersonDebtDetailViewModel(
         val fifth: E
     )
 
-    class Factory(
-        private val debtLoanId: Long?,
-        private val accountId: Long?,
-        private val debtLoanRepository: DebtLoanRepository,
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return PersonDebtDetailViewModel(
-                debtLoanId = debtLoanId,
-                accountId = accountId,
-                debtLoanRepository = debtLoanRepository,
-                accountRepository = accountRepository,
-                transactionRepository = transactionRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            debtLoanId: Long?,
+            accountId: Long?,
+            debtLoanRepository: DebtLoanRepository,
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                PersonDebtDetailViewModel(
+                    debtLoanId = debtLoanId,
+                    accountId = accountId,
+                    debtLoanRepository = debtLoanRepository,
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository
+                )
+            }
         }
     }
 }

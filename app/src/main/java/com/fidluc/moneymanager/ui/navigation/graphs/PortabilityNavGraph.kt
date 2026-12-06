@@ -1,8 +1,8 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
@@ -25,17 +25,17 @@ fun NavGraphBuilder.portabilityNavGraph(
 ) {
     composable<AppRoutes.DataPortabilityRoute> {
         val portabilityViewModel: DataPortabilityViewModel = viewModel(
-            factory = object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return DataPortabilityViewModel(
+            factory = viewModelFactory {
+                initializer {
+                    DataPortabilityViewModel(
                         application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         accountRepository = app.accountRepository,
                         transactionRepository = app.transactionRepository,
                         appSettingsDataStore = app.appSettingsDataStore,
-                        googleDriveBackupManager = app.googleDriveBackupManager
-                    ) as T
+                        googleDriveBackupManager = app.googleDriveBackupManager,
+                        appConfigDataStore = app.appConfigDataStore
+                    )
                 }
             }
         )
@@ -47,14 +47,13 @@ fun NavGraphBuilder.portabilityNavGraph(
 
     composable<AppRoutes.FinancialReportsRoute> {
         val reportsViewModel: FinancialReportsViewModel = viewModel(
-            factory = object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return FinancialReportsViewModel(
+            factory = viewModelFactory {
+                initializer {
+                    FinancialReportsViewModel(
                         application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         appSettingsDataStore = app.appSettingsDataStore
-                    ) as T
+                    )
                 }
             }
         )
@@ -67,16 +66,15 @@ fun NavGraphBuilder.portabilityNavGraph(
     composable<AppRoutes.StatementImportRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.StatementImportRoute>()
         val importViewModel: StatementImportViewModel = viewModel(
-            factory = object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return StatementImportViewModel(
+            factory = viewModelFactory {
+                initializer {
+                    StatementImportViewModel(
                         application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
                         accountRepository = app.accountRepository,
                         appSettingsDataStore = app.appSettingsDataStore,
                         initialTargetAccountId = route.targetAccountId
-                    ) as T
+                    )
                 }
             }
         )

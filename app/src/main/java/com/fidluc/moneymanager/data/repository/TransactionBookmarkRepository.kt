@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -27,7 +28,7 @@ class TransactionBookmarkRepository(
 ) {
 
     fun observeAllBookmarks(): Flow<List<TransactionBookmarkEntity>> =
-        bookmarkDao.observeAllBookmarks()
+        bookmarkDao.observeAllBookmarks().distinctUntilChanged()
 
     suspend fun getBookmarkById(id: Long): TransactionBookmarkEntity? = withContext(ioDispatcher) {
         bookmarkDao.getBookmarkById(id)

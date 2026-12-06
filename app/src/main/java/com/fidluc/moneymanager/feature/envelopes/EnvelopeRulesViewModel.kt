@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.envelopes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -95,13 +97,15 @@ class EnvelopeRulesViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val envelopeRepository: EnvelopeRepository,
-        private val accountRepository: AccountRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return EnvelopeRulesViewModel(envelopeRepository, accountRepository) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            envelopeRepository: EnvelopeRepository,
+            accountRepository: AccountRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                EnvelopeRulesViewModel(envelopeRepository, accountRepository)
+            }
         }
     }
 }

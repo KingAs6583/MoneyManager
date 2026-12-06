@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -166,20 +168,22 @@ class LoanDetailViewModel(
         _userMessage.value = null
     }
 
-    class Factory(
-        private val debtLoanId: Long,
-        private val debtLoanRepository: DebtLoanRepository,
-        private val accountRepository: AccountRepository,
-        private val assetRepository: AssetRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LoanDetailViewModel(
-                debtLoanId = debtLoanId,
-                debtLoanRepository = debtLoanRepository,
-                accountRepository = accountRepository,
-                assetRepository = assetRepository
-            ) as T
+    companion object {
+        @Suppress("FunctionName")
+        fun Factory(
+            debtLoanId: Long,
+            debtLoanRepository: DebtLoanRepository,
+            accountRepository: AccountRepository,
+            assetRepository: AssetRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LoanDetailViewModel(
+                    debtLoanId = debtLoanId,
+                    debtLoanRepository = debtLoanRepository,
+                    accountRepository = accountRepository,
+                    assetRepository = assetRepository
+                )
+            }
         }
     }
 }

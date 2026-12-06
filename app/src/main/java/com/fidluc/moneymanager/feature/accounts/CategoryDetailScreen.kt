@@ -315,7 +315,7 @@ fun CategoryDetailScreen(
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Sub", fontSize = 11.sp)
+                            Text("Subcategory", fontSize = 11.sp)
                         }
                     }
                 }

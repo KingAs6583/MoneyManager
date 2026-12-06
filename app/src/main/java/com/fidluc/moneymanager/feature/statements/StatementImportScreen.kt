@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.statements
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.data.portability.OpenDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
@@ -60,12 +60,15 @@ fun StatementImportScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val statementsInitialUri by viewModel.statementsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = OpenDocumentWithInitialUriContract(
+            arrayOf("text/*", "text/csv", "application/csv", "*/*")
+        )
     ) { uri ->
         if (uri != null) {
             selectedFileUri = uri
@@ -118,14 +121,7 @@ fun StatementImportScreen(
                         onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                         onSelectFileClick = {
                             context.securityManager.suppressNextAutoLock()
-                            filePickerLauncher.launch(
-                                arrayOf(
-                                    "text/*",
-                                    "text/csv",
-                                    "application/csv",
-                                    "*/*"
-                                )
-                            )
+                            filePickerLauncher.launch(statementsInitialUri)
                         }
                     )
 

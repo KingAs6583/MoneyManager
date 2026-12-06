@@ -194,4 +194,37 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
             assertEquals(consulting, prefill.secondaryAccountId)
             assertEquals(5000.0, prefill.taxAmount, 0.001)
         }
+
+    @Test
+    fun transferAccounts_excludesPersonalLendingPayable() = runTest {
+        val hdfcBank = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val personalLoanFromFriend = accountDao.insertAccount(
+            AccountEntity(
+                name = "Borrowed from Alex",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.PAYABLE
+            )
+        )
+        val bankLoan = accountDao.insertAccount(
+            AccountEntity(
+                name = "Home Loan",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            )
+        )
+
+        val transferAccounts = viewModel.transferAccountsState.first { it.isNotEmpty() }
+        val accountIds = transferAccounts.map { it.id }
+
+        assertTrue(accountIds.contains(hdfcBank))
+        assertTrue(accountIds.contains(bankLoan))
+        // Verify personal lending (PAYABLE) is strictly excluded from transfer accounts
+        assertTrue(!accountIds.contains(personalLoanFromFriend))
+    }
 }

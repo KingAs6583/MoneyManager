@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,9 +76,8 @@ fun InvestmentsDebtsTab(
     onNavigateToAccountDetail: (accountId: Long) -> Unit,
     modifier: Modifier = Modifier,
     searchQuery: String = "",
-    onNavigateToDebtLoan: () -> Unit = {},
-    onNavigateToDebtDetail: (debtId: Long) -> Unit = { _ -> onNavigateToDebtLoan() },
-    onNavigateToCreateDebtLoan: () -> Unit = onNavigateToDebtLoan
+    onNavigateToDebtDetail: (debtId: Long) -> Unit = {},
+    onNavigateToCreateDebtLoan: () -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -90,6 +90,16 @@ fun InvestmentsDebtsTab(
             state.settledDebts.isNotEmpty() ||
             state.liabilityAccounts.isNotEmpty()
 
+    val totalBankLoans by remember(state.liabilityAccounts) {
+        derivedStateOf { state.liabilityAccounts.sumOf { it.directBalance } }
+    }
+    val totalBorrowed by remember(state.borrowedDebts) {
+        derivedStateOf { state.borrowedDebts.sumOf { it.currentBalance } }
+    }
+    val totalLent by remember(state.lentDebts) {
+        derivedStateOf { state.lentDebts.sumOf { it.currentBalance } }
+    }
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = screenListContentPadding(hasFab = true),
@@ -100,8 +110,7 @@ fun InvestmentsDebtsTab(
             DebtAndLeverageHeroCard(
                 totalDebt = state.totalDebt,
                 totalReceivables = state.totalReceivables,
-                netDebt = state.netDebt,
-                onManageHub = onNavigateToDebtLoan
+                netDebt = state.netDebt
             )
         }
 
@@ -206,8 +215,7 @@ fun InvestmentsDebtsTab(
             }
 
             if (state.liabilityAccounts.isNotEmpty()) {
-                item {
-                    val totalBankLoans = state.liabilityAccounts.sumOf { it.directBalance }
+                item(key = "formal_bank_loans_header") {
                     SectionHeader(
                         title = "Formal Bank Loans",
                         badgeText = "${state.liabilityAccounts.size} • ${
@@ -282,8 +290,6 @@ fun InvestmentsDebtsTab(
                             title = "Settled IOUs",
                             badgeText = "${state.settledDebts.size}",
                             badgeColor = finColors.income,
-                            actionText = "Full Hub ›",
-                            onActionClick = onNavigateToDebtLoan,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
@@ -296,16 +302,13 @@ fun InvestmentsDebtsTab(
                 }
             } else {
                 if (state.borrowedDebts.isNotEmpty()) {
-                    item {
-                        val totalBorrowed = state.borrowedDebts.sumOf { it.currentBalance }
+                    item(key = "borrowed_header") {
                         SectionHeader(
                             title = "Money Borrowed (Payables)",
                             badgeText = "${state.borrowedDebts.size} • ${
                                 formatter.formatOverview(totalBorrowed)
                             }",
                             badgeColor = finColors.expense,
-                            actionText = "Full Hub ›",
-                            onActionClick = onNavigateToDebtLoan,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
@@ -319,8 +322,7 @@ fun InvestmentsDebtsTab(
                 }
 
                 if (state.lentDebts.isNotEmpty()) {
-                    item {
-                        val totalLent = state.lentDebts.sumOf { it.currentBalance }
+                    item(key = "lent_header") {
                         SectionHeader(
                             title = "Money Lent (Receivables)",
                             badgeText = "${state.lentDebts.size} • ${
@@ -329,8 +331,6 @@ fun InvestmentsDebtsTab(
                                 )
                             }",
                             badgeColor = finColors.income,
-                            actionText = "Full Hub ›",
-                            onActionClick = onNavigateToDebtLoan,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
@@ -428,7 +428,7 @@ fun InvestmentsDebtsTab(
                             onClick = onNavigateToCreateDebtLoan,
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("+ Add Debt / Loan", fontWeight = FontWeight.Bold)
+                            Text("Add Debt / Loan", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -443,44 +443,23 @@ fun DebtAndLeverageHeroCard(
     totalDebt: Double,
     totalReceivables: Double,
     netDebt: Double,
-    onManageHub: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     FinanceCard(
-        onClick = onManageHub,
         contentPadding = 14.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "DEBT & RECEIVABLES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = finColors.walletBlue.copy(alpha = 0.12f)
-                ) {
-                    Text(
-                        text = "Full Debt Hub ›",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.walletBlue,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
+            Text(
+                text = "DEBT & RECEIVABLES",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                letterSpacing = 1.sp,
+                fontWeight = FontWeight.Bold
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

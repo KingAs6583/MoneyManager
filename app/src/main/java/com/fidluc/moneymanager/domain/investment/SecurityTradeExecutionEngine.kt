@@ -531,74 +531,14 @@ class SecurityTradeExecutionEngine(
             )
 
             // 3. Debit Regulatory Charges
-            if (roundedFee > 0.0) {
-                val feeAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.BROKERAGE_COMMISSIONS,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = feeAccId,
-                        amount = roundedFee,
-                        entryType = EntryType.DEBIT,
-                        notes = "Brokerage Fee"
-                    )
-                )
-            }
-            if (roundedStt > 0.0) {
-                val sttAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.SECURITIES_TAXES,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = sttAccId,
-                        amount = roundedStt,
-                        entryType = EntryType.DEBIT,
-                        notes = "STT"
-                    )
-                )
-            }
-            if (roundedStamp > 0.0) {
-                val stampAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.STAMP_DUTY,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = stampAccId,
-                        amount = roundedStamp,
-                        entryType = EntryType.DEBIT,
-                        notes = "Stamp Duty"
-                    )
-                )
-            }
-            if (otherCharges > 0.0) {
-                val feeAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.EXCHANGE_REGULATORY_FEES,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = feeAccId,
-                        amount = otherCharges,
-                        entryType = EntryType.DEBIT,
-                        notes = "Exchange & Regulatory Fees"
-                    )
-                )
-            }
+            SecurityPortfolioImportHelper.appendStatutoryChargeLegs(
+                legs = legs,
+                accDao = accDao,
+                roundedFee = roundedFee,
+                roundedStt = roundedStt,
+                roundedStamp = roundedStamp,
+                otherCharges = otherCharges
+            )
 
             val journal = JournalEntryEntity(
                 timestamp = tradeDate,
@@ -705,74 +645,14 @@ class SecurityTradeExecutionEngine(
             }
 
             // 2. Debit Brokerage & Regulatory Charges
-            if (roundedFee > 0.0) {
-                val feeAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.BROKERAGE_COMMISSIONS,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = feeAccId,
-                        amount = roundedFee,
-                        entryType = EntryType.DEBIT,
-                        notes = "Brokerage Fee"
-                    )
-                )
-            }
-            if (roundedStt > 0.0) {
-                val sttAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.SECURITIES_TAXES,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = sttAccId,
-                        amount = roundedStt,
-                        entryType = EntryType.DEBIT,
-                        notes = "STT"
-                    )
-                )
-            }
-            if (roundedStamp > 0.0) {
-                val stampAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.STAMP_DUTY,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = stampAccId,
-                        amount = roundedStamp,
-                        entryType = EntryType.DEBIT,
-                        notes = "Stamp Duty"
-                    )
-                )
-            }
-            if (otherCharges > 0.0) {
-                val feeAccId = SystemTradingAccounts.getOrCreateAccount(
-                    accDao,
-                    SystemTradingAccounts.EXCHANGE_REGULATORY_FEES,
-                    AccountType.EXPENSE,
-                    AccountSubType.EXPENSE_CATEGORY
-                )
-                legs.add(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = feeAccId,
-                        amount = otherCharges,
-                        entryType = EntryType.DEBIT,
-                        notes = "Exchange & Regulatory Fees"
-                    )
-                )
-            }
+            SecurityPortfolioImportHelper.appendStatutoryChargeLegs(
+                legs = legs,
+                accDao = accDao,
+                roundedFee = roundedFee,
+                roundedStt = roundedStt,
+                roundedStamp = roundedStamp,
+                otherCharges = otherCharges
+            )
 
             // 3. Credit Portfolio Asset Account to relieve Cost Basis
             val holdingAccName = "Portfolio: $sym"
@@ -886,76 +766,27 @@ class SecurityTradeExecutionEngine(
         intentTag: IntentTag = IntentTag.LONG_TERM,
         isOpeningBalance: Boolean = true
     ): InvestmentTradingEngine.PortfolioImportResult = withContext(ioDispatcher) {
-        var inserted = 0
-        var updated = 0
-        var skipped = 0
-        val now = System.currentTimeMillis()
-
-        for (row in rows) {
-            val sym = row.symbol.trim().uppercase()
-            if (sym.isBlank() || row.quantity <= 0.0) {
-                skipped++
-                continue
+        SecurityPortfolioImportHelper.importPortfolioHoldings(
+            investmentDao = investmentDao,
+            brokerageAccountId = brokerageAccountId,
+            rows = rows,
+            mode = mode,
+            intentTag = intentTag,
+            isOpeningBalance = isOpeningBalance,
+            buySecurity = { acctId, sym, name, assetType, tag, qty, buyPrice, currentPrice, isOpening, date ->
+                buySecurityFromBrokerageWallet(
+                    brokerageAccountId = acctId,
+                    symbol = sym,
+                    name = name,
+                    assetType = assetType,
+                    intentTag = tag,
+                    quantity = qty,
+                    buyPrice = buyPrice,
+                    currentPrice = currentPrice,
+                    isOpeningBalance = isOpening,
+                    purchaseDate = date
+                )
             }
-
-            val existing =
-                investmentDao.getPositionBySymbolAndAccount(sym, brokerageAccountId, intentTag)
-            if (existing != null) {
-                when (mode) {
-                    HoldingImportMode.INSERT_ONLY -> {
-                        skipped++
-                        continue
-                    }
-
-                    HoldingImportMode.UPDATE_ONLY, HoldingImportMode.UPSERT -> {
-                        val resolvedPrice =
-                            if (row.currentPrice > 0.0) row.currentPrice else existing.currentPrice
-                        val newPnl =
-                            FinancialMathUtils.roundFiat((resolvedPrice - row.buyPrice) * row.quantity)
-                        investmentDao.updatePosition(
-                            existing.copy(
-                                name = row.companyName.toStandardizedName()
-                                    .ifBlank { existing.name },
-                                quantity = row.quantity,
-                                averageBuyPrice = row.buyPrice,
-                                currentPrice = resolvedPrice,
-                                unrealizedPnl = newPnl,
-                                updatedAt = now
-                            )
-                        )
-                        updated++
-                    }
-                }
-            } else {
-                when (mode) {
-                    HoldingImportMode.UPDATE_ONLY -> {
-                        skipped++
-                        continue
-                    }
-
-                    HoldingImportMode.INSERT_ONLY, HoldingImportMode.UPSERT -> {
-                        buySecurityFromBrokerageWallet(
-                            brokerageAccountId = brokerageAccountId,
-                            symbol = sym,
-                            name = row.companyName.ifBlank { sym },
-                            assetType = row.assetType.ifBlank { "EQUITY" },
-                            intentTag = intentTag,
-                            quantity = row.quantity,
-                            buyPrice = row.buyPrice,
-                            currentPrice = row.currentPrice,
-                            isOpeningBalance = isOpeningBalance,
-                            purchaseDate = now
-                        )
-                        inserted++
-                    }
-                }
-            }
-        }
-
-        InvestmentTradingEngine.PortfolioImportResult(
-            insertedCount = inserted,
-            updatedCount = updated,
-            skippedCount = skipped
         )
     }
 }

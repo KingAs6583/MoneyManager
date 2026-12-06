@@ -306,7 +306,7 @@ fun InteractiveEnvelopeCard(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                             modifier = Modifier.height(28.dp)
                         ) {
-                            Text("+ Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -338,7 +338,7 @@ fun InteractiveEnvelopeCard(
                             onDismissRequest = { menuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Edit Envelope") },
+                                text = { Text("Edit") },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.Edit,

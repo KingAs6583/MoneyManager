@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.investments
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,17 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -30,11 +23,9 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,12 +34,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -58,10 +47,14 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.feature.investments.components.RecordTradeChargesCard
+import com.fidluc.moneymanager.feature.investments.components.RecordTradeSinkingFundSection
 import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
+import com.fidluc.moneymanager.feature.investments.components.TradeVoidConfirmationSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
@@ -70,6 +63,22 @@ import java.util.Locale
  * and swing trades with institutional statutory charges computation (STT, stamp duty, GST).
  * Eliminates soft-keyboard jitter, prevents accidental dismissals, and avoids text-wrapping.
  */
+private data class ParsedTradeInputs(
+    val qty: Double,
+    val entryPrice: Double,
+    val exitPrice: Double
+)
+
+private data class ParsedTradeCharges(
+    val brokerage: Double,
+    val stt: Double,
+    val stampDuty: Double,
+    val exchange: Double,
+    val gst: Double,
+    val dpCharges: Double,
+    val total: Double
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordTradeScreen(
@@ -85,6 +94,8 @@ fun RecordTradeScreen(
     initialAssetType: String = "EQUITY",
     initialPrice: Double? = null,
     initialSinkingFundAssetId: Long? = null,
+    editingTrade: InvestmentTradeEntity? = null,
+    onVoidTrade: ((Long) -> Unit)? = null,
     onSaveTrade: (
         brokerId: Long,
         symbol: String,
@@ -160,9 +171,16 @@ fun RecordTradeScreen(
     var exitPriceText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
-    val qty = quantityText.toDoubleOrNull() ?: 0.0
-    val entryPrice = priceText.toDoubleOrNull() ?: 0.0
-    val exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0
+    val parsedInputs = remember(quantityText, priceText, exitPriceText) {
+        ParsedTradeInputs(
+            qty = quantityText.toDoubleOrNull() ?: 0.0,
+            entryPrice = priceText.toDoubleOrNull() ?: 0.0,
+            exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0
+        )
+    }
+    val qty = parsedInputs.qty
+    val entryPrice = parsedInputs.entryPrice
+    val exitPrice = parsedInputs.exitPrice
 
     // Auto-calculated charges state
     var showChargesBreakdown by remember { mutableStateOf(false) }
@@ -172,9 +190,46 @@ fun RecordTradeScreen(
     var customExchangeText by remember { mutableStateOf("") }
     var customGstText by remember { mutableStateOf("") }
     var customDpChargesText by remember { mutableStateOf("") }
+    var showVoidConfirmSheet by remember { mutableStateOf(false) }
+    var preserveInitialEditCharges by remember(editingTrade?.id) {
+        mutableStateOf(editingTrade != null)
+    }
+
+    LaunchedEffect(editingTrade?.id) {
+        val trade = editingTrade ?: return@LaunchedEffect
+        mode = when {
+            trade.intentTag == IntentTag.TRADING -> TradeEntryMode.OPEN_SWING
+            trade.tradeType == TradeType.SELL -> TradeEntryMode.SELL_HOLDING
+            else -> TradeEntryMode.BUY_HOLDING
+        }
+        isNewScripMode = true
+        selectedBrokerId = trade.accountId
+        selectedSinkingFundAssetId = trade.sinkingFundAssetId
+        symbol = trade.symbol
+        companyName = trade.companyName
+        assetType = trade.assetType
+        quantityText = if (trade.quantity % 1.0 == 0.0) {
+            trade.quantity.toLong().toString()
+        } else {
+            trade.quantity.toString()
+        }
+        priceText = String.format(Locale.US, "%.2f", trade.entryPrice)
+        amountText = String.format(Locale.US, "%.2f", trade.quantity * trade.entryPrice)
+        notes = trade.notes
+        customBrokerageText = String.format(Locale.US, "%.2f", trade.brokerageFee)
+        customSttText = String.format(Locale.US, "%.2f", trade.stt)
+        customStampDutyText = String.format(Locale.US, "%.2f", trade.stampDuty)
+        customExchangeText = String.format(Locale.US, "%.2f", trade.exchangeTurnoverFee)
+        customGstText = String.format(Locale.US, "%.2f", trade.gst)
+        customDpChargesText = String.format(Locale.US, "%.2f", trade.dpCharges)
+    }
 
     // Live auto calculator for fees
     LaunchedEffect(mode, qty, entryPrice, exitPrice) {
+        if (preserveInitialEditCharges) {
+            preserveInitialEditCharges = false
+            return@LaunchedEffect
+        }
         val breakdown = when (mode) {
             TradeEntryMode.BUY_HOLDING -> TradingChargesCalculator.calculateLegCharges(
                 qty,
@@ -218,23 +273,50 @@ fun RecordTradeScreen(
         customDpChargesText = String.format(Locale.US, "%.2f", breakdown.dpCharges)
     }
 
-    val finalBrokerage = customBrokerageText.toDoubleOrNull() ?: 0.0
-    val finalStt = customSttText.toDoubleOrNull() ?: 0.0
-    val finalStampDuty = customStampDutyText.toDoubleOrNull() ?: 0.0
-    val finalExchange = customExchangeText.toDoubleOrNull() ?: 0.0
-    val finalGst = customGstText.toDoubleOrNull() ?: 0.0
-    val finalDpCharges = customDpChargesText.toDoubleOrNull() ?: 0.0
-    val finalTotalCharges =
-        finalBrokerage + finalStt + finalStampDuty + finalExchange + finalGst + finalDpCharges
+    val parsedCharges = remember(
+        customBrokerageText,
+        customSttText,
+        customStampDutyText,
+        customExchangeText,
+        customGstText,
+        customDpChargesText
+    ) {
+        val brok = customBrokerageText.toDoubleOrNull() ?: 0.0
+        val stt = customSttText.toDoubleOrNull() ?: 0.0
+        val stamp = customStampDutyText.toDoubleOrNull() ?: 0.0
+        val exch = customExchangeText.toDoubleOrNull() ?: 0.0
+        val gst = customGstText.toDoubleOrNull() ?: 0.0
+        val dp = customDpChargesText.toDoubleOrNull() ?: 0.0
+        ParsedTradeCharges(
+            brokerage = brok,
+            stt = stt,
+            stampDuty = stamp,
+            exchange = exch,
+            gst = gst,
+            dpCharges = dp,
+            total = brok + stt + stamp + exch + gst + dp
+        )
+    }
+    val finalBrokerage = parsedCharges.brokerage
+    val finalStt = parsedCharges.stt
+    val finalStampDuty = parsedCharges.stampDuty
+    val finalExchange = parsedCharges.exchange
+    val finalGst = parsedCharges.gst
+    val finalDpCharges = parsedCharges.dpCharges
+    val finalTotalCharges = parsedCharges.total
 
     AppScreenContainer(
         topBar = {
             EditorTopBar(
-                title = when (mode) {
-                    TradeEntryMode.BUY_HOLDING -> "Record Buy Trade"
-                    TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
-                    TradeEntryMode.OPEN_SWING -> "Open Swing Position"
-                    TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
+                title = if (editingTrade != null) {
+                    "Edit Trade"
+                } else {
+                    when (mode) {
+                        TradeEntryMode.BUY_HOLDING -> "Record Buy Trade"
+                        TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
+                        TradeEntryMode.OPEN_SWING -> "Open Swing Position"
+                        TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
+                    }
                 },
                 onDismiss = onNavigateBack
             )
@@ -616,194 +698,31 @@ fun RecordTradeScreen(
             }
 
             // 8. Auto-Calculated Taxes & Fees Card (Expandable)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showChargesBreakdown = !showChargesBreakdown }
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Auto-Calculated Taxes & Fees",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Standard friction: STT, Stamp Duty, GST",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = formatter.format(finalTotalCharges),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = finColors.expense,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = if (showChargesBreakdown) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showChargesBreakdown) {
-                        Column(
-                            modifier = Modifier.padding(top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MoneyManagerTextField(
-                                    value = customBrokerageText,
-                                    onValueChange = { customBrokerageText = it },
-                                    label = "Brokerage",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MoneyManagerTextField(
-                                    value = customSttText,
-                                    onValueChange = { customSttText = it },
-                                    label = "STT",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MoneyManagerTextField(
-                                    value = customStampDutyText,
-                                    onValueChange = { customStampDutyText = it },
-                                    label = "Stamp Duty",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MoneyManagerTextField(
-                                    value = customExchangeText,
-                                    onValueChange = { customExchangeText = it },
-                                    label = "Exchange + SEBI",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MoneyManagerTextField(
-                                    value = customGstText,
-                                    onValueChange = { customGstText = it },
-                                    label = "GST (18%)",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MoneyManagerTextField(
-                                    value = customDpChargesText,
-                                    onValueChange = { customDpChargesText = it },
-                                    label = "DP Charges",
-                                    placeholder = "0.00",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            RecordTradeChargesCard(
+                finalTotalCharges = finalTotalCharges,
+                showChargesBreakdown = showChargesBreakdown,
+                onToggleBreakdown = { showChargesBreakdown = !showChargesBreakdown },
+                customBrokerageText = customBrokerageText,
+                onBrokerageChange = { customBrokerageText = it },
+                customSttText = customSttText,
+                onSttChange = { customSttText = it },
+                customStampDutyText = customStampDutyText,
+                onStampDutyChange = { customStampDutyText = it },
+                customExchangeText = customExchangeText,
+                onExchangeChange = { customExchangeText = it },
+                customGstText = customGstText,
+                onGstChange = { customGstText = it },
+                customDpChargesText = customDpChargesText,
+                onDpChargesChange = { customDpChargesText = it }
+            )
 
             // 9. Sinking Fund Earmarking Section
             if (physicalAssets.isNotEmpty() && (mode == TradeEntryMode.BUY_HOLDING || mode == TradeEntryMode.OPEN_SWING)) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Earmark for Sinking Fund Replacement (Optional)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Link this investment to fund replacement of a capitalized asset",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedSinkingFundAssetId == null,
-                                onClick = { selectedSinkingFundAssetId = null },
-                                label = {
-                                    Text(
-                                        text = "None (General)",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            )
-                            physicalAssets.forEach { asset ->
-                                FilterChip(
-                                    selected = selectedSinkingFundAssetId == asset.id,
-                                    onClick = { selectedSinkingFundAssetId = asset.id },
-                                    label = {
-                                        Text(
-                                            text = "${asset.assetName} (Sinking Fund)",
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+                RecordTradeSinkingFundSection(
+                    physicalAssets = physicalAssets,
+                    selectedSinkingFundAssetId = selectedSinkingFundAssetId,
+                    onSelectAssetId = { selectedSinkingFundAssetId = it }
+                )
             }
 
             // 10. Notes
@@ -852,18 +771,52 @@ fun RecordTradeScreen(
                     .height(52.dp)
             ) {
                 Text(
-                    text = when (mode) {
-                        TradeEntryMode.BUY_HOLDING -> "Record Buy Execution"
-                        TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
-                        TradeEntryMode.OPEN_SWING -> "Open Swing Trade"
-                        TradeEntryMode.COMPLETED_SWING -> "Log Closed Swing"
+                    text = if (editingTrade != null) {
+                        "Save Trade Changes"
+                    } else {
+                        when (mode) {
+                            TradeEntryMode.BUY_HOLDING -> "Record Buy Execution"
+                            TradeEntryMode.SELL_HOLDING -> "Record Sell Execution"
+                            TradeEntryMode.OPEN_SWING -> "Open Swing Trade"
+                            TradeEntryMode.COMPLETED_SWING -> "Log Closed Swing"
+                        }
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
             }
 
+            if (editingTrade != null && onVoidTrade != null) {
+                OutlinedButton(
+                    onClick = { showVoidConfirmSheet = true },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Void Trade",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showVoidConfirmSheet && editingTrade != null && onVoidTrade != null) {
+        TradeVoidConfirmationSheet(
+            symbol = editingTrade.symbol,
+            onConfirmVoid = {
+                showVoidConfirmSheet = false
+                onVoidTrade(editingTrade.id)
+            },
+            onDismiss = { showVoidConfirmSheet = false }
+        )
     }
 }

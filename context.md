@@ -817,6 +817,34 @@ com.fidluc.moneymanager/
     - **720p Viewport Adaptation**: Detail screens hosting summary cards and lists must implement
       collapsing headers via `exitUntilCollapsed` nested scrolling so fixed cards do not starve
       scrollable list real-estate on small displays.
+18. **Phase 3–5 Runtime Optimization Standards**:
+    - **`viewModelFactory` DSL**: All 27 ViewModel factories use
+      `viewModelFactory { initializer { ... } }`
+      in companion objects (zero `@Suppress("UNCHECKED_CAST")` boilerplate or anonymous
+      `ViewModelProvider.Factory` classes).
+    - **Zero-Boxing `remember` & `derivedStateOf`**: Multi-value numeric derivations inside
+      Composables
+      use dedicated `private data class` holders with unboxed `Double` fields (no `listOf`/`Pair`/
+      `Triple` boxing),
+      and list/tab financial aggregations use `remember(...) { derivedStateOf { ... } }` with
+      single-pass loops.
+    - **Room Snapshot Integrity & Flow Deduplication**: Multi-table `JOIN` and subquery `@Query`
+      methods in
+      DAOs (`AccountDao`, `DebtLoanDao`, `AssetDao`, `EnvelopeDao`, `InvestmentDao`, `LedgerDao`)
+      must use
+      `@Transaction`, and Repository `observe*` `Flow` boundaries must apply
+      `.distinctUntilChanged()`.
+    - **Baseline Profiles (Default vs. Custom)**: `:baselineprofile` Gradle module
+      (`androidx.baselineprofile` `1.6.0-alpha03`
+      for AGP `9.5.2`) paired with `androidx.profileinstaller` (`1.4.1`) in `:app` pre-compiles cold
+      startup
+      and primary tab paths via `BaselineProfileGenerator.kt`. Release builds automatically include
+      AndroidX/Compose
+      library profiles (and Play Cloud Profiles post-launch); running
+      `.\gradlew.bat :app:generateBaselineProfile`
+      on an API 28+ device/emulator captures Money Manager's own Kotlin hot paths into
+      `baseline-prof.txt` for
+      sideloaded Release APKs and day-1 Play installs (Debug builds do not use AOT profiles).
 
 
 

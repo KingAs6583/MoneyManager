@@ -1,9 +1,9 @@
 package com.fidluc.moneymanager.feature.tax
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -29,8 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -38,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +57,14 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.feature.tax.components.AdvanceTaxCard
-import com.fidluc.moneymanager.feature.tax.components.CapitalGainsCard
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
-import com.fidluc.moneymanager.feature.tax.components.FiscalYearFlowsSection
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
-import com.fidluc.moneymanager.feature.tax.components.RegimeComparisonCard
-import com.fidluc.moneymanager.feature.tax.components.TaxHarvestingCard
-import com.fidluc.moneymanager.feature.tax.components.TaxPnlOverviewCard
+import com.fidluc.moneymanager.feature.tax.components.TaxPnlFlowsTabContent
 import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
-import com.fidluc.moneymanager.feature.tax.components.UniversalTaxProgressiveCard
+import com.fidluc.moneymanager.feature.tax.components.TaxRegimesTabContent
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +89,9 @@ fun TaxAndPnlScreen(
 
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val tabs = remember { listOf("Tax & Regimes", "P&L & Flows") }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -103,51 +107,12 @@ fun TaxAndPnlScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
-                    // Fiscal Year Previous / Next Switcher
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        IconButton(onClick = { viewModel.onPreviousFiscalYear() }) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronLeft,
-                                contentDescription = "Previous Fiscal Year",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            )
-                        ) {
-                            Text(
-                                text = fiscalYearLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        IconButton(onClick = { viewModel.onNextFiscalYear() }) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = "Next Fiscal Year",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        IconButton(onClick = { showTaxPolicyDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = "Configure Tax Policy & Statutory Limits",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                    IconButton(onClick = { showTaxPolicyDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Configure Tax Policy & Statutory Limits",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             )
@@ -155,121 +120,115 @@ fun TaxAndPnlScreen(
         snackbarHostState = snackbarHostState,
         modifier = modifier
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 40.dp,
-                start = 16.dp,
-                end = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
         ) {
-            // 0. Active Tax Profile Banner with Switch Action
-            item(key = "active_profile_banner", contentType = "profile_banner") {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            // In-Screen Compact Fiscal Year Stepper & Active Profile Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { viewModel.onPreviousFiscalYear() },
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "ACTIVE TAX PROFILE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "${activeTaxProfile.displayName} (${activeTaxProfile.currencyCode})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { showProfilePickerSheet = true },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text("Switch Profile", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronLeft,
+                            contentDescription = "Previous Fiscal Year",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Text(
+                            text = fiscalYearLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.onNextFiscalYear() },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = "Next Fiscal Year",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
-            }
 
-            // 1. Executive P&L Overview Hero Card
-            item(key = "pnl_overview", contentType = "hero_card") {
-                val pnlState by viewModel.pnlSummaryUiState.collectAsStateWithLifecycle()
-                TaxPnlOverviewCard(state = pnlState)
-            }
-
-            // 2. Regime Comparison & Savings Advisor Card (for Indian multi-regime profiles) OR Progressive Tax Assessment Card (for Universal/Single profiles)
-            if (activeTaxProfile.countryCode.equals(
-                    "IN",
-                    ignoreCase = true
-                ) || activeTaxProfile.id.startsWith("in_") || activeTaxProfile.id.contains("_in_")
-            ) {
-                item(key = "regime_comparison", contentType = "regime_card") {
-                    val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
-                    RegimeComparisonCard(
-                        state = regimeState,
-                        onSelectRegime = { viewModel.selectRegime(it) },
-                        onOpenDeductionsEditor = { showDeductionsDialog = true }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(start = 8.dp)
+                        .clickable { showProfilePickerSheet = true }
+                ) {
+                    Text(
+                        text = "${activeTaxProfile.displayName} (${activeTaxProfile.currencyCode})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-            } else {
-                item(key = "universal_tax_card", contentType = "tax_card") {
-                    val currentAssessment by viewModel.universalTaxAssessmentUiState.collectAsStateWithLifecycle()
-                    if (currentAssessment != null) {
-                        UniversalTaxProgressiveCard(assessment = currentAssessment!!)
-                    }
+            }
+
+            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = pagerState.currentPage == index,
+                        onClick = {
+                            coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    )
                 }
             }
 
-            // 3. Capital Gains & Portfolio P&L Card
-            item(key = "capital_gains", contentType = "capital_gains_card") {
-                val capitalGainsState by viewModel.capitalGainsUiState.collectAsStateWithLifecycle()
-                CapitalGainsCard(state = capitalGainsState)
-            }
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 0,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                when (page) {
+                    0 -> TaxRegimesTabContent(
+                        viewModel = viewModel,
+                        activeTaxProfile = activeTaxProfile,
+                        bottomPadding = innerPadding,
+                        onOpenDeductionsEditor = { showDeductionsDialog = true },
+                        onRecordAdvanceTaxClick = { recordingAdvanceTaxMilestone = it }
+                    )
 
-            // 3b. Tax Harvesting & Sec 112A Intelligence Card
-            item(key = "tax_harvesting", contentType = "tax_harvesting_card") {
-                val taxHarvestingState by viewModel.taxHarvestingUiState.collectAsStateWithLifecycle()
-                TaxHarvestingCard(state = taxHarvestingState)
-            }
-
-            // 4. Advance Tax & TDS Statutory Milestones Card
-            item(key = "advance_tax", contentType = "advance_tax_card") {
-                val advanceTaxState by viewModel.advanceTaxUiState.collectAsStateWithLifecycle()
-                AdvanceTaxCard(
-                    state = advanceTaxState,
-                    onRecordPaymentClick = { recordingAdvanceTaxMilestone = it }
-                )
-            }
-
-            // 5. Categorical Breakdown (Operating Inflows vs Expenses)
-            item(key = "categorical_flows", contentType = "flows") {
-                val breakdownState by viewModel.categoryBreakdownUiState.collectAsStateWithLifecycle()
-                val pnlState by viewModel.pnlSummaryUiState.collectAsStateWithLifecycle()
-                FiscalYearFlowsSection(
-                    breakdownState = breakdownState,
-                    pnlState = pnlState
-                )
+                    1 -> TaxPnlFlowsTabContent(
+                        viewModel = viewModel,
+                        bottomPadding = innerPadding
+                    )
+                }
             }
         }
     }
@@ -407,12 +366,23 @@ fun TaxAndPnlScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Text(
                                             text = template.displayName,
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (isComparison) {
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -426,19 +396,23 @@ fun TaxAndPnlScreen(
                                                     text = "Benchmark",
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     modifier = Modifier.padding(
-                                                        horizontal = 4.dp,
-                                                        vertical = 1.dp
+                                                        horizontal = 5.dp,
+                                                        vertical = 2.dp
                                                     )
                                                 )
                                             }
                                         }
                                     }
                                     Text(
-                                        text = "Country: ${template.countryCode}  |  Currency: ${template.currencyCode}  |  FY: Month ${template.fiscalYearStartMonth}",
+                                        text = "${template.countryCode} • ${template.currencyCode} • FY Month ${template.fiscalYearStartMonth}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {

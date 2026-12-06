@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +68,8 @@ fun InvestmentsPortfolioTab(
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
     onNavigateToStockDetail: (symbol: String) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
-    onNavigateToAccountDetail: (accountId: Long) -> Unit = {}
+    onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
+    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -129,36 +131,58 @@ fun InvestmentsPortfolioTab(
         }
     }
 
-    val (activeValue, activeInvested, activePnl) = remember(
+    val activeSummary by remember(
         selectedChip,
         equityHoldings,
         mutualFunds,
         fixedIncomeHoldings,
         metrics
     ) {
-        when (selectedChip) {
-            PortfolioChip.HOLDINGS -> Triple(
-                equityHoldings.sumOf { it.currentMarketValue },
-                equityHoldings.sumOf { it.totalInvestedAmount },
-                equityHoldings.sumOf { it.unrealizedPnl }
-            )
-            PortfolioChip.MUTUAL_FUNDS -> Triple(
-                mutualFunds.sumOf { it.currentMarketValue },
-                mutualFunds.sumOf { it.totalInvestedAmount },
-                mutualFunds.sumOf { it.unrealizedPnl }
-            )
-            PortfolioChip.FIXED_INCOME -> Triple(
-                fixedIncomeHoldings.sumOf { it.currentMarketValue },
-                fixedIncomeHoldings.sumOf { it.totalInvestedAmount },
-                fixedIncomeHoldings.sumOf { if (it.unrealizedPnl != 0.0) it.unrealizedPnl else it.accruedInterest }
-            )
-            PortfolioChip.TRADING -> Triple(metrics.tradingNetPnl, 0.0, metrics.tradingNetPnl)
-            PortfolioChip.ORDER_BOOK -> Triple(
-                metrics.totalPortfolioValue,
-                metrics.totalInvestedAmount,
-                metrics.totalUnrealizedPnl
-            )
+        derivedStateOf {
+            when (selectedChip) {
+                PortfolioChip.HOLDINGS -> sumHoldingsSinglePass(
+                    equityHoldings,
+                    useAccruedFallback = false
+                )
+
+                PortfolioChip.MUTUAL_FUNDS -> sumHoldingsSinglePass(
+                    mutualFunds,
+                    useAccruedFallback = false
+                )
+
+                PortfolioChip.FIXED_INCOME -> sumHoldingsSinglePass(
+                    fixedIncomeHoldings,
+                    useAccruedFallback = true
+                )
+
+                PortfolioChip.TRADING -> PortfolioSummaryTotals(
+                    metrics.tradingNetPnl,
+                    0.0,
+                    metrics.tradingNetPnl
+                )
+
+                PortfolioChip.ORDER_BOOK -> PortfolioSummaryTotals(
+                    metrics.totalPortfolioValue,
+                    metrics.totalInvestedAmount,
+                    metrics.totalUnrealizedPnl
+                )
+            }
         }
+    }
+    val stockVal by remember(equityHoldings) {
+        derivedStateOf { equityHoldings.sumOf { it.currentMarketValue } }
+    }
+    val mfVal by remember(mutualFunds) {
+        derivedStateOf { mutualFunds.sumOf { it.currentMarketValue } }
+    }
+    val fiVal by remember(fixedIncomeHoldings) {
+        derivedStateOf { fixedIncomeHoldings.sumOf { it.currentMarketValue } }
+    }
+    val sortedEquityHoldings by remember(equityHoldings, holdingFilter, holdingSort) {
+        derivedStateOf { filterAndSortHoldings(equityHoldings, holdingFilter, holdingSort) }
+    }
+    val sortedMutualFunds by remember(mutualFunds, holdingFilter, holdingSort) {
+        derivedStateOf { filterAndSortHoldings(mutualFunds, holdingFilter, holdingSort) }
     }
 
     LazyColumn(
@@ -352,10 +376,10 @@ fun InvestmentsPortfolioTab(
                         val isSelected = selectedChip == chip
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             border = if (isSelected) BorderStroke(
                                 1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                             ) else null,
                             modifier = Modifier
                                 .weight(1f)
@@ -370,7 +394,7 @@ fun InvestmentsPortfolioTab(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 11.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -384,11 +408,6 @@ fun InvestmentsPortfolioTab(
         // 2. Hero Card
         if (selectedChip != PortfolioChip.ORDER_BOOK) {
             item(key = "portfolio_hero_card") {
-                val stockVal =
-                    remember(equityHoldings) { equityHoldings.sumOf { it.currentMarketValue } }
-                val mfVal = remember(mutualFunds) { mutualFunds.sumOf { it.currentMarketValue } }
-                val fiVal =
-                    remember(fixedIncomeHoldings) { fixedIncomeHoldings.sumOf { it.currentMarketValue } }
                 PortfolioHeroCard(
                     metrics = metrics,
                     selectedChip = selectedChip,
@@ -396,9 +415,9 @@ fun InvestmentsPortfolioTab(
                     mutualFundCount = mutualFunds.size,
                     fixedIncomeCount = fixedIncomeHoldings.size,
                     onNavigateToTradingPnL = onNavigateToTradingPnL,
-                    activeValue = activeValue,
-                    activeInvested = activeInvested,
-                    activePnl = activePnl,
+                    activeValue = activeSummary.value,
+                    activeInvested = activeSummary.invested,
+                    activePnl = activeSummary.pnl,
                     stockValue = stockVal,
                     mfValue = mfVal,
                     fixedIncomeValue = fiVal
@@ -409,7 +428,7 @@ fun InvestmentsPortfolioTab(
         // 3. Active Sub-Tab Content
         when (selectedChip) {
             PortfolioChip.HOLDINGS -> holdingsSubTabItems(
-                holdings = equityHoldings,
+                holdings = sortedEquityHoldings,
                 isMutualFund = false,
                 searchQuery = searchQuery,
                 selectedFilter = holdingFilter,
@@ -426,7 +445,7 @@ fun InvestmentsPortfolioTab(
             )
 
             PortfolioChip.MUTUAL_FUNDS -> holdingsSubTabItems(
-                holdings = mutualFunds,
+                holdings = sortedMutualFunds,
                 isMutualFund = true,
                 searchQuery = searchQuery,
                 selectedFilter = holdingFilter,
@@ -485,7 +504,10 @@ fun InvestmentsPortfolioTab(
             trade = trade,
             brokerName = bName,
             onDismiss = { selectedTradeForContractNote = null },
-            onNavigateToTradingPnL = onNavigateToTradingPnL
+            onNavigateToTradingPnL = onNavigateToTradingPnL,
+            onEditTrade = onNavigateToEditTrade?.let { editNav ->
+                { selected -> editNav(selected.id) }
+            }
         )
     }
 
@@ -604,4 +626,25 @@ internal fun PortfolioEmptyStateCard(
             }
         }
     }
+}
+
+private data class PortfolioSummaryTotals(
+    val value: Double,
+    val invested: Double,
+    val pnl: Double
+)
+
+private fun sumHoldingsSinglePass(
+    holdings: List<AggregatedHolding>,
+    useAccruedFallback: Boolean
+): PortfolioSummaryTotals {
+    var totalVal = 0.0
+    var totalInvested = 0.0
+    var totalPnl = 0.0
+    for (h in holdings) {
+        totalVal += h.currentMarketValue
+        totalInvested += h.totalInvestedAmount
+        totalPnl += if (useAccruedFallback && h.unrealizedPnl == 0.0) h.accruedInterest else h.unrealizedPnl
+    }
+    return PortfolioSummaryTotals(totalVal, totalInvested, totalPnl)
 }

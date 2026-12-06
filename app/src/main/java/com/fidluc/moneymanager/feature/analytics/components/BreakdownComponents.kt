@@ -98,7 +98,7 @@ internal fun BreakdownSummaryRowTwo(
             title = "Net Balance",
             value = "$netSign${formatter.formatOverview(state.netBalance)}",
             unit = if (isSurplus) "Monthly Surplus" else "Monthly Deficit",
-            containerColor = netColor.copy(alpha = 0.12f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = netColor,
             modifier = Modifier
                 .weight(1f)

@@ -12,7 +12,13 @@ import com.fidluc.moneymanager.core.cloud.GoogleDriveSyncCoordinator
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
+import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -20,12 +26,16 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -43,7 +53,8 @@ class DataPortabilityViewModel(
     accountRepository: AccountRepository,
     transactionRepository: TransactionRepository,
     private val appSettingsDataStore: AppSettingsDataStore,
-    googleDriveBackupManager: GoogleDriveBackupManager? = null
+    googleDriveBackupManager: GoogleDriveBackupManager? = null,
+    private val appConfigDataStore: AppConfigDataStore? = null
 ) : AndroidViewModel(application) {
 
     private val appContext: Context get() = getApplication<Application>().applicationContext
@@ -68,8 +79,40 @@ class DataPortabilityViewModel(
     )
 
     private val _localBackups = MutableStateFlow<List<LocalBackupItem>>(emptyList())
+    private val _userFolderBackups = MutableStateFlow<List<UserFolderBackupItem>>(emptyList())
     private val _backupProgress = MutableStateFlow(BackupProgressUiState())
     private val _isEncryptionEnabled = MutableStateFlow(false)
+
+    val backupsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
+        .map { raw ->
+            UserWorkspaceFolders.resolveSubfolderUri(
+                context = appContext,
+                treeUri = raw?.let(Uri::parse),
+                subfolder = WorkspaceSubfolder.BACKUPS
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    private data class UserFolderStateTuple(
+        val displayPath: String? = null,
+        val autoEnabled: Boolean = false,
+        val lastAutoTs: Long = 0L,
+        val backups: List<UserFolderBackupItem> = emptyList()
+    )
+
+    private val userFolderStateFlow = combine(
+        appSettingsDataStore.userWorkspaceDisplayPathFlow,
+        appSettingsDataStore.localAutoBackupEnabledFlow,
+        appSettingsDataStore.lastLocalAutoBackupTsFlow,
+        _userFolderBackups
+    ) { path, enabled, lastTs, backups ->
+        UserFolderStateTuple(path, enabled, lastTs, backups)
+    }
 
     private data class DriveStateTuple(
         val isConnected: Boolean = false,
@@ -117,13 +160,23 @@ class DataPortabilityViewModel(
         )
     }
 
+    private data class BackupProgressTuple(
+        val tuple: BackupDataTuple,
+        val backups: List<LocalBackupItem>,
+        val progress: BackupProgressUiState
+    )
+
     val backupUiState: StateFlow<PortabilityBackupUiState> = combine(
-        backupBaseFlow,
-        _localBackups,
-        _backupProgress,
+        combine(backupBaseFlow, _localBackups, _backupProgress) { tuple, backups, progress ->
+            BackupProgressTuple(tuple, backups, progress)
+        },
         _isEncryptionEnabled,
-        driveStateFlow
-    ) { tuple, backups, progress, isEnc, driveState ->
+        driveStateFlow,
+        userFolderStateFlow
+    ) { progressTuple, isEnc, driveState, folderState ->
+        val tuple = progressTuple.tuple
+        val backups = progressTuple.backups
+        val progress = progressTuple.progress
         val accounts = tuple.accounts
         val categoryAccounts =
             accounts.count { it.type == AccountType.EXPENSE || it.type == AccountType.INCOME }
@@ -156,7 +209,11 @@ class DataPortabilityViewModel(
             isDriveBusy = driveState.isBusy,
             driveBackups = driveState.backups,
             isAutoDriveBackupEnabled = tuple.autoBackupEnabled,
-            lastDriveSyncTimestamp = driveState.lastSyncTs
+            lastDriveSyncTimestamp = driveState.lastSyncTs,
+            userWorkspaceDisplayPath = folderState.displayPath,
+            isLocalAutoBackupEnabled = folderState.autoEnabled,
+            lastLocalAutoBackupTimestamp = folderState.lastAutoTs,
+            userFolderBackups = folderState.backups
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -269,6 +326,9 @@ class DataPortabilityViewModel(
         }
     }
 
+    private val _restartRequiredEvent = Channel<Unit>(Channel.BUFFERED)
+    val restartRequiredEvent = _restartRequiredEvent.receiveAsFlow()
+
     fun restoreDatabaseFromUri(uri: Uri, password: String? = null) {
         runDatabaseOperation(
             initialStep = "Preparing full database restore...",
@@ -281,6 +341,10 @@ class DataPortabilityViewModel(
                     password,
                     progressCallback
                 )
+            }
+            if (result != null) {
+                appConfigDataStore?.setOnboardingCompleted(true)
+                _restartRequiredEvent.trySend(Unit)
             }
             result?.message ?: "Database successfully restored."
         }
@@ -299,6 +363,8 @@ class DataPortabilityViewModel(
                     progressCallback
                 )
             }
+            appConfigDataStore?.setOnboardingCompleted(true)
+            _restartRequiredEvent.trySend(Unit)
             result.message.ifBlank { "Database successfully restored from ${file.name}." }
         }
     }
@@ -424,7 +490,13 @@ class DataPortabilityViewModel(
             item = item,
             password = password,
             onProgressUpdate = { _backupProgress.value = it },
-            onSuccess = { _userMessage.value = it },
+            onSuccess = { msg ->
+                viewModelScope.launch {
+                    appConfigDataStore?.setOnboardingCompleted(true)
+                    _userMessage.value = msg
+                    _restartRequiredEvent.trySend(Unit)
+                }
+            },
             onError = { _userMessage.value = it }
         )
     }
@@ -436,5 +508,75 @@ class DataPortabilityViewModel(
             onSuccess = { _userMessage.value = it },
             onError = { _userMessage.value = it }
         )
+    }
+
+    fun onUserWorkspaceFolderSelected(treeUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            UserWorkspaceFolders.persistTreePermission(appContext, treeUri)
+            val created = UserWorkspaceFolders.ensureWorkspaceSubfolders(appContext, treeUri)
+            val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+            appSettingsDataStore.setUserWorkspaceFolder(treeUri.toString(), displayPath)
+            _userFolderBackups.value =
+                UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+            _userMessage.value = if (created) {
+                "Workspace ready at $displayPath (Backups, Reports, Statements)"
+            } else {
+                "Selected folder is not writable. Please choose another folder."
+            }
+        }
+    }
+
+    fun refreshUserFolderBackups() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawUri = appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+            val treeUri = rawUri?.let(Uri::parse)
+            if (treeUri != null) {
+                _userFolderBackups.value =
+                    UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+            }
+        }
+    }
+
+    fun setLocalAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            appSettingsDataStore.setLocalAutoBackupEnabled(enabled)
+            if (enabled) LocalAutoBackupScheduler.schedule(appContext)
+            else LocalAutoBackupScheduler.cancel(appContext)
+        }
+    }
+
+    fun backupToUserFolderNow(password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawUri = appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+            val treeUri = rawUri?.let(Uri::parse)
+            if (treeUri == null) {
+                _userMessage.value = "Please choose a workspace folder first."
+                return@launch
+            }
+            _isLoading.value = true
+            try {
+                val snapshot =
+                    dataPortabilityRepository.createQuickDatabaseBackup(appContext, password)
+                val fileName =
+                    UserFolderBackupHelper.buildAutoBackupFileName(!password.isNullOrEmpty())
+                val writeResult = UserFolderBackupHelper.writeBackupToUserFolder(
+                    context = appContext,
+                    treeUri = treeUri,
+                    sourceFile = snapshot.file,
+                    fileName = fileName
+                )
+                if (writeResult.isSuccess) {
+                    appSettingsDataStore.setLastLocalAutoBackupTs(System.currentTimeMillis())
+                    _userFolderBackups.value =
+                        UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+                    _userMessage.value = "Saved backup to $fileName"
+                } else {
+                    _userMessage.value =
+                        "Folder backup failed: ${writeResult.exceptionOrNull()?.message}"
+                }
+            } finally {
+                _isLoading.value = false
+            }
+        }
     }
 }

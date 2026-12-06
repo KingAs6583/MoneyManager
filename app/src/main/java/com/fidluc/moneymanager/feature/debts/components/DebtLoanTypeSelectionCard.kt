@@ -4,7 +4,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,8 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,7 +101,7 @@ fun DebtLoanTypeSelectionCard(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "TRANSACTION TYPE",
+                    text = "STEP 1: DEBT TYPE",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.sp
@@ -204,25 +203,12 @@ fun DebtLoanTypeSelectionCard(
             }
         }
 
-        // 1b. Origination Mode (New Cash Flow vs Pre-existing Opening Balance)
-        if (!isEditMode) {
-            val newChipLabel = when (debtType) {
-                DebtType.LENT_TO_OTHER -> "New Lending (Cash Out)"
-                DebtType.BORROWED_FROM_OTHER -> "New Borrowing (Cash In)"
-                else -> "New Disbursal (Cash In)"
-            }
+        // Transaction Mode (Formal Bank Loan only: Immediate Disbursal vs Historical Opening Balance)
+        if (!isEditMode && debtType == DebtType.FORMAL_LOAN) {
             val modeDescription = if (!isOpeningBalance) {
-                when (debtType) {
-                    DebtType.LENT_TO_OTHER -> "Deducts lent principal from your selected bank/cash account."
-                    DebtType.BORROWED_FROM_OTHER -> "Deposits borrowed amount into your selected bank/cash account."
-                    else -> "Disburses loan principal directly into your bank account as cash inflow."
-                }
+                "Disburses loan principal directly into your bank account as cash inflow."
             } else {
-                when (debtType) {
-                    DebtType.LENT_TO_OTHER -> "Records an existing receivable via Opening Balances Equity without deducting from your bank/cash."
-                    DebtType.BORROWED_FROM_OTHER -> "Records an existing payable via Opening Balances Equity without depositing into your bank/cash."
-                    else -> "Establishes loan liability balance against Opening Balances Equity without depositing money into your bank accounts."
-                }
+                "Establishes an existing loan balance against Opening Balances Equity without touching your bank."
             }
 
             Card(
@@ -238,7 +224,7 @@ fun DebtLoanTypeSelectionCard(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = if (debtType == DebtType.FORMAL_LOAN) "LOAN ORIGINATION MODE" else "ORIGINATION MODE",
+                        text = "STEP 3: LOAN ORIGINATION",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp
@@ -253,7 +239,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { onOpeningBalanceChange(false) },
                             label = {
                                 Text(
-                                    text = newChipLabel,
+                                    text = "New Disbursal",
                                     fontSize = 11.sp,
                                     fontWeight = if (!isOpeningBalance) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
@@ -270,7 +256,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { onOpeningBalanceChange(true) },
                             label = {
                                 Text(
-                                    text = "Pre-existing (Opening)",
+                                    text = "Historical Loan",
                                     fontSize = 11.sp,
                                     fontWeight = if (isOpeningBalance) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
@@ -306,77 +292,17 @@ fun DebtLoanTypeSelectionCard(
                 )
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "STEP 2: COUNTERPARTY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 1.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 val entityLabel = when (debtType) {
                     DebtType.LENT_TO_OTHER -> "Friend / Debtor"
                     DebtType.FORMAL_LOAN -> "Bank / Institution"
                     else -> "Friend / Creditor"
-                }
-
-                if (!isEditMode && availableContacts.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = !isNewContactMode,
-                            onClick = {
-                                onNewContactModeChange(false)
-                                if (selectedContactAccountId == null && availableContacts.isNotEmpty()) {
-                                    val first = availableContacts.first()
-                                    onContactAccountSelect(first.accountId, first.name)
-                                }
-                            },
-                            label = {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Existing (${availableContacts.size})",
-                                        fontSize = 11.sp,
-                                        fontWeight = if (!isNewContactMode) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = isNewContactMode,
-                            onClick = {
-                                onNewContactModeChange(true)
-                                onContactAccountSelect(null, "")
-                            },
-                            label = {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "+ Add New",
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isNewContactMode) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = finColors.walletBlue,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 if (!isEditMode && !isNewContactMode && availableContacts.isNotEmpty()) {
@@ -443,15 +369,6 @@ fun DebtLoanTypeSelectionCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
-                                leadingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = if (isLent) finColors.income else finColors.rose,
                                     selectedLabelColor = Color.White
@@ -570,13 +487,6 @@ fun DebtLoanTypeSelectionCard(
                                                         )
                                                     }
                                                 }
-                                                if (isSelected) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = if (isLent) finColors.income else finColors.rose
-                                                    )
-                                                }
                                             }
                                             HorizontalDivider(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(
@@ -636,7 +546,7 @@ fun DebtLoanTypeSelectionCard(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Check,
+                                        imageVector = Icons.Default.Info,
                                         contentDescription = null,
                                         tint = finColors.coral,
                                         modifier = Modifier.size(18.dp)

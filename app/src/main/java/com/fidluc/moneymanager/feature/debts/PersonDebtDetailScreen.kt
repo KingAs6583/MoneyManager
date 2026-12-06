@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -69,8 +71,13 @@ import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
+import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -102,6 +109,9 @@ fun PersonDebtDetailScreen(
     val context = LocalContext.current
 
     var showRepaymentSheet by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showWriteOffSheet by remember { mutableStateOf(false) }
+    var showRecoverSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(userMessage) {
@@ -128,31 +138,67 @@ fun PersonDebtDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
-                    IconButton(onClick = {
-                        val shareText =
-                            viewModel.buildShareableStatementText(formatter.currencySymbol)
-                        val sendIntent = Intent().apply {
-                            action = Intent.ACTION_SEND
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                            type = "text/plain"
-                        }
-                        val shareIntent = Intent.createChooser(sendIntent, "Share Statement")
-                        context.startActivity(shareIntent)
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share Statement",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
                     if (summary != null) {
-                        IconButton(onClick = { onNavigateToEditDebt(summary.id) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Loan",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Share Statement",
+                                    icon = Icons.Default.Share,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val shareText = viewModel.buildShareableStatementText(
+                                            formatter.currencySymbol
+                                        )
+                                        val sendIntent = Intent().apply {
+                                            action = Intent.ACTION_SEND
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                            type = "text/plain"
+                                        }
+                                        val shareIntent =
+                                            Intent.createChooser(sendIntent, "Share Statement")
+                                        context.startActivity(shareIntent)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Loan",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditDebt(summary.id)
+                                    }
+                                )
+                                if (summary.debtType == DebtType.LENT_TO_OTHER) {
+                                    if (summary.currentBalance > 0.0 && summary.status != DebtStatus.SETTLED) {
+                                        TopBarOverflowMenuItem(
+                                            text = "Write Off Bad Debt",
+                                            icon = Icons.Outlined.ReceiptLong,
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showWriteOffSheet = true
+                                            }
+                                        )
+                                    } else if (summary.status == DebtStatus.SETTLED) {
+                                        TopBarOverflowMenuItem(
+                                            text = "Recover Bad Debt",
+                                            icon = Icons.Filled.Restore,
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showRecoverSheet = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -402,6 +448,180 @@ fun PersonDebtDetailScreen(
                 showRepaymentSheet = false
             }
         )
+    }
+
+    if (showWriteOffSheet && summary != null) {
+        var writeOffNote by remember { mutableStateOf("") }
+        val formatter = LocalFinancialPrivacyFormatter.current
+        MoneyManagerModalBottomSheet(
+            onDismissRequest = { showWriteOffSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Write Off Bad Debt?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Write off ${formatter.formatOverview(summary.currentBalance)} owed by ${summary.counterpartyName} as a Bad Debt expense. Your bank balance will not change.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MoneyManagerTextField(
+                    value = writeOffNote,
+                    onValueChange = { writeOffNote = it },
+                    label = "Reason / Note (Optional)",
+                    placeholder = "e.g. Unrecoverable",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showWriteOffSheet = false },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text("Cancel", maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.writeOffBadDebt(summary.currentBalance, writeOffNote)
+                            showWriteOffSheet = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.financialColors.rose),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text(
+                            "Write Off",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRecoverSheet && summary != null) {
+        var recoverAmountText by remember { mutableStateOf("") }
+        var recoverNote by remember { mutableStateOf("") }
+        var selectedBankId by remember(uiState.bankAccounts) {
+            mutableStateOf(uiState.bankAccounts.firstOrNull()?.id)
+        }
+        MoneyManagerModalBottomSheet(
+            onDismissRequest = { showRecoverSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Recover Bad Debt",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Record money recovered from ${summary.counterpartyName} as Bad Debt Recovery income.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MoneyManagerTextField(
+                    value = recoverAmountText,
+                    onValueChange = { recoverAmountText = it },
+                    label = "Recovered Amount",
+                    placeholder = "0.00",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (uiState.bankAccounts.isNotEmpty()) {
+                    Text(
+                        text = "Deposit To",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.bankAccounts.forEach { acc ->
+                            FilterChip(
+                                selected = selectedBankId == acc.id,
+                                onClick = { selectedBankId = acc.id },
+                                label = { Text(acc.name, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                }
+                MoneyManagerTextField(
+                    value = recoverNote,
+                    onValueChange = { recoverNote = it },
+                    label = "Note (Optional)",
+                    placeholder = "e.g. Partial recovery via UPI",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showRecoverSheet = false },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text("Cancel", maxLines = 1, softWrap = false)
+                    }
+                    val parsedAmt = recoverAmountText.toDoubleOrNull() ?: 0.0
+                    Button(
+                        onClick = {
+                            val bankId = selectedBankId ?: return@Button
+                            viewModel.recoverBadDebt(parsedAmt, bankId, recoverNote)
+                            showRecoverSheet = false
+                        },
+                        enabled = parsedAmt > 0.0 && selectedBankId != null,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.financialColors.income),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text(
+                            "Record Recovery",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // Modal: Date Picker

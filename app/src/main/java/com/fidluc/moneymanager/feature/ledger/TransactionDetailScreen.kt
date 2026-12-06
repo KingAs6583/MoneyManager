@@ -51,6 +51,8 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -68,7 +70,11 @@ fun TransactionDetailScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSaveAsTemplate: (Long) -> Unit = {},
-    onEditClick: (Long) -> Unit = {}
+    onEditClick: (Long) -> Unit = {},
+    onNavigateToEditAccount: (Long) -> Unit = {},
+    onNavigateToEditAsset: (Long) -> Unit = {},
+    onNavigateToEditLoanByAccount: (Long, Boolean) -> Unit = { _, _ -> },
+    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -140,12 +146,68 @@ fun TransactionDetailScreen(
                                 onDismissRequest = { showTopOverflowMenu = false }
                             ) {
                                 if (!transaction.journal.isVoided) {
+                                    val isOpeningBalance = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.type == AccountType.EQUITY
+                                    }
+                                    val assetId = transaction.journal.linkedAssetId
+                                    val isPhysicalAssetTx =
+                                        assetId != null && transaction.legs.any {
+                                            uiState.accountMap[it.accountId]?.subType == AccountSubType.PHYSICAL_ASSET
+                                        }
+                                    val debtOrLoanAccountId = transaction.legs.firstOrNull {
+                                        val sub = uiState.accountMap[it.accountId]?.subType
+                                        sub == AccountSubType.LOAN ||
+                                                sub == AccountSubType.RECEIVABLE ||
+                                                sub == AccountSubType.PAYABLE
+                                    }?.accountId
+                                    val openingNonEquityAccountId = if (isOpeningBalance) {
+                                        transaction.legs.firstOrNull {
+                                            uiState.accountMap[it.accountId]?.type != AccountType.EQUITY
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
+                                    val cardAccountId = transaction.legs.firstOrNull {
+                                        uiState.accountMap[it.accountId]?.subType == AccountSubType.CREDIT_CARD
+                                    }?.accountId
+                                    val isSecurityTx = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.isInternalSecurityAccount() == true
+                                    }
+                                    val brokerAccountId = if (isSecurityTx) {
+                                        transaction.legs.firstOrNull { leg ->
+                                            val acc = uiState.accountMap[leg.accountId]
+                                            acc != null && !acc.isInternalSecurityAccount() && acc.type == AccountType.ASSET
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
                                     TopBarOverflowMenuItem(
                                         text = "Edit Transaction",
                                         icon = Icons.Default.Edit,
                                         onClick = {
                                             showTopOverflowMenu = false
-                                            onEditClick(transaction.journal.id)
+                                            when {
+                                                isPhysicalAssetTx -> onNavigateToEditAsset(assetId)
+                                                debtOrLoanAccountId != null -> onNavigateToEditLoanByAccount(
+                                                    debtOrLoanAccountId,
+                                                    isOpeningBalance
+                                                )
+
+                                                openingNonEquityAccountId != null -> onNavigateToEditAccount(
+                                                    openingNonEquityAccountId
+                                                )
+
+                                                cardAccountId != null -> onNavigateToEditAccount(
+                                                    cardAccountId
+                                                )
+
+                                                isSecurityTx -> onNavigateToEditSecurityTrade(
+                                                    transaction.journal.id,
+                                                    brokerAccountId
+                                                )
+
+                                                else -> onEditClick(transaction.journal.id)
+                                            }
                                         }
                                     )
                                 }

@@ -139,13 +139,6 @@ fun EnvelopeRulesScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { onNavigateToCreateRule(null, null) }) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Rule",
-                            tint = finColors.walletBlue
-                        )
-                    }
                 }
             )
         },

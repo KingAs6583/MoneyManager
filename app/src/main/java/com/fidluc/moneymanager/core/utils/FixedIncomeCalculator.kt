@@ -12,6 +12,7 @@ import kotlin.math.pow
 object FixedIncomeCalculator {
 
     private const val MS_PER_DAY = 86_400_000.0
+    private const val MS_PER_DAY_LONG = 86_400_000L
     private const val DAYS_PER_YEAR = 365.25
 
     /**
@@ -99,6 +100,6 @@ object FixedIncomeCalculator {
         maturityDate: Long?
     ): Long {
         if (maturityDate == null || maturityDate <= currentDate) return 0L
-        return ((maturityDate - currentDate) / 86_400_000L).coerceAtLeast(0L)
+        return ((maturityDate - currentDate) / MS_PER_DAY_LONG).coerceAtLeast(0L)
     }
 }

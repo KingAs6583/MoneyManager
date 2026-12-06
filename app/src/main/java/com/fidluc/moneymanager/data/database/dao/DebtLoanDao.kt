@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
@@ -50,6 +51,7 @@ interface DebtLoanDao {
      * Native calculation of current outstanding principal for a counterparty account
      * directly from the double-entry ledger.
      */
+    @Transaction
     @Query("""
         SELECT COALESCE(
             SUM(
@@ -69,6 +71,7 @@ interface DebtLoanDao {
     """)
     fun observeOutstandingBalance(accountId: Long): Flow<Double>
 
+    @Transaction
     @Query("""
         SELECT COALESCE(
             SUM(
@@ -91,6 +94,7 @@ interface DebtLoanDao {
     /**
      * Native balance aggregation for all personal debts and loans directly from the ledger.
      */
+    @Transaction
     @Query("""
         SELECT 
             d.id,

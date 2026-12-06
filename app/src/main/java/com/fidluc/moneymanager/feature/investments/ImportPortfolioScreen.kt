@@ -266,7 +266,7 @@ fun ImportPortfolioScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("+ Create Demat Account")
+                            Text("Create Demat Account")
                         }
                     }
 

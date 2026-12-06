@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
@@ -61,79 +62,94 @@ class InvestmentRepository(
 ) {
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
-        investmentDao.observeAllPositions()
+        investmentDao.observeAllPositions().distinctUntilChanged()
 
     fun observePositionsByIntent(intentTag: IntentTag): Flow<List<InvestmentPositionEntity>> =
-        investmentDao.observePositionsByIntent(intentTag)
+        investmentDao.observePositionsByIntent(intentTag).distinctUntilChanged()
 
     fun observeTotalPortfolioValue(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentDao.observeTotalPortfolioValue()
-        else investmentDao.observeTotalPortfolioValueByAccount(accountId)
+        (if (accountId == null) investmentDao.observeTotalPortfolioValue()
+        else investmentDao.observeTotalPortfolioValueByAccount(accountId)).distinctUntilChanged()
 
     fun observeTotalInvestedAmount(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentDao.observeTotalInvestedAmount()
-        else investmentDao.observeTotalInvestedAmountByAccount(accountId)
+        (if (accountId == null) investmentDao.observeTotalInvestedAmount()
+        else investmentDao.observeTotalInvestedAmountByAccount(accountId)).distinctUntilChanged()
 
     fun observeTotalUnrealizedPnl(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentDao.observeTotalUnrealizedPnl()
-        else investmentDao.observeTotalUnrealizedPnlByAccount(accountId)
+        (if (accountId == null) investmentDao.observeTotalUnrealizedPnl()
+        else investmentDao.observeTotalUnrealizedPnlByAccount(accountId)).distinctUntilChanged()
 
     fun observeCorporateActions(positionId: Long): Flow<List<CorporateActionEntity>> =
-        investmentDao.observeCorporateActions(positionId)
+        investmentDao.observeCorporateActions(positionId).distinctUntilChanged()
 
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>> =
-        investmentDao.observeCorporateActionsBySymbol(symbol)
+        investmentDao.observeCorporateActionsBySymbol(symbol).distinctUntilChanged()
 
     fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
-        investmentTradeDao?.observeTradeById(tradeId) ?: flowOf(null)
+        (investmentTradeDao?.observeTradeById(tradeId) ?: flowOf(null)).distinctUntilChanged()
+
+    suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =
+        withContext(ioDispatcher) { investmentTradeDao?.getTradeById(tradeId) }
+
+    suspend fun getTradeByJournalId(journalId: Long): InvestmentTradeEntity? =
+        withContext(ioDispatcher) { investmentTradeDao?.getTradeByJournalId(journalId) }
 
     fun observeTrades(accountId: Long? = null): Flow<List<InvestmentTradeEntity>> =
-        if (accountId == null) investmentTradeDao?.observeAllTrades() ?: flowOf(emptyList())
-        else investmentTradeDao?.observeTradesByAccount(accountId) ?: flowOf(emptyList())
+        (if (accountId == null) investmentTradeDao?.observeAllTrades() ?: flowOf(emptyList())
+        else investmentTradeDao?.observeTradesByAccount(accountId) ?: flowOf(emptyList()))
+            .distinctUntilChanged()
 
     fun observeTradesBySymbol(symbol: String): Flow<List<InvestmentTradeEntity>> =
-        investmentTradeDao?.observeTradesBySymbol(symbol) ?: flowOf(emptyList())
+        (investmentTradeDao?.observeTradesBySymbol(symbol) ?: flowOf(emptyList()))
+            .distinctUntilChanged()
 
     fun observeTradesBetween(startTime: Long, endTime: Long): Flow<List<InvestmentTradeEntity>> =
-        investmentTradeDao?.observeTradesBetween(startTime, endTime) ?: flowOf(emptyList())
+        (investmentTradeDao?.observeTradesBetween(startTime, endTime) ?: flowOf(emptyList()))
+            .distinctUntilChanged()
 
     fun observeSwingTrades(
         accountId: Long? = null,
         tradeStatus: TradeStatus? = null
     ): Flow<List<InvestmentTradeEntity>> =
-        if (accountId == null) investmentTradeDao?.observeSwingTrades(tradeStatus) ?: flowOf(
+        (if (accountId == null) investmentTradeDao?.observeSwingTrades(tradeStatus) ?: flowOf(
             emptyList()
         )
         else investmentTradeDao?.observeSwingTradesByAccount(accountId, tradeStatus) ?: flowOf(
             emptyList()
-        )
+        )).distinctUntilChanged()
 
     fun observeSwingRealizedNetPnl(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentTradeDao?.observeTotalRealizedNetPnl() ?: flowOf(0.0)
-        else investmentTradeDao?.observeTotalRealizedNetPnlByAccount(accountId) ?: flowOf(0.0)
+        (if (accountId == null) investmentTradeDao?.observeTotalRealizedNetPnl() ?: flowOf(0.0)
+        else investmentTradeDao?.observeTotalRealizedNetPnlByAccount(accountId) ?: flowOf(0.0))
+            .distinctUntilChanged()
 
     fun observeTotalChargesPaid(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentTradeDao?.observeTotalChargesPaid() ?: flowOf(0.0)
-        else investmentTradeDao?.observeTotalChargesPaidByAccount(accountId) ?: flowOf(0.0)
+        (if (accountId == null) investmentTradeDao?.observeTotalChargesPaid() ?: flowOf(0.0)
+        else investmentTradeDao?.observeTotalChargesPaidByAccount(accountId) ?: flowOf(0.0))
+            .distinctUntilChanged()
 
     fun observeTradingChargesPaid(accountId: Long? = null): Flow<Double> =
-        if (accountId == null) investmentTradeDao?.observeTradingChargesPaid() ?: flowOf(0.0)
-        else investmentTradeDao?.observeTradingChargesPaidByAccount(accountId) ?: flowOf(0.0)
+        (if (accountId == null) investmentTradeDao?.observeTradingChargesPaid() ?: flowOf(0.0)
+        else investmentTradeDao?.observeTradingChargesPaidByAccount(accountId) ?: flowOf(0.0))
+            .distinctUntilChanged()
 
     fun observeWinningTradesCount(accountId: Long? = null): Flow<Int> =
-        if (accountId == null) investmentTradeDao?.observeWinningTradesCount() ?: flowOf(0)
-        else investmentTradeDao?.observeWinningTradesCountByAccount(accountId) ?: flowOf(0)
+        (if (accountId == null) investmentTradeDao?.observeWinningTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeWinningTradesCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
 
     fun observeLosingTradesCount(accountId: Long? = null): Flow<Int> =
-        if (accountId == null) investmentTradeDao?.observeLosingTradesCount() ?: flowOf(0)
-        else investmentTradeDao?.observeLosingTradesCountByAccount(accountId) ?: flowOf(0)
+        (if (accountId == null) investmentTradeDao?.observeLosingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeLosingTradesCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
 
     fun observeOpenSwingTradesCount(accountId: Long? = null): Flow<Int> =
-        if (accountId == null) investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
-        else investmentTradeDao?.observeOpenSwingTradesCountByAccount(accountId) ?: flowOf(0)
+        (if (accountId == null) investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeOpenSwingTradesCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
 
     fun observeLongTermHoldingsSummary(): Flow<LongTermSummaryTuple> =
-        investmentDao.observeLongTermHoldingsSummary()
+        investmentDao.observeLongTermHoldingsSummary().distinctUntilChanged()
 
     /**
      * Aggregates identical stock and fixed-income holdings across accounts with weighted average buy price
@@ -223,7 +239,7 @@ class InvestmentRepository(
                         positionId = primaryPos?.id ?: 0L
                     )
                 }.sortedByDescending { it.currentMarketValue }
-        }
+        }.distinctUntilChanged()
     }
 
     fun observeAggregatedHoldings(
@@ -461,6 +477,51 @@ class InvestmentRepository(
         notes: String = "",
         sinkingFundAssetId: Long? = null
     ): Long = tradingEngine.recordTradeWithDoubleEntry(
+        brokerAccountId = brokerAccountId,
+        symbol = symbol,
+        companyName = companyName,
+        assetType = assetType,
+        intentTag = intentTag,
+        tradeType = tradeType,
+        quantity = quantity,
+        price = price,
+        brokerageFee = brokerageFee,
+        stt = stt,
+        stampDuty = stampDuty,
+        exchangeCharges = exchangeCharges,
+        gst = gst,
+        dpCharges = dpCharges,
+        tradeDate = tradeDate,
+        notes = notes,
+        sinkingFundAssetId = sinkingFundAssetId
+    )
+
+    suspend fun voidSecurityTrade(
+        tradeId: Long,
+        reason: String = "Voided by user"
+    ) = tradingEngine.voidTrade(tradeId = tradeId, reason = reason)
+
+    suspend fun editSecurityTrade(
+        oldTradeId: Long,
+        brokerAccountId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String = "EQUITY",
+        intentTag: IntentTag = IntentTag.LONG_TERM,
+        tradeType: TradeType,
+        quantity: Double,
+        price: Double,
+        brokerageFee: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        tradeDate: Long = System.currentTimeMillis(),
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
+    ): Long = tradingEngine.replaceTrade(
+        oldTradeId = oldTradeId,
         brokerAccountId = brokerAccountId,
         symbol = symbol,
         companyName = companyName,

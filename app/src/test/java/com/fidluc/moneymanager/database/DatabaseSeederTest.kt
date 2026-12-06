@@ -6,6 +6,7 @@ import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import kotlinx.coroutines.Dispatchers
@@ -103,30 +104,147 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
 
         val swingTrades = investmentTradeDao.observeSwingTrades().first()
-        assertEquals(3, swingTrades.size)
+        assertEquals(4, swingTrades.size)
 
         val winnerTrade = swingTrades.find { it.symbol == "TATASTEEL" }
         assertNotNull(winnerTrade)
-        assertEquals(TradeStatus.CLOSED, winnerTrade!!.tradeStatus)
+        assertEquals(TradeType.SWING, winnerTrade!!.tradeType)
+        assertEquals(TradeStatus.CLOSED, winnerTrade.tradeStatus)
         assertEquals(5000.0, winnerTrade.grossPnl, 0.01)
         assertEquals(101.89, winnerTrade.totalCharges, 0.01)
         assertEquals(4898.11, winnerTrade.netPnl, 0.01)
 
         val loserTrade = swingTrades.find { it.symbol == "PAYTM" }
         assertNotNull(loserTrade)
-        assertEquals(TradeStatus.CLOSED, loserTrade!!.tradeStatus)
+        assertEquals(TradeType.SWING, loserTrade!!.tradeType)
+        assertEquals(TradeStatus.CLOSED, loserTrade.tradeStatus)
         assertEquals(-2000.0, loserTrade.grossPnl, 0.01)
         assertEquals(85.50, loserTrade.totalCharges, 0.01)
         assertEquals(-2085.50, loserTrade.netPnl, 0.01)
 
         val openTrade = swingTrades.find { it.symbol == "SBIN" }
         assertNotNull(openTrade)
-        assertEquals(TradeStatus.OPEN, openTrade!!.tradeStatus)
+        assertEquals(TradeType.SWING, openTrade!!.tradeType)
+        assertEquals(TradeStatus.OPEN, openTrade.tradeStatus)
         assertEquals(0.0, openTrade.netPnl, 0.01)
+
+        val cancelledTrade =
+            swingTrades.find { it.symbol == "INFY" && it.tradeStatus == TradeStatus.CANCELLED }
+        assertNotNull(cancelledTrade)
+        assertEquals(TradeType.SWING, cancelledTrade!!.tradeType)
+        assertEquals(TradeStatus.CANCELLED, cancelledTrade.tradeStatus)
 
         val allTrades = investmentTradeDao.observeAllTrades().first()
         val orderBook = allTrades.filter { it.intentTag == IntentTag.LONG_TERM }
-        assertTrue("Expected order book trades for delivery executions", orderBook.size >= 6)
+        assertTrue("Expected order book trades for delivery executions", orderBook.size >= 7)
+        assertTrue("Expected delivery buy trades", orderBook.any { it.tradeType == TradeType.BUY })
+        assertTrue(
+            "Expected delivery sell trades",
+            orderBook.any { it.tradeType == TradeType.SELL })
+    }
+
+    @Test
+    fun seedDatabase_populatesAllEnumsAndReconcilesDebtLedgerBalancesCleanly() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+        val sqliteDb = db.openHelper.writableDatabase
+
+        // 1. Verify Asset Categories (All 5 covered)
+        val catCursor = sqliteDb.query("SELECT DISTINCT category FROM asset_holdings")
+        val categories = mutableSetOf<String>()
+        while (catCursor.moveToNext()) {
+            categories.add(catCursor.getString(0))
+        }
+        catCursor.close()
+        assertEquals(setOf("ELECTRONICS", "VEHICLE", "GOLD", "REAL_ESTATE", "OTHER"), categories)
+
+        // 2. Verify Depreciation Methods (All 5 covered)
+        val depCursor = sqliteDb.query("SELECT DISTINCT depreciation_method FROM asset_holdings")
+        val depMethods = mutableSetOf<String>()
+        while (depCursor.moveToNext()) {
+            depMethods.add(depCursor.getString(0))
+        }
+        depCursor.close()
+        assertEquals(
+            setOf("STRAIGHT_LINE", "REDUCING_BALANCE", "SINKING_FUND", "ANNUITY", "NONE"),
+            depMethods
+        )
+
+        // 3. Verify Asset Statuses (All 3 covered)
+        val statusCursor = sqliteDb.query("SELECT DISTINCT status FROM asset_holdings")
+        val assetStatuses = mutableSetOf<String>()
+        while (statusCursor.moveToNext()) {
+            assetStatuses.add(statusCursor.getString(0))
+        }
+        statusCursor.close()
+        assertEquals(setOf("ACTIVE", "DEPRECIATED", "SOLD"), assetStatuses)
+
+        // 4. Verify Debt Types (All 4 covered)
+        val debtTypeCursor = sqliteDb.query("SELECT DISTINCT debt_type FROM debt_loans")
+        val debtTypes = mutableSetOf<String>()
+        while (debtTypeCursor.moveToNext()) {
+            debtTypes.add(debtTypeCursor.getString(0))
+        }
+        debtTypeCursor.close()
+        assertEquals(
+            setOf("LENT_TO_OTHER", "BORROWED_FROM_OTHER", "FORMAL_LOAN", "CREDIT_CARD"),
+            debtTypes
+        )
+
+        // 5. Verify Debt Statuses (All 3 covered)
+        val debtStatusCursor = sqliteDb.query("SELECT DISTINCT status FROM debt_loans")
+        val debtStatuses = mutableSetOf<String>()
+        while (debtStatusCursor.moveToNext()) {
+            debtStatuses.add(debtStatusCursor.getString(0))
+        }
+        debtStatusCursor.close()
+        assertEquals(setOf("ACTIVE", "SETTLED", "DEFAULTED"), debtStatuses)
+
+        // 6. Verify Envelope Types (All 4 covered)
+        val envCursor = sqliteDb.query("SELECT DISTINCT envelope_type FROM envelopes")
+        val envTypes = mutableSetOf<String>()
+        while (envCursor.moveToNext()) {
+            envTypes.add(envCursor.getString(0))
+        }
+        envCursor.close()
+        assertTrue(
+            envTypes.containsAll(
+                listOf(
+                    "SPENDING",
+                    "SAVINGS_GOAL",
+                    "ASSET_RESERVE",
+                    "DEBT_PAYOFF"
+                )
+            )
+        )
+
+        // 7. Verify Exact Rupee Balance on Peer & Formal Debt Accounts
+        fun getNetBalance(accountId: Long): Double {
+            val cur = sqliteDb.query(
+                "SELECT ROUND(COALESCE(SUM(CASE WHEN entry_type = 'DEBIT' THEN amount ELSE -amount END), 0.0), 2) FROM ledger_entries WHERE account_id = $accountId"
+            )
+            cur.moveToFirst()
+            val bal = cur.getDouble(0)
+            cur.close()
+            return bal
+        }
+
+        // Rahul Sharma (Account 19): Disbursed 15k - Repaid 5k = 10,000 debit balance
+        assertEquals(10000.0, getNetBalance(19L), 0.01)
+
+        // Priya Patel (Account 20): Disbursed 8k = 8,000 debit balance
+        assertEquals(8000.0, getNetBalance(20L), 0.01)
+
+        // Vikram Singh (Account 21): Disbursed 25k - Repaid 25k = 0.0 balance (SETTLED)
+        assertEquals(0.0, getNetBalance(21L), 0.01)
+
+        // Amit Verma (Account 25): Invoiced 12k payable = -12,000 credit balance
+        assertEquals(-12000.0, getNetBalance(25L), 0.01)
+
+        // HDFC Auto Loan (Account 24): Disbursed 500k - EMI Principal 9850 = -490,150 credit balance
+        assertEquals(-490150.0, getNetBalance(24L), 0.01)
+
+        // OneCard Metal (Account 23): Spend 42,250 = -42,250 credit balance
+        assertEquals(-42250.0, getNetBalance(23L), 0.01)
     }
 
     @Test

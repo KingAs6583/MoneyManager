@@ -1,42 +1,37 @@
 package com.fidluc.moneymanager.feature.portability.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
 import com.fidluc.moneymanager.feature.portability.PortabilityBackupUiState
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Tab Content for Database Snapshots, AES-256 Backups, SAF Export, and Local Backup History.
- * Anti-God Object: composes dedicated single-responsibility cards.
+ * 2-Tab Backup & Restore Hub:
+ * - Cloud Sync: Vault Overview + Google Drive Cloud Backup
+ * - Local & Export: User Workspace Auto-Backup, Local Snapshots, Manual Export/Restore
  */
 @Composable
 fun BackupRestoreTabContent(
@@ -58,7 +53,12 @@ fun BackupRestoreTabContent(
     onRestoreGoogleDriveClick: (DriveBackupMetadata) -> Unit = {},
     onDeleteGoogleDriveClick: (DriveBackupMetadata) -> Unit = {},
     onRefreshGoogleDriveClick: () -> Unit = {},
-    onAutoDriveBackupToggle: (Boolean) -> Unit = {}
+    onAutoDriveBackupToggle: (Boolean) -> Unit = {},
+    onChooseWorkspaceFolderClick: () -> Unit = {},
+    onToggleLocalAutoBackup: (Boolean) -> Unit = {},
+    onBackupToUserFolderNowClick: () -> Unit = {},
+    onRefreshUserFolderBackupsClick: () -> Unit = {},
+    onRestoreUserFolderBackupClick: (UserFolderBackupItem) -> Unit = {}
 ) {
     val lastBackupFormatted = remember(uiState.lastBackupTimestamp) {
         uiState.lastBackupTimestamp?.let { ts ->
@@ -73,69 +73,116 @@ fun BackupRestoreTabContent(
         } ?: "None yet"
     }
 
-    var advancedExpanded by remember { mutableStateOf(false) }
+    val tabs = remember { listOf("Cloud Sync", "Local & Export") }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val coroutineScope = rememberCoroutineScope()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        VaultOverviewCard(
-            activeAccountCount = uiState.activeAccountCount,
-            categoryCount = uiState.categoryCount,
-            transactionCount = uiState.transactionCount,
-            lastBackupFormatted = lastBackupFormatted,
-            hasLastBackup = uiState.lastBackupTimestamp != null
-        )
+    Column(modifier = modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+            tabs.forEachIndexed { index, title ->
+                Tab(
+                    selected = pagerState.currentPage == index,
+                    onClick = {
+                        coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                    },
+                    text = {
+                        Text(
+                            text = title,
+                            fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
+        }
 
-        SectionLabel("Cloud Backup")
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                0 -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    VaultOverviewCard(
+                        activeAccountCount = uiState.activeAccountCount,
+                        categoryCount = uiState.categoryCount,
+                        transactionCount = uiState.transactionCount,
+                        lastBackupFormatted = lastBackupFormatted,
+                        hasLastBackup = uiState.lastBackupTimestamp != null
+                    )
 
-        GoogleDriveBackupCard(
-            isConnected = uiState.isDriveConnected,
-            accountEmail = uiState.driveAccountEmail,
-            isBusy = uiState.isDriveBusy,
-            cloudBackups = uiState.driveBackups,
-            isAutoBackupEnabled = uiState.isAutoDriveBackupEnabled,
-            lastSyncedTimestamp = lastSyncedTimestamp,
-            onAutoBackupToggle = onAutoDriveBackupToggle,
-            onConnectClick = onConnectGoogleDriveClick,
-            onDisconnectClick = onDisconnectGoogleDriveClick,
-            onBackupClick = onBackupToGoogleDriveClick,
-            onRestoreClick = onRestoreGoogleDriveClick,
-            onDeleteClick = onDeleteGoogleDriveClick,
-            onRefreshClick = onRefreshGoogleDriveClick
-        )
+                    SectionLabel("Google Drive Cloud Sync")
 
-        SectionLabel("Local Snapshots")
+                    GoogleDriveBackupCard(
+                        isConnected = uiState.isDriveConnected,
+                        accountEmail = uiState.driveAccountEmail,
+                        isBusy = uiState.isDriveBusy,
+                        cloudBackups = uiState.driveBackups,
+                        isAutoBackupEnabled = uiState.isAutoDriveBackupEnabled,
+                        lastSyncedTimestamp = lastSyncedTimestamp,
+                        onAutoBackupToggle = onAutoDriveBackupToggle,
+                        onConnectClick = onConnectGoogleDriveClick,
+                        onDisconnectClick = onDisconnectGoogleDriveClick,
+                        onBackupClick = onBackupToGoogleDriveClick,
+                        onRestoreClick = onRestoreGoogleDriveClick,
+                        onDeleteClick = onDeleteGoogleDriveClick,
+                        onRefreshClick = onRefreshGoogleDriveClick
+                    )
+                }
 
-        QuickBackupCard(
-            isEncryptionEnabled = uiState.isEncryptionEnabled,
-            onEncryptionToggle = onEncryptionToggle,
-            onQuickBackupClick = onQuickBackupClick
-        )
+                1 -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    SectionLabel("User Workspace & Auto-Backup")
 
-        LocalBackupsListCard(
-            localBackups = uiState.localBackups,
-            onRefreshBackupsClick = onRefreshBackupsClick,
-            onRestoreLocalClick = onRestoreLocalClick,
-            onShareLocalClick = onShareLocalClick,
-            onDeleteLocalClick = onDeleteLocalClick
-        )
+                    UserFolderBackupCard(
+                        workspacePath = uiState.userWorkspaceDisplayPath,
+                        isLocalAutoBackupEnabled = uiState.isLocalAutoBackupEnabled,
+                        lastAutoBackupTs = uiState.lastLocalAutoBackupTimestamp,
+                        detectedBackups = uiState.userFolderBackups,
+                        onChooseFolderClick = onChooseWorkspaceFolderClick,
+                        onToggleAutoBackup = onToggleLocalAutoBackup,
+                        onBackupNowClick = onBackupToUserFolderNowClick,
+                        onRefreshClick = onRefreshUserFolderBackupsClick,
+                        onRestoreBackupClick = onRestoreUserFolderBackupClick
+                    )
 
-        AdvancedSectionHeader(
-            expanded = advancedExpanded,
-            onClick = { advancedExpanded = !advancedExpanded }
-        )
+                    SectionLabel("Local Snapshots")
 
-        AnimatedVisibility(visible = advancedExpanded) {
-            ExternalFileBackupCard(
-                fiscalYearLabel = uiState.fiscalYearLabel,
-                onExportDbClick = onExportDbClick,
-                onRestoreDbClick = onRestoreDbClick,
-                onExportFyDbClick = onExportFyDbClick
-            )
+                    QuickBackupCard(
+                        isEncryptionEnabled = uiState.isEncryptionEnabled,
+                        onEncryptionToggle = onEncryptionToggle,
+                        onQuickBackupClick = onQuickBackupClick
+                    )
+
+                    LocalBackupsListCard(
+                        localBackups = uiState.localBackups,
+                        onRefreshBackupsClick = onRefreshBackupsClick,
+                        onRestoreLocalClick = onRestoreLocalClick,
+                        onShareLocalClick = onShareLocalClick,
+                        onDeleteLocalClick = onDeleteLocalClick
+                    )
+
+                    SectionLabel("Manual Export & Restore")
+
+                    ExternalFileBackupCard(
+                        fiscalYearLabel = uiState.fiscalYearLabel,
+                        onExportDbClick = onExportDbClick,
+                        onRestoreDbClick = onRestoreDbClick,
+                        onExportFyDbClick = onExportFyDbClick
+                    )
+                }
+            }
         }
     }
 }
@@ -150,33 +197,4 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         letterSpacing = 0.8.sp,
         modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp)
     )
-}
-
-@Composable
-private fun AdvancedSectionHeader(
-    expanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            "Advanced",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold
-        )
-        Icon(
-            imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            contentDescription = if (expanded) "Collapse" else "Expand",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
-    }
 }

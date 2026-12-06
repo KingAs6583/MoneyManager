@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.reports
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
+import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
@@ -64,6 +66,7 @@ fun FinancialReportsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
+    val reportsInitialUri by viewModel.reportsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
@@ -75,7 +78,7 @@ fun FinancialReportsScreen(
     )
 
     val createReportCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
+        contract = CreateDocumentWithInitialUriContract("text/csv")
     ) { uri ->
         if (uri != null) {
             viewModel.exportReportToUri(uri)
@@ -104,64 +107,81 @@ fun FinancialReportsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            ReportTypeSelectorCard(
-                selectedReportType = uiState.selectedReportType,
-                onSelectReportType = { viewModel.setReportType(it) }
-            )
-
-            DateScopingCard(
-                selectedPreset = uiState.selectedDatePreset,
-                fiscalYearStartMonth = uiState.fiscalYearStartMonth,
-                computedStartDate = uiState.computedStartDate,
-                computedEndDate = uiState.computedEndDate,
-                dateFormat = sdf,
-                onSelectPreset = { viewModel.setDatePreset(it) },
-                onOpenCustomPicker = { showDateRangePicker = true }
-            )
-
-            ReportLivePreviewCard(
-                preview = uiState.preview,
-                isLoading = uiState.isLoadingPreview
-            )
-
-            Button(
-                onClick = {
-                    val defaultFileName =
-                        "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.csv"
-                    context.securityManager.suppressNextAutoLock()
-                    createReportCsvLauncher.launch(defaultFileName)
-                },
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                enabled = !isExporting,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(12.dp)
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (isExporting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.FileDownload,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Export ${uiState.selectedReportType.displayName} (CSV)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                ReportTypeSelectorCard(
+                    selectedReportType = uiState.selectedReportType,
+                    onSelectReportType = { viewModel.setReportType(it) }
+                )
+
+                DateScopingCard(
+                    selectedPreset = uiState.selectedDatePreset,
+                    fiscalYearStartMonth = uiState.fiscalYearStartMonth,
+                    computedStartDate = uiState.computedStartDate,
+                    computedEndDate = uiState.computedEndDate,
+                    dateFormat = sdf,
+                    onSelectPreset = { viewModel.setDatePreset(it) },
+                    onOpenCustomPicker = { showDateRangePicker = true }
+                )
+
+                ReportLivePreviewCard(
+                    preview = uiState.preview,
+                    isLoading = uiState.isLoadingPreview
+                )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = {
+                        val defaultFileName =
+                            "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.csv"
+                        context.securityManager.suppressNextAutoLock()
+                        createReportCsvLauncher.launch(
+                            CreateDocumentInFolderRequest(
+                                fileName = defaultFileName,
+                                initialUri = reportsInitialUri
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .height(52.dp),
+                    enabled = !isExporting,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (isExporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.FileDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Export ${uiState.selectedReportType.displayName} (CSV)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

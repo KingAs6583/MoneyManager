@@ -79,6 +79,9 @@ interface AssetDao {
     """)
     suspend fun markScheduleExecuted(scheduleId: Long, journalId: Long)
 
+    @Query("UPDATE depreciation_schedules SET period_timestamp = period_timestamp - :shiftMs WHERE is_executed = 0")
+    suspend fun shiftPendingDepreciationDatesBack(shiftMs: Long): Int
+
     @Query("SELECT COALESCE(SUM(depreciation_amount), 0.0) FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 1")
     suspend fun getAccumulatedDepreciation(assetId: Long): Double
 
@@ -86,6 +89,7 @@ interface AssetDao {
      * Native calculation of current net book value (Purchase Cost - Accumulated Depreciation)
      * for all active capitalized assets directly in SQLite.
      */
+    @Transaction
     @Query("""
         SELECT 
             a.id AS asset_id,
@@ -120,6 +124,7 @@ interface AssetDao {
      * Query lifetime maintenance & repair cost for a specific asset directly from SQLite.
      * Computes Total Cost of Ownership (TCO) maintenance component.
      */
+    @Transaction
     @Query("""
         SELECT COALESCE(SUM(le.amount), 0.0)
         FROM ledger_entries le

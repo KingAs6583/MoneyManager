@@ -24,7 +24,7 @@ class TaxTemplateRepository(
 ) {
 
     fun observeAllTemplates(): Flow<List<TaxTemplateEntity>> =
-        taxTemplateDao.observeAllTemplates()
+        taxTemplateDao.observeAllTemplates().distinctUntilChanged()
 
     suspend fun getTemplateById(id: String): TaxTemplateEntity? = withContext(ioDispatcher) {
         taxTemplateDao.getTemplateById(id)

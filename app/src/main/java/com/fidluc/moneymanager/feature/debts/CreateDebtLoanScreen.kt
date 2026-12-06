@@ -89,7 +89,7 @@ fun CreateDebtLoanScreen(
 
     val counterpartyOptions by viewModel.counterpartyOptions.collectAsStateWithLifecycle()
     var selectedContactAccountId by remember { mutableStateOf<Long?>(null) }
-    var isNewContactMode by remember { mutableStateOf(false) }
+    var isNewContactMode by remember { mutableStateOf(true) }
 
     val availableContacts = remember(counterpartyOptions, debtType) {
         counterpartyOptions.filter { it.debtType == debtType }
@@ -130,7 +130,7 @@ fun CreateDebtLoanScreen(
     var tenureMonthsText by remember { mutableStateOf("36") }
     var paymentDueDayText by remember { mutableStateOf("5") }
     var selectedAssetId by remember { mutableStateOf<Long?>(null) }
-    var isOpeningBalance by remember { mutableStateOf(false) }
+    var isOpeningBalance by remember { mutableStateOf(debtType != DebtType.FORMAL_LOAN) }
     val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
 
     var notes by remember { mutableStateOf("") }
@@ -279,9 +279,10 @@ fun CreateDebtLoanScreen(
                                 return@Button
                             }
 
-                            val parsedAmount = amountText.toDoubleOrNull()
-                            if (parsedAmount == null || parsedAmount <= 0.0) {
-                                amountError = "Please enter a valid positive amount"
+                            val parsedAmount =
+                                if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
+                            if (parsedAmount == null || parsedAmount < 0.0) {
+                                amountError = "Please enter a valid amount (0 or greater)"
                                 return@Button
                             }
                             val parsedRemaining =
@@ -342,9 +343,8 @@ fun CreateDebtLoanScreen(
                     ) {
                         Text(
                             text = if (isEditMode) "Save Changes" else when (debtType) {
-                                DebtType.LENT_TO_OTHER -> "Create & Record Loan"
-                                DebtType.FORMAL_LOAN -> "Create & Record Bank Loan"
-                                else -> "Create & Record Debt"
+                                DebtType.FORMAL_LOAN -> "Save Loan Setup"
+                                else -> "Save Contact"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -366,11 +366,31 @@ fun CreateDebtLoanScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (isEditMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (debtType == DebtType.FORMAL_LOAN) {
+                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, and Notes."
+                        } else {
+                            "Type, Counterparty, Principal, and Account are locked to preserve ledger integrity. You can edit Due Date and Notes."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
             DebtLoanTypeSelectionCard(
                 debtType = debtType,
                 onDebtTypeChange = {
                     debtType = it
                     selectedContactAccountId = null
+                    isOpeningBalance = (it != DebtType.FORMAL_LOAN)
                 },
                 isEditMode = isEditMode,
                 isOpeningBalance = isOpeningBalance,
@@ -458,7 +478,11 @@ fun CreateDebtLoanScreen(
                 onOpenDueDatePicker = { showDueDatePicker = true },
                 onDueDateChange = { dueTimestamp = it },
                 notes = notes,
-                onNotesChange = { notes = it }
+                onNotesChange = { notes = it },
+                showDateFields = remember(isEditMode, debtType, amountText) {
+                    isEditMode || debtType == DebtType.FORMAL_LOAN || (amountText.toDoubleOrNull()
+                        ?: 0.0) > 0.0
+                }
             )
 
             Spacer(modifier = Modifier.height(20.dp))

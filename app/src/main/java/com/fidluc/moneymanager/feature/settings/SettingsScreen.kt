@@ -81,13 +81,11 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel,
-    onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToScheduledRules: () -> Unit = {},
     onNavigateToSavedTemplates: () -> Unit = {},
     onNavigateToFinancialReports: () -> Unit = {},
     onNavigateToStatementImport: () -> Unit = {},
     onNavigateToDataPortability: () -> Unit = {},
-    onNavigateToOnboarding: () -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
     onNavigateToTaxAndPnl: () -> Unit = {},
     onNavigateToCalculator: () -> Unit = {},
@@ -280,71 +278,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Tier 3: Financial Hub Shortcuts
-            item(key = "tier_3_shortcuts") {
-                SettingsGroup(title = "Financial Hub Shortcuts") {
-                    SettingsNavigationItem(
-                        title = "Taxation & Profit/Loss (P&L)",
-                        subtitle = "Regime comparison, capital gains, advance tax",
-                        icon = Icons.Outlined.ReceiptLong,
-                        onClick = onNavigateToTaxAndPnl
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Trading History & Contract Notes",
-                        subtitle = "Realized P&L, contract notes, and trade logs",
-                        icon = Icons.Filled.Timeline,
-                        onClick = onNavigateToTradingPnL
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Personal Lending & Debts",
-                        subtitle = "Money lent to or borrowed from contacts",
-                        icon = Icons.Default.Info,
-                        onClick = onNavigateToDebtLoans
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Financial Calculator & GST",
-                        subtitle = "Tape calculator with live GST & tax previews",
-                        icon = Icons.Filled.Calculate,
-                        onClick = onNavigateToCalculator
-                    )
-                }
-            }
-
-            // Tier 4: Data Portability & Storage Maintenance
-            item(key = "tier_4_storage") {
-                SettingsGroup(title = "Data Portability & Accounting") {
-                    SettingsNavigationItem(
-                        title = "Financial Reports & Tax Statements",
-                        subtitle = "P&L, Balance Sheet, Trial Balance, Ledger Audit CSV",
-                        icon = Icons.Outlined.ReceiptLong,
-                        onClick = onNavigateToFinancialReports
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Import Bank Statement",
-                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
-                        icon = Icons.Filled.FileUpload,
-                        onClick = onNavigateToStatementImport
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Backup & Cloud Sync",
-                        subtitle = "AES-256 encrypted SQLite snapshots & optional Google Drive sync",
-                        trailingText = if (systemPrefs.isAutoDriveBackupEnabled) "Auto-Sync ON" else "Local",
-                        icon = Icons.Filled.Storage,
-                        onClick = onNavigateToDataPortability
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Archived Accounts & Envelopes",
-                        subtitle = "View and restore archived accounts, categories, or envelopes",
-                        icon = Icons.Filled.Archive,
-                        onClick = { showArchivedSheet = true }
-                    )
-
+            // Tier 3: Automation & Rules
+            item(key = "tier_3_automation") {
+                SettingsGroup(title = "Automation & Rules") {
                     SettingsNavigationItem(
                         title = "Scheduled Transactions & Rules",
                         subtitle = "Automated salary, rent, and bill schedules",
@@ -364,6 +300,71 @@ fun SettingsScreen(
                         subtitle = "Auto income percentage splits across budget envelopes",
                         icon = Icons.Outlined.FormatListBulleted,
                         onClick = onNavigateToEnvelopeRules
+                    )
+                }
+            }
+
+            // Tier 4: Data, Reports & Backups
+            item(key = "tier_4_data") {
+                SettingsGroup(title = "Data, Reports & Backups") {
+                    SettingsNavigationItem(
+                        title = "Backup & Cloud Sync",
+                        subtitle = "AES-256 encrypted SQLite snapshots & optional Google Drive sync",
+                        trailingText = if (systemPrefs.isAutoDriveBackupEnabled) "Auto-Sync ON" else "Local",
+                        icon = Icons.Filled.Storage,
+                        onClick = onNavigateToDataPortability
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Import Bank Statement",
+                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
+                        icon = Icons.Filled.FileUpload,
+                        onClick = onNavigateToStatementImport
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Financial Reports & Tax Statements",
+                        subtitle = "P&L, Balance Sheet, Trial Balance, Ledger Audit CSV",
+                        icon = Icons.Outlined.ReceiptLong,
+                        onClick = onNavigateToFinancialReports
+                    )
+                }
+            }
+
+            // Tier 5: Tools & Hubs
+            item(key = "tier_5_tools") {
+                SettingsGroup(title = "Tools & Hubs") {
+                    SettingsNavigationItem(
+                        title = "Taxation & Profit/Loss (P&L)",
+                        subtitle = "Regime comparison, capital gains, advance tax",
+                        icon = Icons.Outlined.ReceiptLong,
+                        onClick = onNavigateToTaxAndPnl
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Trading History & Contract Notes",
+                        subtitle = "Realized P&L, contract notes, and trade logs",
+                        icon = Icons.Filled.Timeline,
+                        onClick = onNavigateToTradingPnL
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Financial Calculator & GST",
+                        subtitle = "Tape calculator with live GST & tax previews",
+                        icon = Icons.Filled.Calculate,
+                        onClick = onNavigateToCalculator
+                    )
+                }
+            }
+
+            // Tier 6: Maintenance & Reset
+            item(key = "tier_6_maintenance") {
+                SettingsGroup(title = "Maintenance & Reset") {
+                    SettingsNavigationItem(
+                        title = "Archived Accounts & Envelopes",
+                        subtitle = "View and restore archived accounts, categories, or envelopes",
+                        icon = Icons.Filled.Archive,
+                        onClick = { showArchivedSheet = true }
                     )
 
                     SettingsNavigationItem(
@@ -424,13 +425,6 @@ fun SettingsScreen(
                         checked = systemPrefs.isCelebrationsEnabled,
                         icon = Icons.Default.CheckCircle,
                         onCheckedChange = { viewModel.toggleMilestoneCelebrations(it) }
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Onboarding Walkthrough",
-                        subtitle = "Replay app introduction tour and architecture",
-                        icon = Icons.Default.Info,
-                        onClick = onNavigateToOnboarding
                     )
 
                     SettingsNavigationItem(

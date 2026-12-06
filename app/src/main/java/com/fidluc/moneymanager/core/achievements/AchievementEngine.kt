@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.achievements
 
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.dao.AccountDao
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * High-performance, zero-bloat achievement and financial milestone evaluation engine.
@@ -70,7 +73,10 @@ class AchievementEngine(
 
     private val evaluationMutex = Mutex()
     private val engineScope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val eventBus = MutableSharedFlow<AchievementEvent>(extraBufferCapacity = 32)
+    private val eventBus = MutableSharedFlow<AchievementEvent>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
 
     private val celebrationMutex = Mutex()
     private val celebrationQueue = ArrayDeque<AchievementBadge>()
@@ -201,7 +207,7 @@ class AchievementEngine(
                 val tDate = parseDateSafe(todayStr)
                 val lDate = lastDateStr.let { parseDateSafe(it) }
                 if (tDate != null && lDate != null) {
-                    Math.round((tDate.time - lDate.time).toDouble() / (1000.0 * 60 * 60 * 24))
+                    ((tDate.time - lDate.time).toDouble() / DAY_IN_MILLIS).roundToLong()
                 } else null
             }.getOrNull()
 
@@ -398,7 +404,7 @@ class AchievementEngine(
         if (needLongTerm) {
             val nowMs = System.currentTimeMillis()
             val hasLongTerm = positions.any { position ->
-                position.startDate > 0 && (nowMs - position.startDate) >= 180L * 86_400_000L
+                position.startDate > 0 && (nowMs - position.startDate) >= 180L * DAY_IN_MILLIS_LONG
             }
             if (hasLongTerm) {
                 record(unlockAndQueueCelebration(AchievementBadge.LONG_TERM_BELIEVER))
@@ -454,6 +460,9 @@ class AchievementEngine(
      * Instantly pushes a celebration dialog for manual testing and verification.
      */
     fun simulateTestCelebration(badge: AchievementBadge = AchievementBadge.FIRST_STEP) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone simulation is disabled in release builds")
+        }
         if (!celebrationQueue.contains(badge)) {
             celebrationQueue.addFirst(badge)
         }
@@ -522,7 +531,7 @@ class AchievementEngine(
 
             val nowMs = System.currentTimeMillis()
             val maxHoldingDays = positions.maxOfOrNull {
-                if (it.startDate > 0) ((nowMs - it.startDate) / 86_400_000L).toDouble() else 0.0
+                if (it.startDate > 0) ((nowMs - it.startDate) / DAY_IN_MILLIS_LONG).toDouble() else 0.0
             } ?: 0.0
 
             AchievementBadge.entries.map { badge ->
@@ -600,6 +609,9 @@ class AchievementEngine(
     }
 
     suspend fun forceSetStreak(days: Int) = withContext(dispatcher) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone overrides are disabled in release builds")
+        }
         val today = getTodayDateString()
         val nowMs = System.currentTimeMillis()
         val longest = maxOf(days, appConfigDataStore.longestStreakDaysFlow.first())
@@ -607,6 +619,9 @@ class AchievementEngine(
     }
 
     suspend fun unlockAllBadges() = withContext(dispatcher) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone overrides are disabled in release builds")
+        }
         val allKeys = AchievementBadge.entries.map { it.name }.toSet()
         appConfigDataStore.setUnlockedBadges(allKeys)
     }
@@ -620,11 +635,19 @@ class AchievementEngine(
     }
 
     suspend fun resetAllMilestones() = withContext(dispatcher) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone overrides are disabled in release builds")
+        }
         appConfigDataStore.resetMilestones()
         celebrationMutex.withLock {
             celebrationQueue.clear()
             _pendingCelebrationState.value = null
         }
+    }
+
+    private companion object {
+        const val DAY_IN_MILLIS = 86_400_000.0
+        const val DAY_IN_MILLIS_LONG = 86_400_000L
     }
 }
 
