@@ -54,32 +54,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
 import com.fidluc.moneymanager.feature.tax.components.TaxPnlFlowsTabContent
 import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
 import com.fidluc.moneymanager.feature.tax.components.TaxRegimesTabContent
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
-import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaxAndPnlScreen(
-    viewModel: TaxAndPnlViewModel,
+    regimesViewModel: TaxRegimesViewModel,
+    pnlFlowsViewModel: TaxPnlFlowsViewModel,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToTransactionDetail: (Long) -> Unit = {},
     onNavigateToTemplateEditor: (String?) -> Unit = {}
 ) {
-    val bankAccounts by viewModel.bankAccountsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val taxPolicyConfig by viewModel.taxPolicyConfig.collectAsStateWithLifecycle()
-    val activeTaxProfile by viewModel.activeTaxProfile.collectAsStateWithLifecycle()
-    val allTaxTemplates by viewModel.allTaxTemplates.collectAsStateWithLifecycle()
-    val comparisonProfileId by viewModel.comparisonProfileId.collectAsStateWithLifecycle()
-    val fiscalYearLabel by viewModel.fiscalYearLabel.collectAsStateWithLifecycle()
+    val bankAccounts by regimesViewModel.bankAccountsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val taxPolicyConfig by regimesViewModel.taxPolicyConfig.collectAsStateWithLifecycle()
+    val activeTaxProfile by regimesViewModel.activeTaxProfile.collectAsStateWithLifecycle()
+    val allTaxTemplates by regimesViewModel.allTaxTemplates.collectAsStateWithLifecycle()
+    val comparisonProfileId by regimesViewModel.comparisonProfileId.collectAsStateWithLifecycle()
+    val fiscalYearLabel by regimesViewModel.fiscalYearLabel.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeductionsDialog by remember { mutableStateOf(false) }
@@ -87,14 +89,12 @@ fun TaxAndPnlScreen(
     var showProfilePickerSheet by remember { mutableStateOf(false) }
     var recordingAdvanceTaxMilestone by remember { mutableStateOf<AdvanceTaxMilestone?>(null) }
 
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
     val tabs = remember { listOf("Tax & Regimes", "P&L & Flows") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        viewModel.userMessage.collect { msg ->
+        regimesViewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -107,6 +107,10 @@ fun TaxAndPnlScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.TAX_AND_CAPITAL_GAINS,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     IconButton(onClick = { showTaxPolicyDialog = true }) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
@@ -135,7 +139,10 @@ fun TaxAndPnlScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { viewModel.onPreviousFiscalYear() },
+                        onClick = {
+                            regimesViewModel.onPreviousFiscalYear()
+                            pnlFlowsViewModel.onPreviousFiscalYear()
+                        },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -161,7 +168,10 @@ fun TaxAndPnlScreen(
                         )
                     }
                     IconButton(
-                        onClick = { viewModel.onNextFiscalYear() },
+                        onClick = {
+                            regimesViewModel.onNextFiscalYear()
+                            pnlFlowsViewModel.onNextFiscalYear()
+                        },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -217,15 +227,16 @@ fun TaxAndPnlScreen(
             ) { page ->
                 when (page) {
                     0 -> TaxRegimesTabContent(
-                        viewModel = viewModel,
+                        viewModel = regimesViewModel,
                         activeTaxProfile = activeTaxProfile,
                         bottomPadding = innerPadding,
                         onOpenDeductionsEditor = { showDeductionsDialog = true },
-                        onRecordAdvanceTaxClick = { recordingAdvanceTaxMilestone = it }
+                        onRecordAdvanceTaxClick = { recordingAdvanceTaxMilestone = it },
+                        onNavigateToTransactionDetail = onNavigateToTransactionDetail
                     )
 
                     1 -> TaxPnlFlowsTabContent(
-                        viewModel = viewModel,
+                        viewModel = pnlFlowsViewModel,
                         bottomPadding = innerPadding
                     )
                 }
@@ -235,16 +246,16 @@ fun TaxAndPnlScreen(
 
     // Modal: Chapter VI-A Deduction Adjustment Dialog
     if (showDeductionsDialog) {
-        val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
+        val regimeState by regimesViewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
         DeductionEditorDialog(
             initialDeductions = regimeState.deductions,
             taxPolicyConfig = taxPolicyConfig,
             onConfirm = { updated ->
-                viewModel.updateDeductions(updated)
+                regimesViewModel.updateDeductions(updated)
                 showDeductionsDialog = false
             },
             onResetToAuto = {
-                viewModel.resetDeductionsToAuto()
+                regimesViewModel.resetDeductionsToAuto()
                 showDeductionsDialog = false
             },
             onDismiss = { showDeductionsDialog = false }
@@ -256,11 +267,11 @@ fun TaxAndPnlScreen(
         TaxPolicyConfigDialog(
             currentConfig = taxPolicyConfig,
             onConfirm = { updatedConfig ->
-                viewModel.updateTaxPolicyConfig(updatedConfig)
+                regimesViewModel.updateTaxPolicyConfig(updatedConfig)
                 showTaxPolicyDialog = false
             },
             onResetToDefaults = {
-                viewModel.resetTaxPolicyConfigToDefaults()
+                regimesViewModel.resetTaxPolicyConfigToDefaults()
                 showTaxPolicyDialog = false
             },
             onDismiss = { showTaxPolicyDialog = false }
@@ -274,7 +285,7 @@ fun TaxAndPnlScreen(
             bankAccounts = bankAccounts,
             onDismiss = { recordingAdvanceTaxMilestone = null },
             onConfirm = { amount, bankAccountId, challanRef ->
-                viewModel.recordAdvanceTaxPayment(
+                regimesViewModel.recordAdvanceTaxPayment(
                     amount = amount,
                     bankAccountId = bankAccountId,
                     challanRef = challanRef
@@ -343,7 +354,7 @@ fun TaxAndPnlScreen(
                         val isComparison = template.id == comparisonProfileId
                         Card(
                             onClick = {
-                                viewModel.onSelectTaxProfile(template.id)
+                                regimesViewModel.onSelectTaxProfile(template.id)
                                 showProfilePickerSheet = false
                             },
                             modifier = Modifier.fillMaxWidth(),

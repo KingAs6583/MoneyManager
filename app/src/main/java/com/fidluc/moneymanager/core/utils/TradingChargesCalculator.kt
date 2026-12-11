@@ -4,7 +4,7 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeType
 
 /**
- * Standardized Indian regulatory & brokerage charges calculator (Zerodha model).
+ * Standardized regulatory & brokerage charges calculator (standard flat-fee brokerage model).
  * Enforces exact penny rounding for STT, Stamp Duty, Exchange Charges, SEBI fees, and GST.
  */
 object TradingChargesCalculator {
@@ -53,7 +53,7 @@ object TradingChargesCalculator {
 
         // 1. Brokerage
         val brokerage = if (isCustomBrokerageZero && !isTrading) {
-            0.0 // Free delivery (Zerodha model)
+            0.0 // Free delivery (standard flat-fee model)
         } else {
             // Flat ₹20 or 0.03%, whichever is lower
             FinancialMathUtils.roundTo(minOf(20.0, turnover * 0.0003), 2)

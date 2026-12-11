@@ -169,7 +169,6 @@ class LoanDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             debtLoanId: Long,
             debtLoanRepository: DebtLoanRepository,

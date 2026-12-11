@@ -161,7 +161,7 @@ fun CustomCanvasPieChart(
                                     (atan2(dy.toDouble(), dx.toDouble()) * RAD_TO_DEG).toFloat()
                                 if (angleDeg < 0) angleDeg += 360f
 
-                                var normalizedAngle = (angleDeg + 90f) % 360f
+                                val normalizedAngle = (angleDeg + 90f) % 360f
 
                                 var currentStart = 0f
                                 var clickedIdx: Int? = null
@@ -288,13 +288,12 @@ fun CustomCanvasPieChart(
                         val isRightSide = midCos >= 0
                         val horizontalLineLength = 22.dp.toPx()
                         val p3X = if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
-                        val p3Y = p2Y
 
                         // Draw L-shaped path (P1 -> P2 -> P3)
                         leaderPath.reset()
                         leaderPath.moveTo(p1X, p1Y)
                         leaderPath.lineTo(p2X, p2Y)
-                        leaderPath.lineTo(p3X, p3Y)
+                        leaderPath.lineTo(p3X, p2Y)
 
                         drawPath(
                             path = leaderPath,
@@ -317,7 +316,7 @@ fun CustomCanvasPieChart(
                             precomputedSliceLabels.getOrNull(index) ?: return@forEachIndexed
 
                         val textX = if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
-                        val textY = p3Y - (textResult.size.height / 2f)
+                        val textY = p2Y - (textResult.size.height / 2f)
 
                         drawText(
                             textLayoutResult = textResult,

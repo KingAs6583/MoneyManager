@@ -32,8 +32,8 @@ internal object BackupCryptoHelper {
         sourceStream: InputStream,
         destStream: OutputStream,
         password: String,
-        totalBytes: Long,
-        onProgress: ((Float) -> Unit)?
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
     ) {
         val salt = ByteArray(SALT_LENGTH_BYTES).apply { SecureRandom().nextBytes(this) }
         val iv = ByteArray(GCM_IV_LENGTH_BYTES).apply { SecureRandom().nextBytes(this) }
@@ -69,8 +69,8 @@ internal object BackupCryptoHelper {
         inputStream: InputStream,
         outputStream: OutputStream,
         password: String,
-        totalBytes: Long,
-        onProgress: ((Float) -> Unit)?
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
     ) {
         val magic = ByteArray(4)
         if (inputStream.read(magic) != 4 || !magic.contentEquals(ENCRYPTED_MAGIC)) {
@@ -135,8 +135,8 @@ internal object BackupCryptoHelper {
     fun copyStream(
         sourceStream: InputStream,
         destStream: OutputStream,
-        totalBytes: Long,
-        onProgress: ((Float) -> Unit)?
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
     ) {
         val buffer = ByteArray(BUFFER_SIZE)
         var read: Int
@@ -155,16 +155,14 @@ internal object BackupCryptoHelper {
     fun isStreamEncrypted(inputStream: InputStream): Boolean {
         return try {
             val magic = ByteArray(4)
-            if (inputStream.read(magic) != 4) false
-            else magic.contentEquals(ENCRYPTED_MAGIC)
+            inputStream.read(magic) == 4 && magic.contentEquals(ENCRYPTED_MAGIC)
         } catch (_: Exception) {
             false
         }
     }
 
     fun isEncryptedArchive(file: File): Boolean {
-        if (!file.exists() || file.length() < 33) return false
-        return try {
+        return !(!file.exists() || file.length() < 33) && try {
             FileInputStream(file).use { isStreamEncrypted(it) }
         } catch (_: Exception) {
             false

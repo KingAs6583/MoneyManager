@@ -77,7 +77,7 @@ object LocaleCurrencyHelper {
             return "IN"
         }
 
-        return if (defaultCountry.isNotBlank()) defaultCountry else "US"
+        return defaultCountry.ifBlank { "US" }
     }
 
     /**

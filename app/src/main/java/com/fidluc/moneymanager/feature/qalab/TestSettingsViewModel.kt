@@ -12,7 +12,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.fidluc.moneymanager.BuildConfig
-import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
 import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
@@ -256,8 +255,6 @@ class TestSettingsViewModel(
         }
     }
 
-    fun simulateMonthElapsedAndCatchUp() = simulateTimeJump(days = 31, runCatchUp = true)
-
     fun runLocalBackupWorkerNow() {
         val ctx = appContext ?: return
         WorkManager.getInstance(ctx).enqueueUniqueWork(
@@ -317,12 +314,6 @@ class TestSettingsViewModel(
         }
     }
 
-    fun triggerBadgeCelebration(badge: AchievementBadge) {
-        viewModelScope.launch {
-            achievementEngine.simulateTestCelebration(badge)
-        }
-    }
-
     fun setOnboardingCompleted(completed: Boolean) {
         viewModelScope.launch {
             appConfigDataStore.setOnboardingCompleted(completed)
@@ -357,7 +348,6 @@ class TestSettingsViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             database: MoneyManagerDatabase,
             appConfigDataStore: AppConfigDataStore,

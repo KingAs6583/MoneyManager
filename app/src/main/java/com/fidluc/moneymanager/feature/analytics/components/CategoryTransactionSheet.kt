@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.analytics.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +13,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.FinancialListItem
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
@@ -30,6 +38,7 @@ import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.feature.analytics.BreakdownDomain
 import com.fidluc.moneymanager.feature.analytics.CategoryBreakdownItem
+import com.fidluc.moneymanager.feature.analytics.CategoryTrendBar
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -43,6 +52,7 @@ fun CategoryTransactionSheet(
     category: CategoryBreakdownItem,
     domain: BreakdownDomain,
     transactions: List<JournalWithLegs>,
+    trendBars: List<CategoryTrendBar> = emptyList(),
     onDismiss: () -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit
 ) {
@@ -50,6 +60,7 @@ fun CategoryTransactionSheet(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isExpense = domain == BreakdownDomain.EXPENSES
+    val barColor = if (isExpense) finColors.expense else finColors.income
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,7 +95,11 @@ fun CategoryTransactionSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${category.transactionCount} transactions",
+                            text = if (category.transactionCount > 10) {
+                                "Showing latest 10 of ${category.transactionCount} transactions"
+                            } else {
+                                "${category.transactionCount} transactions"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -95,11 +110,57 @@ fun CategoryTransactionSheet(
                     text = formatter.format(category.totalAmount),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isExpense) finColors.expense else finColors.income
+                    color = barColor
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            if (trendBars.any { it.amount > 0.0 }) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            text = "12-MONTH TREND",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val maxAmount = remember(trendBars) {
+                            trendBars.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0
+                        }
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                        ) {
+                            val count = trendBars.size.coerceAtLeast(1)
+                            val slotW = size.width / count
+                            val barW = (slotW * 0.55f).coerceAtLeast(4f)
+                            val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                            trendBars.forEachIndexed { idx, bar ->
+                                val ratio = (bar.amount / maxAmount).toFloat().coerceIn(0f, 1f)
+                                val barH =
+                                    (size.height * ratio).coerceAtLeast(if (bar.amount > 0.0) 3f else 1.5f)
+                                val x = idx * slotW + (slotW - barW) / 2f
+                                val y = size.height - barH
+                                drawRoundRect(
+                                    color = if (bar.amount > 0.0) barColor else barColor.copy(alpha = 0.2f),
+                                    topLeft = Offset(x, y),
+                                    size = Size(barW, barH),
+                                    cornerRadius = radius
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (transactions.isEmpty()) {
                 Box(

@@ -36,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -107,7 +109,13 @@ fun CreateEnvelopeRuleScreen(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Allocation Rule" else "Create Allocation Rule",
-                onDismiss = onNavigateBack
+                onDismiss = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ENVELOPE_ALLOCATION_RULES,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         snackbarHostState = snackbarHostState,

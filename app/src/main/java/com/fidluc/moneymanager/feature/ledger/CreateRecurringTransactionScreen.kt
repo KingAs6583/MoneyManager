@@ -150,7 +150,7 @@ fun CreateRecurringTransactionScreen(
                 value = title,
                 onValueChange = { title = it },
                 label = "Rule Title",
-                placeholder = "e.g. Rent, Monthly Salary, Netflix",
+                placeholder = "e.g. Rent, Monthly Salary, Streaming",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

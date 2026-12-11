@@ -29,7 +29,7 @@ data class IncomeCategoryRulesItem(
 
 class EnvelopeRulesViewModel(
     private val envelopeRepository: EnvelopeRepository,
-    private val accountRepository: AccountRepository
+    accountRepository: AccountRepository
 ) : ViewModel() {
 
     val envelopes: StateFlow<List<EnvelopeEntity>> = envelopeRepository
@@ -98,7 +98,6 @@ class EnvelopeRulesViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             envelopeRepository: EnvelopeRepository,
             accountRepository: AccountRepository

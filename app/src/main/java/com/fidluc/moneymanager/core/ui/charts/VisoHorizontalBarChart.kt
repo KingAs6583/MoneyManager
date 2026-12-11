@@ -90,7 +90,6 @@ fun VisoHorizontalBarChart(
             ),
         ),
     ),
-    isStacked: Boolean = true,
     barHeight: Dp = 22.dp,
     rowSpacing: Dp = 16.dp,
     showValues: Boolean = true,

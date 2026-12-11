@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.tax
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -13,9 +14,11 @@ import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,7 +37,8 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
     private lateinit var assetRepository: AssetRepository
     private lateinit var appSettingsDataStore: AppSettingsDataStore
     private lateinit var taxTemplateRepository: TaxTemplateRepository
-    private lateinit var viewModel: TaxAndPnlViewModel
+    private lateinit var regimesViewModel: TaxRegimesViewModel
+    private lateinit var pnlFlowsViewModel: TaxPnlFlowsViewModel
 
     private var cashAccountId: Long = 0
     private var incomeCatId: Long = 0
@@ -71,14 +75,24 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
             )
         }
 
-        viewModel = TaxAndPnlViewModel(
+        regimesViewModel = TaxRegimesViewModel(
             transactionRepository = transactionRepository,
             accountRepository = accountRepository,
             investmentRepository = investmentRepository,
-            assetRepository = assetRepository,
             appSettingsDataStore = appSettingsDataStore,
             taxTemplateRepository = taxTemplateRepository
         )
+        pnlFlowsViewModel = TaxPnlFlowsViewModel(
+            transactionRepository = transactionRepository,
+            investmentRepository = investmentRepository,
+            taxTemplateRepository = taxTemplateRepository
+        )
+    }
+
+    @After
+    fun tearDownViewModel() {
+        regimesViewModel.viewModelScope.cancel()
+        pnlFlowsViewModel.viewModelScope.cancel()
     }
 
     @Test
@@ -102,7 +116,7 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
             timestamp = now
         )
 
-        val state = viewModel.pnlSummaryUiState.first { it.grossIncome > 0.0 }
+        val state = pnlFlowsViewModel.pnlSummaryUiState.first { it.grossIncome > 0.0 }
         assertEquals(100000.0, state.grossIncome, 0.001)
         assertEquals(25000.0, state.operatingExpenses, 0.001)
         // PBT = 100,000 - 25,000 = 75,000
@@ -111,7 +125,17 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
 
     @Test
     fun fiscalYearLabel_initializesAccurately() = runTest {
-        val label = viewModel.fiscalYearLabel.first { it.isNotBlank() }
+        val label = regimesViewModel.fiscalYearLabel.first { it.isNotBlank() }
         assertTrue(label.isNotBlank())
+    }
+
+    @Test
+    fun taxProfileSummaryUiState_togglesAnnualizeAndTaxpayerType() = runTest {
+        val initial = regimesViewModel.taxProfileSummaryUiState.first { !it.isLoading }
+        assertEquals(TaxpayerType.SALARIED, initial.taxpayerType)
+        regimesViewModel.setTaxpayerType(TaxpayerType.BUSINESS)
+        val updated =
+            regimesViewModel.taxProfileSummaryUiState.first { it.taxpayerType == TaxpayerType.BUSINESS }
+        assertEquals(TaxpayerType.BUSINESS, updated.taxpayerType)
     }
 }

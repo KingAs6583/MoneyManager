@@ -3,19 +3,18 @@ package com.fidluc.moneymanager.feature.ledger.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Modular sub-component for Account Transfer selection (From Account, To Account, and Debt/Loan shortcut).
  */
 @Composable
 fun TransferAccountSelectorCard(
+    modifier: Modifier = Modifier,
     transferAccounts: List<AccountEntity>,
     selectedFromAccountId: Long?,
     onFromAccountSelected: (Long) -> Unit,
@@ -24,11 +23,8 @@ fun TransferAccountSelectorCard(
     onAddNewAccountClick: (field: String) -> Unit,
     onNavigateToDebtLoan: (() -> Unit)?,
     onNavigateToAssetCreation: ((String) -> Unit)? = null,
-    onNavigateToInvestments: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onNavigateToInvestments: (() -> Unit)? = null
 ) {
-    val finColors = MaterialTheme.financialColors
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)

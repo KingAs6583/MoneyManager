@@ -7,7 +7,7 @@ object AppLogger {
     // App-wide logging toggle; permanently disabled in release builds
     var enableLogging: Boolean = BuildConfig.DEBUG
         set(value) {
-            field = if (BuildConfig.DEBUG) value else false
+            field = BuildConfig.DEBUG && value
         }
 
     fun d(tag: String, message: String) {

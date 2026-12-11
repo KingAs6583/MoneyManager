@@ -23,7 +23,7 @@ class CreateEnvelopeRuleViewModel(
     val initialCategoryId: Long?,
     val initialRuleId: Long?,
     private val envelopeRepository: EnvelopeRepository,
-    private val accountRepository: AccountRepository
+    accountRepository: AccountRepository
 ) : ViewModel() {
 
     val incomeCategories: StateFlow<List<AccountEntity>> = accountRepository
@@ -115,7 +115,6 @@ class CreateEnvelopeRuleViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             initialCategoryId: Long?,
             initialRuleId: Long?,

@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.settings
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -8,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
+import com.fidluc.moneymanager.core.data.portability.FiscalYearArchiveEngine
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
@@ -64,6 +67,13 @@ data class SystemPreferencesUiState(
 )
 
 @Immutable
+data class FyCloseProgressUiState(
+    val isRunning: Boolean = false,
+    val stepLabel: String = "",
+    val progress: Float = 0f
+)
+
+@Immutable
 data class ArchivedItemsUiState(
     val archivedAccounts: List<AccountEntity> = emptyList(),
     val archivedEnvelopes: List<EnvelopeEntity> = emptyList()
@@ -80,6 +90,9 @@ class SettingsViewModel(
 
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
+
+    private val _fyCloseProgress = MutableStateFlow(FyCloseProgressUiState())
+    val fyCloseProgress: StateFlow<FyCloseProgressUiState> = _fyCloseProgress.asStateFlow()
 
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
@@ -339,12 +352,88 @@ class SettingsViewModel(
         }
     }
 
+    fun resetTransactionsKeepingAccounts(context: Context) {
+        if (_fyCloseProgress.value.isRunning) return
+        viewModelScope.launch {
+            _fyCloseProgress.value = FyCloseProgressUiState(
+                isRunning = true,
+                stepLabel = "Saving 5-day local safety backup...",
+                progress = 0.25f
+            )
+            try {
+                val backup = FiscalYearArchiveEngine.resetTransactionsKeepingAccounts(
+                    context = context.applicationContext,
+                    database = database
+                )
+                _userMessage.value =
+                    "Transactions cleared & balances reset to 0. Safety backup saved: ${backup.fileName}"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Reset aborted: failed to create safety backup."
+            } finally {
+                _fyCloseProgress.value = FyCloseProgressUiState()
+            }
+        }
+    }
+
+    fun closeFiscalYearAndArchive(
+        context: Context,
+        fiscalYearLabel: String,
+        fyStartMillis: Long,
+        fyEndMillis: Long,
+        destinationUri: Uri,
+        password: String?,
+        pruneAfterExport: Boolean
+    ) {
+        if (_fyCloseProgress.value.isRunning) return
+        viewModelScope.launch {
+            _fyCloseProgress.value = FyCloseProgressUiState(
+                isRunning = true,
+                stepLabel = "Preparing FY $fiscalYearLabel archive...",
+                progress = 0.05f
+            )
+            try {
+                val outputStream =
+                    context.applicationContext.contentResolver.openOutputStream(destinationUri)
+                        ?: throw IllegalStateException("Unable to open destination file for export.")
+                val result = outputStream.use { stream ->
+                    FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                        context = context.applicationContext,
+                        database = database,
+                        fiscalYearLabel = fiscalYearLabel,
+                        fyStartMillis = fyStartMillis,
+                        fyEndMillis = fyEndMillis,
+                        exportOutputStream = stream,
+                        password = password,
+                        pruneAfterExport = pruneAfterExport,
+                        onProgress = { label, pct ->
+                            _fyCloseProgress.value = FyCloseProgressUiState(
+                                isRunning = true,
+                                stepLabel = label,
+                                progress = pct
+                            )
+                        }
+                    )
+                }
+                _userMessage.value = buildString {
+                    append("FY ${result.fiscalYear} archived (${result.snapshotsSaved} account snapshots). ")
+                    if (pruneAfterExport) {
+                        append("Pruned ${result.prunedJournalCount} entries; ${result.preservedLinkedCount} asset/trade entries preserved. ")
+                    }
+                    append("5-day rollback: ${result.backupFileName}")
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to close & archive fiscal year."
+            } finally {
+                _fyCloseProgress.value = FyCloseProgressUiState()
+            }
+        }
+    }
+
     fun clearUserMessage() {
         _userMessage.value = null
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             appSettingsDataStore: AppSettingsDataStore,
             database: MoneyManagerDatabase,

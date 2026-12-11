@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
@@ -39,7 +39,6 @@ import com.fidluc.moneymanager.feature.investments.components.InvestmentsOvervie
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsPortfolioTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsSpeedDialFab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsTopBar
-import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
 /**
@@ -49,7 +48,6 @@ import kotlinx.coroutines.launch
  * - Modular Contextual SpeedDial FAB
  * - Sliced and reactive Tab content
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InvestmentsScreen(
     modifier: Modifier = Modifier,
@@ -57,7 +55,6 @@ fun InvestmentsScreen(
     onNavigateToAddMaintenance: (assetId: Long) -> Unit = {},
     onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
     onNavigateToLiquidateAsset: (assetId: Long) -> Unit = {},
-    onNavigateToTransactionDetail: (journalId: Long) -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onNavigateToAddAsset: () -> Unit = {},
     onNavigateToEditAsset: (assetId: Long) -> Unit = {},
@@ -70,16 +67,13 @@ fun InvestmentsScreen(
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToImportPortfolio: () -> Unit = {},
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
-    onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle(initialValue = null)
     val snackbarHostState = remember { SnackbarHostState() }
-    val finColors = MaterialTheme.financialColors
 
     val settingsActions = LocalSettingsActions.current
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    val isPrivacyActive = privacyFormatter.isPrivacyActive
 
     var isSearchActive by remember { mutableStateOf(false) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -109,6 +103,12 @@ fun InvestmentsScreen(
             InvestmentsTopBar(
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
+                helpTopic = when (pagerState.currentPage) {
+                    0 -> HelpTopic.WEALTH_OVERVIEW
+                    1 -> HelpTopic.WEALTH_ASSETS
+                    2 -> HelpTopic.WEALTH_DEBTS
+                    else -> HelpTopic.WEALTH_PORTFOLIO
+                },
                 showSearchAction = pagerState.currentPage != 0,
                 searchPlaceholder = when (pagerState.currentPage) {
                     1 -> "Search assets..."
@@ -207,9 +207,7 @@ fun InvestmentsScreen(
                             searchQuery = searchQuery,
                             onNavigateToAddMaintenance = onNavigateToAddMaintenance,
                             onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
-                            onNavigateToAccountDetail = onNavigateToAccountDetail,
                             onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
-                            onNavigateToAddAsset = onNavigateToAddAsset,
                             onEditAsset = { onNavigateToEditAsset(it.assetId) }
                         )
                     }

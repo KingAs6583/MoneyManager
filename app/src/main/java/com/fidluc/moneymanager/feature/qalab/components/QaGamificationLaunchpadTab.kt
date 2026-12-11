@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.qalab.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,7 +47,6 @@ import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.feature.qalab.QaGamificationUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QaGamificationLaunchpadTab(
     gamification: QaGamificationUiState,

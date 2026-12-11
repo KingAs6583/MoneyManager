@@ -56,6 +56,8 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -90,7 +92,6 @@ fun CreateAccountScreen(
     viewModel: AccountCategoryHubViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCreateAsset: (name: String, initialCost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
-    onNavigateToInvestments: () -> Unit = {},
     onNavigateToDebtLoan: (type: String, prefillName: String?) -> Unit = { _, _ -> }
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
@@ -176,6 +177,10 @@ fun CreateAccountScreen(
                 title = if (accountId != null) "Edit Account" else "Create New Account",
                 onDismiss = onNavigateBack,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ACCOUNT_TYPES_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     if (accountId != null && accountId > 0L) {
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
@@ -238,7 +243,7 @@ fun CreateAccountScreen(
                 value = name,
                 onValueChange = { name = it; nameError = null },
                 label = "Account Name",
-                placeholder = "e.g. Kotak Salary Bank",
+                placeholder = "e.g. Main Salary Bank",
                 singleLine = true,
                 isError = nameError != null,
                 supportingText = {
@@ -604,13 +609,11 @@ fun CreateAccountScreen(
                         return@Button
                     }
                     if (name.isNotBlank()) {
-                        val cycleDayParsed =
+                        val cycleDay =
                             billingCycleDayText.toIntOrNull()?.coerceIn(1, 31) ?: 15
-                        val dueDayParsed = paymentDueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
+                        val dueDay = paymentDueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
                         val initialBal = initialBalanceText.toDoubleOrNull() ?: 0.0
                         val credLimit = creditLimitText.toDoubleOrNull() ?: 0.0
-                        val cycleDay = cycleDayParsed
-                        val dueDay = dueDayParsed
                         val stealthPct =
                             stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
                         val defaultEnv =
@@ -703,3 +706,4 @@ fun CreateAccountScreen(
         }
     }
 }
+

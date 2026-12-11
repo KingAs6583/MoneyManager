@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.AccountFiscalSnapshotDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
@@ -31,6 +32,7 @@ abstract class BaseDatabaseTest {
 
     protected lateinit var db: MoneyManagerDatabase
     protected lateinit var accountDao: AccountDao
+    protected lateinit var accountFiscalSnapshotDao: AccountFiscalSnapshotDao
     protected lateinit var ledgerDao: LedgerDao
     protected lateinit var envelopeDao: EnvelopeDao
     protected lateinit var assetDao: AssetDao
@@ -50,6 +52,7 @@ abstract class BaseDatabaseTest {
             .allowMainThreadQueries()
             .build()
         accountDao = db.accountDao()
+        accountFiscalSnapshotDao = db.accountFiscalSnapshotDao()
         ledgerDao = db.ledgerDao()
         envelopeDao = db.envelopeDao()
         assetDao = db.assetDao()

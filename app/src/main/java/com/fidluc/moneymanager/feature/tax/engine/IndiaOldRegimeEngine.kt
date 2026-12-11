@@ -4,7 +4,6 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 
 object IndiaOldRegimeEngine {
 
-    const val STANDARD_DEDUCTION = 50_000.0 // ₹50,000 standard deduction under Old Regime
     const val REBATE_87A_LIMIT = 500_000.0  // Rebate up to ₹5,00,000 taxable income (max ₹12,500)
     const val MAX_REBATE_87A = 12_500.0
     const val CESS_RATE = 0.04              // 4% Health & Education Cess

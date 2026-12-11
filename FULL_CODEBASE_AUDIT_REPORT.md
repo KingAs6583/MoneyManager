@@ -19,7 +19,7 @@ to re-run this exact audit on the full codebase or any single feature/file.
     - Bottom navigation uses `popUpTo(startDestination) { saveState = true }` +
       `restoreState = true` across all 5 top-level tabs (`Ledger`, `Accounts`, `Wealth`, `Stats`,
       `Settings`) to preserve scroll position and filter state across tab switches.
-- **Granular `stateIn(..., WhileSubscribed(5000L), ...)` Design (Intentional — Do NOT Merge via
+- **Granular `stateIn(..., WhileSubscribed(5000L), ...)` Design (Intentional - Do NOT Merge via
   `combine`)**:
     - ViewModels (`TaxAndPnlViewModel`, `AddTransactionViewModel`, `EnvelopeDetailViewModel`, etc.)
       intentionally expose **granular `StateFlow`s** with `SharingStarted.WhileSubscribed(5000L)`
@@ -80,13 +80,12 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `LIMIT`; fine for typical personal portfolios (<500 positions), but `observeAllTrades()`
       should use windowed pagination if active swing traders exceed 2,000+ trades on 2 GB RAM
       devices.
-- **Monolithic Files (600–850 lines)**:
-    - `SecurityTradeExecutionEngine.kt` (792 lines), `RecordTradeScreen.kt` (789 lines),
-      `InvestmentsNavGraph.kt` (758 lines), `InvestmentRepository.kt` (690 lines),
-      `CloseSwingTradeScreen.kt` (674 lines), `InvestmentsDebtsTab.kt` (647 lines),
-      `BrokerDetailScreen.kt` (634 lines), `InvestmentsPortfolioTab.kt` (627 lines),
-      `SwingTradeLifecycleEngine.kt` (622 lines), `ImportPortfolioScreen.kt` (612 lines),
-      `TradingHistoryCards.kt` (609 lines).
+- **Monolithic Files (> 600 lines)**:
+    - `RecordTradeScreen.kt` (**909 lines**, > 850 - `MOD-I1`), `InvestmentsNavGraph.kt` (746
+      lines),
+      `SecurityTradeExecutionEngine.kt` (745 lines), `CloseSwingTradeScreen.kt` (664 lines),
+      `InvestmentRepository.kt` (638 lines), `InvestmentsPortfolioTab.kt` (620 lines),
+      `InvestmentsDebtsTab.kt` (615 lines), `BrokerDetailScreen.kt` (604 lines).
 
 ### 2. Feature: Debts & Bank Loans (`feature/debts`, `domain/debt`)
 
@@ -95,8 +94,9 @@ to re-run this exact audit on the full codebase or any single feature/file.
       parses multiple numeric fields (`.toDoubleOrNull()`, `.toIntOrNull()`) in Composable/callback
       scopes; moving EMI preview parsing into `remember(...)` avoids repeated string parsing during
       typing.
-- **Monolithic Files (600–850 lines)**:
-    - `PersonDebtDetailScreen.kt` (825 lines), `DebtLoanRepository.kt` (733 lines).
+- **Monolithic Files (> 600 lines)**:
+    - `PersonDebtDetailScreen.kt` (**856 lines**, > 850 - `MOD-D1`), `DebtLoanRepository.kt` (711
+      lines).
 
 ### 3. Feature: Transactions Ledger & Calculator (`feature/ledger`, `feature/calculator`)
 
@@ -104,24 +104,42 @@ to re-run this exact audit on the full codebase or any single feature/file.
     - `AddTransactionViewModel` uses `_errorMessage = MutableStateFlow<String?>(null)` for save
       errors instead of `Channel<String>`, risking re-display on configuration rotation if not
       cleared. (Its granular `stateIn` flows are intentional to avoid `combine` allocation churn.)
-- **Ledger Grouping**:
+- **Ledger Grouping & Multi-Select**:
     - [LedgerScreen.kt:L566-L583](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerScreen.kt#L566-L583)
       properly offloads day grouping to `produceState` + `Dispatchers.Default` with thread-local
       `SimpleDateFormat`.
-- **Monolithic Files (600–850 lines)**:
-    - `LedgerScreen.kt` (767 lines), `TransactionRepository.kt` (745 lines),
-      `AddTransactionViewModel.kt` (695 lines), `TransactionDetailScreen.kt` (690 lines).
+  - [LedgerViewModel.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerViewModel.kt)
+    isolates `isSelectionMode` and `selectedJournalIds` into dedicated `StateFlow`s; bulk Void,
+    Delete, and Recategorize execute in single `@Transaction` 250-item chunks in
+    [LedgerDao.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/LedgerDao.kt#L555-L625).
+- **Full-Screen Calendar (`CalendarScreen.kt`, `CalendarViewModel.kt`,
+  `CalendarDayDetailSheet.kt`)**:
+    - `CalendarViewModel` uses `WhileSubscribed(5000L)` and loads day transactions on demand; note
+      [CalendarViewModel.kt:L247-L249](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CalendarViewModel.kt#L247-L249)
+      nests a `Triple` inside `daySheetUiState` (`GC-C1`).
+- **Monolithic Files (> 600 lines)**:
+    - [LedgerScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerScreen.kt)
+      (**967 lines**, > 850 - `MOD-L1`),
+      [TransactionRepository.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt)
+      (703 lines),
+      `TransactionDetailScreen.kt` (681 lines),
+      [LedgerDao.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/LedgerDao.kt)
+      (653 lines),
+      `AddTransactionViewModel.kt` (645 lines).
 
 ### 4. Feature: Accounts & Virtual Envelopes (`feature/accounts`, `feature/envelopes`,
 `domain/envelope`)
 
-- **State Streams**:
+- **State Streams & Carry-Over**:
     - `EnvelopeDetailViewModel`, `AccountDetailViewModel`, and `AccountsHubViewModel` use granular
       `WhileSubscribed(5000L)` `StateFlow`s so upstream SQLite queries pause 5s after leaving the
       screen without `combine` wrapper churn.
+  - `AccountDetailViewModel` uses typed `RangePeriodData` with native SQLite
+    `observeAccountSignedBalanceBefore` for Carry-Over (`Opening` $\rightarrow$ `Closing`) in
+    `MONTH`/`DAY` modes.
 - **Monolithic Files (600–850 lines)**:
-    - `CreateCategoryScreen.kt` (709 lines), `CreateAccountScreen.kt` (705 lines),
-      `LiquidReconciliationHeroCard.kt` (637 lines), `AccountsHubViewModel.kt` (616 lines).
+    - `CreateAccountScreen.kt` (681 lines), `CreateCategoryScreen.kt` (677 lines),
+      `LiquidReconciliationHeroCard.kt` (605 lines).
 
 ### 5. Feature: Taxation & Annual P&L (`feature/tax`)
 
@@ -179,5 +197,21 @@ to re-run this exact audit on the full codebase or any single feature/file.
     - `OceanWaveChartCard`, `SparklineComponent`, `TaxPnlOverviewCard`, `AchievementsComponents`,
       `AchievementsDetailSheet`, and `MilestoneCelebrationDialog` all cache `Brush` allocations via
       `remember`.
+- **FY Close, Archive Guard & Read-Only Audit Viewer**:
+    - `FiscalYearArchiveEngine` enforces mandatory 5-day local backup before Mode A reset or Mode B
+      FY close, writes `archive_metadata` (`FISCAL_YEAR_AUDIT`), and
+      `BackupSqliteValidator.checkIsFiscalYearArchive` blocks Full Restore and Smart Merge from
+      ingesting FY archives.
+    - `AuditArchiveViewModel` + `AuditArchiveScreen` open archives in an isolated `cacheDir`
+      read-only SQLite handle and wipe temp files in `onCleared()`.
+- **Analytics (`BreakdownTabContent.kt`, `TrendsTabContent.kt`)**:
+    - Split tab uses a single neutral `surface` hero card with a proportional stacked segment bar
+      and
+      tonal semantic palette (no rainbow/tinted boxes); Trends tab isolates
+      `CartesianChartModelProducer`
+      per mode (`Bar` vs `Line`) and hosts in-memory `CompareMonthsCard` (0 extra DB queries).
 - **Monolithic Files (600–850 lines)**:
-    - `AchievementEngine.kt` (652 lines), `OnboardingScreen.kt` (633 lines).
+    - `TrendsTabContent.kt` (621 lines — consider extracting `CompareMonthsCard` and
+      `MonthPickerChip`
+      into `TrendsComponents.kt`). *(Note: `AchievementEngine.kt`, `OnboardingScreen.kt`, and
+      `SettingsScreen.kt` are now all under 600 lines.)*

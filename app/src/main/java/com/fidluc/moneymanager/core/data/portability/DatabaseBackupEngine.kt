@@ -262,6 +262,14 @@ object DatabaseBackupEngine {
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
 
+        val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
+        if (archiveFy != null) {
+            workingSqliteFile.delete()
+            throw IllegalArgumentException(
+                "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
+            )
+        }
+
         onProgress?.invoke("Creating pre-restore safety snapshot...", 0.80f)
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         val safetySnapshotFile = File(context.cacheDir, "pre_restore_safety_snapshot.db")
@@ -372,11 +380,7 @@ object DatabaseBackupEngine {
     fun deleteLocalBackup(context: Context, fileName: String): Boolean {
         val backupsDir = File(context.filesDir, BACKUP_DIR_NAME)
         val target = File(backupsDir, fileName)
-        return if (target.exists() && target.parentFile == backupsDir) {
-            target.delete()
-        } else {
-            false
-        }
+        return target.exists() && target.parentFile == backupsDir && target.delete()
     }
 
     /**

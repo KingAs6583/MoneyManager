@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.ReceiptLong: ImageVector
+val Icons.Outlined.ReceiptLong: ImageVector
     get() {
         if (_receiptLong != null) {
             return _receiptLong!!

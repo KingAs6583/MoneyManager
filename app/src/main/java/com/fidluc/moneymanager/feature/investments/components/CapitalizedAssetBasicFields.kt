@@ -87,7 +87,7 @@ internal fun CapitalizedAssetIdentityFields(
         value = name,
         onValueChange = onNameChange,
         label = "Asset Name",
-        placeholder = "e.g. MacBook, Gold, Property",
+        placeholder = "e.g. Laptop, Gold, Property",
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )

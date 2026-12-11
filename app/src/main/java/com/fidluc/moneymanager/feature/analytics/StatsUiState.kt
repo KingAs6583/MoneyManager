@@ -2,10 +2,17 @@ package com.fidluc.moneymanager.feature.analytics
 
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
 
 enum class BreakdownDomain {
     EXPENSES,
     INCOME
+}
+
+enum class TrendsChartMode {
+    BAR,
+    LINE,
+    COMBO
 }
 
 @Immutable
@@ -15,7 +22,14 @@ data class CategoryBreakdownItem(
     val totalAmount: Double,
     val transactionCount: Int,
     val percentage: Double,
-    val deltaPctVsPrev: Double = 0.0
+    val deltaPctVsPrev: Double = 0.0,
+    val isNewInPeriod: Boolean = false,
+    val formattedPercentage: String = "",
+    val formattedDelta: String = "",
+    val sparklinePoints: List<Double> = emptyList(),
+    val scaledBudget: Double = 0.0,
+    val budgetRatio: Float = 0f,
+    val isOverBudget: Boolean = false
 )
 
 /**
@@ -37,6 +51,16 @@ enum class HealthStatus {
  * - Trading & Investment Intel (Swing Realized P&L, Long-Term CAGR/Return)
  */
 @Immutable
+data class HealthScoreBreakdown(
+    val savingsPts: Int = 0,
+    val runwayPts: Int = 0,
+    val debtPts: Int = 0,
+    val creditPts: Int = 0,
+    val topActionTip: String = "",
+    val hasFinancialActivity: Boolean = false
+)
+
+@Immutable
 data class StatsOverviewUiState(
     val netWorth: Double = 0.0,
     val totalAssets: Double = 0.0,
@@ -46,8 +70,9 @@ data class StatsOverviewUiState(
 
     // Health Scorecard (Composite 0-100)
     val healthScore: Int = 0,
-    val healthGrade: String = "A",
-    val healthStatusLabel: String = "Strong",
+    val healthGrade: String = "—",
+    val healthStatusLabel: String = "No Data Yet",
+    val scoreBreakdown: HealthScoreBreakdown = HealthScoreBreakdown(),
 
     // Monthly Digest (last closed month)
     val digestMonthLabel: String = "",
@@ -95,11 +120,24 @@ data class StatsBreakdownUiState(
     val monthlyExpenses: Double = 0.0,
     val netBalance: Double = 0.0,
     val avgDailySpend: Double = 0.0,
-    val daysInMonth: Int = 30
+    val daysInMonth: Int = 30,
+
+    val preset: SplitPeriodPreset = SplitPeriodPreset.MONTH,
+    val comparisonBaseline: ComparisonBaseline = ComparisonBaseline.PREV_PERIOD,
+    val comparisonLabel: String = "vs prev month",
+    val totalDeltaPct: Double? = null,
+    val formattedTotalDelta: String = "",
+    val customRange: Pair<Long, Long>? = null,
+    val customCompRange: Pair<Long, Long>? = null,
+    val projectedTotal: Double? = null,
+    val paceDeltaPct: Double? = null,
+    val investedTotal: Double = 0.0,
+    val debtPaidTotal: Double = 0.0,
+    val isOngoing: Boolean = false
 )
 
 /**
- * Single month point for historical multi-month trends.
+ * Single period point (month or week) for historical trend analysis.
  */
 @Immutable
 data class MonthlyTrendPoint(
@@ -107,11 +145,35 @@ data class MonthlyTrendPoint(
     val monthLabel: String,
     val income: Double,
     val expenses: Double,
-    val savingsRate: Double
+    val savingsRate: Double,
+    val netSurplus: Double = income - expenses,
+    val startTime: Long = 0L,
+    val endTime: Long = 0L,
+    val formattedSavingsRate: String = ""
+)
+
+@Immutable
+data class CategoryMoverItem(
+    val categoryName: String,
+    val deltaAmount: Double,
+    val deltaPct: Double,
+    val isExpense: Boolean
+)
+
+@Immutable
+data class PeriodComparisonUiState(
+    val labelA: String = "",
+    val labelB: String = "",
+    val incomeDelta: Double = 0.0,
+    val expenseDelta: Double = 0.0,
+    val netDelta: Double = 0.0,
+    val rateDeltaPp: Double = 0.0,
+    val formattedRateDelta: String = "",
+    val topMovers: List<CategoryMoverItem> = emptyList()
 )
 
 /**
- * Sliced UI State for the 6-Month Trends Tab.
+ * Sliced UI State for the Trends Tab.
  */
 @Immutable
 data class StatsTrendsUiState(
@@ -121,25 +183,31 @@ data class StatsTrendsUiState(
     val avgMonthlySpend: Double = 0.0,
     val avgSavingsRate: Double = 0.0,
     val netSixMonthSurplus: Double = 0.0,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val timeframe: TrendsTimeframe = TrendsTimeframe.SIX_M,
+    val timeframeLabel: String = "Last 6 Months",
+    val isWeekly: Boolean = false,
+    val customRange: Pair<Long, Long>? = null,
+    val hasData: Boolean = false,
+    val expenseVsPrevPct: Double? = null,
+    val formattedExpenseVsPrev: String = "",
+    val savingsVsAvgPp: Double? = null,
+    val formattedSavingsVsAvg: String = "",
+    val formattedAvgSavingsRate: String = "",
+    val customPeriodComparison: PeriodComparisonUiState? = null,
+    val investedTotal: Double = 0.0,
+    val debtPaidTotal: Double = 0.0
 )
 
-/**
- * Sliced UI State for the Taxation & Fiscal Snapshot Tab.
- */
 @Immutable
-data class StatsTaxSnapshotUiState(
-    val fiscalYearLabel: String = "",
-    val fiscalYearProgressPct: Float = 0f,
-    val stcgRealized: Double = 0.0,
-    val ltcgRealized: Double = 0.0,
-    val estimatedTaxLiability: Double = 0.0,
-    val advanceTaxPaid: Double = 0.0,
-    val tdsWithheld: Double = 0.0,
-    val totalPrepaidTax: Double = 0.0,
-    val isRefundDue: Boolean = false,
-    val netPayableOrRefund: Double = 0.0,
-    val nextDueDateLabel: String = "",
-    val daysUntilNextDue: Int = 0,
-    val isLoading: Boolean = false
+data class ExpandedTrendDetail(
+    val key: String? = null,
+    val topCategories: List<CategoryBreakdownItem> = emptyList(),
+    val biggestPurchase: TopExpenseDriverTuple? = null
+)
+
+@Immutable
+data class CategoryTrendBar(
+    val label: String,
+    val amount: Double
 )

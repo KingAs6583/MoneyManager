@@ -56,6 +56,8 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
@@ -68,7 +70,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Institutional Bank Loan drilldown screen.
- * Mirrors [BrokerDetailScreen] / [AccountDetailScreen] with a compact hero card
+ * Mirrors `BrokerDetailScreen` / `AccountDetailScreen` with a compact hero card
  * and 2-tab HorizontalPager (Repayments | Loan & Collateral).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,8 +86,6 @@ fun LoanDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
     val coroutineScope = rememberCoroutineScope()
 
     var showRepaymentSheet by remember { mutableStateOf(false) }
@@ -123,6 +123,10 @@ fun LoanDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.LOAN_AMORTIZATION_EMI,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     if (summary != null) {
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
@@ -367,7 +371,7 @@ private fun LoanHeroCard(
                     label = "Monthly EMI",
                     value = if ((summary.emiAmount
                             ?: 0.0) > 0.0
-                    ) formatter.formatOverview(summary.emiAmount ?: 0.0) else "—",
+                    ) formatter.formatOverview(summary.emiAmount ?: 0.0) else "-",
                     valueColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )

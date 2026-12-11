@@ -31,6 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class DataQueryState(
     val query: String,
@@ -47,15 +48,14 @@ private data class DataQueryState(
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LedgerViewModel(
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository,
-    private val appSettingsDataStore: AppSettingsDataStore? = null
+    accountRepository: AccountRepository,
+    appSettingsDataStore: AppSettingsDataStore? = null
 ) : ViewModel() {
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(LedgerViewMode.DAY)
-    private val _isCalendarView = MutableStateFlow(false)
     private val _selectedDateKey =
         MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
 
@@ -66,15 +66,18 @@ class LedgerViewModel(
     val searchQuery: StateFlow<String> = _searchQuery
 
     private val _selectedAccountId = MutableStateFlow<Long?>(null)
-    val selectedAccountId: StateFlow<Long?> = _selectedAccountId
 
     private val _selectedTransactionType = MutableStateFlow<String?>(null)
-    val selectedTransactionType: StateFlow<String?> = _selectedTransactionType
 
     private val _userMessage = MutableStateFlow<String?>(null)
+    private val _isSelectionMode = MutableStateFlow(false)
+    val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
+
+    private val _selectedJournalIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedJournalIds: StateFlow<Set<Long>> = _selectedJournalIds.asStateFlow()
 
     private val debouncedSearchQuery = _searchQuery
-        .debounce(300L)
+        .debounce(300L.milliseconds)
         .distinctUntilChanged()
 
     private val transactionsFlow = combine(
@@ -135,7 +138,6 @@ class LedgerViewModel(
         _viewMode,
         _isSearchVisible,
         _isFilterVisible,
-        _isCalendarView,
         _selectedDateKey,
         firstDayOfWeekFlow
     ) { flows: Array<Any?> ->
@@ -143,9 +145,8 @@ class LedgerViewModel(
         val viewMode = flows[1] as LedgerViewMode
         val searchVisible = flows[2] as Boolean
         val filterVisible = flows[3] as Boolean
-        val isCalendar = flows[4] as Boolean
-        val dateKey = flows[5] as String
-        val firstDay = flows[6] as FirstDayOfWeek
+        val dateKey = flows[4] as String
+        val firstDay = flows[5] as FirstDayOfWeek
 
         val label = if (viewMode == LedgerViewMode.MONTH) {
             SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
@@ -157,7 +158,6 @@ class LedgerViewModel(
             viewMode = viewMode,
             selectedMonthLabel = label,
             selectedDateMillis = cal.timeInMillis,
-            isCalendarView = isCalendar,
             selectedDateKey = dateKey,
             isSearchVisible = searchVisible,
             isFilterVisible = filterVisible,
@@ -238,34 +238,6 @@ class LedgerViewModel(
         _viewMode.value = mode
     }
 
-    fun toggleCalendarView() {
-        _isCalendarView.value = !_isCalendarView.value
-    }
-
-    fun toggleViewMode() {
-        _isCalendarView.value = !_isCalendarView.value
-    }
-
-    fun selectDate(dateKey: String) {
-        _selectedDateKey.value = dateKey
-        val parsed =
-            runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateKey) }.getOrNull()
-        if (parsed != null) {
-            _calendar.value = Calendar.getInstance().apply { time = parsed }
-        }
-    }
-
-    fun selectDateAndNavigate(year: Int, monthIndex: Int, day: Int) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, monthIndex)
-            set(Calendar.DAY_OF_MONTH, day)
-        }
-        _calendar.value = cal
-        _selectedDateKey.value =
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
-    }
-
     fun onPreviousPeriod() {
         val cal = _calendar.value.clone() as Calendar
         if (_viewMode.value == LedgerViewMode.MONTH) {
@@ -283,11 +255,6 @@ class LedgerViewModel(
         } else {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
-        _calendar.value = cal
-    }
-
-    fun onResetCurrentPeriod() {
-        val cal = Calendar.getInstance()
         _calendar.value = cal
     }
 
@@ -383,8 +350,92 @@ class LedgerViewModel(
         _userMessage.value = null
     }
 
+    fun enterSelectionMode(initialJournalId: Long? = null) {
+        _isSelectionMode.value = true
+        if (initialJournalId != null) {
+            _selectedJournalIds.value += initialJournalId
+        }
+    }
+
+    fun toggleSelection(journalId: Long) {
+        val current = _selectedJournalIds.value
+        val updated = if (journalId in current) current - journalId else current + journalId
+        _selectedJournalIds.value = updated
+    }
+
+    fun selectAllVisible() {
+        val visibleIds = transactionsUiState.value.transactions
+            .asSequence()
+            .filter { !it.journal.isVoided && it.journal.reversalOfId == null }
+            .map { it.journal.id }
+            .toSet()
+        _selectedJournalIds.value = visibleIds
+    }
+
+    fun clearSelection() {
+        _isSelectionMode.value = false
+        _selectedJournalIds.value = emptySet()
+    }
+
+    fun bulkVoidSelected() {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.voidTransactionsBulk(ids)
+                clearSelection()
+                _userMessage.value = if (res.skippedCount > 0) {
+                    "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
+                } else {
+                    "${res.affectedCount} transaction(s) voided."
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to void selected transactions"
+            }
+        }
+    }
+
+    fun bulkDeleteSelected() {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.deleteTransactionsBulk(ids)
+                clearSelection()
+                _userMessage.value = if (res.skippedCount > 0) {
+                    "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
+                } else {
+                    "${res.affectedCount} transaction(s) deleted."
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to delete selected transactions"
+            }
+        }
+    }
+
+    fun bulkRecategorizeSelected(newCategoryId: Long, expectedType: AccountType) {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.recategorizeTransactionsBulk(
+                    journalIds = ids,
+                    newCategoryId = newCategoryId,
+                    expectedType = expectedType
+                )
+                clearSelection()
+                _userMessage.value = if (res.skippedCount > 0) {
+                    "${res.affectedCount} updated, ${res.skippedCount} skipped."
+                } else {
+                    "${res.affectedCount} transaction(s) recategorized."
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to recategorize transactions"
+            }
+        }
+    }
+
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             transactionRepository: TransactionRepository,
             accountRepository: AccountRepository,

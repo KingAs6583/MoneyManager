@@ -161,9 +161,8 @@ fun PersonalDebtTransactionScreen(
                     Button(
                         onClick = {
                             if (isSubmitting) return@Button
-                            val debt = selectedDebt
                             val bankId = selectedBankId
-                            if (debt == null) {
+                            if (selectedDebt == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select or create a contact first") }
                                 return@Button
                             }
@@ -181,7 +180,7 @@ fun PersonalDebtTransactionScreen(
                                 try {
                                     if (selectedTab == 0) {
                                         onRecordAdditionalPrincipal(
-                                            debt.id,
+                                            selectedDebt.id,
                                             amount,
                                             bankId,
                                             notesText,
@@ -189,7 +188,12 @@ fun PersonalDebtTransactionScreen(
                                             dueTimestamp
                                         )
                                     } else {
-                                        onRecordRepayment(debt.id, amount, bankId, notesText)
+                                        onRecordRepayment(
+                                            selectedDebt.id,
+                                            amount,
+                                            bankId,
+                                            notesText
+                                        )
                                     }
                                     onNavigateBack()
                                 } catch (e: Exception) {

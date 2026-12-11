@@ -125,7 +125,6 @@ class CreateRecurringTransactionViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             recurringRepo: RecurringTransactionRepository,
             accountRepo: AccountRepository,

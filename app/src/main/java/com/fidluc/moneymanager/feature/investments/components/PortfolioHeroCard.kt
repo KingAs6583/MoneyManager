@@ -39,7 +39,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
 /**
- * Zerodha Kite-style hero card displaying portfolio total value, invested amount, and P&L breakdown.
+ * Modern minimalist-style hero card displaying portfolio total value, invested amount, and P&L breakdown.
  */
 @Composable
 fun PortfolioHeroCard(
@@ -83,7 +83,7 @@ fun PortfolioHeroCard(
                     else -> "PORTFOLIO VALUE"
                 }
 
-                // Wealth & Holdings Hero - Zerodha Kite Style
+                // Wealth & Holdings Hero - Modern Minimalist Style
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

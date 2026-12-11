@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Dependency container contract decoupling ViewModel factories from direct Application class references.
@@ -175,7 +176,7 @@ class MoneyManagerApplication : Application(), AppContainer {
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
                     startupCatchUpEngine.catchUpIfNecessary()
-                    kotlinx.coroutines.delay(1200L)
+                    kotlinx.coroutines.delay(1200L.milliseconds)
                     achievementEngine.emitEvent(AchievementEvent.DailyAppCheck)
                     if (appSettingsDataStore.autoDriveBackupEnabledFlow.first()) {
                         com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler.schedule(

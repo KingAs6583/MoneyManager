@@ -156,7 +156,6 @@ class BrokerDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             brokerId: Long,
             accountRepository: AccountRepository,

@@ -36,6 +36,7 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
@@ -113,14 +114,7 @@ fun AssetHistoryScreen(
 
     if (showGoldInfoSheet) {
         FeatureInfoBottomSheet(
-            title = "The Gold Rule",
-            summary = "Money Manager separates realizable bullion value from sunk making charges and taxes so your Net Worth stays realistic.",
-            bullets = listOf(
-                "Base Gold Value is capitalized as an Asset and tracks weight, purity, and local market rate.",
-                "Making charges and GST are recorded as sunk Expenses at purchase time.",
-                "Update the local market rate anytime offline to reflect current resale value."
-            ),
-            exampleText = "Buy ₹1,00,000 jewelry (₹90,000 gold + ₹10,000 making & GST) -> Net Worth counts ₹90,000 resale value while preserving ₹1,00,000 total outlay.",
+            topic = HelpTopic.ASSET_VALUATION_HISTORY,
             onDismissRequest = { showGoldInfoSheet = false }
         )
     }
@@ -216,54 +210,72 @@ fun AssetHistoryScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            SecondaryTabRow(
-                selectedTabIndex = selectedTabIndex,
-                containerColor = Color.Transparent,
-                contentColor = finColors.gold,
-                divider = {},
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Tab(
-                    selected = selectedTabIndex == 0,
-                    onClick = { selectedTabIndex = 0 },
-                    text = {
-                        Text(
-                            text = "Depreciation (${schedules.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedTabIndex == 1,
-                    onClick = { selectedTabIndex = 1 },
-                    text = {
-                        Text(
-                            text = "Repairs (${maintenanceHistory.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                )
-            }
+            val showDepreciationTab = !isMarketValuedAsset || schedules.isNotEmpty()
+            if (showDepreciationTab) {
+                SecondaryTabRow(
+                    selectedTabIndex = selectedTabIndex,
+                    containerColor = Color.Transparent,
+                    contentColor = finColors.gold,
+                    divider = {},
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Tab(
+                        selected = selectedTabIndex == 0,
+                        onClick = { selectedTabIndex = 0 },
+                        text = {
+                            Text(
+                                text = "Depreciation (${schedules.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = selectedTabIndex == 1,
+                        onClick = { selectedTabIndex = 1 },
+                        text = {
+                            Text(
+                                text = "Repairs (${maintenanceHistory.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    )
+                }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-            when (selectedTabIndex) {
-                0 -> AssetDepreciationScheduleTab(
-                    schedules = schedules,
-                    executedCount = executedCount,
-                    pendingDueSchedules = pendingDueSchedules,
-                    now = now,
-                    accumulatedDeprec = accumulatedDeprec,
-                    netBookValue = netBookValue,
-                    dateFormat = dateFormat,
-                    onApproveSingle = { viewModel.approveDepreciation(it) },
-                    onApproveAll = { viewModel.approveAllPendingDepreciation(it) },
-                    modifier = Modifier.weight(1f)
+                when (selectedTabIndex) {
+                    0 -> AssetDepreciationScheduleTab(
+                        schedules = schedules,
+                        executedCount = executedCount,
+                        pendingDueSchedules = pendingDueSchedules,
+                        now = now,
+                        accumulatedDeprec = accumulatedDeprec,
+                        netBookValue = netBookValue,
+                        dateFormat = dateFormat,
+                        onApproveSingle = { viewModel.approveDepreciation(it) },
+                        onApproveAll = { viewModel.approveAllPendingDepreciation(it) },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    1 -> AssetMaintenanceTab(
+                        maintenanceHistory = maintenanceHistory,
+                        lifetimeMaintenanceCost = assetBookValue?.lifetimeMaintenanceCost ?: 0.0,
+                        dateFormat = dateFormat,
+                        onNavigateToTransactionDetail = onNavigateToTransactionDetail,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Text(
+                    text = "Repairs & Activity (${maintenanceHistory.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-
-                1 -> AssetMaintenanceTab(
+                Spacer(modifier = Modifier.height(8.dp))
+                AssetMaintenanceTab(
                     maintenanceHistory = maintenanceHistory,
                     lifetimeMaintenanceCost = assetBookValue?.lifetimeMaintenanceCost ?: 0.0,
                     dateFormat = dateFormat,

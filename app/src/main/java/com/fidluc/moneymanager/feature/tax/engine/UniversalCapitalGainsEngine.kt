@@ -78,7 +78,7 @@ object UniversalCapitalGainsEngine {
         val totalLtcg = netLtcg.coerceAtLeast(0.0)
         val remainingExemption = profile.ltcgAnnualExemption.coerceAtLeast(0.0)
         val exemptLtcg = if (totalLtcg > 0.0 && remainingExemption > 0.0) {
-            Math.min(totalLtcg, remainingExemption)
+            minOf(totalLtcg, remainingExemption)
         } else 0.0
 
         val taxableLtcg = (totalLtcg - exemptLtcg).coerceAtLeast(0.0)

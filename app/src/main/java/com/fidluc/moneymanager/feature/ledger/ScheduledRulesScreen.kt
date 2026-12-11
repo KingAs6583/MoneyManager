@@ -45,6 +45,8 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
@@ -67,7 +69,6 @@ fun ScheduledRulesScreen(
     onNavigateToCreateRule: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val finColors = MaterialTheme.financialColors
     val dateFormatPattern = LocalDateFormat.current
     val dateFormat =
         remember(dateFormatPattern) { SimpleDateFormat(dateFormatPattern, Locale.getDefault()) }
@@ -92,7 +93,13 @@ fun ScheduledRulesScreen(
             DrilldownTopBar(
                 title = "Scheduled Rules",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.RECURRING_RULES,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         floatingActionButton = {

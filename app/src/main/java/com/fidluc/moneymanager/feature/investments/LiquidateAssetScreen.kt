@@ -44,6 +44,8 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.abs
@@ -97,7 +99,13 @@ fun LiquidateAssetScreen(
         topBar = {
             EditorTopBar(
                 title = "Liquidate Asset",
-                onDismiss = onNavigateBack
+                onDismiss = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ASSET_LIQUIDATION,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         snackbarHostState = snackbarHostState,

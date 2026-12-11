@@ -8,7 +8,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -54,14 +53,6 @@ class EnvelopeDetailViewModel(
 
     val linkedAsset: StateFlow<AssetHoldingEntity?> =
         (assetRepository?.observeAssetByReserveEnvelopeId(envelopeId) ?: flowOf(null))
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = null
-            )
-
-    val linkedAssetWithSchedules: StateFlow<AssetWithSchedules?> =
-        (assetRepository?.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId) ?: flowOf(null))
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000L),
@@ -191,7 +182,6 @@ class EnvelopeDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             envelopeId: Long,
             envelopeRepository: EnvelopeRepository,

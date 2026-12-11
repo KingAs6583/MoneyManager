@@ -86,7 +86,7 @@ fun LoanDebtAssetHubScreen(
                 subtitle = when (activeLoans.size) {
                     0 -> "Record EMI, prepayment, or create a new bank loan"
                     1 -> "Pay EMI, prepay, or top up ${activeLoans.first().counterpartyName}"
-                    else -> "${activeLoans.size} active bank loans — select inside screen"
+                    else -> "${activeLoans.size} active bank loans - select inside screen"
                 },
                 icon = Icons.Outlined.AccountBalance,
                 accentColor = finColors.walletBlue,

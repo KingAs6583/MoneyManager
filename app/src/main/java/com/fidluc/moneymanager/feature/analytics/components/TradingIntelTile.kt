@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Tappable Trading & Investment Intel Card.
@@ -40,7 +39,6 @@ fun TradingIntelTile(
     valueColor: Color? = null,
     onClick: () -> Unit
 ) {
-    val finColors = MaterialTheme.financialColors
     val effectiveColor = valueColor ?: MaterialTheme.colorScheme.onSurface
 
     Card(

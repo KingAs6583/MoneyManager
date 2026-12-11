@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit
  */
 @Composable
 fun DebtLoanRepaymentAccountCard(
+    modifier: Modifier = Modifier,
     isEditMode: Boolean,
     isOpeningBalance: Boolean,
     debtType: DebtType,
@@ -58,8 +59,7 @@ fun DebtLoanRepaymentAccountCard(
     onDueDateChange: (Long?) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
-    showDateFields: Boolean = true,
-    modifier: Modifier = Modifier
+    showDateFields: Boolean = true
 ) {
     val finColors = MaterialTheme.financialColors
     val isLent = debtType == DebtType.LENT_TO_OTHER
@@ -82,7 +82,7 @@ fun DebtLoanRepaymentAccountCard(
                     modifier = Modifier.padding(12.dp)
                 )
             }
-        } else if (!isEditMode && !isOpeningBalance) {
+        } else if (!isEditMode) {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

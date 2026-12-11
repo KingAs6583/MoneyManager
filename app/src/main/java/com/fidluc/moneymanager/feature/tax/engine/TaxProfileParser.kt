@@ -84,9 +84,4 @@ object TaxProfileParser {
         }.getOrDefault("[]")
     }
 
-    fun serializeAdvanceSchedule(schedule: List<AdvanceTaxMilestoneModel>): String {
-        return runCatching {
-            jsonSerializer.encodeToString(schedule)
-        }.getOrDefault("[]")
-    }
 }

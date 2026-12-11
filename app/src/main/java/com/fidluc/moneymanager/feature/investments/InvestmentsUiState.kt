@@ -81,12 +81,6 @@ data class DebtsTabUiState(
     val urgentObligations: List<UrgentObligationItem> = emptyList(),
     val isLoading: Boolean = false
 ) {
-    val leverageRatio: Double
-        get() = when {
-            totalDebt <= 0.0 -> 0.0
-            totalAssets <= 0.0 -> 100.0
-            else -> ((totalDebt / totalAssets) * 100.0).coerceAtLeast(0.0)
-        }
 }
 
 /**

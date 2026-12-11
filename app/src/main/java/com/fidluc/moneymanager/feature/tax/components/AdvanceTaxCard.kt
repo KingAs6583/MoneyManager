@@ -34,7 +34,8 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 fun AdvanceTaxCard(
     state: AdvanceTaxUiState,
     modifier: Modifier = Modifier,
-    onRecordPaymentClick: (AdvanceTaxMilestone) -> Unit = {}
+    onRecordPaymentClick: (AdvanceTaxMilestone) -> Unit = {},
+    onPaymentClick: (Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -149,6 +150,52 @@ fun AdvanceTaxCard(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            if (!state.showAdvanceTaxNotice) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Salaried mode: typically covered by employer withholding unless other gains apply.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (state.recentPayments.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "RECENT TAX PAYMENTS",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                state.recentPayments.forEach { payment ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPaymentClick(payment.journalId) }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = payment.description,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = formatter.formatOverview(payment.amount),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.income
+                        )
+                    }
                 }
             }
         }

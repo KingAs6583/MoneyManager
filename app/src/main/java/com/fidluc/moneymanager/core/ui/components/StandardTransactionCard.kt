@@ -66,8 +66,11 @@ fun StandardTransactionCard(
     viewingAccountId: Long? = null,
     showDate: Boolean = true,
     allowExpand: Boolean = true,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
     runningBalance: Double? = null,
     onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onDetailClick: (() -> Unit)? = null,
     onVoid: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
@@ -118,12 +121,18 @@ fun StandardTransactionCard(
         }
 
         val routingString = if (isTransfer && viewingAccountId != null) {
-            if (viewingAccountId == debitLeg?.accountId) {
-                "Received from $sourceAcc"
-            } else if (viewingAccountId == creditLeg?.accountId) {
-                "Transferred to $destAcc"
-            } else {
-                "$sourceAcc -> $destAcc"
+            when (viewingAccountId) {
+                debitLeg?.accountId -> {
+                    "Received from $sourceAcc"
+                }
+
+                creditLeg?.accountId -> {
+                    "Transferred to $destAcc"
+                }
+
+                else -> {
+                    "$sourceAcc -> $destAcc"
+                }
             }
         } else {
             "$sourceAcc -> $destAcc"
@@ -250,8 +259,20 @@ fun StandardTransactionCard(
         supportingAmountText = runningBalance?.let { "Bal: ${formatter.formatOverview(it)}" },
         modifier = modifier,
         isVoided = transaction.journal.isVoided,
+        isSelected = isSelected,
+        leadingIconSlot = if (isSelectionMode) {
+            {
+                androidx.compose.material3.Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = null
+                )
+            }
+        } else {
+            null
+        },
         onClick = onCardClick,
-        expandedContentSlot = if (allowExpand) {
+        onLongClick = onLongClick,
+        expandedContentSlot = if (allowExpand && !isSelectionMode) {
             {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     transaction.legs.forEach { leg ->

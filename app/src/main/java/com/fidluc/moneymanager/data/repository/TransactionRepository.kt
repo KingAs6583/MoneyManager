@@ -4,6 +4,7 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toSentenceCase
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.BulkActionResult
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
@@ -13,6 +14,8 @@ import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CashDispositionTuple
+import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -20,6 +23,7 @@ import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import kotlinx.coroutines.CoroutineDispatcher
@@ -110,19 +114,67 @@ class TransactionRepository(
     ): Flow<List<MonthlyAggregationTuple>> =
         ledgerDao.observeMonthlyIncomeBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeTotalExpenseBetween(startTime: Long, endTime: Long): Flow<Double> =
+        ledgerDao.observeTotalExpenseBetween(startTime, endTime).distinctUntilChanged()
+
+    fun observeTotalIncomeBetween(startTime: Long, endTime: Long): Flow<Double> =
+        ledgerDao.observeTotalIncomeBetween(startTime, endTime).distinctUntilChanged()
+
+    fun observeCategoryMonthlyTotalsBetween(
+        isExpense: Boolean,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategoryMonthlyTuple>> =
+        ledgerDao.observeCategoryMonthlyTotalsBetween(
+            accountType = if (isExpense) "EXPENSE" else "INCOME",
+            entryType = if (isExpense) "DEBIT" else "CREDIT",
+            startTime = startTime,
+            endTime = endTime
+        ).distinctUntilChanged()
+
+    fun observeSingleCategoryMonthlyTotalsBetween(
+        categoryId: Long,
+        isExpense: Boolean,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategoryMonthlyTuple>> =
+        ledgerDao.observeSingleCategoryMonthlyTotalsBetween(
+            categoryId = categoryId,
+            entryType = if (isExpense) "DEBIT" else "CREDIT",
+            startTime = startTime,
+            endTime = endTime
+        ).distinctUntilChanged()
+
+    fun observeCashDispositionBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<CashDispositionTuple> =
+        ledgerDao.observeCashDispositionBetween(startTime, endTime).distinctUntilChanged()
+
+    fun observeTopSingleExpenseBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<TopExpenseDriverTuple?> =
+        ledgerDao.observeTopSingleExpenseBetween(startTime, endTime).distinctUntilChanged()
+
     fun observePrepaidTaxTotalsBetween(
         startTime: Long,
         endTime: Long
     ): Flow<PrepaidTaxTotalsTuple> =
         ledgerDao.observePrepaidTaxTotalsBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeRecentTaxPaymentsBetween(
+        startTime: Long,
+        endTime: Long,
+        limit: Int = 10
+    ): Flow<List<TopExpenseDriverTuple>> =
+        ledgerDao.observeRecentTaxPaymentsBetween(startTime, endTime, limit).distinctUntilChanged()
+
+    fun observeDepreciationTotalBetween(startTime: Long, endTime: Long): Flow<Double> =
+        ledgerDao.observeDepreciationTotalBetween(startTime, endTime).distinctUntilChanged()
+
     fun observeTransactionsForDateRange(startTime: Long, endTime: Long): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForDateRange(startTime, endTime).distinctUntilChanged()
-
-    suspend fun getTransactionsForDateRange(startTime: Long, endTime: Long): List<JournalWithLegs> =
-        withContext(ioDispatcher) {
-            ledgerDao.getTransactionsForDateRangeSync(startTime, endTime)
-        }
 
     fun observeDailyCashFlowBetween(startTime: Long, endTime: Long): Flow<List<DailyCashFlowTuple>> =
         ledgerDao.observeDailyCashFlowBetween(startTime, endTime).distinctUntilChanged()
@@ -742,4 +794,26 @@ class TransactionRepository(
             timestamp = timestamp
         )
     }
+
+    suspend fun voidTransactionsBulk(journalIds: List<Long>): BulkActionResult =
+        withContext(ioDispatcher) {
+            ledgerDao.voidTransactionsBulk(journalIds)
+        }
+
+    suspend fun deleteTransactionsBulk(journalIds: List<Long>): BulkActionResult =
+        withContext(ioDispatcher) {
+            ledgerDao.deleteTransactionsBulk(journalIds)
+        }
+
+    suspend fun recategorizeTransactionsBulk(
+        journalIds: List<Long>,
+        newCategoryId: Long,
+        expectedType: AccountType
+    ): BulkActionResult = withContext(ioDispatcher) {
+        ledgerDao.recategorizeTransactionsBulk(journalIds, newCategoryId, expectedType)
+    }
+
+    fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double> =
+        ledgerDao.observeAccountSignedBalanceBefore(accountId, beforeTimestamp)
+            .distinctUntilChanged()
 }

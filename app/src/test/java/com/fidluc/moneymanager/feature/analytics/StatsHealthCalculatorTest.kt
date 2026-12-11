@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,13 +82,118 @@ class StatsHealthCalculatorTest {
     }
 
     @Test
-    fun computeNextAdvanceTaxDue_afterDecember15_resolvesMarch15() {
-        val dec20 = Calendar.getInstance().apply {
+    fun computeHealthScore_zeroData_returnsNoDataYet() {
+        val result = StatsHealthCalculator.computeHealthScore(
+            savingsRate = 0.0,
+            liquidCashDays = 0.0,
+            totalAssets = 0.0,
+            totalLiabilities = 0.0,
+            creditUtilizationPct = 0.0,
+            hasCreditCards = false,
+            hasFinancialActivity = false
+        )
+        assertEquals(0, result.score)
+        assertEquals("—", result.grade)
+        assertEquals("No Data Yet", result.statusLabel)
+        assertFalse(result.breakdown.hasFinancialActivity)
+    }
+
+    @Test
+    fun computePeriodBoundary_monthPrevPeriod_doesNotRecurseAndResolvesPrevMonth() {
+        val nov15 = Calendar.getInstance().apply {
             clear()
-            set(2026, Calendar.DECEMBER, 20, 10, 0, 0)
+            set(2026, Calendar.NOVEMBER, 15, 12, 0, 0)
         }.timeInMillis
-        val due = StatsDateHelper.computeNextAdvanceTaxDue(dec20)
-        assertEquals("15 Mar 2027", due.dueDateLabel)
-        assertTrue(due.daysUntilDue in 84..86)
+        val boundary = StatsDateHelper.computePeriodBoundary(
+            preset = SplitPeriodPreset.MONTH,
+            offset = 0,
+            comparisonBaseline = ComparisonBaseline.PREV_PERIOD,
+            nowMillis = nov15
+        )
+        assertEquals("November 2026", boundary.label)
+        assertEquals("vs prev month", boundary.prevLabel)
+        assertEquals(30, boundary.daysCount)
+    }
+
+    @Test
+    fun computePeriodBoundary_quarterAndLastYearBaseline_resolvesCorrectBounds() {
+        val nov15 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 15, 12, 0, 0)
+        }.timeInMillis
+        val boundary = StatsDateHelper.computePeriodBoundary(
+            preset = SplitPeriodPreset.QUARTER,
+            offset = 0,
+            comparisonBaseline = ComparisonBaseline.LAST_YEAR,
+            nowMillis = nov15
+        )
+        assertEquals("Q4 2026", boundary.label)
+        assertEquals("vs last year", boundary.prevLabel)
+        assertEquals(92, boundary.daysCount)
+    }
+
+    @Test
+    fun computeTrendsSchedule_customShortRange_usesWeeklyBuckets() {
+        val start = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 1, 0, 0, 0)
+        }.timeInMillis
+        val end = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 21, 23, 59, 59)
+        }.timeInMillis
+        val schedule = StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.CUSTOM,
+            customStart = start,
+            customEnd = end
+        )
+        assertTrue(schedule.isWeekly)
+        assertEquals(3, schedule.windows.size)
+    }
+
+    @Test
+    fun buildBreakdownItems_marksNewCategoryAndFormatsDelta() {
+        val items = StatsHealthCalculator.buildBreakdownItems(
+            currentList = listOf(CategorySpendingTuple(1L, "Dining", 500.0, 2)),
+            prevList = emptyList(),
+            totalAmount = 500.0,
+            comparisonLabel = "vs prev quarter"
+        )
+        assertEquals(1, items.size)
+        assertTrue(items[0].isNewInPeriod)
+        assertEquals("100.0%", items[0].formattedPercentage)
+        assertEquals("New vs prev quarter", items[0].formattedDelta)
+    }
+
+    @Test
+    fun buildBreakdownItems_scalesEnvelopeBudgetByMultiplier() {
+        val items = StatsHealthCalculator.buildBreakdownItems(
+            currentList = listOf(
+                CategorySpendingTuple(
+                    1L,
+                    "Dining",
+                    12_000.0,
+                    4,
+                    budgetTargetMonthly = 3_500.0
+                )
+            ),
+            prevList = emptyList(),
+            totalAmount = 12_000.0,
+            budgetMultiplier = 3.0
+        )
+        assertEquals(10_500.0, items[0].scaledBudget, 0.001)
+        assertTrue(items[0].isOverBudget)
+    }
+
+    @Test
+    fun computePaceProjection_projectsAndComparesSameDaySpend() {
+        val (projected, deltaPct) = StatsHealthCalculator.computePaceProjection(
+            currentAmount = 15_000.0,
+            sameDayPrevAmount = 10_000.0,
+            elapsedDays = 10,
+            totalDays = 30
+        )
+        assertEquals(45_000.0, projected, 0.001)
+        assertEquals(50.0, deltaPct!!, 0.001)
     }
 }

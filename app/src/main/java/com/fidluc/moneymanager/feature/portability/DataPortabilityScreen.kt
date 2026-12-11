@@ -32,6 +32,8 @@ import com.fidluc.moneymanager.core.data.portability.OpenFolderWithHintContract
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
@@ -195,7 +197,13 @@ fun DataPortabilityScreen(
         topBar = {
             DrilldownTopBar(
                 title = "Data Portability & Backup",
-                onNavigateBack = onNavigateBack
+                onNavigateBack = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ZERO_KNOWLEDGE_BACKUP,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         snackbarHostState = snackbarHostState

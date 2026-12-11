@@ -325,9 +325,9 @@ object BankStatementParser {
         val sb = StringBuilder()
         var inQuotes = false
         for (ch in line) {
-            when {
-                ch == '"' -> inQuotes = !inQuotes
-                ch == delimiter && !inQuotes -> {
+            when (ch) {
+                '"' -> inQuotes = !inQuotes
+                delimiter if !inQuotes -> {
                     result.add(sb.toString().trim())
                     sb.clear()
                 }

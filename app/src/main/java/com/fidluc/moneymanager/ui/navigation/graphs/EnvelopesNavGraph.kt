@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,8 +30,7 @@ import com.fidluc.moneymanager.ui.navigation.AppRoutes
  */
 fun NavGraphBuilder.envelopesNavGraph(
     navController: NavController,
-    app: MoneyManagerApplication,
-    innerPadding: PaddingValues
+    app: MoneyManagerApplication
 ) {
     // 1. Virtual Envelopes Hub (Redirect to Accounts Hub)
     composable<AppRoutes.EnvelopesRoute> {

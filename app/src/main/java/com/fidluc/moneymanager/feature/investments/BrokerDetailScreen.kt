@@ -57,6 +57,8 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -127,6 +129,10 @@ fun BrokerDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.WEALTH_PORTFOLIO,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(

@@ -258,7 +258,7 @@ internal fun AddTransactionPagerSection(
     MoneyManagerTextField(
         value = descriptionText,
         onValueChange = onDescriptionChange,
-        label = "Description / Payee",
+        label = "Title / Payee",
         placeholder = "e.g. Coffee, Salary, Rent",
         singleLine = true,
         modifier = Modifier.fillMaxWidth()

@@ -159,7 +159,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(Math.abs(netPayable)),
+                        text = formatter.format(kotlin.math.abs(netPayable)),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (isRefund) finColors.income else finColors.expense

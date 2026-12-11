@@ -107,7 +107,6 @@ enum class AchievementBadge(
     val description: String,
     val category: AchievementCategory,
     val tier: BadgeTier = BadgeTier.STARTER,
-    val targetValue: Double = 1.0,
     val criteriaMetExplanation: String = "",
     val howToUnlock: String = "",
     val celebrationTagline: String = ""
@@ -117,7 +116,6 @@ enum class AchievementBadge(
         description = "Logged your first ledger transaction or created an initial account.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.STARTER,
-        targetValue = 1.0,
         criteriaMetExplanation = "Completed initial setup and recorded your first financial account or transaction.",
         howToUnlock = "Add an account or record your first transaction in the Ledger.",
         celebrationTagline = "Your financial journey begins!"
@@ -127,7 +125,6 @@ enum class AchievementBadge(
         description = "Maintained 7 consecutive days of active financial awareness.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.STARTER,
-        targetValue = 7.0,
         criteriaMetExplanation = "Tracked daily finances for 7 consecutive calendar days.",
         howToUnlock = "Maintain an active daily tracking streak for 7 consecutive days.",
         celebrationTagline = "7 straight days logged!"
@@ -137,7 +134,6 @@ enum class AchievementBadge(
         description = "Maintained 30 consecutive days of active financial tracking (Bronze Tier).",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.BRONZE,
-        targetValue = 30.0,
         criteriaMetExplanation = "Sustained a full 30-day streak of active daily financial tracking.",
         howToUnlock = "Maintain an active daily tracking streak for 30 consecutive days.",
         celebrationTagline = "30 days of steady focus!"
@@ -147,7 +143,6 @@ enum class AchievementBadge(
         description = "Maintained 90 consecutive days of quarterly financial tracking (Silver Tier).",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.SILVER,
-        targetValue = 90.0,
         criteriaMetExplanation = "Sustained disciplined tracking across an entire 90-day fiscal quarter.",
         howToUnlock = "Maintain an active daily tracking streak for 90 consecutive days.",
         celebrationTagline = "A full quarter of discipline!"
@@ -157,7 +152,6 @@ enum class AchievementBadge(
         description = "Maintained 100 consecutive days of financial discipline.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.TITANIUM,
-        targetValue = 100.0,
         criteriaMetExplanation = "Reached an elite 100-day milestone of continuous daily tracking.",
         howToUnlock = "Log into the app and track daily finances for 100 days straight.",
         celebrationTagline = "100 consecutive days strong!"
@@ -167,7 +161,6 @@ enum class AchievementBadge(
         description = "Maintained 180 consecutive days of financial awareness (Titanium Tier).",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.TITANIUM,
-        targetValue = 180.0,
         criteriaMetExplanation = "Maintained 180 consecutive days of continuous financial discipline.",
         howToUnlock = "Maintain an active daily tracking streak for 180 consecutive days.",
         celebrationTagline = "Half a year of mastery!"
@@ -177,7 +170,6 @@ enum class AchievementBadge(
         description = "Maintained 365 consecutive days of master financial discipline (Gold Tier).",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.GOLD,
-        targetValue = 365.0,
         criteriaMetExplanation = "Completed a full 365-day year of continuous daily financial awareness.",
         howToUnlock = "Maintain an uninterrupted daily tracking streak for a full 365-day year.",
         celebrationTagline = "365 days unstoppable!"
@@ -187,7 +179,6 @@ enum class AchievementBadge(
         description = "Enabled biometric security and protected your financial data.",
         category = AchievementCategory.SAFETY_AND_RESERVES,
         tier = BadgeTier.BRONZE,
-        targetValue = 1.0,
         criteriaMetExplanation = "Secured your financial vault with biometric fingerprint or face authentication.",
         howToUnlock = "Enable Biometric Security under Settings > Security.",
         celebrationTagline = "Biometric vault locked & safe!"
@@ -197,7 +188,6 @@ enum class AchievementBadge(
         description = "Secured 25,000+ in liquid cash and bank reserves.",
         category = AchievementCategory.SAFETY_AND_RESERVES,
         tier = BadgeTier.BRONZE,
-        targetValue = 1.0,
         criteriaMetExplanation = "Built and held at least 25,000 in liquid bank and cash reserves.",
         howToUnlock = "Accumulate at least 25,000 in liquid Cash and Bank balances.",
         celebrationTagline = "Emergency cushion established!"
@@ -207,7 +197,6 @@ enum class AchievementBadge(
         description = "Secured 75,000+ in liquid cash and bank reserves.",
         category = AchievementCategory.SAFETY_AND_RESERVES,
         tier = BadgeTier.SILVER,
-        targetValue = 3.0,
         criteriaMetExplanation = "Accumulated 75,000 or more in liquid emergency cash reserves across your accounts.",
         howToUnlock = "Build your total liquid Cash and Bank balances past 75,000.",
         celebrationTagline = "Rock-solid cash fortress built!"
@@ -217,7 +206,6 @@ enum class AchievementBadge(
         description = "Managed calibrated budget envelopes with active expense tracking and zero overspending.",
         category = AchievementCategory.DISCIPLINE_AND_DEBT,
         tier = BadgeTier.SILVER,
-        targetValue = 1.0,
         criteriaMetExplanation = "Allocated funds and actively tracked expenses in budget envelopes with zero overspent balances.",
         howToUnlock = "Fund budget envelopes in Accounts > Envelopes, record expenses, and keep all envelopes within budget.",
         celebrationTagline = "Every envelope balanced and green!"
@@ -227,7 +215,6 @@ enum class AchievementBadge(
         description = "Fully paid off and closed an outstanding loan or debt liability.",
         category = AchievementCategory.DISCIPLINE_AND_DEBT,
         tier = BadgeTier.BRONZE,
-        targetValue = 1.0,
         criteriaMetExplanation = "Successfully paid off and settled an outstanding debt or loan liability.",
         howToUnlock = "Pay off any borrowed liability or formal loan in the Debts tab.",
         celebrationTagline = "One more debt wiped out!"
@@ -237,7 +224,6 @@ enum class AchievementBadge(
         description = "Settled your debts and achieved zero active borrowing balances.",
         category = AchievementCategory.DISCIPLINE_AND_DEBT,
         tier = BadgeTier.GOLD,
-        targetValue = 1.0,
         criteriaMetExplanation = "Settled tracked debts and achieved total freedom from active borrowing balances.",
         howToUnlock = "Clear all borrowed debts, formal loans, and credit card balances.",
         celebrationTagline = "Completely debt-free!"
@@ -247,7 +233,6 @@ enum class AchievementBadge(
         description = "Executed an equity, ETF, or mutual fund security investment trade.",
         category = AchievementCategory.WEALTH_AND_INVESTING,
         tier = BadgeTier.BRONZE,
-        targetValue = 1.0,
         criteriaMetExplanation = "Executed your first security investment trade in the market.",
         howToUnlock = "Record a Buy or Sell trade in the Investments tab.",
         celebrationTagline = "First market move complete!"
@@ -257,7 +242,6 @@ enum class AchievementBadge(
         description = "Built wealth with a Fixed Deposit, Bond, or Sovereign Gold Bond.",
         category = AchievementCategory.WEALTH_AND_INVESTING,
         tier = BadgeTier.SILVER,
-        targetValue = 1.0,
         criteriaMetExplanation = "Registered a Fixed Deposit, Government Bond, or SGB yielding interest.",
         howToUnlock = "Add a Fixed Deposit or Bond under Investments > + Fixed Income.",
         celebrationTagline = "Compounding engine activated!"
@@ -267,7 +251,6 @@ enum class AchievementBadge(
         description = "Held a security position in the portfolio for over 180 days.",
         category = AchievementCategory.WEALTH_AND_INVESTING,
         tier = BadgeTier.TITANIUM,
-        targetValue = 180.0,
         criteriaMetExplanation = "Held an investment portfolio position continuously for over 180 days.",
         howToUnlock = "Hold any stock, ETF, or mutual fund position in your portfolio for 180+ days.",
         celebrationTagline = "180+ days of conviction!"
@@ -277,7 +260,6 @@ enum class AchievementBadge(
         description = "Maintained assets across Equities, Fixed Income, and Physical Assets.",
         category = AchievementCategory.WEALTH_AND_INVESTING,
         tier = BadgeTier.GOLD,
-        targetValue = 3.0,
         criteriaMetExplanation = "Diversified your wealth across Equities, Fixed Income, and Capitalized Assets.",
         howToUnlock = "Hold at least one Security, one Fixed Income deposit, and one Physical Asset.",
         celebrationTagline = "True multi-asset diversification!"

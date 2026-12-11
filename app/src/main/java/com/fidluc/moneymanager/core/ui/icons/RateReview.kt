@@ -21,7 +21,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.RateReview: ImageVector
+val Icons.Outlined.RateReview: ImageVector
     get() {
         if (_rateReview != null) {
             return _rateReview!!

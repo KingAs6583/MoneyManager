@@ -9,23 +9,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
+import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 
 /**
- * Tab 0 of Tax & P&L: Income tax regime comparison / universal progressive tax,
- * capital gains, tax harvesting, and advance tax milestones.
+ * Tab 0 of Tax & P&L: Tax Profile Summary, Universal / Regime Comparison,
+ * Capital Gains, Tax Harvesting, and Advance Tax Milestones + Payment History.
  * Collects only its own sliced StateFlows while visible.
  */
 @Composable
 fun TaxRegimesTabContent(
-    viewModel: TaxAndPnlViewModel,
+    modifier: Modifier = Modifier,
+    viewModel: TaxRegimesViewModel,
     activeTaxProfile: TaxProfileModel,
     bottomPadding: PaddingValues,
     onOpenDeductionsEditor: () -> Unit,
     onRecordAdvanceTaxClick: (AdvanceTaxMilestone) -> Unit,
-    modifier: Modifier = Modifier
+    onNavigateToTransactionDetail: (Long) -> Unit = {}
 ) {
     val isIndiaProfile = activeTaxProfile.countryCode.equals("IN", ignoreCase = true) ||
             activeTaxProfile.id.startsWith("in_") ||
@@ -41,16 +42,25 @@ fun TaxRegimesTabContent(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (isIndiaProfile) {
-            item(key = "regime_comparison", contentType = "regime_card") {
-                val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
-                RegimeComparisonCard(
-                    state = regimeState,
-                    onSelectRegime = { viewModel.selectRegime(it) },
-                    onOpenDeductionsEditor = onOpenDeductionsEditor
-                )
-            }
-        } else {
+        item(key = "tax_profile_summary", contentType = "profile_summary") {
+            val summaryState by viewModel.taxProfileSummaryUiState.collectAsStateWithLifecycle()
+            TaxProfileSummaryCard(
+                state = summaryState,
+                onToggleAnnualize = { viewModel.toggleAnnualizeYtd() },
+                onSelectTaxpayerType = { viewModel.setTaxpayerType(it) }
+            )
+        }
+
+        item(key = "regime_comparison", contentType = "regime_card") {
+            val regimeState by viewModel.regimeComparisonUiState.collectAsStateWithLifecycle()
+            RegimeComparisonCard(
+                state = regimeState,
+                onSelectRegime = { viewModel.selectRegime(it) },
+                onOpenDeductionsEditor = onOpenDeductionsEditor
+            )
+        }
+
+        if (!isIndiaProfile) {
             item(key = "universal_tax_card", contentType = "tax_card") {
                 val currentAssessment by viewModel.universalTaxAssessmentUiState.collectAsStateWithLifecycle()
                 currentAssessment?.let { assessment ->
@@ -61,19 +71,28 @@ fun TaxRegimesTabContent(
 
         item(key = "capital_gains", contentType = "capital_gains_card") {
             val capitalGainsState by viewModel.capitalGainsUiState.collectAsStateWithLifecycle()
-            CapitalGainsCard(state = capitalGainsState)
+            if (capitalGainsState.totalClosedTradesCount > 0 || capitalGainsState.summary.totalCapitalGainsTax != 0.0) {
+                CapitalGainsCard(state = capitalGainsState)
+            }
         }
 
         item(key = "tax_harvesting", contentType = "tax_harvesting_card") {
             val taxHarvestingState by viewModel.taxHarvestingUiState.collectAsStateWithLifecycle()
-            TaxHarvestingCard(state = taxHarvestingState)
+            if (taxHarvestingState.summary.harvestableOpportunities.isNotEmpty() ||
+                taxHarvestingState.summary.taxLossOffsetOpportunities.isNotEmpty() ||
+                taxHarvestingState.summary.totalHarvestableGains > 0.0 ||
+                taxHarvestingState.summary.totalUnrealizedLosses > 0.0
+            ) {
+                TaxHarvestingCard(state = taxHarvestingState)
+            }
         }
 
         item(key = "advance_tax", contentType = "advance_tax_card") {
             val advanceTaxState by viewModel.advanceTaxUiState.collectAsStateWithLifecycle()
             AdvanceTaxCard(
                 state = advanceTaxState,
-                onRecordPaymentClick = onRecordAdvanceTaxClick
+                onRecordPaymentClick = onRecordAdvanceTaxClick,
+                onPaymentClick = onNavigateToTransactionDetail
             )
         }
     }

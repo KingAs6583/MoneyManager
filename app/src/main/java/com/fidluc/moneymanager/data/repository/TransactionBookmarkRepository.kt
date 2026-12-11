@@ -46,12 +46,6 @@ class TransactionBookmarkRepository(
         bookmarkDao.deleteBookmarkById(id)
     }
 
-    suspend fun reorderBookmarks(orderedIds: List<Long>) = withContext(ioDispatcher) {
-        orderedIds.forEachIndexed { index, id ->
-            bookmarkDao.updateOrderIndex(id, index)
-        }
-    }
-
     /**
      * Executes 1-tap template booking, constructing balanced double-entry legs.
      */

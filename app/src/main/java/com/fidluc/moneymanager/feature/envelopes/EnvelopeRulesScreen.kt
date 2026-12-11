@@ -57,6 +57,7 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -82,25 +83,14 @@ fun EnvelopeRulesScreen(
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val expandedStates = remember { mutableStateMapOf<Long, Boolean>() }
     var rulePendingDelete by remember { mutableStateOf<EnvelopeRuleEntity?>(null) }
     var showRulesInfoSheet by remember { mutableStateOf(false) }
 
     if (showRulesInfoSheet) {
-        val sampleFixed = formatter.formatExact(10000.0)
-        val sampleSalary = formatter.formatExact(100000.0)
-        val sampleCap = formatter.formatExact(200000.0)
         FeatureInfoBottomSheet(
-            title = "Auto-Allocation Rules",
-            summary = "Rules automatically split incoming income (Salary, Dividends, Freelance) into your virtual envelopes.",
-            bullets = listOf(
-                "Priority order controls which envelope is funded first.",
-                "Choose Percentage (e.g., 50%) or Fixed Amount (e.g., $sampleFixed).",
-                "Set a Cap + Spillover target so excess cash automatically overflows to another envelope."
-            ),
-            exampleText = "Salary $sampleSalary -> 50% Essentials, 20% Emergency (caps at $sampleCap, excess spills into Investments).",
+            topic = HelpTopic.ENVELOPE_ALLOCATION_RULES,
             onDismissRequest = { showRulesInfoSheet = false }
         )
     }

@@ -327,9 +327,8 @@ class AssetRepository(
 
             // Credit Financed / Loan Account
             if (financedAmount > 0.0) {
-                val targetLoanAccountId: Long = if (loanAccountId != null) {
-                    loanAccountId
-                } else if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
+                val targetLoanAccountId: Long = loanAccountId
+                    ?: if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
                     val stdCounterparty = loanCounterpartyName.toStandardizedName()
                     val newAccId = accDao.insertAccount(
                         AccountEntity(

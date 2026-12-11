@@ -14,6 +14,8 @@ import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import com.fidluc.moneymanager.feature.calculator.CalculatorScreen
 import com.fidluc.moneymanager.feature.ledger.AddTransactionScreen
 import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
+import com.fidluc.moneymanager.feature.ledger.CalendarScreen
+import com.fidluc.moneymanager.feature.ledger.CalendarViewModel
 import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionScreen
 import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionViewModel
 import com.fidluc.moneymanager.feature.ledger.LedgerScreen
@@ -82,8 +84,8 @@ fun NavGraphBuilder.ledgerNavGraph(
             onNavigateToTransactionDetail = { journalId ->
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
             },
-            onNavigateToCreateRecurring = {
-                navController.navigate(AppRoutes.CreateRecurringTransactionRoute)
+            onNavigateToCalendar = { millis ->
+                navController.navigate(AppRoutes.CalendarRoute(initialYearMonthMillis = millis))
             },
             contentPadding = innerPadding
         )
@@ -329,6 +331,54 @@ fun NavGraphBuilder.ledgerNavGraph(
             },
             onRecordTradeClick = {
                 navController.navigate(AppRoutes.RecordTradeRoute())
+            }
+        )
+    }
+
+    // 10. Full-Screen Calendar Route
+    composable<AppRoutes.CalendarRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.CalendarRoute>()
+        val calendarViewModel: CalendarViewModel = viewModel(
+            factory = CalendarViewModel.Factory(
+                initialYearMonthMillis = route.initialYearMonthMillis,
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository,
+                recurringTransactionRepository = app.recurringTransactionRepository,
+                debtLoanRepository = app.debtLoanRepository,
+                appSettingsDataStore = app.appSettingsDataStore
+            )
+        )
+        CalendarScreen(
+            viewModel = calendarViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onAddTransaction = { dayMillis ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        transactionType = "EXPENSE",
+                        prefilledTimestamp = dayMillis
+                    )
+                )
+            },
+            onTransactionClick = { journalId ->
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+            },
+            onRecurringClick = {
+                navController.navigate(AppRoutes.ScheduledRulesRoute)
+            },
+            onDueEventClick = { event ->
+                when {
+                    event.isCreditCard && event.accountId != null -> {
+                        navController.navigate(AppRoutes.AccountDetailRoute(event.accountId))
+                    }
+
+                    event.debtLoanId != null -> {
+                        navController.navigate(AppRoutes.DebtDetailRoute(debtLoanId = event.debtLoanId))
+                    }
+
+                    event.accountId != null -> {
+                        navController.navigate(AppRoutes.AccountDetailRoute(event.accountId))
+                    }
+                }
             }
         )
     }

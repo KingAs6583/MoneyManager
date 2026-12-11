@@ -1,19 +1,30 @@
 package com.fidluc.moneymanager.feature.investments
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -23,10 +34,14 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,15 +49,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -124,7 +144,7 @@ fun RecordTradeScreen(
             it.symbol.equals(initialSymbol, ignoreCase = true)
         }))
     }
-    var holdingsDropdownExpanded by remember { mutableStateOf(false) }
+    var showHoldingPickerSheet by remember { mutableStateOf(false) }
     var selectedHolding by remember(initialSymbol, existingHoldings) {
         mutableStateOf(existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
             ?: existingHoldings.firstOrNull())
@@ -318,7 +338,13 @@ fun RecordTradeScreen(
                         TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
                     }
                 },
-                onDismiss = onNavigateBack
+                onDismiss = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.TRADING_AND_FRICTIONAL_COSTS,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         isStandalone = true,
@@ -463,72 +489,28 @@ fun RecordTradeScreen(
                 }
 
                 if (!isNewScripMode) {
-                    ExposedDropdownMenuBox(
-                        expanded = holdingsDropdownExpanded,
-                        onExpandedChange = { holdingsDropdownExpanded = it }
-                    ) {
-                        val holdingLabel = selectedHolding?.let { "${it.symbol} - ${it.name}" }
-                            ?: "Select an Existing Holding"
+                    val holdingLabel = selectedHolding?.let { "${it.symbol} - ${it.name}" }
+                        ?: "Select an Existing Holding"
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
                             value = holdingLabel,
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Holding to Top-Up / Transact") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = holdingsDropdownExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(
-                                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                    enabled = true
-                                ),
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Select Holding"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
-                        ExposedDropdownMenu(
-                            expanded = holdingsDropdownExpanded,
-                            onDismissRequest = { holdingsDropdownExpanded = false }
-                        ) {
-                            existingHoldings.forEach { h ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(
-                                                text = "${h.symbol} - ${h.name}",
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = "LTP: ${formatter.format(h.currentPrice)} • Avg: ${
-                                                    formatter.format(
-                                                        h.weightedAveragePrice
-                                                    )
-                                                }",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        selectedHolding = h
-                                        symbol = h.symbol
-                                        companyName = h.name
-                                        assetType = h.assetType
-                                        if (h.currentPrice > 0.0) {
-                                            priceText =
-                                                String.format(Locale.US, "%.2f", h.currentPrice)
-                                        }
-                                        val amt = amountText.toDoubleOrNull() ?: 0.0
-                                        if (amt > 0.0 && h.currentPrice > 0.0) {
-                                            val calculatedQty = amt / h.currentPrice
-                                            quantityText =
-                                                if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong()
-                                                    .toString()
-                                                else String.format(Locale.US, "%.4f", calculatedQty)
-                                                    .trimEnd('0').trimEnd('.')
-                                        }
-                                        holdingsDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showHoldingPickerSheet = true }
+                        )
                     }
                 }
             }
@@ -809,6 +791,32 @@ fun RecordTradeScreen(
         }
     }
 
+    if (showHoldingPickerSheet) {
+        HoldingPickerBottomSheet(
+            holdings = existingHoldings,
+            selectedSymbol = selectedHolding?.symbol,
+            onSelect = { h ->
+                selectedHolding = h
+                symbol = h.symbol
+                companyName = h.name
+                assetType = h.assetType
+                if (h.currentPrice > 0.0) {
+                    priceText = String.format(Locale.US, "%.2f", h.currentPrice)
+                }
+                val amt = amountText.toDoubleOrNull() ?: 0.0
+                if (amt > 0.0 && h.currentPrice > 0.0) {
+                    val calculatedQty = amt / h.currentPrice
+                    quantityText =
+                        if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong().toString()
+                        else String.format(Locale.US, "%.4f", calculatedQty)
+                            .trimEnd('0').trimEnd('.')
+                }
+                showHoldingPickerSheet = false
+            },
+            onDismiss = { showHoldingPickerSheet = false }
+        )
+    }
+
     if (showVoidConfirmSheet && editingTrade != null && onVoidTrade != null) {
         TradeVoidConfirmationSheet(
             symbol = editingTrade.symbol,
@@ -818,5 +826,126 @@ fun RecordTradeScreen(
             },
             onDismiss = { showVoidConfirmSheet = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HoldingPickerBottomSheet(
+    holdings: List<AggregatedHolding>,
+    selectedSymbol: String?,
+    onSelect: (AggregatedHolding) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filtered = remember(holdings, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) holdings
+        else holdings.filter {
+            it.symbol.lowercase().contains(q) || it.name.lowercase().contains(q)
+        }
+    }
+
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = "Select Holding",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search symbol or name...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No matching holdings found.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                ) {
+                    items(filtered, key = { it.symbol }) { h ->
+                        val isSelected = h.symbol.equals(selectedSymbol, ignoreCase = true)
+                        Surface(
+                            onClick = { onSelect(h) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(
+                                alpha = 0.45f
+                            )
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "${h.symbol} - ${h.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Qty: ${
+                                        if (h.totalQuantity % 1.0 == 0.0) h.totalQuantity.toLong()
+                                            .toString()
+                                        else String.format(Locale.US, "%.2f", h.totalQuantity)
+                                    } • LTP: ${formatter.format(h.currentPrice)} • Avg: ${
+                                        formatter.format(h.weightedAveragePrice)
+                                    }",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

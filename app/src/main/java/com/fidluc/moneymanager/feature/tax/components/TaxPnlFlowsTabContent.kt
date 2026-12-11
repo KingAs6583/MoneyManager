@@ -9,7 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
+import com.fidluc.moneymanager.feature.tax.TaxPnlFlowsViewModel
 
 /**
  * Tab 1 of Tax & P&L: Executive Fiscal Year P&L summary and operating cash-flow breakdown.
@@ -17,7 +17,7 @@ import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
  */
 @Composable
 fun TaxPnlFlowsTabContent(
-    viewModel: TaxAndPnlViewModel,
+    viewModel: TaxPnlFlowsViewModel,
     bottomPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {

@@ -196,8 +196,8 @@ fun EnvelopeHeroCard(
                         val ceiling =
                             if (envelope.capAmount > 0.0) envelope.capAmount else envelope.monthlyTarget
                         val pct =
-                            if (ceiling > 0.0) ((envelope.currentBalance / ceiling) * 100.0).toInt()
-                                .coerceAtLeast(0) else 0
+                            ((envelope.currentBalance / ceiling) * 100.0).toInt()
+                                .coerceAtLeast(0)
                         Text(
                             text = "$pct% Accumulated",
                             fontSize = 11.sp,

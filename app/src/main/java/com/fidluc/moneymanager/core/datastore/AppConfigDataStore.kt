@@ -35,14 +35,6 @@ class AppConfigDataStore(context: Context) {
         private val CELEBRATED_BADGES_KEY = stringSetPreferencesKey("celebrated_achievement_badges")
     }
 
-    val lastSeenVersionFlow: Flow<Int> = dataStore.data.map { prefs ->
-        prefs[LAST_SEEN_VERSION_KEY] ?: 0
-    }
-
-    val privacyPolicyVersionFlow: Flow<Int> = dataStore.data.map { prefs ->
-        prefs[PRIVACY_POLICY_VERSION_KEY] ?: 0
-    }
-
     val isOnboardingCompletedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[ONBOARDING_COMPLETED_KEY] ?: false
     }
@@ -73,18 +65,6 @@ class AppConfigDataStore(context: Context) {
 
     val celebratedBadgesFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[CELEBRATED_BADGES_KEY] ?: emptySet()
-    }
-
-    suspend fun setLastSeenVersion(version: Int) {
-        dataStore.edit { prefs ->
-            prefs[LAST_SEEN_VERSION_KEY] = version
-        }
-    }
-
-    suspend fun setPrivacyPolicyVersion(version: Int) {
-        dataStore.edit { prefs ->
-            prefs[PRIVACY_POLICY_VERSION_KEY] = version
-        }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean = true) {

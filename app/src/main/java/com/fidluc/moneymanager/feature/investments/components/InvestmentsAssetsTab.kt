@@ -46,9 +46,7 @@ fun InvestmentsAssetsTab(
     onViewMaintenanceHistory: (AssetBookValueTuple) -> Unit,
     modifier: Modifier = Modifier,
     searchQuery: String = "",
-    @Suppress("UNUSED_PARAMETER") onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onLiquidateAsset: (AssetBookValueTuple) -> Unit = {},
-    onNavigateToAddAsset: () -> Unit = {},
     onEditAsset: (AssetBookValueTuple) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors

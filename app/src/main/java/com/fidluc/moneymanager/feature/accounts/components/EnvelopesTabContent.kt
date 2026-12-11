@@ -33,6 +33,7 @@ import com.fidluc.moneymanager.core.ui.components.DistributeFreeCashSheet
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
@@ -52,7 +53,6 @@ fun EnvelopesTabContent(
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
-    onNavigateToEnvelopesHub: () -> Unit = {},
     onEditGoal: (GoalEntity) -> Unit = {},
     onDeleteGoal: (GoalEntity) -> Unit = {},
     onToggleGoalCompleted: (GoalEntity) -> Unit = {}
@@ -70,19 +70,8 @@ fun EnvelopesTabContent(
     var showEnvelopesInfoSheet by remember { mutableStateOf(false) }
 
     if (showEnvelopesInfoSheet) {
-        val sampleBank = formatter.formatExact(100000.0)
-        val sampleEssentials = formatter.formatExact(60000.0)
-        val sampleEmergency = formatter.formatExact(25000.0)
-        val sampleFree = formatter.formatExact(15000.0)
         FeatureInfoBottomSheet(
-            title = "Virtual Envelopes",
-            summary = "Envelopes organize your liquid Bank & Cash money into spending and saving buckets without creating extra bank accounts.",
-            bullets = listOf(
-                "Total Liquid Cash always equals Allocated Envelopes + Free Buffer.",
-                "Transfers between your own bank accounts or ATM withdrawals do not reduce envelopes.",
-                "If envelopes exceed your bank cash, a Deficit banner alerts you to rebalance."
-            ),
-            exampleText = "$sampleBank in Bank = $sampleEssentials Essentials + $sampleEmergency Emergency + $sampleFree Free Buffer.",
+            topic = HelpTopic.VIRTUAL_ENVELOPES,
             onDismissRequest = { showEnvelopesInfoSheet = false }
         )
     }
@@ -100,11 +89,7 @@ fun EnvelopesTabContent(
                 totalLiquidCash = uiState.totalLiquidCash,
                 totalAllocated = uiState.totalAllocatedEnvelopes,
                 unallocatedCash = uiState.unallocatedCash,
-                envelopes = uiState.envelopes,
                 onDistributeCashClick = { showDistributeSheet = true },
-                onTransferClick = if (uiState.envelopes.size >= 2) {
-                    { showTransferDialog = true }
-                } else null,
                 onRulesClick = onNavigateToEnvelopeRules,
                 onInfoClick = { showEnvelopesInfoSheet = true }
             )
@@ -294,7 +279,6 @@ fun EnvelopesTabContent(
                         envelopeName = linkedEnvName,
                         formatter = formatter,
                         onDelete = { onDeleteGoal(goal) },
-                        onToggleComplete = { onToggleGoalCompleted(goal) },
                         onEdit = { onEditGoal(goal) }
                     )
                 }

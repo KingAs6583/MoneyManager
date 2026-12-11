@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.CalendarMonth: ImageVector
+val Icons.Outlined.CalendarMonth: ImageVector
     get() {
         if (_calendarMonth != null) {
             return _calendarMonth!!

@@ -1,4 +1,4 @@
-# Money Manager — ProGuard & R8 Keep Rules (AGP 9+ Directory)
+# Money Manager - ProGuard & R8 Keep Rules (AGP 9+ Directory)
 
 # Preserve line number information for readable release crash stacktraces
 -keepattributes SourceFile,LineNumberTable

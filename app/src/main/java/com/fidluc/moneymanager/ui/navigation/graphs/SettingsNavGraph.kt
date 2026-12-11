@@ -12,16 +12,23 @@ import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.feature.achievements.AchievementsScreen
 import com.fidluc.moneymanager.feature.analytics.DashboardScreen
-import com.fidluc.moneymanager.feature.analytics.StatsViewModel
+import com.fidluc.moneymanager.feature.analytics.StatsHealthViewModel
+import com.fidluc.moneymanager.feature.analytics.StatsSplitViewModel
+import com.fidluc.moneymanager.feature.analytics.StatsTrendsViewModel
 import com.fidluc.moneymanager.feature.qalab.AchievementTestLabScreen
 import com.fidluc.moneymanager.feature.qalab.CapitalTestLabScreen
 import com.fidluc.moneymanager.feature.qalab.CapitalTestLabViewModel
 import com.fidluc.moneymanager.feature.qalab.TestSettingsScreen
 import com.fidluc.moneymanager.feature.qalab.TestSettingsViewModel
+import com.fidluc.moneymanager.feature.settings.ArchivedItemsScreen
+import com.fidluc.moneymanager.feature.settings.AuditArchiveScreen
+import com.fidluc.moneymanager.feature.settings.AuditArchiveViewModel
+import com.fidluc.moneymanager.feature.settings.HelpGlossaryScreen
 import com.fidluc.moneymanager.feature.settings.SettingsScreen
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel
 import com.fidluc.moneymanager.feature.tax.TaxAndPnlScreen
-import com.fidluc.moneymanager.feature.tax.TaxAndPnlViewModel
+import com.fidluc.moneymanager.feature.tax.TaxPnlFlowsViewModel
+import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
 import com.fidluc.moneymanager.feature.tax.TaxTemplateEditorScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 
@@ -80,22 +87,43 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToTestSettings = {
                 navController.navigate(AppRoutes.TestSettingsRoute)
             },
+            onNavigateToAuditArchive = { uriString ->
+                navController.navigate(AppRoutes.AuditArchiveRoute(uriString = uriString))
+            },
+            onNavigateToHelpGlossary = {
+                navController.navigate(AppRoutes.HelpGlossaryRoute)
+            },
+            onNavigateToArchivedItems = {
+                navController.navigate(AppRoutes.ArchivedItemsRoute)
+            },
             contentPadding = innerPadding
         )
     }
 
     // 2. Dashboard Screen (Top-Level)
     composable<AppRoutes.DashboardRoute> {
-        val dashboardViewModel: StatsViewModel = viewModel(
-            factory = StatsViewModel.Factory(
+        val healthViewModel: StatsHealthViewModel = viewModel(
+            factory = StatsHealthViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
                 investmentRepository = app.investmentRepository
             )
         )
+        val splitViewModel: StatsSplitViewModel = viewModel(
+            factory = StatsSplitViewModel.Factory(
+                transactionRepository = app.transactionRepository
+            )
+        )
+        val trendsViewModel: StatsTrendsViewModel = viewModel(
+            factory = StatsTrendsViewModel.Factory(
+                transactionRepository = app.transactionRepository
+            )
+        )
 
         DashboardScreen(
-            viewModel = dashboardViewModel,
+            healthViewModel = healthViewModel,
+            splitViewModel = splitViewModel,
+            trendsViewModel = trendsViewModel,
             onNavigateToTransactionDetail = { journalId ->
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
             },
@@ -114,19 +142,29 @@ fun NavGraphBuilder.settingsNavGraph(
 
     // 3. Taxation & Annual Profit/Loss
     composable<AppRoutes.TaxAndPnlRoute> {
-        val taxViewModel: TaxAndPnlViewModel = viewModel(
-            factory = TaxAndPnlViewModel.Factory(
+        val regimesViewModel: TaxRegimesViewModel = viewModel(
+            factory = TaxRegimesViewModel.Factory(
                 transactionRepository = app.transactionRepository,
                 accountRepository = app.accountRepository,
                 investmentRepository = app.investmentRepository,
-                assetRepository = app.assetRepository,
                 appSettingsDataStore = app.appSettingsDataStore,
                 taxTemplateRepository = app.taxTemplateRepository
             )
         )
+        val pnlFlowsViewModel: TaxPnlFlowsViewModel = viewModel(
+            factory = TaxPnlFlowsViewModel.Factory(
+                transactionRepository = app.transactionRepository,
+                investmentRepository = app.investmentRepository,
+                taxTemplateRepository = app.taxTemplateRepository
+            )
+        )
         TaxAndPnlScreen(
-            viewModel = taxViewModel,
+            regimesViewModel = regimesViewModel,
+            pnlFlowsViewModel = pnlFlowsViewModel,
             onNavigateBack = { navController.popBackStack() },
+            onNavigateToTransactionDetail = { journalId ->
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+            },
             onNavigateToTemplateEditor = { templateId ->
                 navController.navigate(AppRoutes.TaxTemplateEditorRoute(templateId))
             }
@@ -219,6 +257,55 @@ fun NavGraphBuilder.settingsNavGraph(
                 }
             )
         }
+    }
+
+    // 8. Read-Only FY Audit Archive Viewer
+    composable<AppRoutes.AuditArchiveRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.AuditArchiveRoute>()
+        val auditViewModel: AuditArchiveViewModel = viewModel(
+            factory = AuditArchiveViewModel.Factory(
+                appContext = app,
+                uriString = route.uriString
+            )
+        )
+        AuditArchiveScreen(
+            viewModel = auditViewModel,
+            onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 9. Help & Financial Glossary
+    composable<AppRoutes.HelpGlossaryRoute> {
+        HelpGlossaryScreen(
+            onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 10. Archived Items (Accounts, Categories, Envelopes)
+    composable<AppRoutes.ArchivedItemsRoute> {
+        val settingsViewModel: SettingsViewModel = viewModel(
+            factory = SettingsViewModel.Factory(
+                appSettingsDataStore = app.appSettingsDataStore,
+                database = app.database,
+                biometricAuthManager = app.biometricAuthManager,
+                achievementEngine = app.achievementEngine,
+                accountRepository = app.accountRepository,
+                envelopeRepository = app.envelopeRepository
+            )
+        )
+        ArchivedItemsScreen(
+            viewModel = settingsViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onNavigateToAccountDetail = { accountId ->
+                navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+            },
+            onNavigateToCategoryDetail = { categoryId ->
+                navController.navigate(AppRoutes.CategoryDetailRoute(categoryId))
+            },
+            onNavigateToEnvelopeDetail = { envelopeId ->
+                navController.navigate(AppRoutes.EnvelopeDetailRoute(envelopeId))
+            }
+        )
     }
 }
 

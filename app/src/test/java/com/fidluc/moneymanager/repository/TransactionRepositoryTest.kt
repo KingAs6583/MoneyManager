@@ -319,7 +319,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         )
 
         val createdTx = transactionRepository.getOpeningBalanceTransaction(bank)
-        org.junit.Assert.assertNotNull(createdTx)
+        assertNotNull(createdTx)
         val bankLeg = createdTx!!.legs.first { it.accountId == bank }
         assertEquals(10000.0, bankLeg.amount, 0.001)
 
@@ -336,7 +336,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         )
 
         val updatedTx = transactionRepository.getOpeningBalanceTransaction(bank)
-        org.junit.Assert.assertNotNull(updatedTx)
+        assertNotNull(updatedTx)
         assertEquals(createdTx.journal.id, updatedTx!!.journal.id)
         val updatedBankLeg = updatedTx.legs.first { it.accountId == bank }
         assertEquals(25000.0, updatedBankLeg.amount, 0.001)

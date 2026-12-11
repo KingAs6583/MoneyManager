@@ -55,12 +55,13 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.feature.templates.components.TemplateItemCard
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Saved Templates management screen.
@@ -83,7 +84,6 @@ fun SavedTemplatesScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -100,7 +100,13 @@ fun SavedTemplatesScreen(
             DrilldownTopBar(
                 title = "Saved Templates",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.SAVED_TEMPLATES,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         floatingActionButton = {

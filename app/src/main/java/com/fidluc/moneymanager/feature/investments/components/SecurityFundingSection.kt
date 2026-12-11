@@ -156,7 +156,11 @@ internal fun SecurityFundingSection(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("Zerodha", "Groww", "Demat Vault").forEach { brokerPreset ->
+                            listOf(
+                                "Alpha Broker",
+                                "Prime Wealth",
+                                "Demat Vault"
+                            ).forEach { brokerPreset ->
                                 OutlinedButton(
                                     onClick = { onCreateBrokerageAccount(brokerPreset) },
                                     shape = RoundedCornerShape(8.dp),
@@ -170,13 +174,13 @@ internal fun SecurityFundingSection(
                             value = customBrokerName,
                             onValueChange = onCustomBrokerNameChange,
                             label = "Custom Broker Name",
-                            placeholder = "e.g. Zerodha, Groww, Binance",
+                            placeholder = "e.g. Alpha Broker, Prime Wealth",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Button(
                             onClick = {
-                                onCreateBrokerageAccount(customBrokerName.ifBlank { "Zerodha Demat" })
+                                onCreateBrokerageAccount(customBrokerName.ifBlank { "Main Demat" })
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -249,3 +253,4 @@ internal fun SecurityFundingSection(
         }
     }
 }
+

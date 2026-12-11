@@ -75,7 +75,6 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         InvestmentsScreen(
             viewModel = investmentsViewModel,
-            onNavigateToAchievements = { navController.navigate(AppRoutes.AchievementsRoute) },
             onNavigateToAddMaintenance = { assetId ->
                 navController.navigate(
                     AppRoutes.AddTransactionRoute(
@@ -89,9 +88,6 @@ fun NavGraphBuilder.investmentsNavGraph(
             },
             onNavigateToLiquidateAsset = { assetId ->
                 navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId))
-            },
-            onNavigateToTransactionDetail = { journalId ->
-                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
             },
             onNavigateToAccountDetail = { accountId ->
                 coroutineScope.launch {
@@ -171,9 +167,14 @@ fun NavGraphBuilder.investmentsNavGraph(
         val activeLoans by app.debtLoanRepository
             .observeDebtsByType(DebtType.FORMAL_LOAN)
             .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankAccounts by app.accountRepository
+        val rawAssetAccounts by app.accountRepository
             .observeAccountsByType(AccountType.ASSET)
             .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankAccounts = remember(rawAssetAccounts) {
+            rawAssetAccounts.filter {
+                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
+            }
+        }
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
             activeLoans = activeLoans,
@@ -212,9 +213,14 @@ fun NavGraphBuilder.investmentsNavGraph(
         val activeDebts by app.debtLoanRepository
             .observeActiveDebts()
             .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankAccounts by app.accountRepository
+        val rawAssetAccounts by app.accountRepository
             .observeAccountsByType(AccountType.ASSET)
             .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankAccounts = remember(rawAssetAccounts) {
+            rawAssetAccounts.filter {
+                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
+            }
+        }
         PersonalDebtTransactionScreen(
             initialMode = route.initialMode,
             initialDebtId = route.debtLoanId,

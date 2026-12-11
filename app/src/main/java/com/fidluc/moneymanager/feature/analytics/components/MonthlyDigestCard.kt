@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.feature.analytics.HealthScoreBreakdown
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 import kotlin.math.abs
@@ -44,12 +45,12 @@ fun MonthlyDigestCard(
     monthLabel: String,
     income: Double,
     expenses: Double,
-    saved: Double,
     savingsRate: Double,
     netWorthDelta: Double,
     healthScore: Int = 85,
     healthGrade: String = "A",
     healthStatusLabel: String = "Excellent",
+    scoreBreakdown: HealthScoreBreakdown = HealthScoreBreakdown(),
     isMtdFallback: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -254,6 +255,58 @@ fun MonthlyDigestCard(
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+
+            if (scoreBreakdown.hasFinancialActivity) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ScorePill("Savings", scoreBreakdown.savingsPts, 40, Modifier.weight(1f))
+                    ScorePill("Runway", scoreBreakdown.runwayPts, 30, Modifier.weight(1f))
+                    ScorePill("Debt", scoreBreakdown.debtPts, 15, Modifier.weight(1f))
+                    ScorePill("Credit", scoreBreakdown.creditPts, 15, Modifier.weight(1f))
+                }
+            }
+            if (scoreBreakdown.topActionTip.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = scoreBreakdown.topActionTip,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScorePill(label: String, pts: Int, maxPts: Int, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Text(
+                text = "$pts/$maxPts",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
         }
     }

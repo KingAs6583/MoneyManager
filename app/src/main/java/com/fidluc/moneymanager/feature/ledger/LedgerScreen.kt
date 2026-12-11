@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,12 +25,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -37,9 +44,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
@@ -72,6 +84,7 @@ import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.StreakFlamePill
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
@@ -121,13 +134,15 @@ fun LedgerScreen(
     onNavigateToWealthActions: () -> Unit = {},
     onNavigateToAddTransaction: (transactionType: String, timestamp: Long?) -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit = {},
-    onNavigateToCreateRecurring: () -> Unit = {},
+    onNavigateToCalendar: (Long) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
     val filterState by viewModel.filterUiState.collectAsStateWithLifecycle()
     val kpiState by viewModel.kpiUiState.collectAsStateWithLifecycle()
     val txState by viewModel.transactionsUiState.collectAsStateWithLifecycle()
+    val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedJournalIds by viewModel.selectedJournalIds.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -137,7 +152,44 @@ fun LedgerScreen(
     var showAccountSheet by remember { mutableStateOf(false) }
     var showSpeedDialFab by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showHelpSheet by remember { mutableStateOf(false) }
+    var showBulkVoidSheet by remember { mutableStateOf(false) }
+    var showBulkDeleteSheet by remember { mutableStateOf(false) }
+    var showBulkCategorySheet by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+
+    if (showHelpSheet) {
+        FeatureInfoBottomSheet(
+            topic = HelpTopic.LEDGER_STREAM,
+            onDismissRequest = { showHelpSheet = false }
+        )
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        viewModel.clearSelection()
+    }
+
+    val uniformSelectionType: AccountType? =
+        remember(selectedJournalIds, txState.transactions, txState.accountMap) {
+            if (selectedJournalIds.isEmpty()) return@remember null
+            val selectedTxs = txState.transactions.filter { it.journal.id in selectedJournalIds }
+            if (selectedTxs.isEmpty()) return@remember null
+            var detected: AccountType? = null
+            for (tx in selectedTxs) {
+                if (tx.journal.isVoided || tx.journal.reversalOfId != null) return@remember null
+                val txType = when {
+                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.EXPENSE } -> AccountType.EXPENSE
+                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.INCOME } -> AccountType.INCOME
+                    else -> return@remember null
+                }
+                if (detected == null) {
+                    detected = txType
+                } else if (detected != txType) {
+                    return@remember null
+                }
+            }
+            detected
+        }
 
     LaunchedEffect(headerState.isSearchVisible) {
         if (headerState.isSearchVisible) {
@@ -154,6 +206,63 @@ fun LedgerScreen(
 
     AppScreenContainer(
         topBar = {
+            if (isSelectionMode) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "${selectedJournalIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.clearSelection() }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Exit selection"
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.selectAllVisible() }) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Select All"
+                            )
+                        }
+                        if (uniformSelectionType != null) {
+                            IconButton(onClick = { showBulkCategorySheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Change Category"
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { showBulkVoidSheet = true },
+                            enabled = selectedJournalIds.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Void Selected"
+                            )
+                        }
+                        IconButton(
+                            onClick = { showBulkDeleteSheet = true },
+                            enabled = selectedJournalIds.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Selected",
+                                tint = if (selectedJournalIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    )
+                )
+            } else {
             RootHubTopBar(
                 title = "Transactions",
                 streakPill = {
@@ -189,11 +298,19 @@ fun LedgerScreen(
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
                             TopBarOverflowMenuItem(
-                                text = if (headerState.isCalendarView) "List View" else "Calendar View",
+                                text = "Select Multiple",
+                                icon = Icons.Default.CheckCircle,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.enterSelectionMode()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Full-Screen Calendar",
                                 icon = Icons.Outlined.CalendarMonth,
                                 onClick = {
                                     showOverflowMenu = false
-                                    viewModel.toggleCalendarView()
+                                    onNavigateToCalendar(headerState.selectedDateMillis)
                                 }
                             )
                             TopBarOverflowMenuItem(
@@ -236,13 +353,23 @@ fun LedgerScreen(
                                     onNavigateToAchievements()
                                 }
                             )
+                            TopBarOverflowMenuItem(
+                                text = "Help & Guide",
+                                icon = Icons.Outlined.Info,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showHelpSheet = true
+                                }
+                            )
                         }
                     }
                 }
             )
+            }
         },
         snackbarHostState = snackbarHostState,
         floatingActionButton = {
+            if (!isSelectionMode) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -360,6 +487,7 @@ fun LedgerScreen(
                     )
                 }
             }
+            }
         },
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
@@ -397,28 +525,6 @@ fun LedgerScreen(
                     )
                 }
             )
-
-            // Collapsible Calendar Month Grid
-            AnimatedVisibility(visible = headerState.isCalendarView) {
-                CalendarMonthGrid(
-                    selectedMonthLabel = headerState.selectedMonthLabel,
-                    selectedDateMillis = headerState.selectedDateMillis,
-                    selectedDateKey = headerState.selectedDateKey,
-                    dailyCashFlow = kpiState.dailyCashFlow,
-                    monthTotalIncome = kpiState.monthTotalIncome,
-                    monthTotalExpense = kpiState.monthTotalExpense,
-                    monthNetFlow = kpiState.monthNetFlow,
-                    onPreviousMonth = { viewModel.onPreviousPeriod() },
-                    onNextMonth = { viewModel.onNextPeriod() },
-                    onCurrentMonth = { viewModel.onResetCurrentPeriod() },
-                    onSelectDate = { dateKey -> viewModel.selectDate(dateKey) },
-                    onSelectDateAndNavigate = { year, monthIndex, day ->
-                        viewModel.selectDateAndNavigate(year, monthIndex, day)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    firstDayOfWeek = headerState.firstDayOfWeek
-                )
-            }
 
             // Collapsible Search Bar
             AnimatedVisibility(visible = headerState.isSearchVisible) {
@@ -551,20 +657,13 @@ fun LedgerScreen(
                 val locale = LocalLocale.current.platformLocale
                 val dateFormatPattern = LocalDateFormat.current
                 val dayKeyFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd", locale) }
-                val dayHeaderFormat = remember(dateFormatPattern, locale) {
-                    try {
-                        SimpleDateFormat(dateFormatPattern, locale)
-                    } catch (_: Exception) {
-                        SimpleDateFormat("EEE, dd MMM yyyy", locale)
-                    }
-                }
                 val todayKey = remember { dayKeyFormat.format(Date()) }
                 val yesterdayKey = remember { dayKeyFormat.format(Date(System.currentTimeMillis() - 86400000L)) }
 
                 val effectiveAccountMap = txState.accountMap.ifEmpty { filterState.accountMap }
 
                 val dayGroups by produceState(
-                    initialValue = emptyList<DayGroupData>(),
+                    initialValue = emptyList(),
                     txState.transactions,
                     effectiveAccountMap,
                     kpiState.dailyCashFlow,
@@ -669,9 +768,18 @@ fun LedgerScreen(
                             key = { it.journal.id },
                             contentType = { "transaction" }
                         ) { tx ->
+                            val isSelected = tx.journal.id in selectedJournalIds
                             LedgerTransactionCard(
                                 transaction = tx,
                                 accountMap = effectiveAccountMap,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = isSelected,
+                                onCardClick = if (isSelectionMode) {
+                                    { viewModel.toggleSelection(tx.journal.id) }
+                                } else {
+                                    null
+                                },
+                                onLongClick = { viewModel.enterSelectionMode(tx.journal.id) },
                                 onDetailClick = { onNavigateToTransactionDetail(tx.journal.id) },
                                 onVoid = { viewModel.voidTransaction(tx.journal.id) },
                                 onDelete = { viewModel.deleteTransaction(tx.journal.id) }
@@ -744,6 +852,117 @@ fun LedgerScreen(
             onDismissRequest = { showAccountSheet = false }
         )
     }
+
+    if (showBulkVoidSheet) {
+        ModalBottomSheet(onDismissRequest = { showBulkVoidSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Void ${selectedJournalIds.size} Transaction(s)?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Balanced reversal entries will be posted for audit retention. Trade/asset-linked or already-voided entries will be skipped.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showBulkVoidSheet = false },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            showBulkVoidSheet = false
+                            viewModel.bulkVoidSelected()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Void All") }
+                }
+            }
+        }
+    }
+
+    if (showBulkDeleteSheet) {
+        ModalBottomSheet(onDismissRequest = { showBulkDeleteSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Delete ${selectedJournalIds.size} Transaction(s)?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = "This permanently removes the selected entries and their ledger legs. Entries linked to trades or depreciation schedules will be skipped.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showBulkDeleteSheet = false },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            showBulkDeleteSheet = false
+                            viewModel.bulkDeleteSelected()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Delete Permanently") }
+                }
+            }
+        }
+    }
+
+    if (showBulkCategorySheet && uniformSelectionType != null) {
+        val categoryOptions = remember(filterState.accountMap, uniformSelectionType) {
+            filterState.accountMap.values
+                .filter { it.type == uniformSelectionType && it.isActive }
+                .sortedBy { it.name }
+                .map { cat ->
+                    SelectionOption<Long?>(
+                        value = cat.id,
+                        title = cat.name,
+                        subtitle = cat.type.name
+                    )
+                }
+        }
+        OptionSelectionSheet(
+            title = "Change Category (${selectedJournalIds.size})",
+            subtitle = "Select new ${uniformSelectionType.name.lowercase()} category",
+            options = categoryOptions,
+            selectedOption = null,
+            onOptionSelected = { catId ->
+                if (catId != null) {
+                    viewModel.bulkRecategorizeSelected(catId, uniformSelectionType)
+                }
+                showBulkCategorySheet = false
+            },
+            onDismissRequest = { showBulkCategorySheet = false }
+        )
+    }
 }
 
 @Composable
@@ -751,6 +970,10 @@ fun LedgerTransactionCard(
     modifier: Modifier = Modifier,
     transaction: JournalWithLegs,
     accountMap: Map<Long, AccountEntity> = emptyMap(),
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onDetailClick: () -> Unit = {},
     onVoid: () -> Unit,
     onDelete: () -> Unit
@@ -760,6 +983,10 @@ fun LedgerTransactionCard(
         transaction = transaction,
         accountMap = accountMap,
         showDate = false,
+        isSelectionMode = isSelectionMode,
+        isSelected = isSelected,
+        onCardClick = onCardClick,
+        onLongClick = onLongClick,
         onDetailClick = onDetailClick,
         onVoid = onVoid,
         onDelete = onDelete

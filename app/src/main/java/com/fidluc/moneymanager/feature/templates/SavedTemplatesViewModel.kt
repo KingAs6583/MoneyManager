@@ -26,8 +26,8 @@ import kotlinx.coroutines.launch
  */
 class SavedTemplatesViewModel(
     private val bookmarkRepository: TransactionBookmarkRepository,
-    private val accountRepository: AccountRepository,
-    private val envelopeRepository: EnvelopeRepository,
+    accountRepository: AccountRepository,
+    envelopeRepository: EnvelopeRepository,
     private val achievementEngine: AchievementEngine? = null
 ) : ViewModel() {
 

@@ -39,7 +39,7 @@ class StatementImportViewModel(
     application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
     accountRepository: AccountRepository,
-    private val appSettingsDataStore: AppSettingsDataStore,
+    appSettingsDataStore: AppSettingsDataStore,
     initialTargetAccountId: Long? = null
 ) : AndroidViewModel(application) {
 

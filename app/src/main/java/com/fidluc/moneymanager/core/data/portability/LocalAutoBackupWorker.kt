@@ -1,7 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fidluc.moneymanager.MoneyManagerApplication
@@ -36,7 +36,7 @@ class LocalAutoBackupWorker(
             return@withContext Result.success()
         }
 
-        val treeUri = Uri.parse(rawTreeUri)
+        val treeUri = rawTreeUri.toUri()
         return@withContext try {
             val snapshot = app.dataPortabilityRepository.createQuickDatabaseBackup(
                 context = applicationContext,

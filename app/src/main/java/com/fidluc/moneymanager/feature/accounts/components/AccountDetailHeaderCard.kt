@@ -38,6 +38,7 @@ import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.accounts.AccountDetailHeaderUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.util.Locale
 import kotlin.math.abs
 
@@ -60,6 +61,31 @@ internal fun AccountDetailHeaderCard(
             .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (headerState.showCarryOver) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Opening: ${formatter.formatExact(headerState.openingBalance)}",
+                        style = MaterialTheme.financialTypography.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "Closing: ${formatter.formatExact(headerState.closingBalance)}",
+                        style = MaterialTheme.financialTypography.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             when {
                 headerState.isPersonAccount -> {
                     val positionLabel = when {

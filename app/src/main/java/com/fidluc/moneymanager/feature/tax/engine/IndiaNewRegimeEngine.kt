@@ -4,8 +4,6 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 
 object IndiaNewRegimeEngine {
 
-    const val STANDARD_DEDUCTION = 75_000.0 // ₹75,000 as per Budget 2024
-    const val REBATE_87A_LIMIT = 700_000.0  // Full rebate up to ₹7,00,000 taxable income
     const val CESS_RATE = 0.04              // 4% Health & Education Cess
 
     /**

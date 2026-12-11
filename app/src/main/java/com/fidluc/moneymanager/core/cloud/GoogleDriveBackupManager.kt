@@ -27,7 +27,7 @@ import java.io.FileOutputStream
 /**
  * Enterprise Google Drive Cloud Backup & Disaster Recovery Manager.
  *
- * Built with Google Identity Services (GIS) [AuthorizationClient] - the modern,
+ * Built with Google Identity Services (GIS) `AuthorizationClient` - the modern,
  * non-deprecated replacement for GoogleSignIn.
  *
  * Implements Google Drive API v3 workflows with zero-knowledge AES-256 encryption.

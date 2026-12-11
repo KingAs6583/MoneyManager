@@ -38,8 +38,8 @@ data class TransactionDetailUiState(
 class TransactionDetailViewModel(
     private val journalId: Long,
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository,
-    private val envelopeRepository: EnvelopeRepository
+    accountRepository: AccountRepository,
+    envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
@@ -99,7 +99,6 @@ class TransactionDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             journalId: Long,
             transactionRepository: TransactionRepository,

@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Full-screen root lock screen overlay rendered over the entire app when locked.
@@ -39,8 +38,6 @@ fun BiometricLockOverlay(
     onUnlockRequested: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val finColors = MaterialTheme.financialColors
-
     // Auto-prompt on appearance
     LaunchedEffect(Unit) {
         onUnlockRequested()

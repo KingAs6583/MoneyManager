@@ -13,8 +13,6 @@ import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
-import com.fidluc.moneymanager.data.database.model.IntentTag
-import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +44,7 @@ data class StockDetailUiState(
 class StockDetailViewModel(
     val symbol: String,
     private val investmentRepository: InvestmentRepository,
-    private val accountRepository: AccountRepository
+    accountRepository: AccountRepository
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)
@@ -171,48 +169,6 @@ class StockDetailViewModel(
         }
     }
 
-    fun recordTrade(
-        brokerId: Long,
-        companyName: String,
-        assetType: String,
-        tradeType: TradeType,
-        quantity: Double,
-        price: Double,
-        brokerageFee: Double,
-        stt: Double,
-        stampDuty: Double,
-        exchangeCharges: Double,
-        gst: Double,
-        dpCharges: Double,
-        notes: String
-    ) {
-        viewModelScope.launch {
-            try {
-                investmentRepository.recordTradeWithDoubleEntry(
-                    brokerAccountId = brokerId,
-                    symbol = symbol,
-                    companyName = companyName,
-                    assetType = assetType,
-                    intentTag = IntentTag.LONG_TERM,
-                    tradeType = tradeType,
-                    quantity = quantity,
-                    price = price,
-                    brokerageFee = brokerageFee,
-                    stt = stt,
-                    stampDuty = stampDuty,
-                    exchangeCharges = exchangeCharges,
-                    gst = gst,
-                    dpCharges = dpCharges,
-                    tradeDate = System.currentTimeMillis(),
-                    notes = notes
-                )
-                _userMessage.value = "Order executed successfully."
-            } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record trade"
-            }
-        }
-    }
-
     fun recordDividend(
         brokerAccountId: Long?,
         destinationBankAccountId: Long,
@@ -287,7 +243,6 @@ class StockDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             symbol: String,
             investmentRepository: InvestmentRepository,

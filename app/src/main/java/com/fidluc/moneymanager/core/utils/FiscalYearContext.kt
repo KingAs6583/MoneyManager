@@ -103,11 +103,11 @@ data class FiscalYearContext(
     }
 
     /**
-     * Returns a human-readable date range span (e.g. "01 Apr 2026 — 31 Mar 2027").
+     * Returns a human-readable date range span (e.g. "01 Apr 2026 - 31 Mar 2027").
      */
     fun getFiscalYearPeriodDescription(timestamp: Long = System.currentTimeMillis()): String {
         val (start, end) = getFiscalYearRange(timestamp)
-        return "${DateUtils.formatDate(start, "dd MMM yyyy")} — ${
+        return "${DateUtils.formatDate(start, "dd MMM yyyy")} - ${
             DateUtils.formatDate(
                 end,
                 "dd MMM yyyy"

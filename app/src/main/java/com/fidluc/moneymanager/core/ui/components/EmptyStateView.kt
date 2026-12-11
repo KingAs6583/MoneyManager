@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Reusable empty state component with large icon, bold title, descriptive subtitle, and optional CTA button.
@@ -44,8 +43,6 @@ fun EmptyStateView(
     ctaLabel: String? = null,
     onCtaClick: (() -> Unit)? = null
 ) {
-    val finColors = MaterialTheme.financialColors
-
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

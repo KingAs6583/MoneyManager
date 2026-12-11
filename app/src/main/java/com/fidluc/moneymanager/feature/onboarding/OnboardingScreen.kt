@@ -57,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -74,7 +73,7 @@ data class OnboardingStep(
     val subtitle: String,
     val description: String,
     val badge: String,
-    val formulaHighlight: String,
+    val takeaway: String,
     val icon: ImageVector,
     val accentColor: Color
 )
@@ -98,39 +97,30 @@ fun OnboardingScreen(
 
     val steps = listOf(
         OnboardingStep(
-            title = "Double-Entry Bookkeeping",
-            subtitle = "Balanced Financial Ledger",
-            description = "Every transaction records perfectly balanced debit and credit entries behind the scenes, ensuring your accounts never drift while keeping daily input frictionless and simple.",
-            badge = "Ledger Engine",
-            formulaHighlight = "Assets = Liabilities + Equity + (Income - Expense)",
-            icon = Icons.Default.Lock,
+            title = "Track Every Spend & Income",
+            subtitle = "Simple Daily Money Flow",
+            description = "Log daily expenses, salary, and account transfers in seconds-and see exactly where your money goes with clear monthly charts.",
+            badge = "Daily Tracking",
+            takeaway = "Tip: Moving money between your own bank and cash is a Transfer-not an expense.",
+            icon = Icons.Default.Star,
             accentColor = finColors.income
         ),
         OnboardingStep(
-            title = "Virtual Envelope Buckets",
-            subtitle = "Dynamic Cash Split Overlay",
-            description = "Divide your liquid money into virtual spending and savings envelopes without opening multiple physical bank accounts or cluttering your ledger.",
-            badge = "Budget Overlay",
-            formulaHighlight = "Sum Envelopes + Unallocated Pool = Total Liquid Cash",
+            title = "Plan with Virtual Envelopes",
+            subtitle = "Smart Budget Buckets",
+            description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
+            badge = "Budgeting",
+            takeaway = "Example: Split one bank balance into Essentials, Emergency, and Free Cash.",
             icon = Icons.AutoMirrored.Filled.List,
             accentColor = finColors.transfer
         ),
         OnboardingStep(
-            title = "The Gold Rule & Assets",
-            subtitle = "Capitalization & Sunk Cost Splits",
-            description = "Durable purchases (gadgets, gold, vehicles) are capitalized as Assets reflecting real liquidation value, while frictional taxes and charges post immediately to Expenses.",
-            badge = "Asset Capitalization",
-            formulaHighlight = "Debit Asset (Base Value) + Debit Expense (Taxes/Fees) = Credit Liquid Account",
-            icon = Icons.Default.Star,
-            accentColor = finColors.gold
-        ),
-        OnboardingStep(
-            title = "Private Vault & Cloud Backup",
-            subtitle = "Local-First Ledger - Google Drive Sync",
-            description = "Your financial data stays securely on your device with biometric lock. Connect your personal Google Drive to safely back up encrypted snapshots for seamless multi-device recovery without tracking.",
-            badge = "Private Cloud Backup",
-            formulaHighlight = "Local-First Storage - Hardware Biometrics - Google Drive Sync",
-            icon = Icons.Default.Check,
+            title = "100% Private & Offline",
+            subtitle = "Your Data Stays Yours",
+            description = "All records stay on your device with optional fingerprint lock and encrypted backups you control-zero ads, zero tracking.",
+            badge = "Privacy First",
+            takeaway = "Optional: Back up your encrypted data locally or to your own cloud drive.",
+            icon = Icons.Default.Lock,
             accentColor = MaterialTheme.colorScheme.primary
         )
     )
@@ -291,7 +281,7 @@ private fun QuickSetupContent(
     }
 
     var selectedCurrency by remember {
-        mutableStateOf(if (detectedSymbol.isNotBlank()) detectedSymbol else "₹")
+        mutableStateOf(detectedSymbol.ifBlank { "₹" })
     }
     var bankNameText by remember { mutableStateOf("") }
     var bankBalanceText by remember { mutableStateOf("") }
@@ -346,7 +336,7 @@ private fun QuickSetupContent(
             )
 
             Text(
-                text = "Personalize your vault. All opening balances are strictly optional and can be adjusted anytime in Settings or Accounts.",
+                text = "Set up your currency and starting balances (all optional-you can edit anytime).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 20.sp
@@ -401,7 +391,7 @@ private fun QuickSetupContent(
                     value = bankNameText,
                     onValueChange = { bankNameText = it },
                     label = { Text("Bank Name") },
-                    placeholder = { Text("e.g., Checking Account, Chase, HDFC") },
+                    placeholder = { Text("e.g., Salary Account, Savings Bank") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -411,7 +401,7 @@ private fun QuickSetupContent(
                     onValueChange = { bankBalanceText = it },
                     label = { Text("Opening Bank Balance") },
                     placeholder = { Text("0.00") },
-                    prefix = { Text(selectedCurrency + " ") },
+                    prefix = { Text("$selectedCurrency ") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -432,7 +422,7 @@ private fun QuickSetupContent(
                     onValueChange = { cashBalanceText = it },
                     label = { Text("Physical Cash Amount") },
                     placeholder = { Text("0.00") },
-                    prefix = { Text(selectedCurrency + " ") },
+                    prefix = { Text("$selectedCurrency ") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -598,36 +588,28 @@ private fun OnboardingPageContent(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Formula / Technical Standard Card
+        // Plain-English Takeaway Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            colors = CardDefaults.cardColors(
+                containerColor = step.accentColor.copy(alpha = 0.08f)
+            ),
             border = CardDefaults.outlinedCardBorder().copy(
-                brush = SolidColor(MaterialTheme.colorScheme.outline)
+                brush = SolidColor(step.accentColor.copy(alpha = 0.25f))
             )
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "ENGINE RULE",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = step.formulaHighlight,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = step.accentColor,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Text(
+                text = step.takeaway,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            )
         }
     }
 }
+

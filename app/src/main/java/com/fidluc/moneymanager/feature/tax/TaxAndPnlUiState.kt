@@ -2,11 +2,32 @@ package com.fidluc.moneymanager.feature.tax
 
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
+import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
 import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
+
+enum class TaxpayerType {
+    SALARIED,
+    BUSINESS
+}
+
+@Immutable
+data class TaxProfileSummaryUiState(
+    val profileName: String = "",
+    val countryCode: String = "",
+    val effectiveRatePct: Double = 0.0,
+    val marginalRatePct: Double = 0.0,
+    val taxFreeHeadroom: Double = 0.0,
+    val projectedGrossIncome: Double = 0.0,
+    val estimatedTotalTax: Double = 0.0,
+    val isOngoingFy: Boolean = false,
+    val isAnnualized: Boolean = true,
+    val taxpayerType: TaxpayerType = TaxpayerType.SALARIED,
+    val isLoading: Boolean = true
+)
 
 /**
  * High-level Executive P&L Financial Performance KPI State.
@@ -58,6 +79,8 @@ data class AdvanceTaxUiState(
     val netTaxPayableOrRefund: Double = 0.0,
     val nextDueMilestone: AdvanceTaxMilestone? = null,
     val daysUntilNextDue: Int = 0,
+    val recentPayments: List<TopExpenseDriverTuple> = emptyList(),
+    val showAdvanceTaxNotice: Boolean = true,
     val isLoading: Boolean = false
 )
 

@@ -217,7 +217,7 @@ class CapitalTestLabViewModel(
                 investmentRepository.buySecurityFromBrokerageWallet(
                     brokerageAccountId = brokerId,
                     symbol = "QAINFY",
-                    name = "QA Infosys Sample",
+                    name = "QA Equity Sample",
                     assetType = "EQUITY",
                     intentTag = IntentTag.LONG_TERM,
                     quantity = 10.0,
@@ -364,7 +364,6 @@ class CapitalTestLabViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,

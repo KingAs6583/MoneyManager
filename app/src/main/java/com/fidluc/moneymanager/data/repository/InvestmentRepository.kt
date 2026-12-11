@@ -79,9 +79,6 @@ class InvestmentRepository(
         (if (accountId == null) investmentDao.observeTotalUnrealizedPnl()
         else investmentDao.observeTotalUnrealizedPnlByAccount(accountId)).distinctUntilChanged()
 
-    fun observeCorporateActions(positionId: Long): Flow<List<CorporateActionEntity>> =
-        investmentDao.observeCorporateActions(positionId).distinctUntilChanged()
-
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>> =
         investmentDao.observeCorporateActionsBySymbol(symbol).distinctUntilChanged()
 
@@ -121,11 +118,6 @@ class InvestmentRepository(
     fun observeSwingRealizedNetPnl(accountId: Long? = null): Flow<Double> =
         (if (accountId == null) investmentTradeDao?.observeTotalRealizedNetPnl() ?: flowOf(0.0)
         else investmentTradeDao?.observeTotalRealizedNetPnlByAccount(accountId) ?: flowOf(0.0))
-            .distinctUntilChanged()
-
-    fun observeTotalChargesPaid(accountId: Long? = null): Flow<Double> =
-        (if (accountId == null) investmentTradeDao?.observeTotalChargesPaid() ?: flowOf(0.0)
-        else investmentTradeDao?.observeTotalChargesPaidByAccount(accountId) ?: flowOf(0.0))
             .distinctUntilChanged()
 
     fun observeTradingChargesPaid(accountId: Long? = null): Flow<Double> =
@@ -246,50 +238,6 @@ class InvestmentRepository(
         brokerAccountId: Long? = null,
         assetType: String
     ): Flow<List<AggregatedHolding>> = observeAggregatedHoldings(brokerAccountId, listOf(assetType))
-
-    suspend fun addPosition(
-        accountId: Long,
-        symbol: String,
-        name: String,
-        assetType: String = "EQUITY",
-        intentTag: IntentTag = IntentTag.LONG_TERM,
-        quantity: Double,
-        averageBuyPrice: Double,
-        currentPrice: Double,
-        currency: String = "INR",
-        notes: String = "",
-        interestRate: Double = 0.0,
-        maturityDate: Long? = null,
-        startDate: Long = System.currentTimeMillis(),
-        compoundingFrequency: String = "QUARTERLY",
-        isCumulative: Boolean = true,
-        faceValue: Double = 0.0,
-        payoutBankAccountId: Long? = null
-    ): Long = withContext(ioDispatcher) {
-        val unrealizedPnl = (currentPrice - averageBuyPrice) * quantity
-        investmentDao.insertPosition(
-            InvestmentPositionEntity(
-                accountId = accountId,
-                symbol = symbol.trim().uppercase(),
-                name = name.toStandardizedName(),
-                assetType = assetType,
-                intentTag = intentTag,
-                quantity = quantity,
-                averageBuyPrice = averageBuyPrice,
-                currentPrice = currentPrice,
-                unrealizedPnl = unrealizedPnl,
-                currency = currency,
-                notes = notes,
-                interestRate = interestRate,
-                maturityDate = maturityDate,
-                startDate = startDate,
-                compoundingFrequency = compoundingFrequency,
-                isCumulative = isCumulative,
-                faceValue = faceValue,
-                payoutBankAccountId = payoutBankAccountId
-            )
-        )
-    }
 
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId) ?: return@withContext
@@ -616,25 +564,6 @@ class InvestmentRepository(
         entryTimestamp = entryTimestamp,
         exitTimestamp = exitTimestamp,
         totalCharges = totalCharges,
-        notes = notes
-    )
-
-    suspend fun recordCorporateAction(action: CorporateActionEntity): Long =
-        corporateActionProcessor.recordCorporateAction(action)
-
-    suspend fun recordDividendWithDoubleEntry(
-        positionId: Long,
-        destinationBankAccountId: Long,
-        grossAmount: Double,
-        taxWithheld: Double = 0.0,
-        dividendDate: Long = System.currentTimeMillis(),
-        notes: String = ""
-    ): Long = corporateActionProcessor.recordDividendWithDoubleEntry(
-        positionId = positionId,
-        destinationBankAccountId = destinationBankAccountId,
-        grossAmount = grossAmount,
-        taxWithheld = taxWithheld,
-        dividendDate = dividendDate,
         notes = notes
     )
 

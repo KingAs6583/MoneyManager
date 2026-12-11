@@ -68,6 +68,14 @@ internal object DatabaseMergeEngine {
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
 
+        val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
+        if (archiveFy != null) {
+            workingSqliteFile.delete()
+            throw IllegalArgumentException(
+                "This file is a Fiscal Year Audit Archive (FY $archiveFy). Merging archived FYs into live books is disabled to prevent balance double-counting; open it in the Read-Only Audit Archive Viewer instead."
+            )
+        }
+
         val sdb = database.openHelper.writableDatabase
         val escapedPath = workingSqliteFile.absolutePath.replace("'", "''")
 
@@ -214,7 +222,7 @@ internal object DatabaseMergeEngine {
                             type = type,
                             subType = subType,
                             currency = if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR",
-                            isActive = if (!cursor.isNull(activeIdx)) cursor.getInt(activeIdx) == 1 else true,
+                            isActive = cursor.isNull(activeIdx) || cursor.getInt(activeIdx) == 1,
                             notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else "",
                             creditLimit = if (!cursor.isNull(creditLimitIdx)) cursor.getDouble(
                                 creditLimitIdx
@@ -222,9 +230,9 @@ internal object DatabaseMergeEngine {
                             billingCycleDay = if (!cursor.isNull(billingCycleIdx)) cursor.getInt(
                                 billingCycleIdx
                             ) else 0,
-                            includeInNetWorth = if (!cursor.isNull(netWorthIdx)) cursor.getInt(
+                            includeInNetWorth = cursor.isNull(netWorthIdx) || cursor.getInt(
                                 netWorthIdx
-                            ) == 1 else true,
+                            ) == 1,
                             displayPercentage = if (!cursor.isNull(dispPercIdx)) cursor.getDouble(
                                 dispPercIdx
                             ) else 100.0

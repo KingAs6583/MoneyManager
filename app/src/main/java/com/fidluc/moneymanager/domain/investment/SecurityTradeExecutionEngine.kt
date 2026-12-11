@@ -300,7 +300,6 @@ class SecurityTradeExecutionEngine(
         brokerageFee: Double = 0.0,
         taxes: Double = 0.0,
         destinationAccountId: Long,
-        notes: String = "",
         saleDate: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId)

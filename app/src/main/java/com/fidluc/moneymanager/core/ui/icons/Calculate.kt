@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.Calculate: ImageVector
+val Icons.Filled.Calculate: ImageVector
     get() {
         if (_calculate != null) {
             return _calculate!!

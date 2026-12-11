@@ -21,7 +21,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.Archive: ImageVector
+val Icons.Filled.Archive: ImageVector
     get() {
         if (_archive != null) {
             return _archive!!

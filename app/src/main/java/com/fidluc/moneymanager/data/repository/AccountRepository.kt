@@ -232,9 +232,6 @@ class AccountRepository(
         accountDao.updateAccount(account.copy(isActive = true))
     }
 
-    fun observeActiveAccountCount(): Flow<Int> =
-        accountDao.observeActiveAccountCount().distinctUntilChanged()
-
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
         accountDao.observeCreditCardUtilization().distinctUntilChanged()
 
@@ -278,10 +275,5 @@ class AccountRepository(
             ?: error("Failed to retrieve created Advance / Estimated Tax account")
     }
 
-    suspend fun getOrCreateTdsReceivableAccount(): AccountEntity = withContext(ioDispatcher) {
-        com.fidluc.moneymanager.data.database.dao.SystemAccountResolver.getOrCreateTdsReceivableAccount(
-            accountDao
-        )
-    }
 }
 

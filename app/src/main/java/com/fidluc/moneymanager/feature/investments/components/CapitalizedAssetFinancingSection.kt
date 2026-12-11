@@ -193,7 +193,7 @@ internal fun CapitalizedAssetFinancingSection(
                         value = newLoanName,
                         onValueChange = onNewLoanNameChange,
                         label = if (loanAccounts.isEmpty()) "Lender / Bank Name" else "Or New Lender / Bank Name",
-                        placeholder = "e.g. Auto Loan, SBI",
+                        placeholder = "e.g. Auto Loan, National Bank",
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (paymentOption == "SPLIT") {
@@ -250,3 +250,4 @@ internal fun CapitalizedAssetFinancingSection(
         }
     }
 }
+

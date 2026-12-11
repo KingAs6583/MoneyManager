@@ -14,8 +14,7 @@ internal object BackupSqliteValidator {
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     fun isSQLiteHeaderValid(file: File): Boolean {
-        if (!file.exists() || file.length() < 100) return false
-        return try {
+        return !(!file.exists() || file.length() < 100) && try {
             FileInputStream(file).use { stream ->
                 val header = ByteArray(16)
                 if (stream.read(header) != 16) return false
@@ -78,6 +77,41 @@ internal object BackupSqliteValidator {
         try {
             file.delete()
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Checks if the candidate SQLite database carries an internal FY audit archive marker.
+     * Returns the fiscal year label (e.g. "2025-2026") if marked as FISCAL_YEAR_AUDIT, or null otherwise.
+     */
+    fun checkIsFiscalYearArchive(file: File): String? {
+        return try {
+            val db = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            db.use { sqlite ->
+                val hasMeta = sqlite.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='archive_metadata';",
+                    null
+                ).use { it.moveToFirst() }
+                if (!hasMeta) return null
+                sqlite.rawQuery(
+                    "SELECT archive_type, fiscal_year FROM archive_metadata LIMIT 1;",
+                    null
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val type = cursor.getString(0)
+                        val fy = cursor.getString(1)
+                        if (type == "FISCAL_YEAR_AUDIT") fy else null
+                    } else {
+                        null
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }

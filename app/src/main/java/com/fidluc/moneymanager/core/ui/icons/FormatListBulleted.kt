@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.FormatListBulleted: ImageVector
+val Icons.Outlined.FormatListBulleted: ImageVector
     get() {
         if (_formatListBulleted != null) {
             return _formatListBulleted!!

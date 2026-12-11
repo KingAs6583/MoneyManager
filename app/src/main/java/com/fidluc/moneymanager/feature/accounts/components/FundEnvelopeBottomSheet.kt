@@ -59,7 +59,7 @@ fun FundEnvelopeBottomSheet(
 
     val availableLimit = if (isReleaseMode) envelope.currentBalance else unallocatedCash
     val amt = amountText.toDoubleOrNull() ?: 0.0
-    val isExceeding = amt > availableLimit && availableLimit >= 0.0
+    val isExceeding = availableLimit in 0.0..<amt
     val isEmptyPool = availableLimit <= 0.0
 
     MoneyManagerModalBottomSheet(

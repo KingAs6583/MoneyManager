@@ -39,7 +39,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Zerodha-style Contract Note BottomSheet detailing trade execution and itemized statutory fees.
+ * Modern minimalist-style Contract Note BottomSheet detailing trade execution and itemized statutory fees.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,12 +245,11 @@ fun TradeContractNoteSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            val editHandler = onEditTrade
-            if (editHandler != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
+            if (onEditTrade != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
                 Button(
                     onClick = {
                         onDismiss()
-                        editHandler(trade)
+                        onEditTrade(trade)
                     },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier

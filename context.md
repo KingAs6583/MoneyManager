@@ -1,4 +1,4 @@
-# Money Manager — Comprehensive Architecture, Context & Technical Reference
+# Money Manager - Comprehensive Architecture, Context & Technical Reference
 
 > **Document Purpose**: This file serves as the definitive source of truth and complete context for
 > Money Manager. Any AI agent, developer, or chat session can read this document to immediately
@@ -63,7 +63,7 @@ DataStore, and Material Design 3.
       collection mapping and reduce Garbage Collection (GC) pressure.
     - Tabular lining figures (`fontFeatureSettings = "tnum"`) prevent number jumping across UI
       cards.
-    - Material 3 vector icons exclusively in `core/ui/icons` — **zero text emojis** in UI or code.
+   - Material 3 vector icons exclusively in `core/ui/icons` - **zero text emojis** in UI or code.
 7. **Database Versioning, Migrations & Toolchain**:
     - Room database is at **`version = 1`** (`exportSchema = true`) with a clean pre-production
       baseline across all 19 entities (zero legacy migrations needed;
@@ -148,7 +148,7 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 ---
 
-## 3. Database Architecture (Room SQLite v3 - 19 Entities)
+## 3. Database Architecture (Room SQLite v1 - 19 Entities)
 
 - **Database Class**: `MoneyManagerDatabase.kt` (Room SQLite `version = 1`, `exportSchema = true`)
 - **Database File**: `money_manager.db`
@@ -346,8 +346,8 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 - **Color-Coded Transaction Cards**: Green `+₹` for Income, Red `-₹` for Expense, Blue `₹` for
   Contra Transfer.
 - **Card Expansion**: Tap anywhere on a card to expand and inspect balanced debit/credit legs.
-- **Leg Account Name Mapping**: Replaces raw IDs with human-readable account names (`"HDFC Bank"`,
-  `"Rahul Sharma"`).
+- **Leg Account Name Mapping**: Replaces raw IDs with human-readable account names (`"Main Bank"`,
+  `"Alex Rivera"`).
 
 ### Phase 3: Assets, Gold & Lifetime TCO
 
@@ -513,7 +513,7 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 - **Trade Order & Swing Lifecycle (`InvestmentTradeEntity`, `InvestmentTradingEngine`)**:
     - Tracks dual-intent trades (`LONG_TERM` vs `TRADING`) across `RecordTradeScreen`,
       `CloseSwingTradeScreen`, `TradingHistoryScreen`, and `StockDetailScreen`.
-    - `TradingChargesCalculator` computes Zerodha-model itemized statutory charges (brokerage,
+  - `TradingChargesCalculator` computes standard flat-fee brokerage statutory charges (brokerage,
       STT, stamp duty, exchange turnover fee, SEBI fee, GST, DP charges) with penny rounding.
     - `TradeContractNoteSheet` displays itemized execution breakdown and net P&L.
 - **Broker & Portfolio Views**:
@@ -538,13 +538,15 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
       `UniversalCapitalGainsEngine`, `UniversalAdvanceTaxEngine`, `IndiaNewRegimeEngine`,
       `IndiaOldRegimeEngine`, `CapitalGainsTaxEngine`, `AdvanceTaxEngine`, `TaxHarvestingEngine`,
       and `TaxProfileParser`.
-    - **Interactive Tax Cards**: `RegimeComparisonCard`, `CapitalGainsCard`, `AdvanceTaxCard`,
-      `TaxHarvestingCard`, `TaxPnlOverviewCard`, `DeductionEditorDialog`, and
-      `RecordAdvanceTaxBottomSheet`.
+  - **Interactive Tax Cards**: `TaxProfileSummaryCard`, `RegimeComparisonCard`, `CapitalGainsCard`,
+    `AdvanceTaxCard`, `TaxHarvestingCard`, `TaxPnlOverviewCard`, `DeductionEditorDialog`, and
+    `RecordAdvanceTaxBottomSheet` (backed by split `TaxRegimesViewModel` & `TaxPnlFlowsViewModel`).
 - **Analytics Integration (`feature/analytics`)**:
-    - `StatsScreen.kt` integrates `TaxSnapshotTabContent.kt` and `TradingIntelTile.kt` alongside
+    - `StatsScreen.kt` is a 3-tab hub (`Health | Split | Trends`) backed by per-tab ViewModels
+      (`StatsHealthViewModel`, `StatsSplitViewModel`, `StatsTrendsViewModel`) alongside
       `StatsOverviewTabContent`, `BreakdownTabContent`, `TrendsTabContent`, `MonthlyDigestCard`,
-      `HealthKpiCard`, and `CreditUtilizationCard`.
+      `HealthKpiCard`, `CreditUtilizationCard`, `TradingIntelTile`, and
+      `MoneyManagerDateRangeSheet`.
 
 ### Phase 12: Gamified Achievements, Streaks & Startup Catch-Up Automation
 
@@ -586,10 +588,41 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
     - Navigation split into 7 `NavGraphBuilder` extensions: `AccountsNavGraph`,
       `EnvelopesNavGraph`, `InvestmentsNavGraph`, `LedgerNavGraph`, `OnboardingNavGraph`,
       `PortabilityNavGraph`, and `SettingsNavGraph`.
-- **Developer & QA Test Hub (`feature/settings/TestSettingsScreen.kt`)**:
+- **Developer & QA Test Hub (`feature/qalab/TestSettingsScreen.kt`)**:
     - Debug-only hub (`TestSettingsRoute`, `AchievementTestLabRoute`, `CapitalTestLabRoute`) for
       inspecting `DatabaseStats`, resetting/seeding demo or production defaults, simulating streaks,
       and triggering badge unlocks.
+
+### Phase 14: Contextual Help, Brand-Free Polish, Archived Hub & Interactive Analytics
+
+- **Plain-English Contextual Help & Glossary (`core/ui/help/`, `HelpGlossaryScreen.kt`)**:
+    - Centralized 27-topic `HelpTopic` enum + `InfoIconButton` + `FeatureInfoBottomSheet` wired
+      across
+      all major screens, plus a searchable, category-filterable **Help & Financial Glossary** in
+      Settings.
+- **TopAppBar Declutter & Plain-English Onboarding**:
+    - Consolidated secondary `(i)` help and share actions into 3-dot overflow menus on
+      `LedgerScreen`,
+      `TransactionDetailScreen`, and `AccountDetailScreen`, while retaining `StreakFlamePill` and
+      `Trophy Cabinet` on Home.
+    - Simplified `OnboardingScreen` to 3 plain-English slides (removed developer accounting jargon
+      and
+      monospace formula cards) and scrubbed brand/trademark names across UI placeholders, presets,
+      seeders, and KDoc comments.
+- **Workflow & Edge-Case Refinements**:
+    - Promoted `ArchivedItemsSheet` to full-screen `ArchivedItemsScreen` (Search + Accounts /
+      Categories / Envelopes tabs), added searchable `HoldingPickerBottomSheet` in
+      `RecordTradeScreen`,
+      enabled settled IOU reuse & reopen in `PersonDebtDetailScreen`, hid the empty Depreciation tab
+      for market-valued Gold/Real Estate in `AssetHistoryScreen`, and filtered
+      `LoanTransactionRoute` /
+      `PersonalDebtTransactionRoute` account pickers to liquid `BANK`/`CASH` accounts only.
+- **Interactive Analytics (`BreakdownTabContent.kt`, `TrendsTabContent.kt`)**:
+    - Split tab (`BreakdownTabContent`): harmonized warm/cool domain palettes, Top-5 + expandable
+      `"Other"` grouping, and tap-to-highlight category slices.
+    - Trends tab (`TrendsTabContent`): Bar ↔ Line chart toggle (`VisoColumnChart` / dual-series
+      `VisoLineChart` with `rememberVisoMarker()`), `EXPENSES VS LAST MO` & `SAVINGS VS 6M AVG`
+      comparison pills (zero extra DB queries), and clickable monthly breakdown rows.
 
 ---
 
@@ -623,12 +656,13 @@ com.fidluc.moneymanager/
 │   ├── utils/                         # DateUtils, FinancialMathUtils, FiscalYearContext, FixedIncomeCalculator, SinkingFundCalculator, TradingChargesCalculator, etc.
 │   └── ui/
 │       ├── charts/                    # Vico Viso* charts & custom Canvas charts (Sparkline, OceanWaveChartCard, etc.)
-│       ├── components/                # AppScreenContainer, StandardTransactionCard, StreakFlamePill, TopBars, Sheets, etc.
+│       ├── components/                # AppScreenContainer, StandardTransactionCard, StreakFlamePill, TopBars, FeatureInfoBottomSheet, etc.
+│       ├── help/                      # HelpTopic (27 plain-English topics) & InfoIconButton
 │       ├── icons/                     # Kotlin ImageVector custom icons (Zero emojis)
 │       └── privacy/                   # PrivacyScalerMode, FinancialPrivacyFormatter & LocalPrivacyScaler
 ├── data/
 │   ├── database/
-│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (19 entities, v3)
+│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (19 entities, version = 1)
 │   │   ├── DatabaseSeeder.kt          # Atomic SQLite seeder (3-month continuous dataset & edge cases)
 │   │   ├── DefaultDataSeeder.kt       # Production default chart of accounts & tax templates seeder
 │   │   ├── converter/                 # RoomTypeConverters for all financial enums
@@ -646,14 +680,15 @@ com.fidluc.moneymanager/
 │   ├── achievements/                  # AchievementsScreen (Trophy Cabinet), AchievementTestLabScreen
 │   ├── analytics/                     # StatsScreen (Overview, Breakdown, Trends, TaxSnapshot, TradingIntelTile)
 │   ├── calculator/                    # Full-Screen Calculator & Keypad
-│   ├── debts/                         # DebtLoanScreen, CreateDebtLoanScreen, LoanDetailScreen, PersonDebtDetailScreen
+│   ├── debts/                         # CreateDebtLoanScreen, LoanDetailScreen, LoanTransactionScreen, PersonDebtDetailScreen, PersonalDebtTransactionScreen
 │   ├── envelopes/                     # EnvelopeDetailScreen, CreateEnvelopeScreen, EnvelopeRules, CreateGoalScreen
-│   ├── investments/                   # InvestmentsScreen, StockDetailScreen, TradingHistoryScreen, BrokerDetailScreen, LiquidateAssetScreen, RecordTradeScreen, CloseSwingTradeScreen, PortfolioTradingDelegate
-│   ├── ledger/                        # LedgerScreen (Daily <-> Calendar), AddTransactionScreen, TransactionDetail, ScheduledRules
+│   ├── investments/                   # InvestmentsScreen, StockDetailScreen, TradingHistoryScreen, BrokerDetailScreen, ImportPortfolioScreen, LiquidateAssetScreen, RecordTradeScreen, CloseSwingTradeScreen, PortfolioTradingDelegate
+│   ├── ledger/                        # LedgerScreen, CalendarScreen, LoanDebtAssetHubScreen, AddTransactionScreen, TransactionDetail, ScheduledRules
 │   ├── onboarding/                    # Multi-step first-run walkthrough
 │   ├── portability/                   # DataPortabilityScreen & DataPortabilityViewModel (Encrypted Backup & Cloud Sync)
+│   ├── qalab/                         # TestSettingsScreen, AchievementTestLabScreen, CapitalTestLabScreen (debug-only QA labs)
 │   ├── reports/                       # FinancialReportsScreen & FinancialReportsViewModel (P&L, Balance Sheet, Tax PDF/CSV)
-│   ├── settings/                      # SettingsScreen, SettingsViewModel, TestSettingsScreen, CapitalTestLabScreen
+│   ├── settings/                      # SettingsScreen, SettingsViewModel, ArchivedItemsScreen, AuditArchiveScreen, HelpGlossaryScreen
 │   ├── statements/                    # StatementImportScreen & StatementImportViewModel (Stream-based CSV/OFX Ingestion)
 │   ├── tax/                           # TaxAndPnlScreen, TaxTemplateEditorScreen, Tax engines (Universal & India regimes, CG, Advance Tax, Harvesting)
 │   └── templates/                     # SavedTemplatesScreen & CreateTemplateScreen

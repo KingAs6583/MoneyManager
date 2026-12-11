@@ -37,6 +37,8 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -203,7 +205,13 @@ fun AddCapitalizedAssetScreen(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Physical Asset" else "Capitalize Physical Asset",
-                onDismiss = onNavigateBack
+                onDismiss = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.CAPITALIZED_ASSET_DEPRECIATION,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         isStandalone = true,
@@ -406,13 +414,16 @@ fun AddCapitalizedAssetScreen(
             Button(
                 onClick = {
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
-                    val months = effectiveUsefulLifeMonths
                     val qty = quantityText.toDoubleOrNull() ?: 1.0
 
                     if (isEditMode) {
                         if (name.isNotBlank()) {
                             onUpdate?.invoke(
-                                name, selectedCategory, salvage, months, selectedDepreciationMethod,
+                                name,
+                                selectedCategory,
+                                salvage,
+                                effectiveUsefulLifeMonths,
+                                selectedDepreciationMethod,
                                 qty, unitText.ifBlank { "Units" }, purityText, includeInNetWorth,
                                 if (enableSinkingFund) selectedEnvelopeId else null, notes
                             )
@@ -441,7 +452,7 @@ fun AddCapitalizedAssetScreen(
                             selectedCategory,
                             cost,
                             frictional,
-                            months,
+                            effectiveUsefulLifeMonths,
                             salvage,
                             qty,
                             unitText.ifBlank { "Units" },

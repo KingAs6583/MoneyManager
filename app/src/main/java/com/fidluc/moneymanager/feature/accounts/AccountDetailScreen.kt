@@ -49,6 +49,8 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -69,11 +71,9 @@ fun AccountDetailScreen(
     modifier: Modifier = Modifier,
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
     onNavigateToCreateAsset: (name: String, cost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
-    onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {}
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
-    val linkedAsset by viewModel.linkedAsset.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -102,25 +102,10 @@ fun AccountDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
-                    if (headerState.isPersonAccount) {
-                        IconButton(onClick = {
-                            val shareText =
-                                viewModel.buildShareableStatementText(formatter.currencySymbol)
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                type = "text/plain"
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, "Share Statement")
-                            context.startActivity(shareIntent)
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "Share Statement",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                    InfoIconButton(
+                        topic = HelpTopic.ACCOUNT_RECONCILIATION,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     headerState.account?.let { account ->
                         var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -144,6 +129,25 @@ fun AccountDetailScreen(
                                         onNavigateToEditAccount(account.id)
                                     }
                                 )
+                                if (headerState.isPersonAccount) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Share Statement",
+                                        icon = Icons.Default.Share,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val shareText =
+                                                viewModel.buildShareableStatementText(formatter.currencySymbol)
+                                            val sendIntent = Intent().apply {
+                                                action = Intent.ACTION_SEND
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                                type = "text/plain"
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(sendIntent, "Share Statement")
+                                            )
+                                        }
+                                    )
+                                }
                                 TopBarOverflowMenuItem(
                                     text = "Transfer to Account",
                                     icon = Icons.Default.DateRange,

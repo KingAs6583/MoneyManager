@@ -142,7 +142,8 @@ data class CategorySpendingTuple(
     @ColumnInfo(name = "category_id") val categoryId: Long,
     @ColumnInfo(name = "category_name") val categoryName: String,
     @ColumnInfo(name = "total_amount") val totalAmount: Double,
-    @ColumnInfo(name = "tx_count") val transactionCount: Int
+    @ColumnInfo(name = "tx_count") val transactionCount: Int,
+    @ColumnInfo(name = "budget_target_monthly") val budgetTargetMonthly: Double = 0.0
 )
 
 /**
@@ -249,6 +250,36 @@ data class MonthlyAggregationTuple(
 data class PrepaidTaxTotalsTuple(
     @ColumnInfo(name = "advanceTaxPaid") val advanceTaxPaid: Double = 0.0,
     @ColumnInfo(name = "tdsWithheld") val tdsWithheld: Double = 0.0
+)
+
+/**
+ * Category-by-month aggregation tuple for compact Split sparklines in a single query.
+ */
+@Immutable
+data class CategoryMonthlyTuple(
+    @ColumnInfo(name = "category_id") val categoryId: Long,
+    @ColumnInfo(name = "monthKey") val monthKey: String,
+    @ColumnInfo(name = "total_amount") val totalAmount: Double
+)
+
+/**
+ * Period cash disposition summary (capital deployed to investments & debt principal paid).
+ */
+@Immutable
+data class CashDispositionTuple(
+    @ColumnInfo(name = "invested_amount") val investedAmount: Double = 0.0,
+    @ColumnInfo(name = "debt_paid_amount") val debtPaidAmount: Double = 0.0
+)
+
+/**
+ * Single largest expense transaction in a period (spike driver).
+ */
+@Immutable
+data class TopExpenseDriverTuple(
+    @ColumnInfo(name = "journal_id") val journalId: Long,
+    @ColumnInfo(name = "description") val description: String,
+    @ColumnInfo(name = "amount") val amount: Double,
+    @ColumnInfo(name = "timestamp") val timestamp: Long
 )
 
 

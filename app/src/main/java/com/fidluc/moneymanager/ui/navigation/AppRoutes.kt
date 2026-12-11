@@ -38,6 +38,9 @@ sealed interface AppRoutes {
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
 
     @Serializable
+    data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes
+
+    @Serializable
     data object AccountCategoryHubRoute : AppRoutes
 
     @Serializable
@@ -205,4 +208,16 @@ sealed interface AppRoutes {
     // Full-Screen Developer & QA Test Settings Route (DEBUG ONLY)
     @Serializable
     data object TestSettingsRoute : AppRoutes
+
+    // Full-Screen Read-Only FY Audit Archive Viewer
+    @Serializable
+    data class AuditArchiveRoute(val uriString: String) : AppRoutes
+
+    // Full-Screen Help & Financial Glossary
+    @Serializable
+    data object HelpGlossaryRoute : AppRoutes
+
+    // Full-Screen Archived Accounts, Categories & Envelopes
+    @Serializable
+    data object ArchivedItemsRoute : AppRoutes
 }

@@ -58,6 +58,17 @@ internal fun TrendsSummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                state.expenseVsPrevPct?.let { pct ->
+                    val deltaColor = if (pct <= 0.0) finColors.income else finColors.expense
+                    Text(
+                        text = "${state.formattedExpenseVsPrev} vs prev",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = deltaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -71,7 +82,9 @@ internal fun TrendsSummaryCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = String.format(Locale.US, "%.1f%%", state.avgSavingsRate),
+                    text = state.formattedAvgSavingsRate.ifBlank {
+                        String.format(Locale.US, "%.1f%%", state.avgSavingsRate)
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = when {
@@ -82,10 +95,21 @@ internal fun TrendsSummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                state.savingsVsAvgPp?.let { pp ->
+                    val deltaColor = if (pp >= 0.0) finColors.income else finColors.expense
+                    Text(
+                        text = "${state.formattedSavingsVsAvg} vs avg",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = deltaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "6M NET SURPLUS",
+                    text = "NET SURPLUS",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -190,12 +214,15 @@ internal fun TrendMonthRowCard(
                 }
 
                 Text(
-                    text = String.format(Locale.US, "%.1f%% Saved", point.savingsRate),
+                    text = point.formattedSavingsRate.ifBlank {
+                        String.format(Locale.US, "%.1f%% Saved", point.savingsRate)
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     softWrap = false,
                     color = when {
+                        point.netSurplus < 0.0 -> finColors.expense
                         point.savingsRate >= 20.0 -> finColors.income
                         point.savingsRate >= 10.0 -> finColors.gold
                         else -> finColors.expense
@@ -207,9 +234,7 @@ internal fun TrendMonthRowCard(
 
             Text(
                 text = "Earned ${formatter.formatOverview(point.income)} · Spent ${
-                    formatter.formatOverview(
-                        point.expenses
-                    )
+                    formatter.formatOverview(point.expenses)
                 }",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -219,8 +244,16 @@ internal fun TrendMonthRowCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            val progressFraction = (point.savingsRate / 100.0).toFloat().coerceIn(0f, 1f)
+            val isDeficit = point.netSurplus < 0.0
+            val progressFraction = if (isDeficit && point.income > 0.0) {
+                ((point.expenses - point.income) / point.income).toFloat().coerceIn(0.08f, 1f)
+            } else if (isDeficit && point.expenses > 0.0) {
+                1f
+            } else {
+                (point.savingsRate / 100.0).toFloat().coerceIn(0f, 1f)
+            }
             val barColor = when {
+                isDeficit -> finColors.expense
                 point.savingsRate >= 20.0 -> finColors.income
                 point.savingsRate >= 10.0 -> finColors.gold
                 else -> finColors.expense

@@ -1,3 +1,15 @@
+@file:Suppress(
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
+    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName"
+)
+
 package com.fidluc.moneymanager.core.ui.icons
 
 /*
@@ -21,7 +33,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.AccessTime: ImageVector
+val Icons.Filled.AccessTime: ImageVector
     get() {
         if (_accessTime != null) {
             return _accessTime!!

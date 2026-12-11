@@ -53,7 +53,10 @@ fun TaxJsonEditorTab(
                         val clipboard =
                             context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(
-                            ClipData.newPlainText("Tax Brackets JSON", rawBracketsJson)
+                            ClipData.newPlainText(
+                                "Tax Brackets JSON",
+                                rawBracketsJson
+                            )
                         )
                     },
                     shape = RoundedCornerShape(8.dp)

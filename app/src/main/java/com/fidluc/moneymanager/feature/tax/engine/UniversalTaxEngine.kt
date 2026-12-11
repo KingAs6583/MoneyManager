@@ -28,7 +28,7 @@ object UniversalTaxEngine {
         for (bracket in profile.brackets) {
             if (taxableNormalIncome > previousThreshold) {
                 val taxableInThisSlab =
-                    (Math.min(taxableNormalIncome, bracket.upTo) - previousThreshold).coerceAtLeast(
+                    (minOf(taxableNormalIncome, bracket.upTo) - previousThreshold).coerceAtLeast(
                         0.0
                     )
                 val slabTax =

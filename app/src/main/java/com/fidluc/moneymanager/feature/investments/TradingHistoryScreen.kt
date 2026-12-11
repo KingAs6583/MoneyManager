@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -133,7 +135,13 @@ fun TradingHistoryScreen(
             DrilldownTopBar(
                 title = "Trading Journal & P&L",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.REALIZED_PNL_HISTORY,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         modifier = modifier.fillMaxSize()

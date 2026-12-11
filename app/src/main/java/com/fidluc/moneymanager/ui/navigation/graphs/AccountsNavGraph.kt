@@ -42,7 +42,6 @@ fun NavGraphBuilder.accountsNavGraph(
         )
         AccountCategoryHubScreen(
             viewModel = hubViewModel,
-            onNavigateToAchievements = { navController.navigate(AppRoutes.AchievementsRoute) },
             onNavigateToImportStatement = { accountId ->
                 navController.navigate(AppRoutes.StatementImportRoute(targetAccountId = accountId))
             },
@@ -235,9 +234,6 @@ fun NavGraphBuilder.accountsNavGraph(
                     )
                 )
             },
-            onNavigateToInvestments = {
-                navController.navigate(AppRoutes.InvestmentsRoute()) { launchSingleTop = true }
-            },
             onNavigateToDebtLoan = { type, prefillName ->
                 navController.navigate(
                     AppRoutes.CreateDebtLoanRoute(
@@ -344,9 +340,6 @@ fun NavGraphBuilder.accountsNavGraph(
                         initialIncludeInNetWorth = includeInNetWorth
                     )
                 )
-            },
-            onNavigateToAssetHistory = { assetId ->
-                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
             },
             onNavigateToImportStatement = { targetAccId ->
                 navController.navigate(AppRoutes.StatementImportRoute(targetAccountId = targetAccId))

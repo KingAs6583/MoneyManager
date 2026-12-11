@@ -50,6 +50,8 @@ import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -154,6 +156,10 @@ fun StockDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.TRADING_AND_FRICTIONAL_COSTS,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     var showOverflowMenu by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {

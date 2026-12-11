@@ -1,4 +1,4 @@
-# Money Manager — Reusable Deep Codebase Audit Prompt
+# Money Manager - Reusable Deep Codebase Audit Prompt
 
 Use the prompt below whenever you want to re-run a **zero-code-change** audit on the **entire
 codebase** or on a **single feature / file**, optimized for **low-budget Android devices (2–3 GB

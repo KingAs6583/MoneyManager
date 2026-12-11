@@ -235,8 +235,7 @@ fun App(
                     )
                     envelopesNavGraph(
                         navController = navController,
-                        app = app,
-                        innerPadding = innerPadding
+                        app = app
                     )
                     portabilityNavGraph(navController = navController, app = app)
                     settingsNavGraph(
@@ -255,8 +254,8 @@ fun App(
             }
 
             // Root-level milestone celebration modal (suppressed during onboarding)
-            val isNotOnboarding = isOnboardingCompleted == true &&
-                    currentDestination?.hasRoute<AppRoutes.OnboardingRoute>() != true
+            val isNotOnboarding =
+                isOnboardingCompleted && currentDestination?.hasRoute<AppRoutes.OnboardingRoute>() != true
             val celebration = pendingCelebration
             if (celebration != null && isNotOnboarding) {
                 MilestoneCelebrationDialog(

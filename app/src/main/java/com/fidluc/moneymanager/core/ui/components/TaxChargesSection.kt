@@ -98,7 +98,7 @@ fun TaxChargesSection(
         if (initialTaxAmount > 0.0 && selectedGstSlab == null && customTaxInput.isBlank()) {
             if (baseAmount > 0.0) {
                 val derivedRate = round((initialTaxAmount / baseAmount) * 100.0 * 100.0) / 100.0
-                val matchedSlab = slabs.firstOrNull { Math.abs(it - derivedRate) < 0.05 }
+                val matchedSlab = slabs.firstOrNull { kotlin.math.abs(it - derivedRate) < 0.05 }
                 if (matchedSlab != null) {
                     selectedGstSlab = matchedSlab
                 } else {

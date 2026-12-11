@@ -106,10 +106,10 @@ amortization (Straight-Line & Written Down Value), and liquidation/disposal.
 ### UI Screens & Components
 
 - **Primary Hub Tab**: [
-  `InvestmentsAssetsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsAssetsTab.kt) —
+  `InvestmentsAssetsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsAssetsTab.kt) -
   Nested in the Investments screen.
 - **Capitalization Form**: [
-  `AddCapitalizedAssetScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AddCapitalizedAssetScreen.kt) —
+  `AddCapitalizedAssetScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AddCapitalizedAssetScreen.kt) -
   Full-screen form supporting down-payments, financing loan splits, and sinking fund reserve
   envelope linking.
     - Decomposed sections: [
@@ -117,22 +117,22 @@ amortization (Straight-Line & Written Down Value), and liquidation/disposal.
       `CapitalizedAssetDepreciationSection.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/CapitalizedAssetDepreciationSection.kt), [
       `CapitalizedAssetFinancingSection.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/CapitalizedAssetFinancingSection.kt).
 - **Asset History & Amortization**: [
-  `AssetHistoryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AssetHistoryScreen.kt) —
+  `AssetHistoryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AssetHistoryScreen.kt) -
   Detailed depreciation schedule and historical maintenance log (with [
   `AssetHistoryCards.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/AssetHistoryCards.kt) & [
   `AssetHistoryTabs.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/AssetHistoryTabs.kt)).
 - **Liquidation Route**: [
-  `LiquidateAssetScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/LiquidateAssetScreen.kt) —
+  `LiquidateAssetScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/LiquidateAssetScreen.kt) -
   Full-screen asset disposal with capital gain/loss calculation.
 - **Cards & Dialogs**:
     - [
-      `CapitalizedAssetCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/CapitalizedAssetCard.kt) —
+      `CapitalizedAssetCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/CapitalizedAssetCard.kt) -
       Asset item display card.
     - [
-      `AssetMaintenanceHistorySheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/AssetMaintenanceHistorySheet.kt) —
+      `AssetMaintenanceHistorySheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/AssetMaintenanceHistorySheet.kt) -
       Maintenance expenditure bottom sheet.
     - [
-      `DisposeAssetDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/DisposeAssetDialog.kt) —
+      `DisposeAssetDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/DisposeAssetDialog.kt) -
       Asset disposal confirmation dialog.
 
 ### ViewModels & UiState
@@ -147,16 +147,16 @@ amortization (Straight-Line & Written Down Value), and liquidation/disposal.
 ### Domain & Calculation Utilities
 
 - [
-  `SinkingFundCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/SinkingFundCalculator.kt) —
+  `SinkingFundCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/SinkingFundCalculator.kt) -
   Calculates required monthly reserve savings for asset replacement.
 - [
-  `FinancialMathUtils.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FinancialMathUtils.kt) —
+  `FinancialMathUtils.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FinancialMathUtils.kt) -
   Double-precision financial rounding and arithmetic.
 
 ### Repositories
 
 - [
-  `AssetRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/AssetRepository.kt) —
+  `AssetRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/AssetRepository.kt) -
   Manages asset capitalization, schedules, and book value calculations.
 
 ### Room DAOs & Entities
@@ -197,20 +197,20 @@ double-entry liability accounts (`AccountType.LIABILITY`).
 ### UI Screens & Components
 
 - **Account Creation/Edit**: [
-  `CreateAccountScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CreateAccountScreen.kt) —
+  `CreateAccountScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CreateAccountScreen.kt) -
   Handles liability account creation with credit limit, billing cycle date, and due date settings.
 - **Account Drilldown**: [
-  `AccountDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountDetailScreen.kt) —
+  `AccountDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountDetailScreen.kt) -
   Complete transaction ledger statement for the liability account (decomposed into [
   `AccountDetailHeaderCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/AccountDetailHeaderCard.kt), [
   `AccountDetailTabs.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/AccountDetailTabs.kt),
   and [
   `AccountDetailSheets.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/AccountDetailSheets.kt)).
 - **Investments Debts View**: [
-  `InvestmentsDebtsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsDebtsTab.kt) —
+  `InvestmentsDebtsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsDebtsTab.kt) -
   Displays aggregate institutional liabilities vs friend loans.
 - **Credit Card Widget**: [
-  `CreditUtilizationCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CreditUtilizationCard.kt) —
+  `CreditUtilizationCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CreditUtilizationCard.kt) -
   Live credit limit utilization progress bar.
 
 ### ViewModels & UiState
@@ -225,7 +225,7 @@ double-entry liability accounts (`AccountType.LIABILITY`).
 ### Repositories
 
 - [
-  `AccountRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/AccountRepository.kt) —
+  `AccountRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/AccountRepository.kt) -
   Filters and aggregates accounts by `AccountType.LIABILITY`.
 
 ### Room DAOs & Entities
@@ -261,30 +261,38 @@ ledger settlement without distorting nominal income and expense calculations.
 
 ### UI Screens & Components
 
-- **Primary Screen**: [
-  `DebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/DebtLoanScreen.kt) —
-  Dedicated full-screen hub with 3 tabs ("Lent (Receivables)", "Borrowed (Payables)", and "Bank
-  Loans & EMIs"), contextual KPI metrics, overdue action alerts, and native double-entry ledger
-  settlement.
+- **Primary Hub**: [
+  `InvestmentsDebtsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsDebtsTab.kt) -
+  Debts & Loans tab inside Wealth displaying institutional loans, lent receivables, and borrowed
+  payables with overdue alerts and native double-entry ledger settlement.
+- **Loan & IOU Transaction Screens**:
+    - [
+      `LoanTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanTransactionScreen.kt) -
+      Full-screen loan payment / disbursal form (funding accounts filtered to liquid `BANK`/`CASH`).
+    - [
+      `PersonalDebtTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonalDebtTransactionScreen.kt) -
+      Full-screen lend / borrow / repayment form (funding accounts filtered to liquid `BANK`/
+      `CASH`).
 - **Creation Screen**: [
-  `CreateDebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/CreateDebtLoanScreen.kt) —
+  `CreateDebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/CreateDebtLoanScreen.kt) -
   Dedicated full-screen creation route (Zero Popup Rule) supporting loan origination mode ("New
   Disbursal" vs "Opening Balance"), tenure shortcuts (12m..240m), real-time EMI calculation,
   collateral asset linking, real DatePickerDialog calendar, and bank accounts.
 - **Person Drilldown Screen**: [
-  `PersonDebtDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailScreen.kt) —
+  `PersonDebtDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailScreen.kt) -
   Dedicated counterparty drilldown screen displaying net position ("You Owe" vs "Owes You"),
   lifetime lending/borrowing statistics, monthly transaction breakdown, full filtered transaction
-  history, and inline debt settlement bottom sheet.
+  history, inline debt settlement bottom sheet, and settled IOU reuse / reopen (`Lend More` /
+  `Borrow Again` & `Reopen` action).
 - **Bank Loan Drilldown Screen**: [
-  `LoanDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailScreen.kt) —
+  `LoanDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailScreen.kt) -
   Dedicated institutional loan drilldown displaying remaining liability, amortization progress,
   and collateral tabs (decomposed into [
   `LoanDetailTabsAndCards.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/LoanDetailTabsAndCards.kt)).
   collateral asset owner net equity ($Asset - Remaining Debt$), servicing breakdown (Principal vs
   Interest paid), and repayment ledger statement audit trail.
 - **Smart EMI Repayment Component**: [
-  `SmartEmiRepaymentSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/SmartEmiRepaymentSheet.kt) —
+  `SmartEmiRepaymentSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/SmartEmiRepaymentSheet.kt) -
   Modal bottom sheet for recording institutional loan EMI repayments with dual-field
   principal/interest split and 3-legged double-entry transaction posting.
 
@@ -296,7 +304,8 @@ ledger settlement without distorting nominal income and expense calculations.
       `clearMessage()`.
 - **Detail ViewModel (Personal)**: [
   `PersonDebtDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailViewModel.kt)
-    - Key methods: `setTimeframeFilter()`, `recordRepayment()`.
+    - Key methods: `setTimeframeFilter()`, `recordRepayment()`, `recordAdditionalPrincipal()`,
+      `reopenDebt()`.
 - **Detail ViewModel (Bank Loans)**: [
   `LoanDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailViewModel.kt)
     - Key methods: `recordLoanEmiRepayment()`.
@@ -318,7 +327,7 @@ ledger settlement without distorting nominal income and expense calculations.
 ### Repositories
 
 - [
-  `DebtLoanRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/DebtLoanRepository.kt) —
+  `DebtLoanRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/DebtLoanRepository.kt) -
   Coordinates personal debt and institutional bank loan creation, opening balance equity funding,
   and 3-legged EMI repayment ledger transactions.
 - [
@@ -375,7 +384,7 @@ task execution, and 1-tap entry bookmark templates.
       `LedgerTransactionCard`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerScreen.kt#L604)
       standardized with `modifier: Modifier = Modifier` as first parameter.
 - **Add/Edit Transaction**: [
-  `AddTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/AddTransactionScreen.kt) —
+  `AddTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/AddTransactionScreen.kt) -
   Modularized with Quick Blueprint Action Bar (1-tap pills + Blueprint drawer), dynamic withholding
   & indirect tax rate resolution from active profile, and decomposed form sections & helpers:
     - [
@@ -387,43 +396,43 @@ task execution, and 1-tap entry bookmark templates.
     - [
       `AddTransactionModals.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/AddTransactionModals.kt)
     - [
-      `TransactionFormHeader.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionFormHeader.kt) —
+      `TransactionFormHeader.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionFormHeader.kt) -
       Tab strip and amount input keypad.
     - [
-      `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) —
+      `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) -
       Date, account, category, and envelope selector rows.
     - [
-      `TransactionAdditionalDetailsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionAdditionalDetailsCard.kt) —
+      `TransactionAdditionalDetailsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionAdditionalDetailsCard.kt) -
       Notes, tags, payee, receipt attachments.
     - [
       `CategoryDisplayHelper.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/CategoryDisplayHelper.kt)
 - **Transaction Details**: [
-  `TransactionDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/TransactionDetailScreen.kt) —
+  `TransactionDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/TransactionDetailScreen.kt) -
   Complete ledger leg breakdown, envelope deductions, and void/reversal actions.
 - **Recurring Transactions**:
     - [
-      `ScheduledRulesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/ScheduledRulesScreen.kt) —
+      `ScheduledRulesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/ScheduledRulesScreen.kt) -
       Recurring subscriptions, rent, salary rules (`modifier` first, `LocalDateFormat.current`).
     - [
       `CreateRecurringTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CreateRecurringTransactionScreen.kt)
 - **Saved Templates**:
     - [
-      `SavedTemplatesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/SavedTemplatesScreen.kt) —
+      `SavedTemplatesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/SavedTemplatesScreen.kt) -
       1-Tap entry bookmark templates with drag-reordering, balanced double-entry booking preview
       (including withholding tax gross deductions `Net + Tax = Gross`), and dynamic
       currency-adaptive denomination chips.
     - [
-      `CreateTemplateScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/CreateTemplateScreen.kt) —
+      `CreateTemplateScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/CreateTemplateScreen.kt) -
       Full-screen template creator supporting hybrid tax binding (inherit from active tax profile vs
       custom rate/mode).
     - [
-      `TemplateDrawerBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/components/TemplateDrawerBottomSheet.kt) —
+      `TemplateDrawerBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/components/TemplateDrawerBottomSheet.kt) -
       Quick Blueprint bottom sheet with debounced search and transaction type filter chips (`ALL`,
       `EXPENSE`, `INCOME`, `TRANSFER`).
 - **Categories Hub**:
     - [
       `AccountsHubScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountsHubScreen.kt)
-      (Categories Tab) — Nested tabs decomposed into [
+      (Categories Tab) - Nested tabs decomposed into [
       `AccountsTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/AccountsTabContent.kt), [
       `CategoriesTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/CategoriesTabContent.kt), [
       `EnvelopesTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/EnvelopesTabContent.kt).
@@ -441,21 +450,21 @@ task execution, and 1-tap entry bookmark templates.
 
 - **Ledger**: [
   `LedgerViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerViewModel.kt), [
-  `LedgerUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerUiState.kt) —
+  `LedgerUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerUiState.kt) -
   Purged of `dateFormatFlow` and `AppSettingsDataStore`.
 - **Add Transaction**: [
   `AddTransactionViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/AddTransactionViewModel.kt)
 - **Detail**: [
   `TransactionDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/TransactionDetailViewModel.kt)
 - **Recurring**: [
-  `ScheduledRulesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/ScheduledRulesViewModel.kt) —
+  `ScheduledRulesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/ScheduledRulesViewModel.kt) -
   Purged of `currencySymbolFlow` and `AppSettingsDataStore`.
 - **Templates**: [
   `SavedTemplatesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/SavedTemplatesViewModel.kt), [
   `SavedTemplatesUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/SavedTemplatesUiState.kt), [
   `CreateTemplateViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/CreateTemplateViewModel.kt)
 - **Categories Hub**: [
-  `AccountCategoryHubViewModel`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountsHubViewModel.kt) —
+  `AccountCategoryHubViewModel`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountsHubViewModel.kt) -
   Purged of `privacyMode` and `AppSettingsDataStore`.
 - **Category Detail**: [
   `CategoryDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CategoryDetailViewModel.kt)
@@ -463,7 +472,7 @@ task execution, and 1-tap entry bookmark templates.
 ### Domain & Automation Engines
 
 - [
-  `StartupCatchUpEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/automation/StartupCatchUpEngine.kt) —
+  `StartupCatchUpEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/automation/StartupCatchUpEngine.kt) -
   Processes missed recurring transactions upon app startup.
 - [
   `FinancialMathUtils.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FinancialMathUtils.kt)
@@ -471,14 +480,14 @@ task execution, and 1-tap entry bookmark templates.
 ### Repositories
 
 - [
-  `TransactionRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt) —
+  `TransactionRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt) -
   Translates single-entry actions into balanced double-entry legs.
 - [
   `RecurringTransactionRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/RecurringTransactionRepository.kt)
 - [
   `TransactionBookmarkRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionBookmarkRepository.kt)
 - [
-  `TaxTemplateRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TaxTemplateRepository.kt) —
+  `TaxTemplateRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TaxTemplateRepository.kt) -
   Coordinates regional tax profiles (`in_new_2024`, `us_federal_2024`, etc.) and default tax rates.
 - [
   `AccountRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/AccountRepository.kt)
@@ -558,27 +567,27 @@ Fees), zero-GC domain settlement engines, and realized P&L accounting.
       `InvestmentsAssetsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsAssetsTab.kt), [
       `InvestmentsDebtsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsDebtsTab.kt)
 - **Add Position Form**: [
-  `AddSecurityPositionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AddSecurityPositionScreen.kt) —
+  `AddSecurityPositionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/AddSecurityPositionScreen.kt) -
   Add Stocks, ETFs, Mutual Funds, Crypto, FDs, Bonds, Bullion (decomposed into [
   `SecurityEquityFieldsSection.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/SecurityEquityFieldsSection.kt), [
   `SecurityFixedIncomeSection.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/SecurityFixedIncomeSection.kt), [
   `SecurityFundingSection.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/SecurityFundingSection.kt)).
 - **Stock Drilldown**: [
-  `StockDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/StockDetailScreen.kt) —
+  `StockDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/StockDetailScreen.kt) -
   Multi-broker aggregation, trade logs, corporate actions (with [
   `StockDetailCards.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/StockDetailCards.kt) & [
   `StockDetailSheets.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/StockDetailSheets.kt)).
 - **Trading & Realized P&L**: [
-  `TradingHistoryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/TradingHistoryScreen.kt) —
+  `TradingHistoryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/TradingHistoryScreen.kt) -
   Realized P&L, contract notes, swing trade ledger (with [
   `TradingHistoryAnalytics.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/TradingHistoryAnalytics.kt) & [
   `TradingHistoryCards.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/TradingHistoryCards.kt)).
 - **Record Trade**: [
-  `RecordTradeScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/RecordTradeScreen.kt) —
+  `RecordTradeScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/RecordTradeScreen.kt) -
   Dedicated full-screen destination for recording buy/sell executions and swing trades (with [
   `RecordTradeFormSections.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/RecordTradeFormSections.kt)).
 - **Brokerage Drilldown**: [
-  `BrokerDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/BrokerDetailScreen.kt) —
+  `BrokerDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/BrokerDetailScreen.kt) -
   Broker cash ledger, holdings, and trade executions (with [
   `BrokerDetailComponents.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/BrokerDetailComponents.kt)).
 - **Cards & Sheets (`feature/investments/components/`)**:
@@ -617,13 +626,13 @@ Fees), zero-GC domain settlement engines, and realized P&L accounting.
 ### Domain & Zero-GC Engines (`domain/investment/`)
 
 - [
-  `FixedIncomeSettlementEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/FixedIncomeSettlementEngine.kt) —
+  `FixedIncomeSettlementEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/FixedIncomeSettlementEngine.kt) -
   Fixed income maturity liquidation, accrued interest calculations, and bank ledger settlements.
 - [
-  `CorporateActionProcessor.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/CorporateActionProcessor.kt) —
+  `CorporateActionProcessor.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/CorporateActionProcessor.kt) -
   Stock splits, bonus issues, cash & reinvested dividends, and book value recalibration.
 - [
-  `InvestmentTradingEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/InvestmentTradingEngine.kt) —
+  `InvestmentTradingEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/InvestmentTradingEngine.kt) -
   Unified trading facade orchestrating [
   `SecurityTradeExecutionEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/SecurityTradeExecutionEngine.kt)
   (buy/sell orders, FIFO lot matching, statutory charges, portfolio ingestion via [
@@ -632,16 +641,16 @@ Fees), zero-GC domain settlement engines, and realized P&L accounting.
   `SwingTradeLifecycleEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/investment/SwingTradeLifecycleEngine.kt)
   (open, partial/full close, and holding reclassification).
 - [
-  `FixedIncomeCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FixedIncomeCalculator.kt) —
+  `FixedIncomeCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FixedIncomeCalculator.kt) -
   Compound/Simple interest and maturity payouts for FDs/Bonds.
 - [
-  `TradingChargesCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/TradingChargesCalculator.kt) —
+  `TradingChargesCalculator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/TradingChargesCalculator.kt) -
   Indian statutory charges (STT, GST, SEBI turnover, Stamp duty).
 
 ### Repositories
 
 - [
-  `InvestmentRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/InvestmentRepository.kt) —
+  `InvestmentRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/InvestmentRepository.kt) -
   Refactored from 1,864 lines down to 425 lines; acts as an orchestrator delegating domain math
   directly to `FixedIncomeSettlementEngine`, `CorporateActionProcessor`, and
   `InvestmentTradingEngine`.
@@ -699,15 +708,15 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
 - **Decomposed Components & Dialogs (`feature/envelopes/components/` &
   `feature/accounts/components/`)**:
     - [
-      `GoalItemCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/GoalItemCard.kt) —
+      `GoalItemCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/GoalItemCard.kt) -
       Savings target card with progress bar.
     - [
       `EnvelopeHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/EnvelopeHeroCard.kt)
     - [
-      `InteractiveEnvelopeCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/InteractiveEnvelopeCard.kt) —
+      `InteractiveEnvelopeCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/InteractiveEnvelopeCard.kt) -
       Interactive card for budget envelopes with quick actions.
     - [
-      `InterEnvelopeTransferSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/InterEnvelopeTransferSheet.kt) —
+      `InterEnvelopeTransferSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/InterEnvelopeTransferSheet.kt) -
       Dedicated bottom sheet for instant fund reallocations between envelopes.
     - [
       `EnhancedFundEnvelopeDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/EnhancedFundEnvelopeDialog.kt)
@@ -716,26 +725,23 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
     - [
       `EnvelopeMovementItem.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/components/EnvelopeMovementItem.kt)
 - **Drilldown Screen**: [
-  `EnvelopeDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopeDetailScreen.kt) —
+  `EnvelopeDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopeDetailScreen.kt) -
   Chronological cash movement audit ledger (decomposed to 343 lines).
 - **Envelope Form**: [
-  `CreateEnvelopeScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateEnvelopeScreen.kt) —
+  `CreateEnvelopeScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateEnvelopeScreen.kt) -
   Seed initial balances, rollover policies, anti-stealing flags.
 - **Allocation Rules Hub**: [
-  `EnvelopeRulesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopeRulesScreen.kt) —
+  `EnvelopeRulesScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopeRulesScreen.kt) -
   Rules grouped by income category.
 - **Rule Builder**: [
-  `CreateEnvelopeRuleScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateEnvelopeRuleScreen.kt) —
+  `CreateEnvelopeRuleScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateEnvelopeRuleScreen.kt) -
   Form for fixed amount or percentage feeder rules.
 - **Financial Goals**: [
-  `CreateGoalScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateGoalScreen.kt) —
+  `CreateGoalScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/CreateGoalScreen.kt) -
   Savings target creation.
-- **Trends Tab**: [
-  `TrendsTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/TrendsTabContent.kt) —
-  Month-over-month envelope trend visualization.
 - **Cards**:
     - [
-      `LiquidReconciliationHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/LiquidReconciliationHeroCard.kt) —
+      `LiquidReconciliationHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/LiquidReconciliationHeroCard.kt) -
       Reconciles physical bank cash vs virtual envelope claims.
     - [
       `EnvelopeSummaryCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/EnvelopeSummaryCard.kt)
@@ -744,7 +750,7 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
 
 - **Envelopes**: [
   `EnvelopesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesViewModel.kt), [
-  `EnvelopesUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesUiState.kt) —
+  `EnvelopesUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopesUiState.kt) -
   Purged of `privacyMode` and `AppSettingsDataStore`.
 - **Detail**: [
   `EnvelopeDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/envelopes/EnvelopeDetailViewModel.kt)
@@ -756,16 +762,16 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
 ### Domain Engine
 
 - [
-  `EnvelopeAllocationEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/envelope/EnvelopeAllocationEngine.kt) —
+  `EnvelopeAllocationEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/envelope/EnvelopeAllocationEngine.kt) -
   Pure Kotlin allocation engine for percentage and formula splits.
 
 ### Repositories
 
 - [
-  `EnvelopeRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/EnvelopeRepository.kt) —
+  `EnvelopeRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/EnvelopeRepository.kt) -
   Envelopes, rules, and inter-bucket transfers.
 - [
-  `GoalRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/GoalRepository.kt) —
+  `GoalRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/GoalRepository.kt) -
   Financial savings goals.
 
 ### Room DAOs & Entities
@@ -819,38 +825,43 @@ category breakdowns, and Indian/Global fiscal year comparative charts.
 - **Primary Screen**: [
   `StatsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsScreen.kt)
   (Hosts `DashboardScreen`)
-    - Lightweight coordinator shell (< 140 lines). Streamlined 2-tab architecture: "Overview"
-      (Real-time financial position glance) and "Breakdown" (Monthly living expenses & income
-      streams) with deferred StateFlow collection inside `HorizontalPager`.
-    - TopAppBar actions include direct Privacy Eye toggle wired to
-      `LocalSettingsActions.current.togglePrivacyMode()` (tax button removed to eliminate top-bar
-      clutter).
+    - Lightweight coordinator shell with 3-tab architecture: `"Health"` (`StatsOverviewTabContent`),
+      `"Split"` (`BreakdownTabContent`), and `"Trends"` (`TrendsTabContent`), with deferred
+      StateFlow collection inside `HorizontalPager` and custom range selection via
+      `MoneyManagerDateRangeSheet`.
+    - TopAppBar actions include direct Privacy Eye toggle, contextual `InfoIconButton`, and
+      Financial Reports shortcut.
 - **Cards & Sub-components (`feature/analytics/components/`)**:
     - [
-      `StatsOverviewTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/StatsOverviewTabContent.kt) —
+      `StatsOverviewTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/StatsOverviewTabContent.kt) -
       All-time position glance: Net Worth Hero card, proportional wealth allocation track (Cash,
       Physical, Securities, Debt), 2x2 metric grid (Total Assets, Total Liabilities, Shares
       Unrealized P&L, Cumulative Asset Depreciation), revolving credit card exposure, and navigation
       action strips to Trading P&L and Taxation.
     - [
-      `BreakdownTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/BreakdownTabContent.kt) —
-      Local month stepper (`< Previous | Month Year | Next >`), domain slicers (Expenses vs Income
-      Streams), summary cards, and ranked category list with proportional linear progress indicators
-      (chart-free, zero-GC draft).
+      `BreakdownTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/BreakdownTabContent.kt) -
+      Period presets (`Month`, `Quarter`, `FY`, `Custom` via `MoneyManagerDateRangeSheet`),
+      comparison baselines (`vs Prev Period`, `vs Last Year`, `vs Custom`), domain slicers (Expenses
+      vs Income Streams), MTD pace, cash disposition, and 10-row category drilldown.
     - [
-      `CategoryTransactionSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CategoryTransactionSheet.kt) —
+      `TrendsTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/TrendsTabContent.kt) -
+      Multi-range cash flow trends (`3M`, `6M`, `12M`, `FY`, `Custom`), `Bar | Line | Combo` chart
+      modes (`VisoColumnChart` / `VisoLineChart` / `VisoComboChart`), `ComparePeriodsCard`, and
+      expandable period rows.
+    - [
+      `CategoryTransactionSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CategoryTransactionSheet.kt) -
       Modal bottom sheet displaying detailed transactions for a selected category without disrupting
       the ranking list.
     - [
-      `CreditUtilizationCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CreditUtilizationCard.kt) —
+      `CreditUtilizationCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/CreditUtilizationCard.kt) -
       High-contrast credit utilization breakdown with dynamic currency formatting via
       `LocalFinancialPrivacyFormatter.current`.
 - **High-Performance Chart Library (`core/ui/charts/`)**:
     - [
-      `CustomCanvasPieChart.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/CustomCanvasPieChart.kt) —
+      `CustomCanvasPieChart.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/CustomCanvasPieChart.kt) -
       Path pooling enabled (zero object re-allocation per draw pass).
     - [
-      `OceanWaveChartCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/OceanWaveChartCard.kt) —
+      `OceanWaveChartCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/OceanWaveChartCard.kt) -
       Path pooling enabled for smooth spline waves.
     - [
       `VisoLineChart.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/VisoLineChart.kt)
@@ -865,13 +876,14 @@ category breakdowns, and Indian/Global fiscal year comparative charts.
 
 ### ViewModels & UiState
 
-- **ViewModel**: [
-  `StatsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsViewModel.kt) —
-  Shared Room query pipeline with `WhileSubscribed(5000L)`, period bucket aggregation on
-  `Dispatchers.Default`, MoM category variance calculation, liquid runway computation, and purged
-  presentation bloat.
+- **ViewModels**: [
+  `StatsHealthViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsHealthViewModel.kt), [
+  `StatsSplitViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsSplitViewModel.kt), [
+  `StatsTrendsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsTrendsViewModel.kt) -
+  Focused per-tab ViewModels with `WhileSubscribed(5000L)`, scalar SQLite aggregation, and
+  `Dispatchers.Default` computation.
 - **UiState**: [
-  `StatsUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsUiState.kt) —
+  `StatsUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsUiState.kt) -
   Immutable state holding `CashFlowBucket`, `CategoryBreakdownItem`, `FinancialHealthStatus`,
   `CashFlowChartMode`, `liquidRunwayMonths`, and `StatsCreditCardUiState`.
 
@@ -901,58 +913,58 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 ### 8A. Data Portability & AES-256 Vault Backups (`feature/portability`)
 
 - **Primary Screen**: [
-  `DataPortabilityScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt) —
+  `DataPortabilityScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt) -
   Vault dashboard managing full database backup creation, encrypted export to SAF file storage,
   restore workflows, and cloud sync status.
 - **Decomposed Cards & Dialogs (`feature/portability/components/`)**:
     - [
-      `VaultOverviewCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/VaultOverviewCard.kt) —
+      `VaultOverviewCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/VaultOverviewCard.kt) -
       Database size metrics, last backup timestamp, and total records summary.
     - [
-      `QuickBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/QuickBackupCard.kt) —
+      `QuickBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/QuickBackupCard.kt) -
       One-tap local snapshot creation with automatic timestamped file naming.
     - [
-      `GoogleDriveBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/GoogleDriveBackupCard.kt) —
+      `GoogleDriveBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/GoogleDriveBackupCard.kt) -
       Enterprise Google Drive integration card showing sync status, account auth state, real account
       email, dynamic last-synced timestamp (`lastSyncedTimestamp` StateFlow), 1-tap manual backup,
       and `CollapsibleDriveBackupList` (displays 3 most recent cloud backups by default with a "Show
       N more" / "Show less" toggle). Developer GCP notices are omitted from end-user UI.
     - [
-      `LocalBackupsListCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/LocalBackupsListCard.kt) —
+      `LocalBackupsListCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/LocalBackupsListCard.kt) -
       Interactive list of on-device snapshots with restore, share, and delete actions.
     - [
-      `ExternalFileBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/ExternalFileBackupCard.kt) —
+      `ExternalFileBackupCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/ExternalFileBackupCard.kt) -
       Storage Access Framework (SAF) file picker invocation for exporting, restoring external
       database snapshots, and archiving fiscal year `.db` snapshots. Hosted inside the collapsed
       "Advanced" accordion on the portability screen.
     - [
-      `BackupRestoreTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/BackupRestoreTabContent.kt) —
+      `BackupRestoreTabContent.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/BackupRestoreTabContent.kt) -
       De-cluttered and re-prioritized backup and restore tab container structured with clear section
       headers: **Vault Overview** -> **Cloud Backup** (Google Drive prioritized first) -> **Local
       Snapshots** -> **Advanced** (Storage Access Framework export & restore tucked inside a
       collapsed animated accordion with chevron toggle).
     - [
-      `PortabilityProgressDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/PortabilityProgressDialog.kt) —
+      `PortabilityProgressDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/PortabilityProgressDialog.kt) -
       Progress indicator for long-running encryption, compression, and snapshot operations.
     - [
-      `BackupPasswordDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/BackupPasswordDialog.kt) —
+      `BackupPasswordDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/BackupPasswordDialog.kt) -
       AES-256 passphrase prompt with confirmation and password strength validation.
     - [
-      `RestoreConfirmationDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/RestoreConfirmationDialog.kt) —
+      `RestoreConfirmationDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/RestoreConfirmationDialog.kt) -
       Safety confirmation modal detailing snapshot metadata, schema version, and overwrite warnings.
     - [
-      `RestoreModeBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/RestoreModeBottomSheet.kt) —
+      `RestoreModeBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/RestoreModeBottomSheet.kt) -
       Options for complete overwrite vs incremental reconciliation restore.
 - **ViewModel & UiState**:
     - **ViewModel**: [
-      `DataPortabilityViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityViewModel.kt) —
+      `DataPortabilityViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityViewModel.kt) -
       Coordinates database snapshots, SAF export/restore, and Google Drive cloud sync. Toggling
       auto-backup cleanly schedules/cancels `GoogleDriveAutoBackupWorker` via
       `GoogleDriveAutoBackupScheduler` without eager immediate uploads. Observes and persists the
       authenticated user's real email into `AppSettingsDataStore.driveAccountEmailFlow` and clears
       it on disconnect. Exposes sliced StateFlows (`backupUiState`, `isLoading`, `userMessage`).
     - **UiState**: [
-      `DataPortabilityUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityUiState.kt) —
+      `DataPortabilityUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityUiState.kt) -
       Immutable `PortabilityBackupUiState` exposing `activeAccountCount`, `categoryCount`,
       `transactionCount`, `lastBackupTimestamp`, `localBackups`, `isEncryptionEnabled`,
       `fiscalYearLabel`, `isDriveConnected`, `driveAccountEmail`, `isDriveBusy`, `driveBackups`,
@@ -961,20 +973,20 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 ### 8B. Bank Statement Ingestion & Batch Rollback (`feature/statements`)
 
 - **Primary Screen**: [
-  `StatementImportScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportScreen.kt) —
+  `StatementImportScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportScreen.kt) -
   Interactive multi-step statement ingestion wizard supporting CSV, TSV, and OFX bank feeds with
   account pre-filtering.
 - **Wizard Step Components (`feature/statements/components/`)**:
     - [
-      `StatementTargetFileStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementTargetFileStep.kt) —
+      `StatementTargetFileStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementTargetFileStep.kt) -
       Step 1: Document selection, MIME type verification, automatic delimiter detection, and target
       account selection.
     - [
-      `StatementColumnMappingStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementColumnMappingStep.kt) —
+      `StatementColumnMappingStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementColumnMappingStep.kt) -
       Step 2: Interactive column binding (Date, Amount, Inflow/Outflow indicator, Payee,
       Description, Reference).
     - [
-      `StatementPreviewCommitStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementPreviewCommitStep.kt) —
+      `StatementPreviewCommitStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementPreviewCommitStep.kt) -
       Step 3: Preview of parsed rows, duplicate detection flags, balance reconciliation diffs, and
       atomic Room batch commit.
 - **ViewModel & UiState**:
@@ -986,7 +998,7 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 ### 8C. Financial Reports & Tax Statements (`feature/reports`)
 
 - **Primary Screen**: [
-  `FinancialReportsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/reports/FinancialReportsScreen.kt) —
+  `FinancialReportsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/reports/FinancialReportsScreen.kt) -
   Generates downloadable, printable, and shareable financial statements (P&L Statements, Balance
   Sheets, Cash Flow Statements, and Full General Ledger Audit Trails) formatted in CSV and text.
 - **ViewModel & UiState**:
@@ -998,23 +1010,23 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 ### Cloud Backup & Auto-Sync Engine (`core/cloud/`)
 
 - [
-  `GoogleDriveBackupManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveBackupManager.kt) —
+  `GoogleDriveBackupManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveBackupManager.kt) -
   App-specific `drive.file` / `MoneyManager Backups` storage manager for AES-256 encrypted snapshots
   using Google Identity Services (GIS) `AuthorizationClient` and Drive API v3. Asynchronously
   resolves the authenticated user's real email via
   `Drive.about().get().setFields("user(emailAddress)")`, manages `lastSyncedTimestamp` StateFlow,
   supports custom remote file naming, and coordinates live upload, download, and deletion.
 - [
-  `GoogleDriveSyncCoordinator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveSyncCoordinator.kt) —
+  `GoogleDriveSyncCoordinator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveSyncCoordinator.kt) -
   Coordinates authorization tokens, remote metadata listing, upload/download streams, and quota
   tracking. Enforces human-readable backup file naming (`mmbackup_yyyyMMdd_HHmm.db[.enc]`).
 - [
   `GoogleDriveConfig.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveConfig.kt) & [
-  `DriveBackupMetadata.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/model/DriveBackupMetadata.kt) —
+  `DriveBackupMetadata.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/model/DriveBackupMetadata.kt) -
   Configuration constants and metadata descriptors for remote cloud snapshots.
 - [
   `GoogleDriveAutoBackupScheduler.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/worker/GoogleDriveAutoBackupScheduler.kt) & [
-  `GoogleDriveAutoBackupWorker.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/worker/GoogleDriveAutoBackupWorker.kt) —
+  `GoogleDriveAutoBackupWorker.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/worker/GoogleDriveAutoBackupWorker.kt) -
   AndroidX WorkManager periodic background worker with battery and unmetered Wi-Fi constraints.
   Enforces strict age-based rolling retention (`BACKUP_MAX_AGE_MS = 5 days`), queries fresh metadata
   via `syncCloudBackups()` to prevent stale reads, guarantees that the most recent backup is always
@@ -1024,13 +1036,13 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 ### Engines & Parsers (`core/data/portability/`)
 
 - [
-  `BankStatementParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BankStatementParser.kt) —
+  `BankStatementParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BankStatementParser.kt) -
   Streaming parser for bank statements.
 - [
-  `CsvReportGenerator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/CsvReportGenerator.kt) —
+  `CsvReportGenerator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/CsvReportGenerator.kt) -
   Generates CSV statements and fiscal reports.
 - [
-  `DatabaseBackupEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DatabaseBackupEngine.kt) —
+  `DatabaseBackupEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DatabaseBackupEngine.kt) -
   Full SQLite database snapshot backup and restore orchestrator, delegating to [
   `BackupCryptoHelper.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BackupCryptoHelper.kt), [
   `BackupSqliteValidator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BackupSqliteValidator.kt),
@@ -1060,9 +1072,9 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 
 - Hosted in [
   `PortabilityNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/PortabilityNavGraph.kt):
-    - `AppRoutes.DataPortabilityRoute` — Vault dashboard, local/drive backups.
-    - `AppRoutes.FinancialReportsRoute` — Financial reports & exports.
-    - `AppRoutes.StatementImportRoute(targetAccountId: Long?)` — Multi-step bank statement wizard.
+    - `AppRoutes.DataPortabilityRoute` - Vault dashboard, local/drive backups.
+    - `AppRoutes.FinancialReportsRoute` - Financial reports & exports.
+    - `AppRoutes.StatementImportRoute(targetAccountId: Long?)` - Multi-step bank statement wizard.
 
 ### Unit Tests
 
@@ -1085,7 +1097,7 @@ and provides interactive side-by-side regime comparison.
 - **Primary Screen**: [
   `TaxAndPnlScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlScreen.kt)
 - **Full-Screen Editor**: [
-  `TaxTemplateEditorScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxTemplateEditorScreen.kt) —
+  `TaxTemplateEditorScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxTemplateEditorScreen.kt) -
   Dedicated full-screen universal tax profile editor providing a visual Multi-Row slab builder and
   raw JSON editor with live syntax validation for creating, modifying, and cloning custom tax
   templates without bottom-sheet viewport clipping.
@@ -1097,74 +1109,75 @@ and provides interactive side-by-side regime comparison.
       Income, Standard Allowance, Total Liability, Prepaid/Withheld Credits, Net Tax Payable /
       Estimated Refund).
     - [
-      `TaxPnlOverviewCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxPnlOverviewCard.kt) —
+      `TaxPnlOverviewCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxPnlOverviewCard.kt) -
       Annual gross income, deductions, taxable total, and recommended tax regime badge.
     - [
-      `CapitalGainsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/CapitalGainsCard.kt) —
+      `CapitalGainsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/CapitalGainsCard.kt) -
       Short-term (STCG) vs Long-term (LTCG) asset gains with jurisdiction-configurable annual
       exemptions and asset-class holding period thresholds.
     - [
-      `RegimeComparisonCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RegimeComparisonCard.kt) —
+      `RegimeComparisonCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RegimeComparisonCard.kt) -
       Dynamic side-by-side tax slab breakdown and differential comparison between the active tax
       profile and an alternative benchmark profile, computing net savings and optimal regime
       recommendations.
     - [
-      `AdvanceTaxCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/AdvanceTaxCard.kt) —
+      `AdvanceTaxCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/AdvanceTaxCard.kt) -
       Universal milestone installment tracking (Q1-Q4) parameterized by regional statutory schedules
       and threshold safety checks.
     - [
-      `RecordAdvanceTaxBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RecordAdvanceTaxBottomSheet.kt) —
+      `RecordAdvanceTaxBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RecordAdvanceTaxBottomSheet.kt) -
       Universal installment tax payment recording bottom sheet with dynamic milestone targets and
       payment references.
     - [
-      `DeductionEditorDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/DeductionEditorDialog.kt) —
+      `DeductionEditorDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/DeductionEditorDialog.kt) -
       Itemized deduction inputs (80C, 80D, 80CCD, HRA, home loan interest, and regional allowances).
     - [
-      `TaxPolicyConfigDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxPolicyConfigDialog.kt) —
+      `TaxPolicyConfigDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxPolicyConfigDialog.kt) -
       Statutory limits and tax policy configuration modal.
     - [
-      `TaxHarvestingCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxHarvestingCard.kt) —
+      `TaxHarvestingCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/TaxHarvestingCard.kt) -
       Unrealized gains/losses tax-loss harvesting advisory.
 
 ### ViewModels & UiState
 
-- **ViewModel**: [
-  `TaxAndPnlViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlViewModel.kt)
+- **ViewModels**: [
+  `TaxRegimesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxRegimesViewModel.kt), [
+  `TaxPnlFlowsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxPnlFlowsViewModel.kt)
 - **UiState**: [
   `TaxAndPnlUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlUiState.kt)
 
 ### Domain Engines (`feature/tax/engine/`)
 
 - [
-  `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxEngine.kt) —
+  `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxEngine.kt) -
   Parameterized progressive bracket tax engine supporting finite bracket excess fallback, Section
   87A rebate marginal relief, and surtax/cess.
 - [
-  `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalCapitalGainsEngine.kt) —
+  `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalCapitalGainsEngine.kt) -
   Multi-asset capital gains calculator evaluating equity, bullion, and debt holding periods against
   regional statutory rules.
 - [
-  `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalAdvanceTaxEngine.kt) —
+  `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalAdvanceTaxEngine.kt) -
   Installment milestone calculator honoring statutory liability thresholds and zero-liability
   fulfillment.
 - [
-  `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxProfileParser.kt) —
+  `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxProfileParser.kt) -
   Pure Kotlin serialization (`kotlinx.serialization.json.Json`) parser for regional tax profiles.
 - [
-  `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxModels.kt) —
+  `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxModels.kt) -
   `@Serializable` domain models: `TaxProfileModel`, `TaxBracketModel`, `CapitalGainsRuleModel`,
   `AdvanceTaxMilestoneModel`.
 - [
-  `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/CapitalGainsTaxEngine.kt) —
+  `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/CapitalGainsTaxEngine.kt) -
   Legacy Indian STCG (20%) & LTCG (12.5% over ₹1.25L) computation.
 - [
-  `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaNewRegimeEngine.kt) —
+  `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaNewRegimeEngine.kt) -
   Indian FY 2024-25 / 2025-26 default regime engine.
 - [
-  `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaOldRegimeEngine.kt) —
+  `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaOldRegimeEngine.kt) -
   Indian traditional regime engine with Chapter VI-A deductions.
 - [
-  `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/AdvanceTaxEngine.kt) —
+  `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/AdvanceTaxEngine.kt) -
   Indian quarterly installment schedules and Section 234B/234C interest liability.
 - [
   `TaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxModels.kt)
@@ -1172,7 +1185,7 @@ and provides interactive side-by-side regime comparison.
 ### Repositories
 
 - [
-  `TaxTemplateRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TaxTemplateRepository.kt) —
+  `TaxTemplateRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TaxTemplateRepository.kt) -
   Manages reactive tax profile flows, active template switching, and default seeding.
 - Coordinates [
   `TransactionRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt)
@@ -1196,7 +1209,7 @@ and provides interactive side-by-side regime comparison.
 ### Unit Tests
 
 - [
-  `UniversalTaxEngineTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/feature/tax/UniversalTaxEngineTest.kt) —
+  `UniversalTaxEngineTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/feature/tax/UniversalTaxEngineTest.kt) -
   Comprehensive unit test suite for India New/Old, US Federal Single, UK HMRC Personal Allowance,
   finite bracket fallbacks, and Kotlin serialization parity.
 - [
@@ -1214,29 +1227,29 @@ and zero emojis.
 ### UI Screens & Decomposed Components
 
 - **Primary Screen**: [
-  `AchievementsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/AchievementsScreen.kt) —
+  `AchievementsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/AchievementsScreen.kt) -
   Adaptive responsive grid (`GridCells.Adaptive(minSize = 158.dp)`), 5-tier streak checkpoint
   ladder, category filter chips ("All", "Habits", "Safety", "Discipline", "Wealth"), and metallic
   badge cards (decomposed into [
   `AchievementsComponents.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/components/AchievementsComponents.kt) & [
   `AchievementsDetailSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/components/AchievementsDetailSheet.kt)).
 - **Dedicated Debug Test Lab**: [
-  `AchievementTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/AchievementTestLabScreen.kt) —
+  `AchievementTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/AchievementTestLabScreen.kt) -
   Gated strictly by `BuildConfig.DEBUG`. Features 1-tap test triggers for all milestone
   celebrations, fast streak simulator (1d, 7d, 30d, 90d, 180d, 365d, 0d), and batch state
   unlock/reset controls.
 - **Celebration Dialog & Particle Animation (`core/achievements/components/`)**:
     - [
-      `MilestoneCelebrationDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/components/MilestoneCelebrationDialog.kt) —
+      `MilestoneCelebrationDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/components/MilestoneCelebrationDialog.kt) -
       "Executive Metallic Prestige" brushed gold styling, 2.5dp metallic border gradient, radial
       sunburst glow, tier-themed action button ("Proudly Achieved"), and deferred `graphicsLayer`
       animations.
     - [
-      `CanvasConfettiEffect.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/components/CanvasConfettiEffect.kt) —
+      `CanvasConfettiEffect.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/components/CanvasConfettiEffect.kt) -
       Zero-allocation multi-shape particle loop (rotating 4-point starburst flares, diamond
       sparkles, metallic ribbons, and dots) using pre-allocated particle pools.
     - [
-      `MilestoneProgressHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/dashboard/components/MilestoneProgressHeroCard.kt) —
+      `MilestoneProgressHeroCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/dashboard/components/MilestoneProgressHeroCard.kt) -
       Compact card on the Stats tab displaying radiant brushed metallic gold border, live streak
       days with tier chip, dynamic milestone progress out of 17, gold shimmer progress bar, and
       "View Trophy Cabinet ->" navigation link.
@@ -1282,7 +1295,7 @@ and zero emojis.
 ### Unit Tests
 
 - [
-  `AchievementEngineTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/core/achievements/AchievementEngineTest.kt) —
+  `AchievementEngineTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/core/achievements/AchievementEngineTest.kt) -
   Tests onboarding suppression, daily active streak preservation, 5-tier streak evaluation,
   simulation, and batch reset operations.
 
@@ -1295,46 +1308,46 @@ Cross-cutting infrastructure supporting all feature domains.
 ### Root UI & Modular Navigation Graphs (`ui/navigation/graphs/`)
 
 - [
-  `MainActivity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/MainActivity.kt) —
+  `MainActivity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/MainActivity.kt) -
   Entry point activity handling biometric lifecycle and edge-to-edge.
 - [
-  `MoneyManagerApplication.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/MoneyManagerApplication.kt) —
+  `MoneyManagerApplication.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/MoneyManagerApplication.kt) -
   Application container providing manual dependency injection.
-- [`App.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/App.kt) —
+- [`App.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/App.kt) -
   Refactored from 1,122 lines down to 184 lines. Hosts `Scaffold`, `MoneyManagerTheme`, and
   delegates navigation routes to 7 modular graph extensions:
     - [
-      `AccountsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/AccountsNavGraph.kt) —
+      `AccountsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/AccountsNavGraph.kt) -
       Accounts, categories, debts, loans.
     - [
-      `EnvelopesNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/EnvelopesNavGraph.kt) —
+      `EnvelopesNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/EnvelopesNavGraph.kt) -
       Envelopes hub, detail, creation, rules, goals.
     - [
-      `InvestmentsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/InvestmentsNavGraph.kt) —
+      `InvestmentsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/InvestmentsNavGraph.kt) -
       Portfolio, positions, stock detail, asset capitalization.
     - [
-      `LedgerNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/LedgerNavGraph.kt) —
+      `LedgerNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/LedgerNavGraph.kt) -
       Transaction journal, recurring rules, templates, calculator.
     - [
-      `OnboardingNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/OnboardingNavGraph.kt) —
+      `OnboardingNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/OnboardingNavGraph.kt) -
       Onboarding flow.
     - [
-      `PortabilityNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/PortabilityNavGraph.kt) —
+      `PortabilityNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/PortabilityNavGraph.kt) -
       Data portability, backups, statement imports.
     - [
-      `SettingsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/SettingsNavGraph.kt) —
+      `SettingsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/SettingsNavGraph.kt) -
       Dashboard/Stats, settings screen.
 - [
-  `AppRoutes.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppRoutes.kt) —
+  `AppRoutes.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppRoutes.kt) -
   Type-safe `@Serializable` navigation destination definitions.
 - [
-  `AppBottomNavBar.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt) —
+  `AppBottomNavBar.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt) -
   Bottom navigation bar with active route highlight.
 
 ### Centralized CompositionLocal Settings (`core/ui/privacy/` & `ui/theme/`)
 
 - [
-  `Theme.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/theme/Theme.kt) —
+  `Theme.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/theme/Theme.kt) -
   Provides all central CompositionLocals to the entire Composable tree.
 - **`LocalFinancialPrivacyFormatter`** ([
   `FinancialPrivacyFormatter.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/privacy/FinancialPrivacyFormatter.kt)):
@@ -1365,59 +1378,85 @@ Cross-cutting infrastructure supporting all feature domains.
 ### Biometrics & Privacy Security
 
 - [
-  `BiometricAuthManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricAuthManager.kt) —
+  `BiometricAuthManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricAuthManager.kt) -
   Hardware biometric prompt coordinator.
 - [
-  `BiometricSecurityManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricSecurityManager.kt) —
+  `BiometricSecurityManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricSecurityManager.kt) -
   App lock lifecycle and background timer.
 - [
-  `BiometricLockOverlay.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/security/BiometricLockOverlay.kt) —
+  `BiometricLockOverlay.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/security/BiometricLockOverlay.kt) -
   Full-screen biometric unlock barrier.
 
 ### Preferences & DataStore
 
 - [
-  `AppSettingsDataStore.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/datastore/AppSettingsDataStore.kt) —
+  `AppSettingsDataStore.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/datastore/AppSettingsDataStore.kt) -
   User preferences: theme, currency symbol, date format, privacy scaler mode, fiscal year start
   month.
 - [
-  `AppConfigDataStore.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/datastore/AppConfigDataStore.kt) —
+  `AppConfigDataStore.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/datastore/AppConfigDataStore.kt) -
   System config: onboarding completed flag, last backup timestamp.
 
 ### SQLite Database & Migrations
 
 - [
-  `MoneyManagerDatabase.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/MoneyManagerDatabase.kt) —
+  `MoneyManagerDatabase.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/MoneyManagerDatabase.kt) -
   Room database definition with all DAOs and tables.
 - [
   `RoomTypeConverters.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/converter/RoomTypeConverters.kt)
 - [
-  `DatabaseMigrations.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/migration/DatabaseMigrations.kt) —
+  `DatabaseMigrations.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/migration/DatabaseMigrations.kt) -
   Pre-production unified schema baseline holder (version 1, zero migrations required).
 - [
   `DatabaseSeeder.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/DatabaseSeeder.kt) & [
   `DefaultDataSeeder.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/DefaultDataSeeder.kt)
 - [
   `AccountFiscalSnapshotDao.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/AccountFiscalSnapshotDao.kt) & [
-  `AccountFiscalSnapshotEntity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/entity/AccountFiscalSnapshotEntity.kt) — $O (1)$
+  `AccountFiscalSnapshotEntity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/entity/AccountFiscalSnapshotEntity.kt) - $O (1)$
   fiscal closing balance snapshots.
+
+### Contextual Plain-English Help System (`core/ui/help/` & `core/ui/components/`)
+
+- [
+  `HelpTopic.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/help/HelpTopic.kt) -
+  Centralized 27-topic plain-English help registry (`HelpCategory` + `HelpTopic`).
+- [
+  `InfoIconButton.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/help/InfoIconButton.kt) -
+  Reusable `ⓘ` button (`compact` and standard variants) launching [
+  `FeatureInfoBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/FeatureInfoBottomSheet.kt).
 
 ### Auxiliary Screens
 
 - **Settings**: [
   `SettingsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/SettingsScreen.kt), [
   `SettingsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/SettingsViewModel.kt)
+- **Archived Items Hub**: [
+  `ArchivedItemsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/ArchivedItemsScreen.kt) -
+  Full-screen searchable archive for Accounts, Categories, and Envelopes with restore & drilldown.
+- **Audit Archive**: [
+  `AuditArchiveScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/AuditArchiveScreen.kt) -
+  Voided transactions & audit history viewer.
+- **Help & Financial Glossary**: [
+  `HelpGlossaryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/HelpGlossaryScreen.kt) -
+  Searchable, category-filterable glossary powered by `HelpTopic`.
+- **Full-Screen Calendar & Wealth Actions**: [
+  `CalendarScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CalendarScreen.kt), [
+  `LoanDebtAssetHubScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LoanDebtAssetHubScreen.kt)
+- **Debug QA Labs (`feature/qalab/`, `BuildConfig.DEBUG` gated)**: [
+  `TestSettingsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/TestSettingsScreen.kt), [
+  `AchievementTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/AchievementTestLabScreen.kt), [
+  `CapitalTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/CapitalTestLabScreen.kt)
 - **Financial Calculator**: [
   `CalculatorScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/calculator/CalculatorScreen.kt)
 - **Onboarding**: [
   `OnboardingScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/onboarding/OnboardingScreen.kt)
 - **Baseline Profiles (`:baselineprofile` Module)**:
     - [
-      `baselineprofile/build.gradle.kts`](file:///d:/Projects/MoneyManager/baselineprofile/build.gradle.kts) —
+      `baselineprofile/build.gradle.kts`](file:///d:/Projects/MoneyManager/baselineprofile/build.gradle.kts) -
       Macrobenchmark/Baseline Profile test module (`androidx.baselineprofile` `1.6.0-alpha03` for
       AGP `9.5.2`).
     - [
-      `BaselineProfileGenerator.kt`](file:///d:/Projects/MoneyManager/baselineprofile/src/main/java/com/fidluc/moneymanager/baselineprofile/BaselineProfileGenerator.kt) —
+      `BaselineProfileGenerator.kt`](file:///d:/Projects/MoneyManager/baselineprofile/src/main/java/com/fidluc/moneymanager/baselineprofile/BaselineProfileGenerator.kt) -
       Generates cold startup and tab navigation ART profiles (`androidx.profileinstaller` `1.4.1` in
       `:app`).
 
@@ -1425,32 +1464,33 @@ Cross-cutting infrastructure supporting all feature domains.
 
 ## 13. Master Quick-Reference Lookup Matrix
 
-| Feature / Domain                  | Main Composable Screen                                             | ViewModel                                                | Repository                                                               | Domain Engine / DAO                                                                                                                             | Primary Entity                                                    | Nav Graph Extension      |
-|:----------------------------------|:-------------------------------------------------------------------|:---------------------------------------------------------|:-------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------|:-------------------------|
-| **Physical Assets**               | `AddCapitalizedAssetScreen`, `AssetHistoryScreen`                  | `InvestmentsViewModel`                                   | `AssetRepository`                                                        | `AssetDao`                                                                                                                                      | `AssetHoldingEntity`, `DepreciationScheduleEntity`                | `InvestmentsNavGraph.kt` |
-| **Liabilities & Credit**          | `CreateAccountScreen`, `InvestmentsDebtsTab`                       | `AccountCategoryHubViewModel`                            | `AccountRepository`                                                      | `AccountDao`                                                                                                                                    | `AccountEntity` (`LIABILITY`)                                     | `AccountsNavGraph.kt`    |
-| **Debts & Borrowing**             | `DebtLoanScreen`, `CreateDebtLoanScreen`, `PersonDebtDetailScreen` | `DebtLoanViewModel`, `PersonDebtDetailViewModel`         | `DebtLoanRepository`                                                     | `DebtLoanDao`                                                                                                                                   | `DebtLoanEntity`, `AccountEntity`                                 | `AccountsNavGraph.kt`    |
-| **Transactions & Ledger**         | `LedgerScreen`, `AddTransactionScreen`                             | `LedgerViewModel`, `AddTransactionViewModel`             | `TransactionRepository`                                                  | `LedgerDao`                                                                                                                                     | `JournalEntryEntity`, `LedgerEntryEntity`, `TransactionFtsEntity` | `LedgerNavGraph.kt`      |
-| **Recurring Rules**               | `ScheduledRulesScreen`, `CreateRecurringTransactionScreen`         | `ScheduledRulesViewModel`                                | `RecurringTransactionRepository`                                         | `RecurringTransactionDao`                                                                                                                       | `RecurringTransactionEntity`                                      | `LedgerNavGraph.kt`      |
-| **1-Tap Templates**               | `SavedTemplatesScreen`, `CreateTemplateScreen`                     | `SavedTemplatesViewModel`, `CreateTemplateViewModel`     | `TransactionBookmarkRepository`, `TaxTemplateRepository`                 | `TransactionBookmarkDao`                                                                                                                        | `TransactionBookmarkEntity`                                       | `LedgerNavGraph.kt`      |
-| **Categories Hub**                | `AccountsHubScreen`, `CreateCategoryScreen`                        | `AccountCategoryHubViewModel`, `CategoryDetailViewModel` | `AccountRepository`                                                      | `AccountDao`                                                                                                                                    | `AccountEntity` (`INCOME`/`EXPENSE`)                              | `AccountsNavGraph.kt`    |
-| **Portfolio & Stocks**            | `InvestmentsScreen`, `StockDetailScreen`                           | `InvestmentsViewModel`, `StockDetailViewModel`           | `InvestmentRepository`                                                   | `InvestmentTradingEngine`, `CorporateActionProcessor`, `InvestmentDao`                                                                          | `InvestmentPositionEntity`, `InvestmentTradeEntity`               | `InvestmentsNavGraph.kt` |
-| **Trading & P&L**                 | `TradingHistoryScreen`                                             | `InvestmentsViewModel`                                   | `InvestmentRepository`                                                   | `InvestmentTradingEngine`, `InvestmentTradeDao`                                                                                                 | `InvestmentTradeEntity`                                           | `InvestmentsNavGraph.kt` |
-| **Fixed Income**                  | `InvestmentsOverviewTab`                                           | `InvestmentsViewModel`                                   | `InvestmentRepository`                                                   | `FixedIncomeSettlementEngine`, `InvestmentDao`                                                                                                  | `InvestmentPositionEntity`                                        | `InvestmentsNavGraph.kt` |
-| **Virtual Envelopes**             | `EnvelopesTabContent`, `EnvelopeDetailScreen`                      | `AccountCategoryHubViewModel`, `EnvelopeDetailViewModel` | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeEntity`, `EnvelopeTransactionEntity`                     | `EnvelopesNavGraph.kt`   |
-| **Envelope Rules**                | `EnvelopeRulesScreen`, `CreateEnvelopeRuleScreen`                  | `EnvelopeRulesViewModel`, `CreateEnvelopeRuleViewModel`  | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeRuleEntity`                                              | `EnvelopesNavGraph.kt`   |
-| **Savings Goals**                 | `CreateGoalScreen`                                                 | `EnvelopesViewModel`                                     | `GoalRepository`                                                         | `GoalDao`                                                                                                                                       | `GoalEntity`                                                      | `EnvelopesNavGraph.kt`   |
-| **Analytics & Stats**             | `StatsScreen` (`DashboardScreen`)                                  | `StatsViewModel`                                         | `AccountRepository`, `TransactionRepository`                             | `AccountDao`, `LedgerDao`                                                                                                                       | `AccountEntity`, `LedgerEntryEntity`                              | `SettingsNavGraph.kt`    |
-| **Data Portability**              | `DataPortabilityScreen`                                            | `DataPortabilityViewModel`                               | `DataPortabilityRepository`                                              | `DatabaseBackupEngine`, `GoogleDriveBackupManager`                                                                                              | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
-| **Statement Ingestion**           | `StatementImportScreen`                                            | `StatementImportViewModel`                               | `DataPortabilityRepository`, `AccountRepository`                         | `BankStatementParser`, `ImportBatchDao`                                                                                                         | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
-| **Financial Reports**             | `FinancialReportsScreen`                                           | `FinancialReportsViewModel`                              | `DataPortabilityRepository`, `AppSettingsDataStore`                      | `CsvReportGenerator`                                                                                                                            | `JournalEntryEntity`, `LedgerEntryEntity`                         | `PortabilityNavGraph.kt` |
-| **Taxation & Universal Profiles** | `TaxAndPnlScreen`, `TaxTemplateEditorScreen`                       | `TaxAndPnlViewModel`                                     | `TaxTemplateRepository`, `TransactionRepository`, `InvestmentRepository` | `UniversalTaxEngine`, `UniversalCapitalGainsEngine`, `UniversalAdvanceTaxEngine`, `TaxProfileParser`, `TaxTemplateDao`, `CapitalGainsTaxEngine` | `TaxTemplateEntity`                                               | `SettingsNavGraph.kt`    |
-| **Milestones & Badges**           | `AchievementsScreen`                                               | None (direct engine flow)                                | `AppConfigDataStore`, `AppSettingsDataStore`                             | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
-| **Milestone Test Lab**            | `AchievementTestLabScreen`                                         | None                                                     | `AppConfigDataStore`                                                     | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
-| **QA Lab & Test Hub**             | `TestSettingsScreen`                                               | `TestSettingsViewModel`                                  | DataStore + Database                                                     | `DatabaseStats`, `DatabaseSeeder`, `AchievementEngine`                                                                                          | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
-| **Settings**                      | `SettingsScreen`                                                   | `SettingsViewModel`                                      | DataStore + Database                                                     | Multiple DAOs                                                                                                                                   | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
-| **Financial Calc**                | `CalculatorScreen`                                                 | None (Inline Compose state)                              | None                                                                     | None                                                                                                                                            | None                                                              | `LedgerNavGraph.kt`      |
-| **Onboarding**                    | `OnboardingScreen`                                                 | None (State in DataStore)                                | `AppConfigDataStore`                                                     | None                                                                                                                                            | None                                                              | `OnboardingNavGraph.kt`  |
+| Feature / Domain                  | Main Composable Screen                                                                                                                                | ViewModel                                                               | Repository                                                               | Domain Engine / DAO                                                                                                                             | Primary Entity                                                    | Nav Graph Extension      |
+|:----------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------------|:-------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------|:-------------------------|
+| **Physical Assets**               | `AddCapitalizedAssetScreen`, `AssetHistoryScreen`                                                                                                     | `InvestmentsViewModel`                                                  | `AssetRepository`                                                        | `AssetDao`                                                                                                                                      | `AssetHoldingEntity`, `DepreciationScheduleEntity`                | `InvestmentsNavGraph.kt` |
+| **Liabilities & Credit**          | `CreateAccountScreen`, `InvestmentsDebtsTab`                                                                                                          | `AccountCategoryHubViewModel`                                           | `AccountRepository`                                                      | `AccountDao`                                                                                                                                    | `AccountEntity` (`LIABILITY`)                                     | `AccountsNavGraph.kt`    |
+| **Debts & Borrowing**             | `InvestmentsDebtsTab`, `CreateDebtLoanScreen`, `PersonDebtDetailScreen`, `LoanDetailScreen`, `LoanTransactionScreen`, `PersonalDebtTransactionScreen` | `DebtLoanViewModel`, `PersonDebtDetailViewModel`, `LoanDetailViewModel` | `DebtLoanRepository`                                                     | `DebtLoanDao`                                                                                                                                   | `DebtLoanEntity`, `AccountEntity`                                 | `InvestmentsNavGraph.kt` |
+| **Transactions & Ledger**         | `LedgerScreen`, `AddTransactionScreen`                                                                                                                | `LedgerViewModel`, `AddTransactionViewModel`                            | `TransactionRepository`                                                  | `LedgerDao`                                                                                                                                     | `JournalEntryEntity`, `LedgerEntryEntity`, `TransactionFtsEntity` | `LedgerNavGraph.kt`      |
+| **Recurring Rules**               | `ScheduledRulesScreen`, `CreateRecurringTransactionScreen`                                                                                            | `ScheduledRulesViewModel`                                               | `RecurringTransactionRepository`                                         | `RecurringTransactionDao`                                                                                                                       | `RecurringTransactionEntity`                                      | `LedgerNavGraph.kt`      |
+| **1-Tap Templates**               | `SavedTemplatesScreen`, `CreateTemplateScreen`                                                                                                        | `SavedTemplatesViewModel`, `CreateTemplateViewModel`                    | `TransactionBookmarkRepository`, `TaxTemplateRepository`                 | `TransactionBookmarkDao`                                                                                                                        | `TransactionBookmarkEntity`                                       | `LedgerNavGraph.kt`      |
+| **Categories Hub**                | `AccountsHubScreen`, `CreateCategoryScreen`                                                                                                           | `AccountCategoryHubViewModel`, `CategoryDetailViewModel`                | `AccountRepository`                                                      | `AccountDao`                                                                                                                                    | `AccountEntity` (`INCOME`/`EXPENSE`)                              | `AccountsNavGraph.kt`    |
+| **Portfolio & Stocks**            | `InvestmentsScreen`, `StockDetailScreen`                                                                                                              | `InvestmentsViewModel`, `StockDetailViewModel`                          | `InvestmentRepository`                                                   | `InvestmentTradingEngine`, `CorporateActionProcessor`, `InvestmentDao`                                                                          | `InvestmentPositionEntity`, `InvestmentTradeEntity`               | `InvestmentsNavGraph.kt` |
+| **Trading & P&L**                 | `TradingHistoryScreen`                                                                                                                                | `InvestmentsViewModel`                                                  | `InvestmentRepository`                                                   | `InvestmentTradingEngine`, `InvestmentTradeDao`                                                                                                 | `InvestmentTradeEntity`                                           | `InvestmentsNavGraph.kt` |
+| **Fixed Income**                  | `InvestmentsOverviewTab`                                                                                                                              | `InvestmentsViewModel`                                                  | `InvestmentRepository`                                                   | `FixedIncomeSettlementEngine`, `InvestmentDao`                                                                                                  | `InvestmentPositionEntity`                                        | `InvestmentsNavGraph.kt` |
+| **Virtual Envelopes**             | `EnvelopesTabContent`, `EnvelopeDetailScreen`                                                                                                         | `AccountCategoryHubViewModel`, `EnvelopeDetailViewModel`                | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeEntity`, `EnvelopeTransactionEntity`                     | `EnvelopesNavGraph.kt`   |
+| **Envelope Rules**                | `EnvelopeRulesScreen`, `CreateEnvelopeRuleScreen`                                                                                                     | `EnvelopeRulesViewModel`, `CreateEnvelopeRuleViewModel`                 | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeRuleEntity`                                              | `EnvelopesNavGraph.kt`   |
+| **Savings Goals**                 | `CreateGoalScreen`                                                                                                                                    | `EnvelopesViewModel`                                                    | `GoalRepository`                                                         | `GoalDao`                                                                                                                                       | `GoalEntity`                                                      | `EnvelopesNavGraph.kt`   |
+| **Analytics & Stats**             | `StatsScreen` (`DashboardScreen`)                                                                                                                     | `StatsHealthViewModel`, `StatsSplitViewModel`, `StatsTrendsViewModel`   | `AccountRepository`, `TransactionRepository`                             | `AccountDao`, `LedgerDao`                                                                                                                       | `AccountEntity`, `LedgerEntryEntity`                              | `SettingsNavGraph.kt`    |
+| **Data Portability**              | `DataPortabilityScreen`                                                                                                                               | `DataPortabilityViewModel`                                              | `DataPortabilityRepository`                                              | `DatabaseBackupEngine`, `GoogleDriveBackupManager`                                                                                              | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
+| **Statement Ingestion**           | `StatementImportScreen`                                                                                                                               | `StatementImportViewModel`                                              | `DataPortabilityRepository`, `AccountRepository`                         | `BankStatementParser`, `ImportBatchDao`                                                                                                         | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
+| **Financial Reports**             | `FinancialReportsScreen`                                                                                                                              | `FinancialReportsViewModel`                                             | `DataPortabilityRepository`, `AppSettingsDataStore`                      | `CsvReportGenerator`                                                                                                                            | `JournalEntryEntity`, `LedgerEntryEntity`                         | `PortabilityNavGraph.kt` |
+| **Taxation & Universal Profiles** | `TaxAndPnlScreen`, `TaxTemplateEditorScreen`                                                                                                          | `TaxRegimesViewModel`, `TaxPnlFlowsViewModel`                           | `TaxTemplateRepository`, `TransactionRepository`, `InvestmentRepository` | `UniversalTaxEngine`, `UniversalCapitalGainsEngine`, `UniversalAdvanceTaxEngine`, `TaxProfileParser`, `TaxTemplateDao`, `CapitalGainsTaxEngine` | `TaxTemplateEntity`                                               | `SettingsNavGraph.kt`    |
+| **Milestones & Badges**           | `AchievementsScreen`                                                                                                                                  | None (direct engine flow)                                               | `AppConfigDataStore`, `AppSettingsDataStore`                             | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
+| **Milestone Test Lab**            | `AchievementTestLabScreen`                                                                                                                            | None                                                                    | `AppConfigDataStore`                                                     | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
+| **QA Lab & Test Hub**             | `TestSettingsScreen`                                                                                                                                  | `TestSettingsViewModel`                                                 | DataStore + Database                                                     | `DatabaseStats`, `DatabaseSeeder`, `AchievementEngine`                                                                                          | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
+| **Archived Items & Glossary**     | `ArchivedItemsScreen`, `HelpGlossaryScreen`, `AuditArchiveScreen`                                                                                     | `SettingsViewModel`, `LedgerViewModel`                                  | `AccountRepository`, `EnvelopeRepository`, `TransactionRepository`       | `HelpTopic`, `InfoIconButton`, `AccountDao`, `EnvelopeDao`                                                                                      | `AccountEntity`, `EnvelopeEntity`                                 | `SettingsNavGraph.kt`    |
+| **Settings**                      | `SettingsScreen`                                                                                                                                      | `SettingsViewModel`                                                     | DataStore + Database                                                     | Multiple DAOs                                                                                                                                   | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
+| **Financial Calc**                | `CalculatorScreen`                                                                                                                                    | None (Inline Compose state)                                             | None                                                                     | None                                                                                                                                            | None                                                              | `LedgerNavGraph.kt`      |
+| **Onboarding**                    | `OnboardingScreen`                                                                                                                                    | None (State in DataStore)                                               | `AppConfigDataStore`                                                     | None                                                                                                                                            | None                                                              | `OnboardingNavGraph.kt`  |
 
 ---
 
@@ -1512,10 +1552,12 @@ When you receive a specific task, follow these direct jump recipes:
    and [
    `LoanDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailViewModel.kt).
 6. Update UI screens & sheets: [
-   `DebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/DebtLoanScreen.kt), [
+   `InvestmentsDebtsTab.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsDebtsTab.kt), [
    `CreateDebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/CreateDebtLoanScreen.kt), [
    `PersonDebtDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailScreen.kt), [
-   `LoanDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailScreen.kt),
+   `LoanDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanDetailScreen.kt), [
+   `LoanTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/LoanTransactionScreen.kt), [
+   `PersonalDebtTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonalDebtTransactionScreen.kt),
    and [
    `SmartEmiRepaymentSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/SmartEmiRepaymentSheet.kt).
 7. Routing: [
@@ -1584,7 +1626,9 @@ When you receive a specific task, follow these direct jump recipes:
 1. Fiscal year month boundaries: [
    `FiscalYearContext.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/FiscalYearContext.kt).
 2. Stats aggregation logic: [
-   `StatsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsViewModel.kt).
+   `StatsHealthViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsHealthViewModel.kt), [
+   `StatsSplitViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsSplitViewModel.kt), [
+   `StatsTrendsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/StatsTrendsViewModel.kt).
 3. Chart UI rendering: [
    `core/ui/charts/`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/)
    (remember path pooling for Canvas charts!).
@@ -1698,8 +1742,9 @@ When you receive a specific task, follow these direct jump recipes:
    `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaNewRegimeEngine.kt), [
    `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaOldRegimeEngine.kt), [
    `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/AdvanceTaxEngine.kt).
-4. Data aggregation & ViewModel: [
-   `TaxAndPnlViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlViewModel.kt) ->
+4. Data aggregation & ViewModels: [
+   `TaxRegimesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxRegimesViewModel.kt), [
+   `TaxPnlFlowsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxPnlFlowsViewModel.kt) ->
    coordinates [
    `TaxTemplateRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TaxTemplateRepository.kt), [
    `TransactionRepository.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt),
@@ -1734,7 +1779,7 @@ When you receive a specific task, follow these direct jump recipes:
 4. Trophy cabinet grid: [
    `AchievementsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/AchievementsScreen.kt).
 5. Debug test lab: [
-   `AchievementTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/achievements/AchievementTestLabScreen.kt).
+   `AchievementTestLabScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/AchievementTestLabScreen.kt).
 6. DataStore persistence: [
    `AppConfigDataStore.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/datastore/AppConfigDataStore.kt)
    and [
@@ -1749,9 +1794,9 @@ When you receive a specific task, follow these direct jump recipes:
 
 1. QA Hub Composable & ViewModel:
     - Screen: [
-      `TestSettingsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/TestSettingsScreen.kt).
+      `TestSettingsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/TestSettingsScreen.kt).
     - ViewModel: [
-      `TestSettingsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/TestSettingsViewModel.kt).
+      `TestSettingsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/qalab/TestSettingsViewModel.kt).
 2. Seeding & Database Invariants:
     - Comprehensive test seeder (all 19 entities, double-entry verification, relative timeline): [
       `DatabaseSeeder.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/DatabaseSeeder.kt).

@@ -527,24 +527,3 @@ fun InterEnvelopeTransferSheet(
     }
 }
 
-/**
- * Backward compatibility delegator for InterEnvelopeTransferDialog.
- */
-@Composable
-fun InterEnvelopeTransferDialog(
-    envelopes: List<EnvelopeBalanceTuple>,
-    onDismiss: () -> Unit,
-    onConfirm: (fromId: Long, toId: Long, amount: Double, notes: String) -> Unit,
-    initialFromId: Long? = null,
-    initialToId: Long? = null,
-    initialAmount: Double? = null
-) {
-    InterEnvelopeTransferSheet(
-        envelopes = envelopes,
-        onDismiss = onDismiss,
-        onConfirm = onConfirm,
-        initialFromId = initialFromId,
-        initialToId = initialToId,
-        initialAmount = initialAmount
-    )
-}

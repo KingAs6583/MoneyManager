@@ -235,7 +235,7 @@ fun CreateEnvelopeScreen(
             // Initial Balance (Only visible when creating a new envelope)
             if (!isEditMode) {
                 val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
-                val isExceeding = initBal > availableUnallocated && availableUnallocated >= 0.0
+                val isExceeding = availableUnallocated in 0.0..<initBal
                 MoneyManagerTextField(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },

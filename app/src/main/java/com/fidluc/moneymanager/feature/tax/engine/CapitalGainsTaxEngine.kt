@@ -8,10 +8,6 @@ import com.fidluc.moneymanager.data.database.model.TradeType
 
 object CapitalGainsTaxEngine {
 
-    const val STATUTORY_LTCG_EXEMPTION_LIMIT =
-        125_000.0 // ₹1.25 Lakhs statutory annual exemption (Budget 2024)
-    const val EQUITY_STCG_RATE = 0.20 // 20% (Section 111A)
-    const val EQUITY_LTCG_RATE = 0.125 // 12.5% (Section 112A)
     const val BULLION_LTCG_RATE = 0.125 // 12.5% without indexation
 
     /**

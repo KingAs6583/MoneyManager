@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,8 +47,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
@@ -123,6 +126,14 @@ fun TransactionDetailScreen(
     }
 
     val transaction = uiState.transaction
+    var showHelpSheet by remember { mutableStateOf(false) }
+
+    if (showHelpSheet) {
+        FeatureInfoBottomSheet(
+            topic = HelpTopic.DOUBLE_ENTRY_LEGS,
+            onDismissRequest = { showHelpSheet = false }
+        )
+    }
 
     AppScreenContainer(
         topBar = {
@@ -217,6 +228,14 @@ fun TransactionDetailScreen(
                                     onClick = {
                                         showTopOverflowMenu = false
                                         onSaveAsTemplate(transaction.journal.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Help & Guide",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        showHelpSheet = true
                                     }
                                 )
                                 TopBarOverflowMenuItem(

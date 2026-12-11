@@ -146,12 +146,12 @@ object StringUtils {
 /**
  * Trims leading/trailing whitespace, collapses internal multiple spaces,
  * and converts the string to Title Case while intelligently preserving all-caps
- * acronyms (e.g. "HDFC", "GST", "TDS", "SBI", "USD").
+ * acronyms (e.g. "BANK", "GST", "TDS", "USD").
  *
  * Examples:
  * - "  hello   world  " -> "Hello World"
- * - "hdfc bank" -> "Hdfc Bank"
- * - "HDFC bank" -> "HDFC Bank" (preserves all-caps acronym)
+ * - "bank account" -> "Bank Account"
+ * - "BANK account" -> "BANK Account" (preserves all-caps acronym)
  * - "iphone 15" -> "Iphone 15"
  * - "iPhone 15" -> "Iphone 15"
  */
@@ -170,7 +170,7 @@ fun String.toStandardizedName(): String {
         if (word.isEmpty()) continue
         if (sb.isNotEmpty()) sb.append(' ')
 
-        // 1. If word is all-caps acronym of 2+ chars (e.g. "HDFC", "GST", "TDS", "SBI", "USD"), preserve it
+        // 1. If word is all-caps acronym of 2+ chars (e.g. "BANK", "GST", "TDS", "USD"), preserve it
         if (word.length > 1 && word.all { it.isUpperCase() || !it.isLetter() }) {
             sb.append(word)
         } else {

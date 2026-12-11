@@ -71,10 +71,10 @@ class AddTransactionViewModel(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
     private val envelopeRepository: EnvelopeRepository,
-    private val assetRepository: AssetRepository,
-    private val bookmarkRepository: TransactionBookmarkRepository,
+    assetRepository: AssetRepository,
+    bookmarkRepository: TransactionBookmarkRepository,
     private val achievementEngine: AchievementEngine? = null,
-    private val taxTemplateRepository: TaxTemplateRepository? = null
+    taxTemplateRepository: TaxTemplateRepository? = null
 ) : ViewModel() {
 
     val activeTaxProfile: StateFlow<TaxProfileModel?> =
@@ -84,12 +84,6 @@ class AddTransactionViewModel(
                 started = SharingStarted.WhileSubscribed(5000L),
                 initialValue = null
             )
-
-    val assetAccountsState: StateFlow<List<AccountEntity>> =
-        accountRepository.observeAccountsByType(AccountType.ASSET)
-            .map { accounts -> accounts.filter { !it.isInternalSecurityAccount() } }
-            .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val paymentAccountsState: StateFlow<List<AccountEntity>> =
         accountRepository.observeAllActiveAccounts()
@@ -335,40 +329,6 @@ class AddTransactionViewModel(
                 triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorChannel.trySend(e.message ?: "Failed to save income")
-            }
-        }
-    }
-
-    fun saveIncomeWithAllocations(
-        amount: Double,
-        toAccountId: Long,
-        categoryAccountId: Long,
-        description: String,
-        notes: String,
-        allocations: List<Pair<Long, Double>>,
-        taxAmount: Double = 0.0,
-        frictionalCost: Double = 0.0,
-        taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                transactionRepository.recordIncomeWithAllocations(
-                    amount = amount,
-                    toAccountId = toAccountId,
-                    categoryAccountId = categoryAccountId,
-                    description = description.ifBlank { "Income" },
-                    allocations = allocations,
-                    notes = notes,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
-                    taxAccountId = taxAccountId,
-                    timestamp = timestamp
-                )
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save income with allocations")
             }
         }
     }
@@ -664,12 +624,7 @@ class AddTransactionViewModel(
         }
     }
 
-    fun clearError() {
-        // No-op: one-time error events are now delivered via buffered Channel
-    }
-
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             transactionRepository: TransactionRepository,
             accountRepository: AccountRepository,

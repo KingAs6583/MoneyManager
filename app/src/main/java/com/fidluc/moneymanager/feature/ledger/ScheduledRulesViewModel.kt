@@ -27,7 +27,7 @@ data class ScheduledRulesUiState(
 
 class ScheduledRulesViewModel(
     private val recurringRepo: RecurringTransactionRepository,
-    private val accountRepo: AccountRepository
+    accountRepo: AccountRepository
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(false)
@@ -62,7 +62,6 @@ class ScheduledRulesViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             recurringRepo: RecurringTransactionRepository,
             accountRepo: AccountRepository

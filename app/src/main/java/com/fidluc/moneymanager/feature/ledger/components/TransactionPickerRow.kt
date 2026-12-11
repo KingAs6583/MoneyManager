@@ -149,10 +149,7 @@ fun <T> TransactionBottomSheetSelector(
                     onClick()
                 }
             },
-            addNewLabel = addNewLabel,
-            onNavigateToAssetCreation = onNavigateToAssetCreation,
-            onNavigateToDebtHub = onNavigateToDebtHub,
-            onNavigateToInvestments = onNavigateToInvestments
+            addNewLabel = addNewLabel
         )
     }
 }

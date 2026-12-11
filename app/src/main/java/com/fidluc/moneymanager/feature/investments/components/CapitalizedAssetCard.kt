@@ -48,7 +48,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
  * - Replaces arbitrary random placeholder icons with clean AccountAvatar (letter initials).
  * - Compact L1-cache friendly layout with zero emojis.
  * - Clear amortization progress bar (Net Book Value vs Purchase Cost).
- * - Action triggers: [+ Service / Repair], [Liquidate], and drilldown affordance.
+ * - Action triggers: `+ Service / Repair`, `Liquidate`, and drilldown affordance.
  */
 @Composable
 fun CapitalizedAssetCard(

@@ -18,7 +18,6 @@ import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
@@ -27,7 +26,6 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -37,12 +35,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * ViewModel managing dual-intent investment portfolio holdings (LONG_TERM vs TRADING),
  * valuations, corporate actions, and capitalized asset depreciation amortization runs.
  */
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(FlowPreview::class)
 class InvestmentsViewModel(
     private val investmentRepository: InvestmentRepository,
     private val assetRepository: AssetRepository,
@@ -56,7 +55,7 @@ class InvestmentsViewModel(
     private fun triggerAchievementCheck(assetType: String = "") {
         val engine = achievementEngine ?: return
         viewModelScope.launch(Dispatchers.Default) {
-            delay(400L)
+            delay(400L.milliseconds)
             engine.emitEvent(AchievementEvent.TradeRecorded(assetType))
         }
     }
@@ -68,7 +67,7 @@ class InvestmentsViewModel(
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val debouncedSearchQuery = _searchQuery
-        .debounce(250L)
+        .debounce(250L.milliseconds)
         .distinctUntilChanged()
 
     fun setSearchQuery(query: String) {
@@ -184,21 +183,6 @@ class InvestmentsViewModel(
         positionId, destinationBankAccountId, finalSettlementAmount, settlementDate
     )
 
-    fun sellSecurityPosition(
-        positionId: Long,
-        sharesToSell: Double,
-        sellPrice: Double,
-        brokerageFee: Double = 0.0,
-        taxes: Double = 0.0,
-        destinationAccountId: Long,
-        notes: String = ""
-    ) = tradeDelegate.sellSecurityPosition(
-        positionId, sharesToSell, sellPrice, brokerageFee, taxes, destinationAccountId, notes
-    )
-
-    fun updateSecurityPrice(positionId: Long, newPrice: Double) =
-        tradeDelegate.updateSecurityPrice(positionId, newPrice)
-
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
         tradeDelegate.updateSecurityPriceForSymbol(symbol, newPrice)
 
@@ -231,25 +215,6 @@ class InvestmentsViewModel(
         downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
         loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
         notes, purchaseDate
-    )
-
-    fun capitalizeAsset(
-        name: String,
-        category: AssetCategory,
-        baseCost: Double,
-        frictionalCost: Double = 0.0,
-        amortizationMonths: Int = 36,
-        salvageValue: Double = 0.0,
-        quantity: Double = 1.0,
-        quantityUnit: String = "UNITS",
-        purityKarats: String = "",
-        includeInNetWorth: Boolean = true,
-        accountId: Long? = null
-    ) = assetDelegate.registerCapitalizedAsset(
-        name = name, category = category, baseCost = baseCost, frictionalCost = frictionalCost,
-        usefulLifeMonths = amortizationMonths, salvageValue = salvageValue, quantity = quantity,
-        unit = quantityUnit, purity = purityKarats, includeInNetWorth = includeInNetWorth,
-        downPaymentAmount = baseCost + frictionalCost, downPaymentAccountId = accountId
     )
 
     suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)
@@ -295,48 +260,6 @@ class InvestmentsViewModel(
     fun approveAllPendingDepreciation(schedules: List<DepreciationScheduleEntity>) =
         assetDelegate.approveAllPendingDepreciation(schedules)
 
-    fun recordTrade(
-        brokerAccountId: Long,
-        symbol: String,
-        companyName: String,
-        assetType: String = "EQUITY",
-        intentTag: IntentTag = IntentTag.LONG_TERM,
-        tradeType: TradeType,
-        quantity: Double,
-        price: Double,
-        brokerageFee: Double = 0.0,
-        stt: Double = 0.0,
-        stampDuty: Double = 0.0,
-        exchangeCharges: Double = 0.0,
-        gst: Double = 0.0,
-        dpCharges: Double = 0.0,
-        tradeDate: Long = System.currentTimeMillis(),
-        notes: String = "",
-        sinkingFundAssetId: Long? = null
-    ) = portfolioTradingDelegate.recordTrade(
-        brokerAccountId, symbol, companyName, assetType, intentTag, tradeType,
-        quantity, price, brokerageFee, stt, stampDuty, exchangeCharges, gst, dpCharges,
-        tradeDate, notes, sinkingFundAssetId
-    )
-
-    fun recordOpenSwingTrade(
-        brokerAccountId: Long,
-        symbol: String,
-        companyName: String,
-        quantity: Double,
-        entryPrice: Double,
-        brokerageFee: Double = 0.0,
-        stt: Double = 0.0,
-        stampDuty: Double = 0.0,
-        exchangeCharges: Double = 0.0,
-        gst: Double = 0.0,
-        tradeDate: Long = System.currentTimeMillis(),
-        notes: String = ""
-    ) = portfolioTradingDelegate.recordOpenSwingTrade(
-        brokerAccountId, symbol, companyName, quantity, entryPrice, brokerageFee,
-        stt, stampDuty, exchangeCharges, gst, tradeDate, notes
-    )
-
     fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
         investmentRepository.observeTradeById(tradeId)
 
@@ -355,22 +278,6 @@ class InvestmentsViewModel(
     ) = portfolioTradingDelegate.closeSwingTrade(
         tradeId, exitPrice, exitBrokerage, exitStt, exitOtherCharges, exitTimestamp,
         destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges
-    )
-
-    fun recordCompletedSwingTrade(
-        brokerAccountId: Long,
-        symbol: String,
-        companyName: String,
-        quantity: Double,
-        entryPrice: Double,
-        exitPrice: Double,
-        entryTimestamp: Long,
-        exitTimestamp: Long = System.currentTimeMillis(),
-        totalCharges: Double,
-        notes: String = ""
-    ) = portfolioTradingDelegate.recordCompletedSwingTrade(
-        brokerAccountId, symbol, companyName, quantity, entryPrice, exitPrice,
-        entryTimestamp, exitTimestamp, totalCharges, notes
     )
 
     fun recordTradeFromMode(
@@ -433,15 +340,11 @@ class InvestmentsViewModel(
 
     fun observeSinkingFundBasket(assetId: Long) = assetDelegate.observeSinkingFundBasket(assetId)
 
-    fun observeSinkingFundPositions(assetId: Long) =
-        assetDelegate.observeSinkingFundPositions(assetId)
-
     fun clearMessage() {
         _userMessage.value = null
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             investmentRepository: InvestmentRepository,
             assetRepository: AssetRepository,

@@ -13,8 +13,6 @@ import kotlin.math.min
  */
 object TaxHarvestingEngine {
 
-    const val STATUTORY_LTCG_EXEMPTION_LIMIT = 125_000.0 // Section 112A annual exemption
-
     /**
      * Evaluates open portfolio positions against current fiscal year's realized gains
      * to identify tax-free exemption harvesting and tax-loss set-off opportunities.

@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 class BiometricSecurityManager(
     context: Context? = null,
     private val appSettingsDataStore: AppSettingsDataStore,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 ) : DefaultLifecycleObserver {
 
     private val prefs = context?.getSharedPreferences("security_sync", Context.MODE_PRIVATE)
@@ -78,13 +78,6 @@ class BiometricSecurityManager(
      */
     fun suppressNextAutoLock(durationMs: Long = 120_000L) {
         autoLockSuppressedUntil = getMonotonicTimestamp() + durationMs
-    }
-
-    /**
-     * Clears any active external activity auto-lock suppression.
-     */
-    fun clearAutoLockSuppression() {
-        autoLockSuppressedUntil = 0L
     }
 
     override fun onStop(owner: LifecycleOwner) {

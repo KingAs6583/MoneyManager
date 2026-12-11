@@ -61,12 +61,12 @@ fun StatsOverviewTabContent(
                 monthLabel = state.digestMonthLabel,
                 income = state.digestIncome,
                 expenses = state.digestExpenses,
-                saved = state.digestSaved,
                 savingsRate = state.digestSavingsRate,
                 netWorthDelta = state.digestNetWorthDelta,
                 healthScore = state.healthScore,
                 healthGrade = state.healthGrade,
                 healthStatusLabel = state.healthStatusLabel,
+                scoreBreakdown = state.scoreBreakdown,
                 isMtdFallback = state.isMtdFallback
             )
         }
@@ -92,66 +92,70 @@ fun StatsOverviewTabContent(
         item(key = "overview_kpi_row2") { OverviewKpiRowTwo(state, formatter) }
         item(key = "overview_kpi_row3") { OverviewKpiRowThree(state, formatter) }
 
-        item(key = "overview_trading_header") {
-            SectionHeader(
-                title = "Trading & Investment Intel",
-                badgeText = "Market Standing",
-                badgeColor = finColors.walletBlue
-            )
-        }
-
-        item(key = "overview_trading_tiles") {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
-            ) {
-                val isSwingPositive = state.swingRealizedPnl >= 0.0
-                val swingPrefix = if (isSwingPositive && state.swingRealizedPnl > 0.0) "+" else ""
-                val swingColor = if (isSwingPositive) finColors.income else finColors.expense
-
-                TradingIntelTile(
-                    title = "Swing P&L",
-                    primaryValue = "$swingPrefix${formatter.formatOverview(state.swingRealizedPnl)}",
-                    subtitle = "${state.swingClosedTradeCount} closed trades",
-                    valueColor = swingColor,
-                    onClick = onNavigateToTradingPnL,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+        if (state.swingClosedTradeCount > 0 || state.longTermHoldingCount > 0) {
+            item(key = "overview_trading_header") {
+                SectionHeader(
+                    title = "Trading & Investment Intel",
+                    badgeText = "Market Standing",
+                    badgeColor = finColors.walletBlue
                 )
+            }
 
-                val ltCagr = state.longTermCagr
-                val ltTitle = if (state.isSimpleReturn) "Holdings Return" else "Long-Term CAGR"
-                val ltValue = if (ltCagr != null) {
-                    val sign = if (ltCagr > 0.0) "+" else ""
-                    String.format(
-                        Locale.US,
-                        "%s%.1f%%%s",
-                        sign,
-                        ltCagr,
-                        if (state.isSimpleReturn) "" else " p.a."
+            item(key = "overview_trading_tiles") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max)
+                ) {
+                    val isSwingPositive = state.swingRealizedPnl >= 0.0
+                    val swingPrefix =
+                        if (isSwingPositive && state.swingRealizedPnl > 0.0) "+" else ""
+                    val swingColor = if (isSwingPositive) finColors.income else finColors.expense
+
+                    TradingIntelTile(
+                        title = "Swing P&L",
+                        primaryValue = "$swingPrefix${formatter.formatOverview(state.swingRealizedPnl)}",
+                        subtitle = "${state.swingClosedTradeCount} closed trades",
+                        valueColor = swingColor,
+                        onClick = onNavigateToTradingPnL,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
-                } else {
-                    "No holdings"
-                }
-                val ltColor = if ((ltCagr ?: 0.0) >= 0.0) finColors.income else finColors.expense
 
-                TradingIntelTile(
-                    title = ltTitle,
-                    primaryValue = ltValue,
-                    subtitle = "${state.longTermHoldingCount} holdings · ${
-                        formatter.formatOverview(
-                            state.longTermCurrentValue
+                    val ltCagr = state.longTermCagr
+                    val ltTitle = if (state.isSimpleReturn) "Holdings Return" else "Long-Term CAGR"
+                    val ltValue = if (ltCagr != null) {
+                        val sign = if (ltCagr > 0.0) "+" else ""
+                        String.format(
+                            Locale.US,
+                            "%s%.1f%%%s",
+                            sign,
+                            ltCagr,
+                            if (state.isSimpleReturn) "" else " p.a."
                         )
-                    }",
-                    valueColor = ltColor,
-                    onClick = onNavigateToTradingPnL,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
+                    } else {
+                        "No holdings"
+                    }
+                    val ltColor =
+                        if ((ltCagr ?: 0.0) >= 0.0) finColors.income else finColors.expense
+
+                    TradingIntelTile(
+                        title = ltTitle,
+                        primaryValue = ltValue,
+                        subtitle = "${state.longTermHoldingCount} holdings · ${
+                            formatter.formatOverview(
+                                state.longTermCurrentValue
+                            )
+                        }",
+                        valueColor = ltColor,
+                        onClick = onNavigateToTradingPnL,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
             }
         }
 

@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 
 /**
@@ -30,6 +32,7 @@ fun InvestmentsTopBar(
     modifier: Modifier = Modifier,
     isSearchActive: Boolean,
     searchQuery: String,
+    helpTopic: HelpTopic = HelpTopic.WEALTH_OVERVIEW,
     showSearchAction: Boolean = true,
     searchPlaceholder: String = "Search assets, securities, debts...",
     onSearchQueryChange: (String) -> Unit,
@@ -53,6 +56,10 @@ fun InvestmentsTopBar(
         },
         showPrivacyToggle = true,
         actions = {
+            InfoIconButton(
+                topic = helpTopic,
+                tint = MaterialTheme.colorScheme.onSurface
+            )
             if (showSearchAction) {
                 IconButton(onClick = { onSearchActiveChange(true) }) {
                     Icon(

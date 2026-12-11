@@ -16,6 +16,7 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.decoration.Decoration
 import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.marker.CartesianMarker
@@ -43,6 +44,8 @@ fun VisoColumnChart(
     markerController: CartesianMarkerController = rememberVisoMarkerController(),
     horizontalAxisValueFormatter: CartesianValueFormatter? = null,
     verticalAxisValueFormatter: CartesianValueFormatter? = null,
+    bottomAxisItemPlacer: HorizontalAxis.ItemPlacer? = null,
+    decorations: List<Decoration> = emptyList(),
     containerColor: Color = Color.Transparent,
 ) {
     val defaultLineComp = rememberLineComponent(
@@ -74,12 +77,20 @@ fun VisoColumnChart(
                     VerticalAxis.rememberStart()
                 },
                 bottomAxis = if (horizontalAxisValueFormatter != null) {
-                    HorizontalAxis.rememberBottom(valueFormatter = horizontalAxisValueFormatter)
+                    HorizontalAxis.rememberBottom(
+                        valueFormatter = horizontalAxisValueFormatter,
+                        itemPlacer = bottomAxisItemPlacer
+                            ?: remember { HorizontalAxis.ItemPlacer.aligned() },
+                    )
                 } else {
-                    HorizontalAxis.rememberBottom()
+                    HorizontalAxis.rememberBottom(
+                        itemPlacer = bottomAxisItemPlacer
+                            ?: remember { HorizontalAxis.ItemPlacer.aligned() },
+                    )
                 },
                 marker = marker,
                 markerController = markerController,
+                decorations = decorations,
             ),
             modelProducer = modelProducer,
             modifier = Modifier

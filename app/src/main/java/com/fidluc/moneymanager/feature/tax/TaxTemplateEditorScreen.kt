@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.feature.tax.components.TaxBracketRowItem
@@ -267,6 +269,10 @@ fun TaxTemplateEditorScreen(
                 title = if (isEditMode) "Edit Tax Profile" else "Build Tax Profile",
                 onDismiss = { showDiscardDialog = true },
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.TAX_PROFILE_RULES,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     if (canDelete) {
                         IconButton(
                             onClick = { showDeleteDialog = true },
@@ -446,11 +452,11 @@ fun TaxTemplateEditorScreen(
                         onRawBracketsJsonChange = {
                             rawBracketsJson = it
                             val parsed = TaxProfileParser.parseBrackets(it)
-                            if (parsed.isEmpty() && it.isNotBlank() && it.trim() != "[]") {
-                                jsonError =
+                            jsonError =
+                                if (parsed.isEmpty() && it.isNotBlank() && it.trim() != "[]") {
                                     "Invalid JSON format. Expected list of {\"upTo\": number, \"rate\": number}"
                             } else {
-                                jsonError = null
+                                    null
                             }
                         },
                         jsonError = jsonError

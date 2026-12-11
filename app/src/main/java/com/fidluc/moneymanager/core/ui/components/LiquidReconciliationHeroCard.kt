@@ -76,9 +76,7 @@ fun LiquidReconciliationHeroCard(
     totalAllocated: Double,
     unallocatedCash: Double,
     modifier: Modifier = Modifier,
-    envelopes: List<EnvelopeBalanceTuple> = emptyList(),
     onDistributeCashClick: (() -> Unit)? = null,
-    onTransferClick: (() -> Unit)? = null,
     onRulesClick: (() -> Unit)? = null,
     onInfoClick: (() -> Unit)? = null
 ) {

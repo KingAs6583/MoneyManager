@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -56,6 +55,8 @@ import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
@@ -99,7 +100,6 @@ fun AccountCategoryHubScreen(
     onNavigateToEnvelopesHub: () -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {},
     showBackButton: Boolean = false,
-    onNavigateToAchievements: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -171,6 +171,14 @@ fun AccountCategoryHubScreen(
                     },
                     showPrivacyToggle = true,
                     actions = {
+                        InfoIconButton(
+                            topic = when (pagerState.currentPage) {
+                                0 -> HelpTopic.ACCOUNTS_HUB
+                                1 -> HelpTopic.CATEGORIES_HUB
+                                else -> HelpTopic.VIRTUAL_ENVELOPES
+                            },
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                         IconButton(onClick = { isSearchActive = true }) {
                             Icon(
                                 imageVector = Icons.Default.Search,
@@ -212,14 +220,6 @@ fun AccountCategoryHubScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         onNavigateToDebtLoans()
-                                    }
-                                )
-                                TopBarOverflowMenuItem(
-                                    text = "Trophy Cabinet",
-                                    icon = Icons.Default.Star,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNavigateToAchievements()
                                     }
                                 )
                             }
@@ -412,7 +412,6 @@ fun AccountCategoryHubScreen(
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
                                 onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
-                                onNavigateToEnvelopesHub = onNavigateToEnvelopesHub,
                                 onEditGoal = { onNavigateToEditGoal(it.id) },
                                 onDeleteGoal = { pendingDeleteGoal = it },
                                 onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) }

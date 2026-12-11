@@ -214,7 +214,7 @@ fun CalculatorScreen(
                                         val resultStr = if (item.result % 1.0 == 0.0) {
                                             item.result.toLong().toString()
                                         } else {
-                                            String.format(java.util.Locale.US, "%.2f", item.result)
+                                            String.format(Locale.US, "%.2f", item.result)
                                         }
                                         expression =
                                             if (expression.isBlank() || expression == "0") {
@@ -235,7 +235,7 @@ fun CalculatorScreen(
                                     val formattedTapeAmount = if (item.result < 0.0) {
                                         "-${formatter.currencySymbol}${
                                             String.format(
-                                                java.util.Locale.US,
+                                                Locale.US,
                                                 "%,.2f",
                                                 -item.result
                                             )
@@ -243,7 +243,7 @@ fun CalculatorScreen(
                                     } else {
                                         "${formatter.currencySymbol}${
                                             String.format(
-                                                java.util.Locale.US,
+                                                Locale.US,
                                                 "%,.2f",
                                                 item.result
                                             )
@@ -300,7 +300,7 @@ fun CalculatorScreen(
 
                 // Active Expression Display
                 Text(
-                    text = if (expression.isBlank()) "0" else expression,
+                    text = expression.ifBlank { "0" },
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontFeatureSettings = "tnum"
                     ),
@@ -320,7 +320,7 @@ fun CalculatorScreen(
                     val formattedLiveAmount = if (evaluatedAmount < 0.0) {
                         "-${formatter.currencySymbol}${
                             String.format(
-                                java.util.Locale.US,
+                                Locale.US,
                                 "%,.2f",
                                 -evaluatedAmount
                             )
@@ -328,7 +328,7 @@ fun CalculatorScreen(
                     } else {
                         "${formatter.currencySymbol}${
                             String.format(
-                                java.util.Locale.US,
+                                Locale.US,
                                 "%,.2f",
                                 evaluatedAmount
                             )

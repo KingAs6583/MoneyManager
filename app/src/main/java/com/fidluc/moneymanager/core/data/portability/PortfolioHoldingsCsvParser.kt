@@ -36,7 +36,7 @@ data class PortfolioCsvParseResult(
 
 /**
  * Pure Kotlin CSV parser & sanitizer for broker portfolio holdings exports
- * (Zerodha, Groww, Upstox, Angel, or generic CSV files).
+ * (Major brokerages or generic CSV files).
  */
 object PortfolioHoldingsCsvParser {
 
@@ -215,9 +215,8 @@ object PortfolioHoldingsCsvParser {
         var inQuotes = false
         var i = 0
         while (i < line.length) {
-            val ch = line[i]
-            when {
-                ch == '"' -> {
+            when (val ch = line[i]) {
+                '"' -> {
                     if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
                         current.append('"')
                         i++
@@ -226,7 +225,7 @@ object PortfolioHoldingsCsvParser {
                     }
                 }
 
-                ch == ',' && !inQuotes -> {
+                ',' if !inQuotes -> {
                     result.add(current.toString().trim())
                     current.clear()
                 }

@@ -38,9 +38,8 @@ data class CounterpartyOption(
  */
 class DebtLoanViewModel(
     private val debtLoanRepository: DebtLoanRepository,
-    private val accountRepository: AccountRepository,
-    private val assetRepository: AssetRepository? = null,
-    private val achievementEngine: AchievementEngine? = null
+    accountRepository: AccountRepository,
+    assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
@@ -123,7 +122,7 @@ class DebtLoanViewModel(
                             it.subType == AccountSubType.CASH
                 }
                 DebtLoanBankAccountsUiState(
-                    bankAccounts = if (liquidAccounts.isNotEmpty()) liquidAccounts else assetAccounts,
+                    bankAccounts = liquidAccounts.ifEmpty { assetAccounts },
                     isLoading = false
                 )
             }.flowOn(Dispatchers.Default).stateIn(
@@ -232,7 +231,6 @@ class DebtLoanViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             debtLoanRepository: DebtLoanRepository,
             accountRepository: AccountRepository,
@@ -243,8 +241,7 @@ class DebtLoanViewModel(
                 DebtLoanViewModel(
                     debtLoanRepository,
                     accountRepository,
-                    assetRepository,
-                    achievementEngine
+                    assetRepository
                 )
             }
         }

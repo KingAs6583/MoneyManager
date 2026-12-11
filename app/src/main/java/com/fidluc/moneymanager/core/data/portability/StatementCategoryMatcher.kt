@@ -17,119 +17,101 @@ object StatementCategoryMatcher {
     private val expenseRules = listOf(
         KeywordRule(
             keywords = listOf(
-                "swiggy",
-                "zomato",
                 "restaurant",
                 "cafe",
-                "starbucks",
-                "mcdonald",
-                "kfc",
-                "domino",
+                "coffee",
                 "pizza",
                 "bakery",
-                "dining"
+                "dining",
+                "food",
+                "bistro"
             ),
             categoryHints = listOf("food", "dining", "restaurant", "eat")
         ),
         KeywordRule(
             keywords = listOf(
-                "bigbasket",
-                "blinkit",
-                "zepto",
-                "instamart",
-                "dmart",
                 "supermarket",
                 "grocery",
                 "groceries",
-                "relfresh"
+                "mart",
+                "hypermarket",
+                "produce"
             ),
             categoryHints = listOf("grocer", "food", "household")
         ),
         KeywordRule(
             keywords = listOf(
-                "uber",
-                "ola",
-                "rapido",
+                "cab",
+                "taxi",
                 "metro",
-                "irctc",
+                "rail",
+                "train",
                 "petrol",
                 "diesel",
-                "shell",
-                "hpcl",
-                "bpcl",
-                "iocl",
-                "fastag",
+                "fuel",
+                "toll",
                 "airline",
-                "indigo"
+                "flight",
+                "transit"
             ),
             categoryHints = listOf("transport", "travel", "commute", "fuel")
         ),
         KeywordRule(
             keywords = listOf(
-                "amazon",
-                "flipkart",
-                "myntra",
-                "ajio",
-                "nykaa",
-                "meesho",
-                "ikea",
-                "decathlon"
+                "shopping",
+                "retail",
+                "store",
+                "apparel",
+                "clothing",
+                "furniture",
+                "ecommerce"
             ),
             categoryHints = listOf("shopping", "lifestyle", "cloth")
         ),
         KeywordRule(
             keywords = listOf(
-                "airtel",
-                "jio",
-                "vi ",
-                "vodafone",
-                "bsnl",
+                "telecom",
+                "mobile",
                 "electricity",
-                "bescom",
-                "tata power",
-                "adani",
+                "power",
                 "gas",
                 "water",
                 "broadband",
+                "internet",
                 "bill",
                 "recharge"
             ),
             categoryHints = listOf("utilit", "bill", "internet", "phone", "electric")
         ),
         KeywordRule(
-            keywords = listOf("rent", "nobroker", "society", "maintenance"),
+            keywords = listOf("rent", "society", "maintenance", "housing"),
             categoryHints = listOf("rent", "housing", "home")
         ),
         KeywordRule(
             keywords = listOf(
-                "netflix",
-                "spotify",
-                "prime",
-                "hotstar",
-                "youtube",
-                "pvr",
-                "inox",
-                "bookmyshow",
-                "steam"
+                "streaming",
+                "music",
+                "cinema",
+                "movie",
+                "ticket",
+                "subscription",
+                "gaming"
             ),
             categoryHints = listOf("entertain", "subscrip", "media")
         ),
         KeywordRule(
             keywords = listOf(
-                "apollo",
-                "pharmeasy",
-                "1mg",
-                "medplus",
                 "hospital",
                 "clinic",
                 "pharmacy",
                 "doctor",
-                "diagnostic"
+                "diagnostic",
+                "medical"
             ),
             categoryHints = listOf("health", "medical", "medic")
         ),
         KeywordRule(
-            keywords = listOf("emi", "loan", "bajaj", "hdfc ltd", "lic", "insurance"),
+            keywords = listOf("emi", "loan", "insurance"),
             categoryHints = listOf("emi", "loan", "debt", "insur")
         )
     )

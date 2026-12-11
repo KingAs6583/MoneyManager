@@ -10,6 +10,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -69,7 +70,7 @@ class PersonDebtDetailViewModel(
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.ALL_TIME)
 
     // Resolved Target Account ID
-    private val targetAccountIdFlow = MutableStateFlow<Long?>(accountId)
+    private val targetAccountIdFlow = MutableStateFlow(accountId)
 
     init {
         if (accountId == null && debtLoanId != null) {
@@ -98,7 +99,7 @@ class PersonDebtDetailViewModel(
         Triple(cal, mode, resolvedAccId)
     }.flatMapLatest { (cal, mode, resolvedAccId) ->
         if (resolvedAccId == null || resolvedAccId <= 0L) {
-            flowOf(Tuple5(mode, "All Time", 0L, emptyList<JournalWithLegs>(), Pair(0.0, 0.0)))
+            flowOf(Tuple5(mode, "All Time", 0L, emptyList(), Pair(0.0, 0.0)))
         } else {
             val startTime: Long
             val endTime: Long
@@ -202,7 +203,7 @@ class PersonDebtDetailViewModel(
             settlementProgress = progress,
             transactions = txList,
             accountMap = allAccounts.associateBy { it.id },
-            bankAccounts = if (liquidAccounts.isNotEmpty()) liquidAccounts else allAccounts.filter { it.type == AccountType.ASSET },
+            bankAccounts = liquidAccounts.ifEmpty { allAccounts.filter { it.type == AccountType.ASSET } },
             viewMode = mode,
             selectedDateLabel = label,
             selectedDateMillis = dateMillis,
@@ -277,6 +278,49 @@ class PersonDebtDetailViewModel(
                 _userMessage.value = "Repayment recorded successfully."
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Failed to record repayment"
+            }
+        }
+    }
+
+    fun recordAdditionalPrincipal(
+        amount: Double,
+        bankAccountId: Long,
+        notes: String
+    ) {
+        val summary = uiState.value.summary
+        val targetDebtId = summary?.id ?: 0L
+        if (targetDebtId <= 0L) {
+            _userMessage.value = "Unable to resolve debt record."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recordAdditionalPersonalPrincipal(
+                    debtId = targetDebtId,
+                    amount = amount,
+                    bankAccountId = bankAccountId,
+                    notes = notes
+                )
+                _userMessage.value = if (summary?.debtType == DebtType.LENT_TO_OTHER) {
+                    "Additional lending recorded."
+                } else {
+                    "Additional borrowing recorded."
+                }
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to record transaction"
+            }
+        }
+    }
+
+    fun reopenDebt() {
+        val targetDebtId = uiState.value.summary?.id ?: 0L
+        if (targetDebtId <= 0L) return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.updateDebtStatus(targetDebtId, DebtStatus.ACTIVE)
+                _userMessage.value = "Account reopened."
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to reopen"
             }
         }
     }
@@ -356,7 +400,6 @@ class PersonDebtDetailViewModel(
     )
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             debtLoanId: Long?,
             accountId: Long?,

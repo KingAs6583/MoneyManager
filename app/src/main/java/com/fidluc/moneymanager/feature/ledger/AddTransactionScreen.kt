@@ -41,6 +41,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -160,7 +162,7 @@ fun AddTransactionScreen(
     var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
-    var selectedLinkedAssetId by rememberSaveable { mutableStateOf<Long?>(prefilledAssetId) }
+    var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
 
     // Inline Creation Sheet State
     var showInlineAccountSheet by remember { mutableStateOf(false) }
@@ -347,7 +349,13 @@ fun AddTransactionScreen(
         topBar = {
             EditorTopBar(
                 title = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
-                onDismiss = handleDismissRequest
+                onDismiss = handleDismissRequest,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ADD_TRANSACTION_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         bottomBar = {

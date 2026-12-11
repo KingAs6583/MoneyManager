@@ -505,7 +505,7 @@ fun DebtLoanTypeSelectionCard(
                         onValueChange = onCounterpartyNameChange,
                         readOnly = isEditMode,
                         label = "$entityLabel Name",
-                        placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., HDFC Bank, Chase Auto" else "e.g., Rahul Sharma, Landlord, Colleague",
+                        placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., City Bank, Auto Finance" else "e.g., Friend, Landlord, Colleague",
                         isError = nameError != null,
                         supportingText = nameError?.let {
                             {
@@ -565,3 +565,4 @@ fun DebtLoanTypeSelectionCard(
         }
     }
 }
+

@@ -99,7 +99,7 @@ internal object AccountHubMappers {
                     }
                 }
 
-                (node.type == AccountType.LIABILITY && node.subType != AccountSubType.CREDIT_CARD) ||
+                node.type == AccountType.LIABILITY ||
                         node.subType == AccountSubType.PAYABLE ||
                         node.subType == AccountSubType.LOAN -> {
                     if (matchesNode(node)) {

@@ -46,6 +46,8 @@ import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileDownload
 import com.fidluc.moneymanager.feature.reports.components.DateScopingCard
 import com.fidluc.moneymanager.feature.reports.components.ReportLivePreviewCard
@@ -97,8 +99,15 @@ fun FinancialReportsScreen(
         isStandalone = true,
         topBar = {
             DrilldownTopBar(
-                title = "Financial Reports & Tax",
-                onNavigateBack = onNavigateBack
+                title = "Financial Reports",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.FINANCIAL_REPORTS_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         snackbarHostState = snackbarHostState
@@ -157,7 +166,7 @@ fun FinancialReportsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .height(52.dp),
-                    enabled = !isExporting,
+                    enabled = !isExporting && !uiState.isLoadingPreview,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp)
                 ) {

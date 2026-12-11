@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.feature.investments.components.BondFieldsSection
@@ -136,7 +139,13 @@ fun AddSecurityPositionScreen(
                     isBond -> "Add Bond / SGB"
                     else -> "Add Security Position"
                 },
-                onDismiss = onNavigateBack
+                onDismiss = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.SECURITY_POSITION_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         isStandalone = true,

@@ -48,6 +48,8 @@ import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.feature.accounts.components.FundEnvelopeBottomSheet
@@ -114,6 +116,10 @@ fun EnvelopeDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.VIRTUAL_ENVELOPES,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     envelopeBalance?.let { env ->
                         var showOverflowMenu by remember { mutableStateOf(false) }
 

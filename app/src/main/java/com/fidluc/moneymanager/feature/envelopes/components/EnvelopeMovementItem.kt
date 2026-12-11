@@ -57,7 +57,7 @@ fun EnvelopeMovementItem(
             if (isPositive) "Transfer from $counterparty" else "Transfer to $counterparty"
         }
 
-        transaction.journalDescription != null && transaction.journalDescription.isNotBlank() -> {
+        !transaction.journalDescription.isNullOrBlank() -> {
             transaction.journalDescription
         }
 

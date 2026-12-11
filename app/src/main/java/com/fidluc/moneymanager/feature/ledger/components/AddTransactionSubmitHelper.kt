@@ -52,13 +52,11 @@ internal fun submitAddTransaction(
 
     when (selectedTabTypeIndex) {
         0 -> {
-            val toId = selectedAssetAccountId
-            val catId = selectedIncomeCategoryId
-            if (toId == null) {
+            if (selectedAssetAccountId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select a deposit account") }
                 return
             }
-            if (catId == null) {
+            if (selectedIncomeCategoryId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select an income category") }
                 return
             }
@@ -67,8 +65,8 @@ internal fun submitAddTransaction(
                 viewModel.updateIncome(
                     journalId = prefillJournalId,
                     amount = finalAmount,
-                    toAccountId = toId,
-                    categoryAccountId = catId,
+                    toAccountId = selectedAssetAccountId,
+                    categoryAccountId = selectedIncomeCategoryId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     taxAmount = taxAmount,
@@ -78,8 +76,8 @@ internal fun submitAddTransaction(
             } else {
                 viewModel.saveIncome(
                     amount = finalAmount,
-                    toAccountId = toId,
-                    categoryAccountId = catId,
+                    toAccountId = selectedAssetAccountId,
+                    categoryAccountId = selectedIncomeCategoryId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     taxAmount = taxAmount,
@@ -91,13 +89,11 @@ internal fun submitAddTransaction(
         }
 
         1 -> {
-            val fromId = selectedAssetAccountId
-            val catId = selectedExpenseCategoryId
-            if (fromId == null) {
+            if (selectedAssetAccountId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select a payment account") }
                 return
             }
-            if (catId == null) {
+            if (selectedExpenseCategoryId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select an expense category") }
                 return
             }
@@ -106,8 +102,8 @@ internal fun submitAddTransaction(
                 viewModel.updateExpense(
                     journalId = prefillJournalId,
                     amount = finalAmount,
-                    fromAccountId = fromId,
-                    categoryAccountId = catId,
+                    fromAccountId = selectedAssetAccountId,
+                    categoryAccountId = selectedExpenseCategoryId,
                     envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
@@ -120,8 +116,8 @@ internal fun submitAddTransaction(
             } else {
                 viewModel.saveExpense(
                     amount = finalAmount,
-                    fromAccountId = fromId,
-                    categoryAccountId = catId,
+                    fromAccountId = selectedAssetAccountId,
+                    categoryAccountId = selectedExpenseCategoryId,
                     envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
@@ -135,17 +131,15 @@ internal fun submitAddTransaction(
         }
 
         2 -> {
-            val fromId = selectedAssetAccountId
-            val toId = selectedToAssetAccountId
-            if (fromId == null) {
+            if (selectedAssetAccountId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select a source account") }
                 return
             }
-            if (toId == null) {
+            if (selectedToAssetAccountId == null) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select a destination account") }
                 return
             }
-            if (fromId == toId) {
+            if (selectedAssetAccountId == selectedToAssetAccountId) {
                 coroutineScope.launch { snackbarHostState.showSnackbar("Source and destination accounts must be different") }
                 return
             }
@@ -154,8 +148,8 @@ internal fun submitAddTransaction(
                 viewModel.updateTransfer(
                     journalId = prefillJournalId,
                     amount = finalAmount,
-                    fromAccountId = fromId,
-                    toAccountId = toId,
+                    fromAccountId = selectedAssetAccountId,
+                    toAccountId = selectedToAssetAccountId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     timestamp = selectedTimestamp
@@ -163,8 +157,8 @@ internal fun submitAddTransaction(
             } else {
                 viewModel.saveTransfer(
                     amount = finalAmount,
-                    fromAccountId = fromId,
-                    toAccountId = toId,
+                    fromAccountId = selectedAssetAccountId,
+                    toAccountId = selectedToAssetAccountId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     timestamp = selectedTimestamp

@@ -99,14 +99,12 @@ object DateUtils {
         val seconds = diff / 1000
         val minutes = seconds / 60
         val hours = minutes / 60
-        val days = hours / 24
-
-        return when {
-            days == 0L -> "Today"
-            days == 1L -> "Yesterday"
-            days in 2L..6L -> "${days}d ago"
-            days in 7L..29L -> "${days / 7}w ago"
-            days in 30L..364L -> "${days / 30}mo ago"
+        return when (val days = hours / 24) {
+            0L -> "Today"
+            1L -> "Yesterday"
+            in 2L..6L -> "${days}d ago"
+            in 7L..29L -> "${days / 7}w ago"
+            in 30L..364L -> "${days / 30}mo ago"
             else -> "${days / 365}y ago"
         }
     }

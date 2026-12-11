@@ -35,7 +35,6 @@ fun GoalItemCard(
     envelopeName: String? = null,
     formatter: FinancialPrivacyFormatter,
     onDelete: () -> Unit,
-    onToggleComplete: () -> Unit,
     onEdit: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors

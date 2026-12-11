@@ -31,7 +31,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
 /**
- * Minimalist, high-performance holding card inspired by Zerodha Kite and Groww.
+ * Minimalist, high-performance holding card for modern portfolio tracking.
  * Shows clean 2-line scrip summary with zero clutter; supports Fixed Deposit and Bond badges,
  * live accrued interest, and 1-tap liquidation / maturity settlement.
  */

@@ -159,9 +159,8 @@ fun LoanTransactionScreen(
                     Button(
                         onClick = {
                             if (isSubmitting) return@Button
-                            val loan = selectedLoan
                             val bankId = selectedBankId
-                            if (loan == null) {
+                            if (selectedLoan == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select a loan") }
                                 return@Button
                             }
@@ -181,7 +180,7 @@ fun LoanTransactionScreen(
                                 try {
                                     if (selectedTab == 2) {
                                         onSaveTopUp(
-                                            loan.id,
+                                            selectedLoan.id,
                                             principal,
                                             bankId,
                                             notesText,
@@ -189,8 +188,8 @@ fun LoanTransactionScreen(
                                         )
                                     } else {
                                         onSaveEmiOrPrepay(
-                                            loan.id,
-                                            loan.accountId,
+                                            selectedLoan.id,
+                                            selectedLoan.accountId,
                                             principal,
                                             interest,
                                             bankId,
@@ -335,7 +334,7 @@ fun LoanTransactionScreen(
                         MoneyManagerTextField(
                             value = interestText,
                             onValueChange = { interestText = it },
-                            label = "Interest (${formatter.currencySymbol}) — Optional",
+                            label = "Interest (${formatter.currencySymbol}) - Optional",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,

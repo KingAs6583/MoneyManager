@@ -18,7 +18,8 @@ data class TaxBracketModel(
  */
 @Immutable
 @Serializable
-data class AdvanceTaxMilestoneModel(
+data class AdvanceTaxMilestoneModel
+    (
     val quarter: String,
     val month: Int,
     val day: Int,

@@ -111,7 +111,7 @@ class AchievementEngine(
 
             val unlockedBadges = appConfigDataStore.unlockedBadgesFlow.first()
             var firstUnlocked: AchievementBadge? = null
-            suspend fun capture(badge: AchievementBadge?) {
+            fun capture(badge: AchievementBadge?) {
                 if (badge != null && firstUnlocked == null) {
                     firstUnlocked = badge
                 }
@@ -189,12 +189,11 @@ class AchievementEngine(
         val currentStreak = appConfigDataStore.currentStreakDaysFlow.first()
         val longestStreak = appConfigDataStore.longestStreakDaysFlow.first()
 
-        var newStreak = currentStreak
+        var newStreak: Int
         var newLongest = longestStreak
 
         if (lastDateStr == null) {
             // Day 1 First Run with actual transactions: initialize streak and unlock FIRST_STEP
-            newStreak = 1
             newLongest = maxOf(1, longestStreak)
             appConfigDataStore.updateStreak(1, newLongest, todayStr, nowMs)
             return unlockAndQueueCelebration(AchievementBadge.FIRST_STEP)
@@ -205,7 +204,7 @@ class AchievementEngine(
             // New day: evaluate consecutive calendar days
             val daysBetween = runCatching {
                 val tDate = parseDateSafe(todayStr)
-                val lDate = lastDateStr.let { parseDateSafe(it) }
+                val lDate = parseDateSafe(lastDateStr)
                 if (tDate != null && lDate != null) {
                     ((tDate.time - lDate.time).toDouble() / DAY_IN_MILLIS).roundToLong()
                 } else null

@@ -298,4 +298,90 @@ class LedgerDaoTest : BaseDatabaseTest() {
         assertEquals(1, ftsResults.size)
         assertEquals(journalId, ftsResults[0].journal.id)
     }
+
+    @Test
+    fun bulkOperations_voidRecategorizeDeleteAndSignedBalanceBefore() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(name = "HDFC", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val card = accountDao.insertAccount(
+            AccountEntity(
+                name = "OneCard",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val food = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val travel = accountDao.insertAccount(
+            AccountEntity(
+                name = "Travel",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        val j1 = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1000L, description = "Breakfast"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = food,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bank,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        val j2 = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "Cab"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = food,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = card,
+                    amount = 300.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        // Signed balance before timestamp=2000L: Bank = -200 (Asset Credit), Card = 0
+        assertEquals(-200.0, ledgerDao.observeAccountSignedBalanceBefore(bank, 2000L).first(), 0.01)
+        assertEquals(300.0, ledgerDao.observeAccountSignedBalanceBefore(card, 3000L).first(), 0.01)
+
+        // Bulk recategorize j1 & j2 from Food -> Travel
+        val recat =
+            ledgerDao.recategorizeTransactionsBulk(listOf(j1, j2), travel, AccountType.EXPENSE)
+        assertEquals(2, recat.affectedCount)
+        assertEquals(0, recat.skippedCount)
+        assertTrue(ledgerDao.getLedgerEntriesByJournalId(j1).any { it.accountId == travel })
+
+        // Bulk void j1 twice (second call in same list is deduplicated; voiding already-voided skips)
+        val voidRes = ledgerDao.voidTransactionsBulk(listOf(j1))
+        assertEquals(1, voidRes.affectedCount)
+        val voidAgain = ledgerDao.voidTransactionsBulk(listOf(j1, j2))
+        assertEquals(1, voidAgain.affectedCount)
+        assertEquals(1, voidAgain.skippedCount)
+
+        // Bulk delete j2
+        val delRes = ledgerDao.deleteTransactionsBulk(listOf(j2))
+        assertEquals(1, delRes.affectedCount)
+        assertEquals(null, ledgerDao.getJournalEntryById(j2))
+    }
 }

@@ -191,9 +191,8 @@ internal class InvestmentsAssetDelegate(
         coroutineScope.launch {
             try {
                 val expenseAccountId = resolveDepreciationExpenseAccountId()
-                postDepreciationSchedule(schedule, expenseAccountId)?.let { assetName ->
-                    onMessage("Depreciation posted for $assetName.")
-                }
+                val assetName = postDepreciationSchedule(schedule, expenseAccountId)
+                onMessage("Depreciation posted for $assetName.")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post depreciation")
             }
@@ -206,9 +205,8 @@ internal class InvestmentsAssetDelegate(
                 var count = 0
                 val expenseAccountId = resolveDepreciationExpenseAccountId()
                 schedules.sortedBy { it.periodIndex }.forEach { schedule ->
-                    if (postDepreciationSchedule(schedule, expenseAccountId) != null) {
-                        count++
-                    }
+                    postDepreciationSchedule(schedule, expenseAccountId)
+                    count++
                 }
                 onMessage("Successfully posted all $count pending depreciation periods.")
             } catch (e: Exception) {
@@ -229,7 +227,7 @@ internal class InvestmentsAssetDelegate(
     private suspend fun postDepreciationSchedule(
         schedule: DepreciationScheduleEntity,
         expenseAccountId: Long
-    ): String? {
+    ): String {
         val asset = assetRepository.getAssetById(schedule.assetId)
             ?: throw IllegalArgumentException("Asset not found")
 

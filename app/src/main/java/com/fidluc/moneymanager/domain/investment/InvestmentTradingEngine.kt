@@ -25,8 +25,6 @@ object SystemTradingAccounts {
     const val SECURITIES_TAXES = "Securities Transaction Tax & Cess"
     const val STAMP_DUTY = "Stamp Duty"
     const val EXCHANGE_REGULATORY_FEES = "Exchange & Regulatory Fees"
-    const val DIVIDEND_INCOME = "Dividend Income"
-    const val INTEREST_INCOME = "Interest Income"
 
     fun holdingAccountName(symbol: String): String = "Portfolio: $symbol"
     fun swingAssetAccountName(symbol: String): String = "Trading Asset: $symbol"
@@ -158,7 +156,6 @@ class InvestmentTradingEngine(
         brokerageFee = brokerageFee,
         taxes = taxes,
         destinationAccountId = destinationAccountId,
-        notes = notes,
         saleDate = saleDate
     )
 

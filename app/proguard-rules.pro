@@ -1,4 +1,4 @@
-# Money Manager — ProGuard & R8 Keep Rules
+# Money Manager - ProGuard & R8 Keep Rules
 
 # Preserve line number information for readable release crash stacktraces
 -keepattributes SourceFile,LineNumberTable

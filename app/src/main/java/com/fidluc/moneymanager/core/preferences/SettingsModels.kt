@@ -34,9 +34,9 @@ enum class AutoLockTimeout(val millis: Long, val title: String) {
 /**
  * First day of week customization for calendar rollups and ledger summaries.
  */
-enum class FirstDayOfWeek(val title: String, val dayOfWeekIndex: Int) {
-    MONDAY("Monday (ISO)", 0),
-    SUNDAY("Sunday", 6);
+enum class FirstDayOfWeek(val title: String) {
+    MONDAY("Monday (ISO)"),
+    SUNDAY("Sunday");
 
     companion object {
         fun fromName(name: String?): FirstDayOfWeek {

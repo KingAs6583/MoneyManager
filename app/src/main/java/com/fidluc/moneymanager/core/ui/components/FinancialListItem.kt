@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,11 +41,13 @@ fun FinancialListItem(
     amountColor: Color,
     supportingAmountText: String? = null,
     isVoided: Boolean = false,
+    isSelected: Boolean = false,
     leadingIconSlot: (@Composable () -> Unit)? = null,
     expandedContentSlot: (@Composable () -> Unit)? = null,
     titleMaxLines: Int = 1,
     subtitleMaxLines: Int = 1,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val uiPreferences = LocalUiPreferences.current
@@ -56,31 +59,48 @@ fun FinancialListItem(
     val cardModifier = modifier
         .fillMaxWidth()
         .border(
-            1.dp,
-            if (isVoided) {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-            } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                isVoided -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
             },
-            RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(16.dp)
         )
         .then(
-            if (onClick != null || expandedContentSlot != null) {
-                Modifier.clickable {
+            when {
+                onLongClick != null -> Modifier.combinedClickable(
+                    onClick = {
+                        if (onClick != null) {
+                            onClick()
+                        } else if (expandedContentSlot != null) {
+                            isExpanded = !isExpanded
+                        }
+                    },
+                    onLongClick = onLongClick
+                )
+
+                onClick != null || expandedContentSlot != null -> Modifier.clickable {
                     if (onClick != null) {
                         onClick()
                     } else if (expandedContentSlot != null) {
                         isExpanded = !isExpanded
                     }
                 }
-            } else {
-                Modifier
+
+                else -> Modifier
             }
         )
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
         modifier = cardModifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {

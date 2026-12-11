@@ -25,6 +25,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+
+/**
+ * Convenience overload that renders [FeatureInfoBottomSheet] directly from a [HelpTopic].
+ */
+@Composable
+fun FeatureInfoBottomSheet(
+    topic: HelpTopic,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    FeatureInfoBottomSheet(
+        title = topic.title,
+        summary = topic.summary,
+        bullets = topic.bullets,
+        exampleText = topic.formatExample(formatter),
+        onDismissRequest = onDismissRequest,
+        modifier = modifier
+    )
+}
 
 /**
  * Reusable contextual guide sheet explaining advanced financial concepts

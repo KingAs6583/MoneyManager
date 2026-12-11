@@ -334,7 +334,6 @@ class CategoryDetailViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             categoryId: Long,
             accountRepository: AccountRepository,

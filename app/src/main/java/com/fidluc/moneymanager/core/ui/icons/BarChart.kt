@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.BarChart: ImageVector
+val Icons.Outlined.BarChart: ImageVector
     get() {
         if (_barChart != null) {
             return _barChart!!

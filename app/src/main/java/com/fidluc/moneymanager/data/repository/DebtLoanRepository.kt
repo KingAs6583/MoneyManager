@@ -35,9 +35,6 @@ class DebtLoanRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
-    fun observeAllDebts(): Flow<List<DebtLoanEntity>> =
-        debtLoanDao.observeAllDebts().distinctUntilChanged()
-
     fun observeActiveDebts(): Flow<List<DebtLoanEntity>> =
         debtLoanDao.observeDebtsByStatus(DebtStatus.ACTIVE).distinctUntilChanged()
 
@@ -55,7 +52,7 @@ class DebtLoanRepository(
 
     /**
      * Create a friend loan or formal bank loan with an automatically provisioned dedicated account
-     * (e.g. "Receivable: Rahul", "Payable: Bob", or "Loan: HDFC") and atomic double-entry ledger funding.
+     * (e.g. "Receivable: Alex", "Payable: Sam", or "Loan: City Bank") and atomic double-entry ledger funding.
      */
     suspend fun createLoanWithLedgerEntry(
         counterpartyName: String,
@@ -459,16 +456,6 @@ class DebtLoanRepository(
         }
 
         journalId
-    }
-
-    suspend fun syncDebtStatus(debtId: Long): DebtStatus = withContext(ioDispatcher) {
-        val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext DebtStatus.SETTLED
-        val currentBalance = debtLoanDao.getOutstandingBalance(debt.accountId)
-        val newStatus = if (currentBalance <= 0.001) DebtStatus.SETTLED else DebtStatus.ACTIVE
-        if (debt.status != newStatus) {
-            debtLoanDao.updateDebtStatus(debtId, newStatus)
-        }
-        newStatus
     }
 
     suspend fun updateDebtStatus(debtId: Long, status: DebtStatus) = withContext(ioDispatcher) {

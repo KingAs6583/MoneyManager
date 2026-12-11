@@ -119,9 +119,9 @@ internal fun SecurityHeaderInputsSection(
             else -> "Symbol / Ticker"
         },
         placeholder = when {
-            isFixedDeposit -> "e.g. SBI-1YR-FD, HDFC-TAX-SAVER"
+            isFixedDeposit -> "e.g. BANK-1YR-FD, TAX-SAVER-FD"
             isBond -> "e.g. SGBNOV30, GS2033"
-            else -> "e.g. AAPL, BTC, RELIANCE"
+            else -> "e.g. TECH, GOLD-ETF, INDEX"
         },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -137,9 +137,9 @@ internal fun SecurityHeaderInputsSection(
             else -> "Company / Fund Name"
         },
         placeholder = when {
-            isFixedDeposit -> "e.g. State Bank of India"
+            isFixedDeposit -> "e.g. National Bank"
             isBond -> "e.g. Sovereign Gold Bond 2030 Series I"
-            else -> "e.g. Apple, Reliance"
+            else -> "e.g. Tech Corp, Energy Ltd"
         },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
@@ -263,3 +263,4 @@ internal fun SecurityEquityFieldsSection(
         )
     }
 }
+

@@ -19,7 +19,6 @@ data class LedgerHeaderUiState(
     val viewMode: LedgerViewMode = LedgerViewMode.DAY,
     val selectedMonthLabel: String = "21 Oct 26",
     val selectedDateMillis: Long = System.currentTimeMillis(),
-    val isCalendarView: Boolean = false,
     val selectedDateKey: String = "",
     val isSearchVisible: Boolean = false,
     val isFilterVisible: Boolean = false,

@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.FilterList: ImageVector
+val Icons.Outlined.FilterList: ImageVector
     get() {
         if (_filterList != null) {
             return _filterList!!

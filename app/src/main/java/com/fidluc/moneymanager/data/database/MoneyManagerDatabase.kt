@@ -173,7 +173,6 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             db.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
             db.query("PRAGMA optimize").close()
             db.execSQL("VACUUM")
-            Unit
         }
     }
 
@@ -224,9 +223,6 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         DefaultDataSeeder.injectProductionDefaults(db)
-                        if (BuildConfig.DEBUG) {
-//                            DatabaseSeeder.seedDatabase(db)
-                        }
                     }
                 })
                 .build()

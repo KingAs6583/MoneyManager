@@ -6,7 +6,6 @@ import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +41,6 @@ object MoneyManagerDatePickerDefaults {
  * Theme-standardized Material 3 DatePickerDialog for Money Manager.
  * Embeds Peacock Teal date picker colors, 20dp shape, and standard OK/Cancel buttons.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoneyManagerDatePickerDialog(
     state: DatePickerState,

@@ -43,7 +43,7 @@ class CorporateActionProcessor(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         require(grossAmount > 0.0) { "Gross dividend amount must be positive" }
-        require(taxWithheld >= 0.0 && taxWithheld < grossAmount) { "TDS cannot exceed gross dividend amount" }
+        require(taxWithheld in 0.0..<grossAmount) { "TDS cannot exceed gross dividend amount" }
 
         val pos = investmentDao.getPositionById(positionId)
             ?: throw IllegalArgumentException("Position not found: $positionId")

@@ -43,7 +43,7 @@ object UniversalAdvanceTaxEngine {
             )
             val shortfall = (targetAmount - cumulativeAdvanceTaxPaidSoFar).coerceAtLeast(0.0)
             val isFulfilled =
-                if (targetAmount == 0.0) true else (cumulativeAdvanceTaxPaidSoFar >= targetAmount)
+                targetAmount == 0.0 || (cumulativeAdvanceTaxPaidSoFar >= targetAmount)
             val isPastDue = currentTime > dueTimestamp && !isFulfilled && targetAmount > 0.0
 
             val monthNames = arrayOf(

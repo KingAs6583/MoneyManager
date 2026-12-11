@@ -88,7 +88,7 @@ fun ImportPortfolioScreen(
     var parseError by remember { mutableStateOf<String?>(null) }
 
     var selectedBrokerId by remember { mutableStateOf(brokerageAccounts.firstOrNull()?.id) }
-    var newBrokerName by remember { mutableStateOf("Zerodha") }
+    var newBrokerName by remember { mutableStateOf("Main Brokerage") }
     var importMode by remember { mutableStateOf(HoldingImportMode.UPSERT) }
     var selectedIntent by remember { mutableStateOf(IntentTag.LONG_TERM) }
     var defaultAssetType by remember { mutableStateOf("EQUITY") }
@@ -262,7 +262,7 @@ fun ImportPortfolioScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Button(
-                            onClick = { onCreateBrokerageAccount(newBrokerName.ifBlank { "Zerodha" }) },
+                            onClick = { onCreateBrokerageAccount(newBrokerName.ifBlank { "Main Brokerage" }) },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -610,3 +610,4 @@ private fun ColumnMappingSelector(
         }
     }
 }
+

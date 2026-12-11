@@ -42,6 +42,8 @@ import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.feature.statements.components.StatementColumnMappingStep
 import com.fidluc.moneymanager.feature.statements.components.StatementPreviewCommitStep
 import com.fidluc.moneymanager.feature.statements.components.StatementTargetFileStep
@@ -87,7 +89,13 @@ fun StatementImportScreen(
         topBar = {
             DrilldownTopBar(
                 title = "Import Bank Statement",
-                onNavigateBack = onNavigateBack
+                onNavigateBack = onNavigateBack,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             )
         },
         snackbarHostState = snackbarHostState,

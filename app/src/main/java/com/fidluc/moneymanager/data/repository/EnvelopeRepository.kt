@@ -39,13 +39,6 @@ class EnvelopeRepository(
     fun observeTotalEnvelopeAllocatedCash(): Flow<Double> =
         envelopeDao.observeTotalEnvelopeAllocatedCash().distinctUntilChanged()
 
-    fun observeEnvelopeTransactions(
-        envelopeId: Long,
-        limit: Int = 50,
-        offset: Int = 0
-    ): Flow<List<EnvelopeTransactionEntity>> =
-        envelopeDao.observeEnvelopeTransactions(envelopeId, limit, offset).distinctUntilChanged()
-
     fun observeEnvelopeTransactionsForJournal(journalId: Long): Flow<List<EnvelopeTransactionEntity>> =
         envelopeDao.observeEnvelopeTransactionsByJournalId(journalId).distinctUntilChanged()
 
@@ -54,9 +47,6 @@ class EnvelopeRepository(
 
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeRulesForEnvelope(envelopeId).distinctUntilChanged()
-
-    fun observeRulesForIncomeCategory(categoryId: Long): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeRulesForIncomeCategory(categoryId).distinctUntilChanged()
 
     suspend fun getRulesForIncomeCategorySync(categoryId: Long): List<EnvelopeRuleEntity> =
         withContext(ioDispatcher) {
@@ -189,12 +179,6 @@ class EnvelopeRepository(
             notes = notes
         )
     }
-
-    fun observeEnvelopeTransactions(
-        envelopeId: Long,
-        limit: Int = 100
-    ): Flow<List<EnvelopeTransactionEntity>> =
-        envelopeDao.observeEnvelopeTransactions(envelopeId, limit = limit).distinctUntilChanged()
 
     fun observeEnvelopeMovementLedger(
         envelopeId: Long,

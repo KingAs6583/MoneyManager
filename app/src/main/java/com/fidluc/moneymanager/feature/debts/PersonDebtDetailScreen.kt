@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
@@ -76,6 +77,8 @@ import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -109,6 +112,7 @@ fun PersonDebtDetailScreen(
     val context = LocalContext.current
 
     var showRepaymentSheet by remember { mutableStateOf(false) }
+    var showAdditionalPrincipalSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showWriteOffSheet by remember { mutableStateOf(false) }
     var showRecoverSheet by remember { mutableStateOf(false) }
@@ -138,6 +142,10 @@ fun PersonDebtDetailScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.PERSON_IOU_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                     if (summary != null) {
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
@@ -169,6 +177,24 @@ fun PersonDebtDetailScreen(
                                         context.startActivity(shareIntent)
                                     }
                                 )
+                                TopBarOverflowMenuItem(
+                                    text = if (isLent) "Lend More" else "Borrow More",
+                                    icon = Icons.Default.Add,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showAdditionalPrincipalSheet = true
+                                    }
+                                )
+                                if (isSettled) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Reopen",
+                                        icon = Icons.Filled.Restore,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.reopenDebt()
+                                        }
+                                    )
+                                }
                                 TopBarOverflowMenuItem(
                                     text = "Edit Loan",
                                     icon = Icons.Default.Edit,
@@ -324,8 +350,8 @@ fun PersonDebtDetailScreen(
                             )
                         }
 
+                        Spacer(modifier = Modifier.height(12.dp))
                         if (!isSettled) {
-                            Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = { showRepaymentSheet = true },
                                 shape = RoundedCornerShape(10.dp),
@@ -341,6 +367,20 @@ fun PersonDebtDetailScreen(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { showAdditionalPrincipalSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 36.dp)
+                            ) {
+                                Text(
+                                    text = if (isLent) "Lend More" else "Borrow Again",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -446,6 +486,20 @@ fun PersonDebtDetailScreen(
             onConfirm = { amount, bankId, notes ->
                 viewModel.recordRepayment(amount, bankId, notes)
                 showRepaymentSheet = false
+            }
+        )
+    }
+
+    // Modal: Lend More / Borrow Again Sheet
+    if (showAdditionalPrincipalSheet && summary != null) {
+        DebtDetailRepaymentModalSheet(
+            summary = summary,
+            bankAccounts = uiState.bankAccounts,
+            isAdditionalPrincipal = true,
+            onDismiss = { showAdditionalPrincipalSheet = false },
+            onConfirm = { amount, bankId, notes ->
+                viewModel.recordAdditionalPrincipal(amount, bankId, notes)
+                showAdditionalPrincipalSheet = false
             }
         )
     }
@@ -646,12 +700,15 @@ private fun DebtDetailRepaymentModalSheet(
     summary: DebtLoanSummaryTuple,
     bankAccounts: List<AccountEntity>,
     onDismiss: () -> Unit,
-    onConfirm: (amount: Double, bankAccountId: Long, notes: String) -> Unit
+    onConfirm: (amount: Double, bankAccountId: Long, notes: String) -> Unit,
+    isAdditionalPrincipal: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val isLent = summary.debtType == DebtType.LENT_TO_OTHER
 
-    var amountText by remember { mutableStateOf(summary.currentBalance.toString()) }
+    var amountText by remember {
+        mutableStateOf(if (isAdditionalPrincipal) "" else summary.currentBalance.toString())
+    }
     var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var notes by remember { mutableStateOf("") }
     var bankDropdownExpanded by remember { mutableStateOf(false) }
@@ -669,13 +726,22 @@ private fun DebtDetailRepaymentModalSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Text(
-                text = if (isLent) "Receive Repayment" else "Make Repayment",
+                text = when {
+                    isAdditionalPrincipal && isLent -> "Lend More"
+                    isAdditionalPrincipal -> "Borrow Again"
+                    isLent -> "Receive Repayment"
+                    else -> "Make Repayment"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${summary.counterpartyName} • Remaining: ${formatter.format(summary.currentBalance)}",
+                text = if (isAdditionalPrincipal) {
+                    "${summary.counterpartyName} • Current Balance: ${formatter.format(summary.currentBalance)}"
+                } else {
+                    "${summary.counterpartyName} • Remaining: ${formatter.format(summary.currentBalance)}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -685,21 +751,27 @@ private fun DebtDetailRepaymentModalSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Repayment Amount (${formatter.currencySymbol})") },
+                label = {
+                    Text(
+                        if (isAdditionalPrincipal) "Amount (${formatter.currencySymbol})"
+                        else "Repayment Amount (${formatter.currencySymbol})"
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            if (!isAdditionalPrincipal) {
+                Spacer(modifier = Modifier.height(6.dp))
 
-            // Quick Settlement Percentage Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+                // Quick Settlement Percentage Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                 listOf(
                     0.25 to "25%",
                     0.50 to "50%",
@@ -716,6 +788,7 @@ private fun DebtDetailRepaymentModalSheet(
                         modifier = Modifier.heightIn(min = 32.dp)
                     )
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

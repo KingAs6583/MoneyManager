@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Highly focused UI state for the Accounts tab.
@@ -104,14 +105,14 @@ class AccountCategoryHubViewModel(
     private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
 
     private val debouncedSearchQuery = _searchQuery
-        .debounce(250L)
+        .debounce(250L.milliseconds)
         .distinctUntilChanged()
 
     val searchQuery: StateFlow<String> = _searchQuery
     val userMessage: StateFlow<String?> = _userMessage
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    // 1. Decoupled Accounts State Flow (Changes to categories/envelopes NEVER trigger this flow)
+    // 1. Decoupled Accounts State Flow (Changes to categorize/envelopes NEVER trigger this flow)
     val accountsUiState: StateFlow<AccountsTabUiState> = combine(
         accountRepository.observeHierarchicalTree(AccountType.ASSET),
         accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
@@ -183,7 +184,7 @@ class AccountCategoryHubViewModel(
             initialValue = CategoriesTabUiState()
         )
 
-    // 3. Decoupled Envelopes State Flow (Changes to categories NEVER trigger this flow)
+    // 3. Decoupled Envelopes State Flow (Changes to categorize NEVER trigger this flow)
     val envelopesUiState: StateFlow<EnvelopesTabUiState> = combine(
         envelopeRepository.observeEnvelopeBalances(),
         accountRepository.observeAccountBalances(),
@@ -596,7 +597,6 @@ class AccountCategoryHubViewModel(
     }
 
     companion object {
-        @Suppress("FunctionName")
         fun Factory(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,

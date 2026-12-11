@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.Bookmark: ImageVector
+val Icons.Filled.Bookmark: ImageVector
     get() {
         if (_bookmark != null) {
             return _bookmark!!

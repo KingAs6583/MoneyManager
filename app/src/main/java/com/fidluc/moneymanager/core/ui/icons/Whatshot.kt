@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.Whatshot: ImageVector
+val Icons.Filled.Whatshot: ImageVector
     get() {
         if (_whatshot != null) {
             return _whatshot!!
