@@ -138,6 +138,11 @@ fun DashboardScreen(
                         val overviewState by healthViewModel.overviewUiState.collectAsStateWithLifecycle()
                         StatsOverviewTabContent(
                             state = overviewState,
+                            onSelectTrajectoryTimeframe = {
+                                healthViewModel.setTrajectoryTimeframe(
+                                    it
+                                )
+                            },
                             onNavigateToTradingPnL = onNavigateToTradingPnL,
                             onNavigateToTaxAndPnl = onNavigateToTaxAndPnl
                         )

@@ -59,22 +59,36 @@ private val INLINE_ACCOUNT_OPTIONS = listOf(
         AccountType.ASSET,
         AccountSubType.CASH
     ),
-    InlineAccountTypeOption("Credit Card", AccountType.LIABILITY, AccountSubType.CREDIT_CARD)
+    InlineAccountTypeOption("Credit Card", AccountType.LIABILITY, AccountSubType.CREDIT_CARD),
+    InlineAccountTypeOption(
+        "Physical Asset (Property / Gold)",
+        AccountType.ASSET,
+        AccountSubType.PHYSICAL_ASSET
+    ),
+    InlineAccountTypeOption("Brokerage / Investment", AccountType.ASSET, AccountSubType.BROKERAGE),
+    InlineAccountTypeOption("Loan / Payable", AccountType.LIABILITY, AccountSubType.LOAN)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InlineAccountCreationSheet(
     initialName: String = "",
+    initialSubType: AccountSubType? = null,
+    initialBalance: String = "",
     onDismiss: () -> Unit,
     onAccountCreated: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var name by remember { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var selectedOption by remember { mutableStateOf(INLINE_ACCOUNT_OPTIONS[0]) }
+    var selectedOption by remember {
+        mutableStateOf(
+            INLINE_ACCOUNT_OPTIONS.firstOrNull { it.subType == initialSubType }
+                ?: INLINE_ACCOUNT_OPTIONS[0]
+        )
+    }
     var dropdownExpanded by remember { mutableStateOf(false) }
-    var initialBalanceText by remember { mutableStateOf("") }
+    var initialBalanceText by remember { mutableStateOf(initialBalance) }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,

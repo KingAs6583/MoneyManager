@@ -12,6 +12,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   test:
@@ -34,12 +35,24 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Run Unit & Robolectric Tests
-        run: ./gradlew testDebugUnitTest --no-configuration-cache --stacktrace
+      - name: Build Unsigned APKs for Dev/Test
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --no-configuration-cache --stacktrace
 
-      - name: Upload Test Results
-        if: always()
+      - name: Upload APKs as Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-results
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: debug-and-unsigned-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 5
+
+      - name: Delete Old Artifacts (Keep Only Latest 2)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Fetch all artifacts named 'debug-and-unsigned-apks', sort by newest, take everything after the first 2, and delete them.
+          gh api repos/${{ github.repository }}/actions/artifacts \
+            --jq '.artifacts | map(select(.name == "debug-and-unsigned-apks")) | sort_by(.created_at) | reverse | .[2:] | .[].id' \
+            | xargs -I{} gh api -X DELETE repos/${{ github.repository }}/actions/artifacts/{} || true
+

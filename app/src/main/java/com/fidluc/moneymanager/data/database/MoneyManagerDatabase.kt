@@ -13,12 +13,15 @@ import com.fidluc.moneymanager.data.database.dao.AccountFiscalSnapshotDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
+import com.fidluc.moneymanager.data.database.dao.ExportMetadataDao
 import com.fidluc.moneymanager.data.database.dao.GoalDao
 import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
+import com.fidluc.moneymanager.data.database.dao.LedgerAnalyticsDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
+import com.fidluc.moneymanager.data.database.dao.StagedImportDao
 import com.fidluc.moneymanager.data.database.dao.TaxTemplateDao
 import com.fidluc.moneymanager.data.database.dao.TransactionBookmarkDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -30,13 +33,16 @@ import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
@@ -57,12 +63,14 @@ data class DatabaseStats(
     val envelopesCount: Int = 0,
     val debtLoansCount: Int = 0,
     val goalsCount: Int = 0,
-    val recurringCount: Int = 0
+    val recurringCount: Int = 0,
+    val stagedTransactionsCount: Int = 0,
+    val merchantRulesCount: Int = 0
 )
 
 /**
- * MoneyManager Room Database holding all 16 double-entry financial, envelope budgeting,
- * recurring schedule, goal, and portfolio tracking entities.
+ * MoneyManager Room Database holding all 21 double-entry financial, envelope budgeting,
+ * recurring schedule, goal, portfolio tracking, and statement staging entities.
  */
 @Database(
     entities = [
@@ -84,7 +92,10 @@ data class DatabaseStats(
         TransactionBookmarkEntity::class,
         AccountFiscalSnapshotEntity::class,
         InvestmentTradeEntity::class,
-        TaxTemplateEntity::class
+        TaxTemplateEntity::class,
+        StagedTransactionEntity::class,
+        MerchantRuleEntity::class,
+        ExportMetadataEntity::class
     ],
     version = 1,
     exportSchema = true
@@ -95,6 +106,7 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun accountFiscalSnapshotDao(): AccountFiscalSnapshotDao
     abstract fun ledgerDao(): LedgerDao
+    abstract fun ledgerAnalyticsDao(): LedgerAnalyticsDao
     abstract fun envelopeDao(): EnvelopeDao
     abstract fun assetDao(): AssetDao
     abstract fun investmentDao(): InvestmentDao
@@ -105,6 +117,8 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun transactionBookmarkDao(): TransactionBookmarkDao
     abstract fun taxTemplateDao(): TaxTemplateDao
+    abstract fun stagedImportDao(): StagedImportDao
+    abstract fun exportMetadataDao(): ExportMetadataDao
 
     suspend fun resetDatabase() {
         seedDemoData()
@@ -157,7 +171,9 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             envelopesCount = count("envelopes"),
             debtLoansCount = count("debt_loans"),
             goalsCount = count("financial_goals"),
-            recurringCount = count("recurring_transactions")
+            recurringCount = count("recurring_transactions"),
+            stagedTransactionsCount = count("staged_transactions"),
+            merchantRulesCount = count("merchant_rules")
         )
     }
 

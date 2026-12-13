@@ -72,10 +72,11 @@ internal fun BreakdownHeroSummaryCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Segmented domain toggle inside neutral surface container
+            // Segmented domain toggle inside theme-adaptive track
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -342,8 +343,9 @@ private fun DomainSegmentPill(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(9.dp),
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
+        color = if (selected) selectedTextColor.copy(alpha = 0.14f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, selectedTextColor.copy(alpha = 0.50f)) else null,
+        shadowElevation = 0.dp,
         modifier = modifier
     ) {
         Row(
@@ -416,14 +418,14 @@ internal fun CategoryBreakdownRow(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${cat.transactionCount} transactions",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = formatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -442,7 +444,7 @@ internal fun CategoryBreakdownRow(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(cat.totalAmount),
+                        text = formatter.formatOverview(cat.totalAmount),
                         style = MaterialTheme.typography.titleSmall.merge(TnumTextStyle),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,

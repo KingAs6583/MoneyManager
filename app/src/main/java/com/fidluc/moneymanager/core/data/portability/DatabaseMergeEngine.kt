@@ -36,8 +36,36 @@ internal object DatabaseMergeEngine {
         password: String? = null,
         onProgress: ((step: String, progress: Float) -> Unit)? = null
     ): DatabaseMergeResult = withContext(Dispatchers.IO) {
+        val preview = prepareMergePreview(
+            context = context,
+            database = database,
+            inputStream = inputStream,
+            password = password,
+            onProgress = onProgress
+        )
+        try {
+            commitPreparedMerge(database = database, preview = preview, onProgress = onProgress)
+        } catch (e: Exception) {
+            cancelPreparedMerge(preview)
+            throw e
+        }
+    }
+
+    /**
+     * Stage 1 (O(1) memory): Buffers/decrypts candidate `.db` once, validates integrity,
+     * attaches `backup_db` read-only to compute SQL aggregate counts & export_version relation,
+     * then detaches while keeping the prepared temp file until user confirms or cancels.
+     */
+    suspend fun prepareMergePreview(
+        context: Context,
+        database: MoneyManagerDatabase,
+        inputStream: InputStream,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergePreview = withContext(Dispatchers.IO) {
         onProgress?.invoke("Buffering candidate file...", 0.10f)
-        val tempCandidateFile = File(context.cacheDir, "incoming_merge_candidate.db")
+        val tempCandidateFile =
+            File(context.cacheDir, "incoming_merge_candidate_${System.currentTimeMillis()}.db")
         FileOutputStream(tempCandidateFile).use { out ->
             inputStream.copyTo(out, BackupCryptoHelper.BUFFER_SIZE)
         }
@@ -54,54 +82,92 @@ internal object DatabaseMergeEngine {
             onProgress = onProgress
         )
 
-        onProgress?.invoke("Validating SQLite integrity...", 0.50f)
-        if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            workingSqliteFile.delete()
-            throw IllegalArgumentException("The selected file is not a valid SQLite database.")
-        }
+        try {
+            onProgress?.invoke("Validating SQLite integrity...", 0.50f)
+            if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
+                throw IllegalArgumentException("The selected file is not a valid SQLite database.")
+            }
 
-        val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
-            workingSqliteFile
-        )
-        if (!isIntegrityValid) {
-            workingSqliteFile.delete()
-            throw IllegalArgumentException("Database verification failed: $integrityReason")
-        }
-
-        val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
-        if (archiveFy != null) {
-            workingSqliteFile.delete()
-            throw IllegalArgumentException(
-                "This file is a Fiscal Year Audit Archive (FY $archiveFy). Merging archived FYs into live books is disabled to prevent balance double-counting; open it in the Read-Only Audit Archive Viewer instead."
+            val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                workingSqliteFile
             )
+            if (!isIntegrityValid) {
+                throw IllegalArgumentException("Database verification failed: $integrityReason")
+            }
+
+            val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
+            if (archiveFy != null) {
+                throw IllegalArgumentException(
+                    "This file is a Fiscal Year Audit Archive (FY $archiveFy). Merging archived FYs into live books is disabled to prevent balance double-counting; open it in the Read-Only Audit Archive Viewer instead."
+                )
+            }
+
+            val sdb = database.openHelper.writableDatabase
+            val escapedPath = workingSqliteFile.absolutePath.replace("'", "''")
+            onProgress?.invoke("Comparing snapshot versions & diffing...", 0.70f)
+            sdb.execSQL("ATTACH DATABASE '$escapedPath' AS backup_db;")
+            try {
+                computeMergePreview(
+                    sdb,
+                    workingSqliteFile.lastModified(),
+                    workingSqliteFile.absolutePath
+                )
+            } finally {
+                detachQuietly(sdb)
+            }
+        } catch (e: Exception) {
+            secureDeleteSessionFile(workingSqliteFile)
+            throw e
+        }
+    }
+
+    /**
+     * Stage 2: Re-attaches the already-validated temp SQLite file and executes the merge
+     * in 250-row chunks inside a single atomic Room transaction, then wipes the temp file.
+     */
+    suspend fun commitPreparedMerge(
+        database: MoneyManagerDatabase,
+        preview: DatabaseMergePreview,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergeResult = withContext(Dispatchers.IO) {
+        val workingSqliteFile = File(preview.sessionFilePath)
+        if (!workingSqliteFile.exists()) {
+            throw IllegalStateException("Prepared merge session expired. Please select the backup file again.")
         }
 
         val sdb = database.openHelper.writableDatabase
         val escapedPath = workingSqliteFile.absolutePath.replace("'", "''")
-
-        onProgress?.invoke("Attaching candidate database for diffing...", 0.60f)
+        onProgress?.invoke("Attaching verified snapshot for merge...", 0.75f)
         sdb.execSQL("ATTACH DATABASE '$escapedPath' AS backup_db;")
 
         try {
-            onProgress?.invoke("Diffing accounts & resolving categories...", 0.70f)
+            onProgress?.invoke("Reconciling accounts & updated_at...", 0.80f)
             var newAccountsCreated = 0
+            var updatedAccountsCount = 0
             var transactionsImported = 0
+            var updatedTransactionsCount = 0
             var duplicatesSkipped = 0
 
             database.withTransaction {
-                val (backupToLiveAccountIdMap, createdCount) = reconcileAccounts(database, sdb)
-                newAccountsCreated = createdCount
+                val accountReconcile = reconcileAccounts(database, sdb, preview.isSameDevice)
+                newAccountsCreated = accountReconcile.newAccountsCount
+                updatedAccountsCount = accountReconcile.updatedAccountsCount
 
-                onProgress?.invoke("Analyzing transactions and matching signatures...", 0.80f)
-                val (missingJournalIds, skippedCount) = diffMissingJournalIds(sdb)
-                duplicatesSkipped = skippedCount
+                updatedTransactionsCount = updateModifiedJournals(sdb, preview.isSameDevice)
 
-                onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.90f)
+                onProgress?.invoke("Analyzing missing transactions...", 0.85f)
+                val (missingJournalIds, skippedCount) = diffMissingJournalIds(
+                    sdb,
+                    preview.isSameDevice
+                )
+                duplicatesSkipped = (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
+
+                onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.92f)
                 transactionsImported = importMissingJournals(
                     database = database,
                     sdb = sdb,
                     missingJournalIds = missingJournalIds,
-                    backupToLiveAccountIdMap = backupToLiveAccountIdMap
+                    backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
                 )
             }
 
@@ -109,12 +175,198 @@ internal object DatabaseMergeEngine {
             DatabaseMergeResult(
                 isSuccess = true,
                 importedTransactionsCount = transactionsImported,
+                updatedTransactionsCount = updatedTransactionsCount,
                 skippedDuplicatesCount = duplicatesSkipped,
                 newAccountsCount = newAccountsCreated,
-                message = "Merge successful: $transactionsImported imported, $duplicatesSkipped duplicates skipped, $newAccountsCreated accounts created."
+                updatedAccountsCount = updatedAccountsCount,
+                message = "Merge complete: $transactionsImported new tx, $updatedTransactionsCount updated tx, $newAccountsCreated new accounts, $updatedAccountsCount updated accounts, $duplicatesSkipped skipped."
             )
         } finally {
             cleanupMergeSession(sdb, workingSqliteFile)
+        }
+    }
+
+    /**
+     * Cancels a pending merge preview and securely wipes its decrypted temp file.
+     */
+    suspend fun cancelPreparedMerge(preview: DatabaseMergePreview) = withContext(Dispatchers.IO) {
+        secureDeleteSessionFile(File(preview.sessionFilePath))
+    }
+
+    private fun computeMergePreview(
+        sdb: SupportSQLiteDatabase,
+        fallbackTimestamp: Long,
+        sessionFilePath: String
+    ): DatabaseMergePreview {
+        var liveVersion = 0L
+        var liveDeviceId: String? = null
+        if (tableExists(sdb, "main", "export_metadata")) {
+            sdb.query("SELECT device_id, export_version FROM main.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        liveDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        liveVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                    }
+                }
+        }
+
+        val hasBackupMeta = tableExists(sdb, "backup_db", "export_metadata")
+        var backupVersion = 0L
+        var backupDeviceId: String? = null
+        var backupExportedAt = fallbackTimestamp
+        if (hasBackupMeta) {
+            sdb.query("SELECT device_id, export_version, exported_at FROM backup_db.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        backupDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        backupVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                        if (!c.isNull(2) && c.getLong(2) > 0L) backupExportedAt = c.getLong(2)
+                    }
+                }
+        }
+
+        val isSameDevice = !backupDeviceId.isNullOrBlank() && backupDeviceId == liveDeviceId
+        val versionRelation = when {
+            !hasBackupMeta || backupVersion == 0L -> BackupVersionRelation.LEGACY_UNVERSIONED
+            !isSameDevice && !liveDeviceId.isNullOrBlank() -> BackupVersionRelation.DIFFERENT_DEVICE
+            backupVersion == liveVersion -> BackupVersionRelation.SAME_SNAPSHOT
+            backupVersion < liveVersion -> BackupVersionRelation.OLDER_BACKUP
+            else -> BackupVersionRelation.NEWER_BACKUP
+        }
+
+        val (newAccountsCount, updatedAccountsCount) = if (isSameDevice) {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE m.id = b.id
+                       OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m ON (
+                    m.id = b.id
+                    OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                )
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        } else {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m
+                  ON LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        }
+
+        val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
+        val updatedTxCount = if (isSameDevice) {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                INNER JOIN main.journal_entries m
+                  ON m.id = b.id AND m.created_at = b.created_at
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+        } else 0
+
+        val newTxCount = if (isSameDevice) {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.journal_entries m
+                    WHERE (m.id = b.id AND m.created_at = b.created_at)
+                       OR (
+                           m.timestamp = b.timestamp
+                           AND m.description = b.description
+                           AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                           AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                       )
+                );
+                """.trimIndent()
+            )
+        } else {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.journal_entries m
+                    WHERE m.timestamp = b.timestamp
+                      AND m.description = b.description
+                      AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                      AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                );
+                """.trimIndent()
+            )
+        }
+
+        val duplicateTxCount = (totalBackupTx - newTxCount - updatedTxCount).coerceAtLeast(0)
+        return DatabaseMergePreview(
+            sessionFilePath = sessionFilePath,
+            liveExportVersion = liveVersion,
+            backupExportVersion = backupVersion,
+            backupExportedAt = backupExportedAt,
+            isSameDevice = isSameDevice,
+            versionRelation = versionRelation,
+            newAccountsCount = newAccountsCount,
+            updatedAccountsCount = updatedAccountsCount,
+            newTransactionsCount = newTxCount,
+            updatedTransactionsCount = updatedTxCount,
+            duplicateTransactionsCount = duplicateTxCount
+        )
+    }
+
+    private fun tableExists(
+        sdb: SupportSQLiteDatabase,
+        dbAlias: String,
+        tableName: String
+    ): Boolean {
+        sdb.query(
+            "SELECT 1 FROM $dbAlias.sqlite_master WHERE type='table' AND name=? LIMIT 1;",
+            arrayOf(tableName)
+        ).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
+    private fun querySingleInt(sdb: SupportSQLiteDatabase, sql: String): Int {
+        sdb.query(sql).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    private fun detachQuietly(sdb: SupportSQLiteDatabase) {
+        try {
+            sdb.execSQL("DETACH DATABASE backup_db;")
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Error detaching backup_db: ${e.message}")
         }
     }
 
@@ -159,28 +411,42 @@ internal object DatabaseMergeEngine {
         return decryptedFile
     }
 
+    private data class AccountReconcileResult(
+        val backupToLiveAccountIdMap: Map<Long, Long>,
+        val newAccountsCount: Int,
+        val updatedAccountsCount: Int
+    )
+
     private suspend fun reconcileAccounts(
         database: MoneyManagerDatabase,
-        sdb: SupportSQLiteDatabase
-    ): Pair<Map<Long, Long>, Int> {
-        val liveAccountMap = mutableMapOf<Pair<String, AccountType>, Long>()
-        sdb.query("SELECT id, name, type FROM accounts;").use { cursor ->
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean
+    ): AccountReconcileResult {
+        val liveAccountMap = mutableMapOf<Pair<String, AccountType>, Pair<Long, Long>>()
+        val liveAccountById = mutableMapOf<Long, Pair<AccountType, Long>>()
+        sdb.query("SELECT id, name, type, updated_at FROM accounts;").use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
             val nameIdx = cursor.getColumnIndexOrThrow("name")
             val typeIdx = cursor.getColumnIndexOrThrow("type")
+            val updatedIdx = cursor.getColumnIndexOrThrow("updated_at")
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIdx)
                 val name = cursor.getString(nameIdx).trim().lowercase()
                 val type = parseAccountType(cursor.getString(typeIdx))
-                liveAccountMap[Pair(name, type)] = id
+                val updatedAt = if (!cursor.isNull(updatedIdx)) cursor.getLong(updatedIdx) else 0L
+                liveAccountMap[Pair(name, type)] = id to updatedAt
+                if (isSameDevice) {
+                    liveAccountById[id] = type to updatedAt
+                }
             }
         }
 
         val backupToLiveAccountIdMap = mutableMapOf<Long, Long>()
         val missingAccountsToInsert = mutableListOf<AccountEntity>()
+        var updatedAccountsCount = 0
 
         sdb.query(
-            "SELECT id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, include_in_net_worth, display_percentage FROM backup_db.accounts;"
+            "SELECT id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, include_in_net_worth, display_percentage, updated_at FROM backup_db.accounts;"
         ).use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
             val nameIdx = cursor.getColumnIndexOrThrow("name")
@@ -193,16 +459,57 @@ internal object DatabaseMergeEngine {
             val billingCycleIdx = cursor.getColumnIndexOrThrow("billing_cycle_day")
             val netWorthIdx = cursor.getColumnIndexOrThrow("include_in_net_worth")
             val dispPercIdx = cursor.getColumnIndexOrThrow("display_percentage")
+            val updatedIdx = cursor.getColumnIndexOrThrow("updated_at")
 
             while (cursor.moveToNext()) {
                 val backupId = cursor.getLong(idIdx)
                 val name = cursor.getString(nameIdx)
                 val type = parseAccountType(cursor.getString(typeIdx))
                 val key = Pair(name.trim().lowercase(), type)
+                val backupUpdatedAt =
+                    if (!cursor.isNull(updatedIdx)) cursor.getLong(updatedIdx) else 0L
 
-                val existingLiveId = liveAccountMap[key]
-                if (existingLiveId != null) {
+                val matchedById =
+                    if (isSameDevice) liveAccountById[backupId]?.takeIf { it.first == type } else null
+                val existingLive = if (matchedById != null) {
+                    backupId to matchedById.second
+                } else {
+                    liveAccountMap[key]
+                }
+
+                if (existingLive != null) {
+                    val (existingLiveId, liveUpdatedAt) = existingLive
                     backupToLiveAccountIdMap[backupId] = existingLiveId
+                    if (backupUpdatedAt > liveUpdatedAt) {
+                        val isActive =
+                            if (cursor.isNull(activeIdx) || cursor.getInt(activeIdx) == 1) 1 else 0
+                        val notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
+                        val creditLimit =
+                            if (!cursor.isNull(creditLimitIdx)) cursor.getDouble(creditLimitIdx) else 0.0
+                        val billingCycleDay =
+                            if (!cursor.isNull(billingCycleIdx)) cursor.getInt(billingCycleIdx) else 0
+                        val includeInNetWorth =
+                            if (cursor.isNull(netWorthIdx) || cursor.getInt(netWorthIdx) == 1) 1 else 0
+                        val displayPercentage =
+                            if (!cursor.isNull(dispPercIdx)) cursor.getDouble(dispPercIdx) else 100.0
+                        sdb.execSQL(
+                            "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, include_in_net_worth = ?, display_percentage = ?, updated_at = ? WHERE id = ?",
+                            arrayOf<Any>(
+                                name,
+                                isActive,
+                                notes,
+                                creditLimit,
+                                billingCycleDay,
+                                includeInNetWorth,
+                                displayPercentage,
+                                backupUpdatedAt,
+                                existingLiveId
+                            )
+                        )
+                        liveAccountMap[key] = existingLiveId to backupUpdatedAt
+                        if (isSameDevice) liveAccountById[existingLiveId] = type to backupUpdatedAt
+                        updatedAccountsCount++
+                    }
                 } else {
                     val subType = try {
                         AccountSubType.valueOf(cursor.getString(subTypeIdx))
@@ -235,7 +542,8 @@ internal object DatabaseMergeEngine {
                             ) == 1,
                             displayPercentage = if (!cursor.isNull(dispPercIdx)) cursor.getDouble(
                                 dispPercIdx
-                            ) else 100.0
+                            ) else 100.0,
+                            updatedAt = if (backupUpdatedAt > 0L) backupUpdatedAt else System.currentTimeMillis()
                         )
                     )
                 }
@@ -246,7 +554,7 @@ internal object DatabaseMergeEngine {
         for (missingAccount in missingAccountsToInsert) {
             val insertedId = database.accountDao().insertAccount(missingAccount)
             val key = Pair(missingAccount.name.trim().lowercase(), missingAccount.type)
-            liveAccountMap[key] = insertedId
+            liveAccountMap[key] = insertedId to missingAccount.updatedAt
             newAccountsCreated++
         }
 
@@ -259,24 +567,85 @@ internal object DatabaseMergeEngine {
                 if (!backupToLiveAccountIdMap.containsKey(backupId)) {
                     val name = cursor.getString(nameIdx).trim().lowercase()
                     val type = parseAccountType(cursor.getString(typeIdx))
-                    liveAccountMap[Pair(name, type)]?.let { liveId ->
+                    liveAccountMap[Pair(name, type)]?.let { (liveId, _) ->
                         backupToLiveAccountIdMap[backupId] = liveId
                     }
                 }
             }
         }
 
-        return Pair(backupToLiveAccountIdMap, newAccountsCreated)
+        return AccountReconcileResult(
+            backupToLiveAccountIdMap,
+            newAccountsCreated,
+            updatedAccountsCount
+        )
     }
 
-    private fun diffMissingJournalIds(sdb: SupportSQLiteDatabase): Pair<List<Long>, Int> {
+    private fun updateModifiedJournals(sdb: SupportSQLiteDatabase, isSameDevice: Boolean): Int {
+        if (!isSameDevice) return 0
+        var updatedCount = 0
+        val query = """
+            SELECT b.id, b.description, b.reference_no, b.is_voided, b.updated_at
+            FROM backup_db.journal_entries b
+            INNER JOIN main.journal_entries m
+              ON m.id = b.id AND m.created_at = b.created_at
+            WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+        """.trimIndent()
+        sdb.query(query).use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow("id")
+            val descIdx = cursor.getColumnIndexOrThrow("description")
+            val refIdx = cursor.getColumnIndexOrThrow("reference_no")
+            val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
+            val updIdx = cursor.getColumnIndexOrThrow("updated_at")
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIdx)
+                val desc = cursor.getString(descIdx)
+                val refNo = if (!cursor.isNull(refIdx)) cursor.getString(refIdx) else ""
+                val isVoided = cursor.getInt(voidIdx)
+                val updatedAt = cursor.getLong(updIdx)
+                sdb.execSQL(
+                    "UPDATE journal_entries SET description = ?, reference_no = ?, is_voided = ?, updated_at = ? WHERE id = ?",
+                    arrayOf<Any>(desc, refNo, isVoided, updatedAt, id)
+                )
+                try {
+                    sdb.execSQL(
+                        "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
+                        arrayOf<Any>(id, desc, refNo, "")
+                    )
+                } catch (_: Exception) {
+                }
+                updatedCount++
+            }
+        }
+        return updatedCount
+    }
+
+    private fun diffMissingJournalIds(
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean
+    ): Pair<List<Long>, Int> {
         var totalCandidateJournals = 0
         sdb.query("SELECT count(*) FROM backup_db.journal_entries;").use {
             if (it.moveToFirst()) totalCandidateJournals = it.getInt(0)
         }
 
         val missingJournalIds = mutableListOf<Long>()
-        val diffQuery = """
+        val diffQuery = if (isSameDevice) {
+            """
+            SELECT b.id FROM backup_db.journal_entries b
+            WHERE NOT EXISTS (
+                SELECT 1 FROM main.journal_entries m
+                WHERE (m.id = b.id AND m.created_at = b.created_at)
+                   OR (
+                       m.timestamp = b.timestamp
+                       AND m.description = b.description
+                       AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                       AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                   )
+            );
+            """.trimIndent()
+        } else {
+            """
             SELECT b.id FROM backup_db.journal_entries b
             WHERE NOT EXISTS (
                 SELECT 1 FROM main.journal_entries m
@@ -285,7 +654,8 @@ internal object DatabaseMergeEngine {
                   AND ABS(m.tax_amount - b.tax_amount) < 0.001
                   AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
             );
-        """.trimIndent()
+            """.trimIndent()
+        }
 
         sdb.query(diffQuery).use { cursor ->
             while (cursor.moveToNext()) {
@@ -433,11 +803,11 @@ internal object DatabaseMergeEngine {
     }
 
     private fun cleanupMergeSession(sdb: SupportSQLiteDatabase, workingSqliteFile: File) {
-        try {
-            sdb.execSQL("DETACH DATABASE backup_db;")
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "Error detaching backup_db: ${e.message}")
-        }
+        detachQuietly(sdb)
+        secureDeleteSessionFile(workingSqliteFile)
+    }
+
+    private fun secureDeleteSessionFile(workingSqliteFile: File) {
         BackupSqliteValidator.walFileDelete(workingSqliteFile)
         BackupCryptoHelper.secureWipeAndDelete(workingSqliteFile)
         val wal = File("${workingSqliteFile.absolutePath}-wal")

@@ -402,7 +402,6 @@ class InvestmentRepository(
         brokerageFee = brokerageFee,
         taxes = taxes,
         destinationAccountId = destinationAccountId,
-        notes = notes,
         saleDate = saleDate
     )
 

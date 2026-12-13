@@ -42,7 +42,13 @@ class LedgerScreenComposeTest : BaseDatabaseTest() {
         super.setUp()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val accountRepo = AccountRepository(accountDao)
-        val txRepo = TransactionRepository(ledgerDao, accountDao, investmentTradeDao, investmentDao)
+        val txRepo = TransactionRepository(
+            ledgerDao,
+            accountDao,
+            investmentTradeDao,
+            investmentDao,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
 
         runBlocking {
             val bankId = accountRepo.createAccount("HDFC", AccountType.ASSET, AccountSubType.BANK)

@@ -70,10 +70,11 @@ fun NavGraphBuilder.portabilityNavGraph(
                 initializer {
                     StatementImportViewModel(
                         application = app,
-                        dataPortabilityRepository = app.dataPortabilityRepository,
+                        sandboxRepository = app.statementSandboxRepository,
                         accountRepository = app.accountRepository,
                         appSettingsDataStore = app.appSettingsDataStore,
-                        initialTargetAccountId = route.targetAccountId
+                        initialTargetAccountId = route.targetAccountId,
+                        initialOpenSandbox = route.openSandbox
                     )
                 }
             }

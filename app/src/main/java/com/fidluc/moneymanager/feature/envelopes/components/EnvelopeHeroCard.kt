@@ -212,7 +212,7 @@ fun EnvelopeHeroCard(
                 // 8dp Sleek Rounded Progress Bar
                 val progressRatio = if (isSpending && hasTarget) {
                     (envelope.totalSpent / envelope.monthlyTarget).toFloat().coerceIn(0f, 1f)
-                } else if (!isSpending && (hasCap || hasTarget)) {
+                } else if (!isSpending) {
                     val ceiling = if (hasCap) envelope.capAmount else envelope.monthlyTarget
                     (envelope.currentBalance / ceiling).toFloat().coerceIn(0f, 1f)
                 } else 0f

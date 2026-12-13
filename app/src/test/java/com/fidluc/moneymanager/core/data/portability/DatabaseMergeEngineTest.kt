@@ -1,5 +1,19 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import android.content.Context
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.test.core.app.ApplicationProvider
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -7,6 +21,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -60,5 +76,225 @@ class DatabaseMergeEngineTest {
         val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(invalidFile)
         assertFalse(isValid)
         assertTrue(reason.isNotEmpty())
+    }
+
+    private fun buildFileDb(file: File): MoneyManagerDatabase {
+        return Room.databaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            MoneyManagerDatabase::class.java,
+            file.absolutePath
+        )
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @Test
+    fun prepareMergePreview_and_commit_sameDevice_renamesAccountAndUpdatesTransactionByUpdatedAt() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val liveFile = tempFolder.newFile("live.db")
+            val backupFile = tempFolder.newFile("backup.db")
+            val liveDb = buildFileDb(liveFile)
+            val backupDb = buildFileDb(backupFile)
+            try {
+                // Seed live DB at export_version = 1
+                liveDb.exportMetadataDao().upsertMetadata(
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 1L,
+                        exportedAt = 1000L
+                    )
+                )
+                val bankId = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "HDFC Old",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK,
+                        updatedAt = 1000L
+                    )
+                )
+                val catId = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY,
+                        updatedAt = 1000L
+                    )
+                )
+                val jId = liveDb.ledgerDao().insertJournalEntry(
+                    JournalEntryEntity(
+                        timestamp = 5000L,
+                        description = "Lunch Old",
+                        createdAt = 1000L,
+                        updatedAt = 1000L
+                    )
+                )
+                liveDb.ledgerDao().insertLedgerEntries(
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = jId,
+                            accountId = catId,
+                            amount = 250.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = jId,
+                            accountId = bankId,
+                            amount = 250.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+
+                // Seed backup DB from same device at export_version = 2 with renamed account + edited tx + 1 new tx
+                backupDb.exportMetadataDao().upsertMetadata(
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 2L,
+                        exportedAt = 2000L
+                    )
+                )
+                val bBankId = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        id = bankId,
+                        name = "HDFC Salary",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK,
+                        updatedAt = 2000L
+                    )
+                )
+                val bCatId = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        id = catId,
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY,
+                        updatedAt = 1000L
+                    )
+                )
+                backupDb.ledgerDao().insertJournalEntry(
+                    JournalEntryEntity(
+                        id = jId,
+                        timestamp = 5000L,
+                        description = "Lunch Updated",
+                        createdAt = 1000L,
+                        updatedAt = 2000L
+                    )
+                )
+                backupDb.ledgerDao().insertLedgerEntries(
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = jId,
+                            accountId = bCatId,
+                            amount = 250.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = jId,
+                            accountId = bBankId,
+                            amount = 250.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                val newJId = backupDb.ledgerDao().insertJournalEntry(
+                    JournalEntryEntity(
+                        timestamp = 6000L,
+                        description = "Coffee",
+                        createdAt = 2000L,
+                        updatedAt = 2000L
+                    )
+                )
+                backupDb.ledgerDao().insertLedgerEntries(
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = newJId,
+                            accountId = bCatId,
+                            amount = 120.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = newJId,
+                            accountId = bBankId,
+                            amount = 120.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                DatabaseBackupEngine.checkpointWal(backupDb)
+                backupDb.close()
+
+                val preview = FileInputStream(backupFile).use { stream ->
+                    DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+                }
+                assertEquals(BackupVersionRelation.NEWER_BACKUP, preview.versionRelation)
+                assertTrue(preview.isSameDevice)
+                assertEquals(0, preview.newAccountsCount)
+                assertEquals(1, preview.updatedAccountsCount)
+                assertEquals(1, preview.newTransactionsCount)
+                assertEquals(1, preview.updatedTransactionsCount)
+                assertTrue(File(preview.sessionFilePath).exists())
+
+                val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+                assertTrue(result.isSuccess)
+                assertEquals(1, result.updatedAccountsCount)
+                assertEquals(1, result.updatedTransactionsCount)
+                assertEquals(1, result.importedTransactionsCount)
+                assertFalse(File(preview.sessionFilePath).exists())
+
+                val allAccounts = liveDb.accountDao().getAllAccounts()
+                assertEquals(2, allAccounts.size) // Renamed in place, no duplicate created
+                assertTrue(allAccounts.any { it.id == bankId && it.name == "HDFC Salary" })
+
+                val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
+                assertEquals(2, allTx.size)
+                assertTrue(allTx.any { it.journal.id == jId && it.journal.description == "Lunch Updated" })
+                assertTrue(allTx.any { it.journal.description == "Coffee" })
+            } finally {
+                liveDb.close()
+            }
+        }
+
+    @Test
+    fun prepareMergePreview_olderBackup_and_cancel_wipesTempFile() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveFile = tempFolder.newFile("live_older.db")
+        val backupFile = tempFolder.newFile("backup_older.db")
+        val liveDb = buildFileDb(liveFile)
+        val backupDb = buildFileDb(backupFile)
+        try {
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 5L,
+                    exportedAt = 5000L
+                )
+            )
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 2L,
+                    exportedAt = 2000L
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            assertEquals(BackupVersionRelation.OLDER_BACKUP, preview.versionRelation)
+            assertTrue(File(preview.sessionFilePath).exists())
+
+            DatabaseMergeEngine.cancelPreparedMerge(preview)
+            assertFalse(File(preview.sessionFilePath).exists())
+        } finally {
+            liveDb.close()
+        }
     }
 }

@@ -73,7 +73,7 @@ fun CashFlowSummaryStrip(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "+${formatter.format(inflow)}",
+                        text = "+${formatter.formatOverview(inflow)}",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),
@@ -102,7 +102,7 @@ fun CashFlowSummaryStrip(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "-${formatter.format(outflow)}",
+                        text = "-${formatter.formatOverview(outflow)}",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),
@@ -137,7 +137,7 @@ fun CashFlowSummaryStrip(
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                     Text(
-                        text = "$netPrefix${formatter.format(net)}",
+                        text = "$netPrefix${formatter.formatOverview(net)}",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),

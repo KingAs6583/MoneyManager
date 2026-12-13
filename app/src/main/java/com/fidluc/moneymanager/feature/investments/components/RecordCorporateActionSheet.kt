@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +27,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -118,10 +121,46 @@ fun RecordCorporateActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
         ) {
+            val canSubmit = when (selectedMode) {
+                CorporateActionMode.DIVIDEND -> grossAmount > 0.0 && selectedBankId != null && tdsAmount < grossAmount
+                CorporateActionMode.STOCK_SPLIT, CorporateActionMode.BONUS_SHARES -> ratioNum > 0.0 && ratioDen > 0.0
+            }
+
+            var showCorporateActionConfirm by remember { mutableStateOf(false) }
+            val commitAction: () -> Unit = {
+                when (selectedMode) {
+                    CorporateActionMode.DIVIDEND -> {
+                        selectedBankId?.let { bankId ->
+                            onRecordDividend(
+                                selectedBrokerId,
+                                bankId,
+                                grossAmount,
+                                tdsAmount,
+                                notesInput
+                            )
+                        }
+                    }
+
+                    CorporateActionMode.STOCK_SPLIT -> {
+                        onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                    }
+
+                    CorporateActionMode.BONUS_SHARES -> {
+                        onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                    }
+                }
+                onDismiss()
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp)
+            ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -452,73 +491,48 @@ fun RecordCorporateActionSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Action Buttons
-            val canSubmit = when (selectedMode) {
-                CorporateActionMode.DIVIDEND -> grossAmount > 0.0 && selectedBankId != null && tdsAmount < grossAmount
-                CorporateActionMode.STOCK_SPLIT, CorporateActionMode.BONUS_SHARES -> ratioNum > 0.0 && ratioDen > 0.0
             }
 
-            var showCorporateActionConfirm by remember { mutableStateOf(false) }
-            val commitAction: () -> Unit = {
-                when (selectedMode) {
-                    CorporateActionMode.DIVIDEND -> {
-                        selectedBankId?.let { bankId ->
-                            onRecordDividend(
-                                selectedBrokerId,
-                                bankId,
-                                grossAmount,
-                                tdsAmount,
-                                notesInput
-                            )
-                        }
-                    }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-                    CorporateActionMode.STOCK_SPLIT -> {
-                        onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
-                    }
-
-                    CorporateActionMode.BONUS_SHARES -> {
-                        onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
-                    }
-                }
-                onDismiss()
-            }
-
-            Button(
-                onClick = {
-                    if (selectedMode == CorporateActionMode.DIVIDEND) {
-                        commitAction()
-                    } else {
-                        showCorporateActionConfirm = true
-                    }
-                },
-                enabled = canSubmit,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.income else MaterialTheme.colorScheme.primary
-                ),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Text(
-                    text = when (selectedMode) {
-                        CorporateActionMode.DIVIDEND -> "Record Dividend Payout (${
-                            formatter.format(
-                                grossAmount
-                            )
-                        })"
-
-                        CorporateActionMode.STOCK_SPLIT -> "Execute Stock Split"
-                        CorporateActionMode.BONUS_SHARES -> "Apply Bonus Issue"
+                Button(
+                    onClick = {
+                        if (selectedMode == CorporateActionMode.DIVIDEND) {
+                            commitAction()
+                        } else {
+                            showCorporateActionConfirm = true
+                        }
                     },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = Color.White
-                )
+                    enabled = canSubmit,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.income else MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = when (selectedMode) {
+                            CorporateActionMode.DIVIDEND -> "Record Dividend Payout (${
+                                formatter.format(
+                                    grossAmount
+                                )
+                            })"
+
+                            CorporateActionMode.STOCK_SPLIT -> "Execute Stock Split"
+                            CorporateActionMode.BONUS_SHARES -> "Apply Bonus Issue"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = Color.White
+                    )
+                }
             }
 
             if (showCorporateActionConfirm) {

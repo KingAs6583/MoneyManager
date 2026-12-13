@@ -96,7 +96,7 @@ fun DebtCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = formatter.titleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
 
@@ -144,7 +144,7 @@ fun DebtCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(debt.currentBalance),
+                        text = formatter.formatOverview(debt.currentBalance),
                         style = MaterialTheme.financialTypography.medium,
                         color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else if (isLent) finColors.income else finColors.rose
                     )
@@ -176,12 +176,12 @@ fun DebtCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Repaid: ${formatter.format(repaid)}",
+                    text = "Repaid: ${formatter.formatOverview(repaid)}",
                     style = MaterialTheme.financialTypography.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Principal: ${formatter.format(debt.principalAmount)}",
+                    text = "Principal: ${formatter.formatOverview(debt.principalAmount)}",
                     style = MaterialTheme.financialTypography.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -392,7 +392,7 @@ fun BankLoanCard(
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = finColors.walletBlue,
-                                        maxLines = 1,
+                                        maxLines = formatter.subtitleMaxLines,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(
                                             horizontal = 5.dp,
@@ -407,7 +407,7 @@ fun BankLoanCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(loan.currentBalance),
+                        text = formatter.formatOverview(loan.currentBalance),
                         style = MaterialTheme.financialTypography.medium,
                         color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else finColors.rose
                     )
@@ -440,11 +440,11 @@ fun BankLoanCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Principal: ${formatter.format(loan.principalAmount)}",
+                    text = "Principal: ${formatter.formatOverview(loan.principalAmount)}",
                     style = MaterialTheme.financialTypography.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val emiText = loan.emiAmount?.let { "EMI: ${formatter.format(it)}" }
+                val emiText = loan.emiAmount?.let { "EMI: ${formatter.formatOverview(it)}" }
                 val dueDayText = loan.paymentDueDay?.let { "Due Day: $it" }
                 val rightInfo = listOfNotNull(emiText, dueDayText).joinToString(" \u2022 ")
                 if (rightInfo.isNotBlank()) {

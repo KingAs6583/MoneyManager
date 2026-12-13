@@ -112,10 +112,7 @@ fun <T> TransactionBottomSheetSelector(
     isItemSelectable: (T) -> Boolean = { true },
     isSectionHeader: (T) -> Boolean = { false },
     onAddNewClick: (() -> Unit)? = null,
-    addNewLabel: String = "+ Add New",
-    onNavigateToAssetCreation: ((String) -> Unit)? = null,
-    onNavigateToDebtHub: (() -> Unit)? = null,
-    onNavigateToInvestments: (() -> Unit)? = null
+    addNewLabel: String = "+ Add New"
 ) {
     var showSheet by remember { mutableStateOf(false) }
 

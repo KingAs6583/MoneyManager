@@ -100,5 +100,8 @@ data class AssetHoldingEntity(
     val includeInNetWorth: Boolean = true,
 
     @ColumnInfo(name = "notes", defaultValue = "")
-    val notes: String = ""
+    val notes: String = "",
+
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long = System.currentTimeMillis()
 )

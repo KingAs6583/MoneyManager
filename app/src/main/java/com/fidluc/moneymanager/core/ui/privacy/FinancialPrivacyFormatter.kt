@@ -55,6 +55,8 @@ data class FinancialPrivacyFormatter(
     val isStealthModeEnabled: Boolean = true
 ) {
     val isPrivacyActive: Boolean get() = mode != PrivacyScalerMode.NORMAL
+    val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
+    val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
 
     private val decimalFormat: DecimalFormat by lazy {
         val symbols = DecimalFormatSymbols(locale)

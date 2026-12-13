@@ -3,13 +3,18 @@ package com.fidluc.moneymanager.feature.tax.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,9 +62,13 @@ fun AdvanceTaxCard(
                 Text(
                     text = "PREPAID CREDITS & ADVANCE TAX",
                     style = MaterialTheme.typography.labelSmall,
-                    letterSpacing = 1.sp,
+                    letterSpacing = 0.8.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
 
                 Surface(
@@ -76,6 +85,8 @@ fun AdvanceTaxCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isRefund) finColors.income else finColors.expense,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -121,16 +132,21 @@ fun AdvanceTaxCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 4 Quarterly Milestones Grid
+            // 4 Quarterly Milestones Grid (uniform height, horizontally scrollable if cramped)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 state.milestones.forEach { milestone ->
                     MilestoneItem(
                         milestone = milestone,
                         onMilestoneClick = { onRecordPaymentClick(milestone) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .widthIn(min = 84.dp)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -225,25 +241,34 @@ private fun MilestoneItem(
             )
             .clickable(enabled = !milestone.isFulfilled) { onMilestoneClick() }
             .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "${milestone.quarterName} (${milestone.cumulativePercentage.toInt()}%)",
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = milestone.dueDateLabel,
-            fontSize = 9.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "${milestone.quarterName} (${milestone.cumulativePercentage.toInt()}%)",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = milestone.dueDateLabel,
+                fontSize = 9.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = formatter.format(milestone.cumulativeTargetAmount),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
         )
         Spacer(modifier = Modifier.height(4.dp))
         Surface(
@@ -255,6 +280,8 @@ private fun MilestoneItem(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 color = statusColor,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }

@@ -147,7 +147,6 @@ class InvestmentTradingEngine(
         brokerageFee: Double = 0.0,
         taxes: Double = 0.0,
         destinationAccountId: Long,
-        notes: String = "",
         saleDate: Long = System.currentTimeMillis()
     ): Long = securityTradeExecutionEngine.sellSecurityToBrokerageWallet(
         positionId = positionId,

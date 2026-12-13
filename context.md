@@ -688,7 +688,7 @@ com.fidluc.moneymanager/
 │   ├── portability/                   # DataPortabilityScreen & DataPortabilityViewModel (Encrypted Backup & Cloud Sync)
 │   ├── qalab/                         # TestSettingsScreen, AchievementTestLabScreen, CapitalTestLabScreen (debug-only QA labs)
 │   ├── reports/                       # FinancialReportsScreen & FinancialReportsViewModel (P&L, Balance Sheet, Tax PDF/CSV)
-│   ├── settings/                      # SettingsScreen, SettingsViewModel, ArchivedItemsScreen, AuditArchiveScreen, HelpGlossaryScreen
+│   ├── settings/                      # SettingsScreen, SettingsViewModel, ArchivedItemsScreen, HelpGlossaryScreen
 │   ├── statements/                    # StatementImportScreen & StatementImportViewModel (Stream-based CSV/OFX Ingestion)
 │   ├── tax/                           # TaxAndPnlScreen, TaxTemplateEditorScreen, Tax engines (Universal & India regimes, CG, Advance Tax, Harvesting)
 │   └── templates/                     # SavedTemplatesScreen & CreateTemplateScreen

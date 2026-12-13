@@ -49,10 +49,7 @@ fun TransferAccountSelectorCard(
             },
             searchPlaceholder = "Search account...",
             onAddNewClick = { onAddNewAccountClick("ASSET") },
-            addNewLabel = "+ Add New Account",
-            onNavigateToAssetCreation = onNavigateToAssetCreation,
-            onNavigateToDebtHub = onNavigateToDebtLoan,
-            onNavigateToInvestments = onNavigateToInvestments
+            addNewLabel = "+ Add New Account"
         )
 
         TransactionBottomSheetSelector(
@@ -75,10 +72,7 @@ fun TransferAccountSelectorCard(
             },
             searchPlaceholder = "Search account...",
             onAddNewClick = { onAddNewAccountClick("TRANSFER_TO") },
-            addNewLabel = "+ Add New Account",
-            onNavigateToAssetCreation = onNavigateToAssetCreation,
-            onNavigateToDebtHub = onNavigateToDebtLoan,
-            onNavigateToInvestments = onNavigateToInvestments
+            addNewLabel = "+ Add New Account"
         )
     }
 }

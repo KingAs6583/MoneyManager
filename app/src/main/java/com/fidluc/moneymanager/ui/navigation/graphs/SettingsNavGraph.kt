@@ -21,8 +21,6 @@ import com.fidluc.moneymanager.feature.qalab.CapitalTestLabViewModel
 import com.fidluc.moneymanager.feature.qalab.TestSettingsScreen
 import com.fidluc.moneymanager.feature.qalab.TestSettingsViewModel
 import com.fidluc.moneymanager.feature.settings.ArchivedItemsScreen
-import com.fidluc.moneymanager.feature.settings.AuditArchiveScreen
-import com.fidluc.moneymanager.feature.settings.AuditArchiveViewModel
 import com.fidluc.moneymanager.feature.settings.HelpGlossaryScreen
 import com.fidluc.moneymanager.feature.settings.SettingsScreen
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel
@@ -86,9 +84,6 @@ fun NavGraphBuilder.settingsNavGraph(
             },
             onNavigateToTestSettings = {
                 navController.navigate(AppRoutes.TestSettingsRoute)
-            },
-            onNavigateToAuditArchive = { uriString ->
-                navController.navigate(AppRoutes.AuditArchiveRoute(uriString = uriString))
             },
             onNavigateToHelpGlossary = {
                 navController.navigate(AppRoutes.HelpGlossaryRoute)
@@ -257,21 +252,6 @@ fun NavGraphBuilder.settingsNavGraph(
                 }
             )
         }
-    }
-
-    // 8. Read-Only FY Audit Archive Viewer
-    composable<AppRoutes.AuditArchiveRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.AuditArchiveRoute>()
-        val auditViewModel: AuditArchiveViewModel = viewModel(
-            factory = AuditArchiveViewModel.Factory(
-                appContext = app,
-                uriString = route.uriString
-            )
-        )
-        AuditArchiveScreen(
-            viewModel = auditViewModel,
-            onNavigateBack = { navController.popBackStack() }
-        )
     }
 
     // 9. Help & Financial Glossary

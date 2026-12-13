@@ -362,8 +362,16 @@ class LedgerDaoTest : BaseDatabaseTest() {
         )
 
         // Signed balance before timestamp=2000L: Bank = -200 (Asset Credit), Card = 0
-        assertEquals(-200.0, ledgerDao.observeAccountSignedBalanceBefore(bank, 2000L).first(), 0.01)
-        assertEquals(300.0, ledgerDao.observeAccountSignedBalanceBefore(card, 3000L).first(), 0.01)
+        assertEquals(
+            -200.0,
+            ledgerAnalyticsDao.observeAccountSignedBalanceBefore(bank, 2000L).first(),
+            0.01
+        )
+        assertEquals(
+            300.0,
+            ledgerAnalyticsDao.observeAccountSignedBalanceBefore(card, 3000L).first(),
+            0.01
+        )
 
         // Bulk recategorize j1 & j2 from Food -> Travel
         val recat =

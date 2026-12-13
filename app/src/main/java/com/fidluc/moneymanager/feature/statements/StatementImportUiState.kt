@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.statements
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
+import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 
 /**
@@ -24,8 +25,24 @@ data class StatementImportUiState(
     val activeAccounts: List<AccountEntity> = emptyList(),
     val expenseCategories: List<AccountEntity> = emptyList(),
     val incomeCategories: List<AccountEntity> = emptyList(),
+    val assetAccounts: List<AccountEntity> = emptyList(),
+    val liabilityAccounts: List<AccountEntity> = emptyList(),
     val currencySymbol: String = "₹",
     val isLoading: Boolean = false,
     val userMessage: String? = null,
-    val lastImportedCount: Int? = null
-)
+    val lastImportedCount: Int? = null,
+    val encryptedFileMessage: String? = null,
+    val activeBatchId: Long? = null,
+    val selectedFileName: String = "",
+    val detectedFileFormat: String = "",
+    val pendingSandboxCount: Int = 0,
+    val showUncategorizedOnly: Boolean = false,
+    val isAllSandboxMode: Boolean = false,
+    val isStatementKindOverridden: Boolean = false,
+    val useRawDescriptions: Boolean = false,
+    val isPasswordPromptVisible: Boolean = false,
+    val passwordError: String? = null,
+    val errorMessage: String? = null
+) {
+    val detectedStatementKind: StatementKind get() = columnMapping.statementKind
+}

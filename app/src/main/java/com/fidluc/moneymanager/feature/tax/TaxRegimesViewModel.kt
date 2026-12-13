@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.ui.util.LastExportedFile
+import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
@@ -43,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -120,8 +124,70 @@ class TaxRegimesViewModel(
     private val _userDeductions = MutableStateFlow<TaxDeductions?>(null)
     private val _annualizeYtd = MutableStateFlow(true)
     private val _taxpayerType = MutableStateFlow(TaxpayerType.SALARIED)
+    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
 
     val comparisonProfileId: StateFlow<String?> = _comparisonProfileId.asStateFlow()
+    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+
+    fun clearLastExportedFile() {
+        _lastExportedFile.value = null
+    }
+
+    fun setComparisonProfile(profileId: String?) {
+        _comparisonProfileId.value = profileId
+    }
+
+    fun exportFiscalYearXlsx(
+        uri: android.net.Uri,
+        context: android.content.Context,
+        exportTaxpayerType: TaxpayerType = _taxpayerType.value
+    ) {
+        viewModelScope.launch {
+            try {
+                val app =
+                    context.applicationContext as? com.fidluc.moneymanager.MoneyManagerApplication
+                val repo = app?.dataPortabilityRepository
+                if (repo == null) {
+                    _userMessage.send("Export unavailable.")
+                    return@launch
+                }
+                val boundary = fyBoundaryFlow.first()
+                val profile = activeTaxProfile.value
+                val assessment = universalTaxAssessmentUiState.value
+                val taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                    taxpayerType = exportTaxpayerType,
+                    profileName = profile.displayName,
+                    estimatedIncomeTax = assessment?.totalTaxLiability ?: 0.0,
+                    allowableDeductions = assessment?.allowableDeductions ?: 0.0
+                )
+                val rowCount = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    (context.contentResolver.openOutputStream(uri, "wt")
+                        ?: context.contentResolver.openOutputStream(uri))?.use { os ->
+                        repo.exportFiscalYearWorkbookXlsx(
+                            startTime = boundary.startTime,
+                            endTime = boundary.endTime,
+                            outputStream = os,
+                            taxContext = taxContext
+                        )
+                    } ?: 0
+                }
+                val fileName = resolveExportDisplayName(
+                    context = context,
+                    uri = uri,
+                    fallback = "MoneyManager_Tax_${boundary.label.replace(" ", "_")}.xlsx"
+                )
+                _lastExportedFile.value = LastExportedFile(
+                    fileName = fileName,
+                    uri = uri,
+                    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    canOpenDirectly = true
+                )
+                _userMessage.send("Exported ${boundary.label} Excel workbook ($rowCount transactions).")
+            } catch (e: Exception) {
+                _userMessage.send("Excel export failed: ${e.message ?: "Unknown error"}")
+            }
+        }
+    }
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage = _userMessage.receiveAsFlow()
 
@@ -263,17 +329,38 @@ class TaxRegimesViewModel(
         }
     }
 
+    private data class RegimeFlowInputsTuple(
+        val grossIncome: Double,
+        val incomeCats: List<com.fidluc.moneymanager.data.database.model.CategorySpendingTuple>,
+        val spendingCats: List<com.fidluc.moneymanager.data.database.model.CategorySpendingTuple>
+    )
+
+    private data class RegimeCgPrepaidTuple(
+        val cgSummary: CapitalGainsSummary,
+        val prepaid: PrepaidTaxTotalsTuple
+    )
+
+    private data class RegimeTemplateSelectionTuple(
+        val allTemplates: List<TaxTemplateEntity>,
+        val comparisonId: String?
+    )
+
+    private data class RegimeUserPrefsTuple(
+        val chosenRegime: TaxRegime,
+        val customDeductions: TaxDeductions?
+    )
+
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
         combine(
             projectedGrossIncomeFlow,
             activeFyIncomeCategoriesFlow,
             activeFySpendingCategoriesFlow,
-            ::Triple
+            ::RegimeFlowInputsTuple
         ),
-        combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::Pair),
+        combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::RegimeCgPrepaidTuple),
         activeTaxProfile,
-        combine(allTaxTemplates, _comparisonProfileId, ::Pair),
-        combine(_selectedRegime, _userDeductions, ::Pair)
+        combine(allTaxTemplates, _comparisonProfileId, ::RegimeTemplateSelectionTuple),
+        combine(_selectedRegime, _userDeductions, ::RegimeUserPrefsTuple)
     ) { (grossIncome, incomeCats, spendingCats), (cgSummary, prepaid), activeProfile, (allTemplates, comparisonId), (chosenRegime, customDeductions) ->
         val totalPrepaid = prepaid.tdsWithheld + prepaid.advanceTaxPaid
         val deductions = customDeductions ?: extractAutoDeductions(spendingCats, incomeCats)
@@ -281,17 +368,9 @@ class TaxRegimesViewModel(
         val compEntity = if (!comparisonId.isNullOrBlank()) {
             allTemplates.find { it.id == comparisonId }
         } else {
-            when (activeProfile.id) {
-                "in_new_2024" -> allTemplates.find { it.id == "in_old_2024" }
-                "in_old_2024" -> allTemplates.find { it.id == "in_new_2024" }
-                else -> allTemplates.find { it.id == "universal_flat_15" }
-                    ?: allTemplates.find { it.id != activeProfile.id }
-            }
+            null
         }
-        val compProfile =
-            compEntity?.let { TaxProfileParser.toDomain(it) } ?: fallbackBenchmarkProfile(
-                activeProfile
-            )
+        val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
         val activeAllowable =
             if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
@@ -341,6 +420,7 @@ class TaxRegimesViewModel(
                 recommendedProfileName = if (recommended == TaxRegime.NEW) activeProfile.displayName else compProfile.displayName
             ),
             deductions = deductions,
+            isCustomComparison = compProfile.id != activeProfile.id,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -571,10 +651,10 @@ class TaxRegimesViewModel(
         spendingCats: List<CategorySpendingTuple>,
         incomeCats: List<CategorySpendingTuple>
     ): TaxDeductions {
-        var sec80C = 0.0;
-        var sec80D = 0.0;
-        var sec80CCD = 0.0;
-        var sec24b = 0.0;
+        var sec80C = 0.0
+        var sec80D = 0.0
+        var sec80CCD = 0.0
+        var sec24b = 0.0
         var sec80TTA = 0.0
         for (cat in spendingCats) {
             val name = cat.categoryName.lowercase()

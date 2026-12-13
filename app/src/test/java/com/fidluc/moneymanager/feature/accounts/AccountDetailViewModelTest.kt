@@ -37,7 +37,13 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
         super.setUp()
         accountRepository = AccountRepository(accountDao)
         transactionRepository =
-            TransactionRepository(ledgerDao, accountDao, investmentTradeDao, investmentDao)
+            TransactionRepository(
+                ledgerDao,
+                accountDao,
+                investmentTradeDao,
+                investmentDao,
+                ledgerAnalyticsDao = ledgerAnalyticsDao
+            )
         envelopeRepository = EnvelopeRepository(envelopeDao)
 
         runBlocking {

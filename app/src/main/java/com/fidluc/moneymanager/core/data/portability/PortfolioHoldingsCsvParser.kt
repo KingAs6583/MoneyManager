@@ -40,6 +40,10 @@ data class PortfolioCsvParseResult(
  */
 object PortfolioHoldingsCsvParser {
 
+    fun parseTableSource(openStream: () -> InputStream): List<List<String>> {
+        return StatementFileSource.readAllRows(openStream)
+    }
+
     fun parseCsvTable(inputStream: InputStream): List<List<String>> {
         val table = mutableListOf<List<String>>()
         BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->

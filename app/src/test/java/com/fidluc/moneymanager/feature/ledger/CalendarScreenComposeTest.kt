@@ -43,7 +43,8 @@ class CalendarScreenComposeTest : BaseDatabaseTest() {
                 ledgerDao,
                 accountDao,
                 investmentTradeDao,
-                investmentDao
+                investmentDao,
+                ledgerAnalyticsDao = ledgerAnalyticsDao
             ),
             accountRepository = AccountRepository(accountDao),
             recurringTransactionRepository = RecurringTransactionRepository(recurringTransactionDao),

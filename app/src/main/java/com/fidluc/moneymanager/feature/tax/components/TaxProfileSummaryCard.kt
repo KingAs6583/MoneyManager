@@ -49,12 +49,11 @@ fun TaxProfileSummaryCard(
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "TAX PROFILE SUMMARY",
                         style = MaterialTheme.typography.labelSmall,
@@ -62,33 +61,34 @@ fun TaxProfileSummaryCard(
                         color = MaterialTheme.colorScheme.primary,
                         letterSpacing = 0.8.sp
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = state.profileName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = state.taxpayerType == TaxpayerType.SALARIED,
                         onClick = { onSelectTaxpayerType(TaxpayerType.SALARIED) },
-                        label = { Text("Salaried", fontSize = 11.sp) },
+                        label = { Text("Salaried", fontSize = 11.sp, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                         ),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.height(30.dp)
                     )
                     FilterChip(
                         selected = state.taxpayerType == TaxpayerType.BUSINESS,
                         onClick = { onSelectTaxpayerType(TaxpayerType.BUSINESS) },
-                        label = { Text("Business", fontSize = 11.sp) },
+                        label = { Text("Business", fontSize = 11.sp, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                         ),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.height(30.dp)
                     )
                 }
             }

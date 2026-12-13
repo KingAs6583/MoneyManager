@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,16 +43,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
+import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileDownload
+import com.fidluc.moneymanager.core.ui.util.openExportedFile
+import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.feature.reports.components.DateScopingCard
 import com.fidluc.moneymanager.feature.reports.components.ReportLivePreviewCard
 import com.fidluc.moneymanager.feature.reports.components.ReportTypeSelectorCard
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -67,6 +73,8 @@ fun FinancialReportsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
+    val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val reportsInitialUri by viewModel.reportsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -81,6 +89,16 @@ fun FinancialReportsScreen(
 
     val createReportCsvLauncher = rememberLauncherForActivityResult(
         contract = CreateDocumentWithInitialUriContract("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportReportToUri(uri)
+        }
+    }
+
+    val createReportXlsxLauncher = rememberLauncherForActivityResult(
+        contract = CreateDocumentWithInitialUriContract(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
     ) { uri ->
         if (uri != null) {
             viewModel.exportReportToUri(uri)
@@ -143,6 +161,26 @@ fun FinancialReportsScreen(
                     preview = uiState.preview,
                     isLoading = uiState.isLoadingPreview
                 )
+
+                LastExportedFileBanner(
+                    exportedFile = lastExportedFile,
+                    onOpen = { file ->
+                        if (!openExportedFile(context, file.uri, file.mimeType)) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("No app found to open this file.")
+                            }
+                        }
+                    },
+                    onShare = { file ->
+                        shareExportedFile(
+                            context,
+                            file.uri,
+                            file.mimeType,
+                            "Share ${file.fileName}"
+                        )
+                    },
+                    onDismiss = viewModel::clearLastExportedFile
+                )
             }
 
             Surface(
@@ -152,15 +190,20 @@ fun FinancialReportsScreen(
             ) {
                 Button(
                     onClick = {
+                        val isXlsx = uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK
+                        val ext = if (isXlsx) "xlsx" else "csv"
                         val defaultFileName =
-                            "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.csv"
+                            "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.$ext"
                         context.securityManager.suppressNextAutoLock()
-                        createReportCsvLauncher.launch(
-                            CreateDocumentInFolderRequest(
-                                fileName = defaultFileName,
-                                initialUri = reportsInitialUri
-                            )
+                        val request = CreateDocumentInFolderRequest(
+                            fileName = defaultFileName,
+                            initialUri = reportsInitialUri
                         )
+                        if (isXlsx) {
+                            createReportXlsxLauncher.launch(request)
+                        } else {
+                            createReportCsvLauncher.launch(request)
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,8 +226,14 @@ fun FinancialReportsScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val exportLabel =
+                            if (uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                                "Export ${uiState.selectedReportType.displayName}"
+                            } else {
+                                "Export ${uiState.selectedReportType.displayName} (CSV)"
+                            }
                         Text(
-                            text = "Export ${uiState.selectedReportType.displayName} (CSV)",
+                            text = exportLabel,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             maxLines = 1,

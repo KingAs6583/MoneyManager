@@ -46,16 +46,16 @@ class StatementCategoryMatcherTest {
 
     @Test
     fun matchCategory_merchantKeywords_resolveExpectedCategories() {
-        val (foodId, foodName) = StatementCategoryMatcher.matchCategory(
-            description = "UPI/SWIGGY BANGALORE",
+        val (transportId, transportName) = StatementCategoryMatcher.matchCategory(
+            description = "UPI/HPCL PETROL PUMP",
             isCredit = false,
             expenseCategories = expenseCategories,
             incomeCategories = incomeCategories,
             fallbackExpenseId = 12L,
             fallbackIncomeId = 21L
         )
-        assertEquals(10L, foodId)
-        assertEquals("Food & Dining", foodName)
+        assertEquals(11L, transportId)
+        assertEquals("Transport", transportName)
 
         val (salaryId, salaryName) = StatementCategoryMatcher.matchCategory(
             description = "NEFT SALARY NOV 2026",
@@ -81,5 +81,159 @@ class StatementCategoryMatcherTest {
         )
         assertEquals(12L, id)
         assertEquals("Miscellaneous", name)
+    }
+
+    @Test
+    fun matchCategory_tier2UserCategoryToken_andAmbiguityAndExclusions() {
+        val customExpenses = expenseCategories + listOf(
+            AccountEntity(
+                id = 13L,
+                name = "Swiggy",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            ),
+            AccountEntity(
+                id = 14L,
+                name = "Home Rent",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            ),
+            AccountEntity(
+                id = 15L,
+                name = "Home Maintenance",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            ),
+            AccountEntity(
+                id = 16L,
+                name = "Uncategorized",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val loans = listOf(
+            AccountEntity(
+                id = 30L,
+                name = "HDFC Car Loan",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            ),
+            AccountEntity(
+                id = 31L,
+                name = "Ramesh Personal",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.PAYABLE
+            )
+        )
+        val brokerages = listOf(
+            AccountEntity(
+                id = 40L,
+                name = "Zerodha",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            ),
+            AccountEntity(
+                id = 41L,
+                name = "Trading Asset: RELIANCE",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            )
+        )
+        val cashAcc = AccountEntity(
+            id = 50L,
+            name = "Cash Wallet",
+            type = AccountType.ASSET,
+            subType = AccountSubType.CASH
+        )
+
+        // Unique user category token matches without prior MerchantRule
+        val (swiggyId, swiggyName) = StatementCategoryMatcher.matchCategory(
+            description = "UPI-SWIGGY-ICIC-UPI",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true
+        )
+        assertEquals(13L, swiggyId)
+        assertEquals("Swiggy", swiggyName)
+
+        // Ambiguous token ("Home") is skipped
+        val (homeId, _) = StatementCategoryMatcher.matchCategory(
+            description = "UPI-HOME DECOR-UPI",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true
+        )
+        assertEquals(null, homeId)
+
+        // Formal loan matches, personal PAYABLE excluded, individual stock excluded, brokerage matches
+        val (loanId, loanName) = StatementCategoryMatcher.matchCategory(
+            description = "ACH-HDFC CAR-EMI",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            formalLoans = loans
+        )
+        assertEquals(30L, loanId)
+        assertEquals("Transfer: HDFC Car Loan", loanName)
+
+        val (personalId, _) = StatementCategoryMatcher.matchCategory(
+            description = "UPI-RAMESH-UPI",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            formalLoans = loans
+        )
+        assertEquals(null, personalId)
+
+        val (brokId, brokName) = StatementCategoryMatcher.matchCategory(
+            description = "UPI-ZERODHA-BROKING",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            brokerageAccounts = brokerages
+        )
+        assertEquals(40L, brokId)
+        assertEquals("Transfer: Zerodha", brokName)
+
+        val (stockId, _) = StatementCategoryMatcher.matchCategory(
+            description = "UPI-RELIANCE-JIO",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            brokerageAccounts = brokerages
+        )
+        assertEquals(null, stockId)
+
+        // ATM withdrawal -> Cash Wallet transfer
+        val (atmId, atmName) = StatementCategoryMatcher.matchCategory(
+            description = "ATW-AXIS BANK ATM-MUMBAI",
+            isCredit = false,
+            expenseCategories = customExpenses,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            primaryCashAccount = cashAcc
+        )
+        assertEquals(50L, atmId)
+        assertEquals("Transfer: Cash Wallet", atmName)
     }
 }

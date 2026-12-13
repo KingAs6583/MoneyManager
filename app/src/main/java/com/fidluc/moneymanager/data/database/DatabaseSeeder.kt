@@ -5,12 +5,12 @@ import java.util.Calendar
 
 /**
  * Master Database Seeder providing realistic, comprehensive, and clean test data
- * covering ALL 19 Room entities across a continuous 6-month timeline (M-5 to M-0)
+ * covering ALL 21 Room entities across a continuous 6-month timeline (M-5 to M-0)
  * plus a dynamic previous fiscal year dataset.
  *
  * Invariants & Capabilities:
  * - Strict Topological Foreign Key Order: All parent rows seeded before child rows.
- * - Exact Room Schema Alignment: Matches SQLite column definitions and enum converters across all 19 entities.
+ * - Exact Room Schema Alignment: Matches SQLite column definitions and enum converters across all 21 entities.
  * - Local-First Storage: All market prices and valuations are stored local values (never null).
  * - Strict Double-Entry Balance: Every Journal Entry balances (sum(Debits) == sum(Credits)).
  * - Full Tax Workflows: Complete Salary TDS withholding, Advance Tax payments, and Tax Settlement.
@@ -105,7 +105,7 @@ object DatabaseSeeder {
             seedImportBatches(db, timeline)
             seedEnvelopes(db, timeline)
             seedAccounts(db, timeline)
-            seedEnvelopeRules(db)
+            seedEnvelopeRules(db, timeline)
             seedAssetHoldings(db, timeline)
             seedJournalAndLedgerEntries(db, timeline)
             seedTransactionsFts(db, timeline)
@@ -158,13 +158,13 @@ object DatabaseSeeder {
     // No foreign keys; must precede Accounts (due to default_envelope_id FK)
     // ==========================================
     private fun seedEnvelopes(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (3, 'Living Essentials', '#06423B', 'Shield', 35000.0, 60000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 3, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (4, 'Groceries & Dining', '#10B981', 'Shopping', 18000.0, 25000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 4, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (5, 'Gadgets Replacement', '#F59E0B', 'Laptop', 6000.0, 60000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 5, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (6, 'Investment Vault', '#8B5CF6', 'TrendUp', 25000.0, 0.0, 'ACCUMULATE', 'SAVINGS_GOAL', 1, 6, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (7, 'Vehicle & Sinking Reserve', '#3B82F6', 'Car', 5000.0, 50000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 7, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at) VALUES (9, '2025 Vacation Fund', '#0EA5E9', 'Flight', 10000.0, 100000.0, 'ACCUMULATE', 'SAVINGS_GOAL', 0, 9, 1, ${t.oneHundredEightyDaysAgo})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (3, 'Living Essentials', '#06423B', 'Shield', 35000.0, 60000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 3, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (4, 'Groceries & Dining', '#10B981', 'Shopping', 18000.0, 25000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 4, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (5, 'Gadgets Replacement', '#F59E0B', 'Laptop', 6000.0, 60000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 5, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (6, 'Investment Vault', '#8B5CF6', 'TrendUp', 25000.0, 0.0, 'ACCUMULATE', 'SAVINGS_GOAL', 1, 6, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (7, 'Vehicle & Sinking Reserve', '#3B82F6', 'Car', 5000.0, 50000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (9, '2025 Vacation Fund', '#0EA5E9', 'Flight', 10000.0, 100000.0, 'ACCUMULATE', 'SAVINGS_GOAL', 0, 9, 1, ${t.oneHundredEightyDaysAgo}, ${t.now})")
     }
 
     // ==========================================
@@ -234,13 +234,13 @@ object DatabaseSeeder {
     // ==========================================
     // 4. AUTOMATED ENVELOPE ALLOCATION RULES
     // ==========================================
-    private fun seedEnvelopeRules(db: SupportSQLiteDatabase) {
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (1, 46, 3, 'FIXED_AMOUNT', 15000.0, 1, NULL, 1)")
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (2, 46, 4, 'PERCENTAGE', 35.0, 2, NULL, 1)")
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (3, 46, 1, 'PERCENTAGE', 25.0, 3, 6, 1)")
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (4, 46, 6, 'PERCENTAGE', 20.0, 4, NULL, 1)")
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (5, 46, 5, 'PERCENTAGE', 20.0, 5, NULL, 1)")
-        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active) VALUES (6, 47, 6, 'PERCENTAGE', 100.0, 1, NULL, 1)")
+    private fun seedEnvelopeRules(db: SupportSQLiteDatabase, t: SeederTimeline) {
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (1, 46, 3, 'FIXED_AMOUNT', 15000.0, 1, NULL, 1, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (2, 46, 4, 'PERCENTAGE', 35.0, 2, NULL, 1, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (3, 46, 1, 'PERCENTAGE', 25.0, 3, 6, 1, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (4, 46, 6, 'PERCENTAGE', 20.0, 4, NULL, 1, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (5, 46, 5, 'PERCENTAGE', 20.0, 5, NULL, 1, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelope_rules (id, income_category_id, envelope_id, rule_type, allocation_value, priority, spillover_envelope_id, is_active, updated_at) VALUES (6, 47, 6, 'PERCENTAGE', 100.0, 1, NULL, 1, ${t.now})")
     }
 
     // ==========================================
@@ -248,31 +248,31 @@ object DatabaseSeeder {
     // ==========================================
     private fun seedAssetHoldings(db: SupportSQLiteDatabase, t: SeederTimeline) {
         // Asset 1: 24K Gold Bullion (The Gold Rule: Sunk charges separated, zero depreciation)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (1, 15, '24K Gold Bullion (10g)', 'GOLD', ${t.thirtyFiveDaysAgo}, 68500.0, 4250.0, 68500.0, 0, 'NONE', 10.0, 'GRAMS', 6850.0, 7650.0, '24K', 'ACTIVE', NULL, 1, '24K pure minted bullion bar', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (1, 15, '24K Gold Bullion (10g)', 'GOLD', ${t.thirtyFiveDaysAgo}, 68500.0, 4250.0, 68500.0, 0, 'NONE', 10.0, 'GRAMS', 6850.0, 7650.0, '24K', 'ACTIVE', NULL, 1, '24K pure minted bullion bar', 0.0, 0.0, ${t.now})")
 
         // Asset 2: Pro Workstation Laptop (Hardware capitalized with monthly amortization schedule)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (2, 16, 'Pro Workstation Laptop (16-inch)', 'ELECTRONICS', ${t.thirtyThreeDaysAgo}, 120000.0, 4800.0, 30000.0, 36, 'STRAIGHT_LINE', 1.0, 'UNITS', 120000.0, 105000.0, '', 'ACTIVE', 5, 1, 'Primary development laptop', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (2, 16, 'Pro Workstation Laptop (16-inch)', 'ELECTRONICS', ${t.thirtyThreeDaysAgo}, 120000.0, 4800.0, 30000.0, 36, 'STRAIGHT_LINE', 1.0, 'UNITS', 120000.0, 105000.0, '', 'ACTIVE', 5, 1, 'Primary development laptop', 0.0, 0.0, ${t.now})")
 
         // Asset 3: Executive Sedan (Vehicle asset with ongoing TCO maintenance tracking, collateral for Auto Loan)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (3, 17, 'Executive Sedan Vehicle', 'VEHICLE', ${t.seventyFiveDaysAgo}, 825000.0, 42000.0, 350000.0, 84, 'STRAIGHT_LINE', 1.0, 'UNITS', 825000.0, 750000.0, '', 'ACTIVE', 7, 1, 'Primary family vehicle', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (3, 17, 'Executive Sedan Vehicle', 'VEHICLE', ${t.seventyFiveDaysAgo}, 825000.0, 42000.0, 350000.0, 84, 'STRAIGHT_LINE', 1.0, 'UNITS', 825000.0, 750000.0, '', 'ACTIVE', 7, 1, 'Primary family vehicle', 0.0, 0.0, ${t.now})")
 
         // Asset 4: Commercial Office Property (High-valuation property asset)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (4, 18, 'Commercial Office Unit', 'REAL_ESTATE', ${t.seventyFiveDaysAgo}, 1250000.0, 85000.0, 1000000.0, 240, 'STRAIGHT_LINE', 1.0, 'UNITS', 1250000.0, 1320000.0, '', 'ACTIVE', NULL, 1, 'Commercial office space', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (4, 18, 'Commercial Office Unit', 'REAL_ESTATE', ${t.seventyFiveDaysAgo}, 1250000.0, 85000.0, 1000000.0, 240, 'STRAIGHT_LINE', 1.0, 'UNITS', 1250000.0, 1320000.0, '', 'ACTIVE', NULL, 1, 'Commercial office space', 0.0, 0.0, ${t.now})")
 
         // Asset 5: Luxury Ceramic Watch (Sinking Fund SIP Hedging Engine @ 12% CAGR, 6% opportunity cost)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (5, 26, 'Luxury Ceramic Watch', 'OTHER', ${t.thirtyThreeDaysAgo}, 48000.0, 0.0, 0.0, 48, 'SINKING_FUND', 1.0, 'UNITS', 48000.0, 48000.0, '', 'ACTIVE', 5, 1, 'Luxury timepiece with Sinking Fund equity hedge', 12.0, 6.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (5, 26, 'Luxury Ceramic Watch', 'OTHER', ${t.thirtyThreeDaysAgo}, 48000.0, 0.0, 0.0, 48, 'SINKING_FUND', 1.0, 'UNITS', 48000.0, 48000.0, '', 'ACTIVE', 5, 1, 'Luxury timepiece with Sinking Fund equity hedge', 12.0, 6.0, ${t.now})")
 
         // Asset 6: iPhone 13 Pro 256GB (Disposed / Liquidated asset demonstrating historical SOLD status)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (6, 28, 'iPhone 13 Pro 256GB', 'ELECTRONICS', ${t.seventyDaysAgo}, 65000.0, 0.0, 20000.0, 24, 'STRAIGHT_LINE', 1.0, 'UNITS', 65000.0, 32000.0, '', 'SOLD', 5, 0, 'Previous smartphone sold via Cashify', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (6, 28, 'iPhone 13 Pro 256GB', 'ELECTRONICS', ${t.seventyDaysAgo}, 65000.0, 0.0, 20000.0, 24, 'STRAIGHT_LINE', 1.0, 'UNITS', 65000.0, 32000.0, '', 'SOLD', 5, 0, 'Previous smartphone sold via Cashify', 0.0, 0.0, ${t.now})")
 
         // Asset 7: Enterprise Server Rack (Hardware with reducing balance / WDV depreciation method)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (7, 29, 'Enterprise Server Rack', 'ELECTRONICS', ${t.fortyDaysAgo}, 180000.0, 5000.0, 18000.0, 60, 'REDUCING_BALANCE', 1.0, 'UNITS', 180000.0, 165000.0, '', 'ACTIVE', 5, 1, 'High-compute server hardware with WDV reducing balance depreciation', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (7, 29, 'Enterprise Server Rack', 'ELECTRONICS', ${t.fortyDaysAgo}, 180000.0, 5000.0, 18000.0, 60, 'REDUCING_BALANCE', 1.0, 'UNITS', 180000.0, 165000.0, '', 'ACTIVE', 5, 1, 'High-compute server hardware with WDV reducing balance depreciation', 0.0, 0.0, ${t.now})")
 
         // Asset 8: Commercial Warehouse Leasehold (Annuity depreciation method amortization)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (8, 51, 'Commercial Warehouse Leasehold', 'OTHER', ${t.seventyFiveDaysAgo}, 350000.0, 12000.0, 0.0, 120, 'ANNUITY', 1.0, 'UNITS', 350000.0, 350000.0, '', 'ACTIVE', NULL, 1, '10-year commercial warehouse operating leasehold under annuity method', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (8, 51, 'Commercial Warehouse Leasehold', 'OTHER', ${t.seventyFiveDaysAgo}, 350000.0, 12000.0, 0.0, 120, 'ANNUITY', 1.0, 'UNITS', 350000.0, 350000.0, '', 'ACTIVE', NULL, 1, '10-year commercial warehouse operating leasehold under annuity method', 0.0, 0.0, ${t.now})")
 
         // Asset 9: Legacy Office Desk & Chairs (Fully amortized asset demonstrating DEPRECIATED status)
-        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate) VALUES (9, 52, 'Legacy Office Desk & Chairs', 'OTHER', ${t.fourHundredDaysAgo}, 25000.0, 0.0, 2000.0, 36, 'STRAIGHT_LINE', 1.0, 'UNITS', 25000.0, 2000.0, '', 'DEPRECIATED', NULL, 1, 'Fully amortized office furniture written down to salvage value', 0.0, 0.0)")
+        db.execSQL("INSERT OR REPLACE INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, include_in_net_worth, notes, expected_return_rate, opportunity_cost_rate, updated_at) VALUES (9, 52, 'Legacy Office Desk & Chairs', 'OTHER', ${t.fourHundredDaysAgo}, 25000.0, 0.0, 2000.0, 36, 'STRAIGHT_LINE', 1.0, 'UNITS', 25000.0, 2000.0, '', 'DEPRECIATED', NULL, 1, 'Fully amortized office furniture written down to salvage value', 0.0, 0.0, ${t.now})")
     }
 
     // ==========================================
@@ -281,7 +281,7 @@ object DatabaseSeeder {
     // ==========================================
     private fun seedJournalAndLedgerEntries(db: SupportSQLiteDatabase, t: SeederTimeline) {
         // Opening Balances (Journal 1) - Rs 6,10,000 Equity
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (1, ${t.oneHundredEightyDaysAgo}, 'Opening Balances Migration', 'OB-INIT-01', 'MANUAL', 0, ${t.oneHundredEightyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (1, ${t.oneHundredEightyDaysAgo}, 'Opening Balances Migration', 'OB-INIT-01', 'MANUAL', 0, ${t.oneHundredEightyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (1, 10, 'DEBIT', 250000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (1, 27, 'DEBIT', 100000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (1, 7, 'DEBIT', 10000.0)")
@@ -290,231 +290,231 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (1, 1, 'CREDIT', 610000.0)")
 
         // Month M-2 Salary (Journal 2) - Gross Rs 95,000 with 10% TDS withholding split
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (2, ${t.seventyDaysAgo}, 'TechCorp Salary (Month M-2)', 'SAL-M2-01', 'MANUAL', 0, ${t.seventyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (2, ${t.seventyDaysAgo}, 'TechCorp Salary (Month M-2)', 'SAL-M2-01', 'MANUAL', 0, ${t.seventyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (2, 10, 'DEBIT', 85500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (2, 9, 'DEBIT', 9500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (2, 46, 'CREDIT', 95000.0)")
 
         // Rent Payment (Journal 3)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (3, ${t.sixtyDaysAgo}, 'House Rent Payment', 'RENT-M2-01', 'MANUAL', 0, ${t.sixtyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (3, ${t.sixtyDaysAgo}, 'House Rent Payment', 'RENT-M2-01', 'MANUAL', 0, ${t.sixtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (3, 36, 3, 'DEBIT', 24500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (3, 10, 'CREDIT', 24500.0)")
 
         // Supermarket Groceries (Journal 4)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (4, ${t.fiftyEightDaysAgo}, 'Nature Basket Supermarket', 'GROC-M2-01', 'MANUAL', 0, ${t.fiftyEightDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (4, ${t.fiftyEightDaysAgo}, 'Nature Basket Supermarket', 'GROC-M2-01', 'MANUAL', 0, ${t.fiftyEightDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (4, 33, 4, 'DEBIT', 3450.75)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (4, 10, 'CREDIT', 3450.75)")
 
         // High-Utilization Credit Card Spend (Journal 5) - Pushes OneCard to 84.5% limit
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (5, ${t.fortyDaysAgo}, 'Tech Store Electronics Spend', 'APL-CC-01', 'MANUAL', 0, ${t.fortyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (5, ${t.fortyDaysAgo}, 'Tech Store Electronics Spend', 'APL-CC-01', 'MANUAL', 0, ${t.fortyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (5, 41, 5, 'DEBIT', 42250.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (5, 23, 'CREDIT', 42250.0)")
 
         // Capitalized Asset Purchase: 24K Gold Bullion (Journal 6) - Gold Rule split
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (6, ${t.thirtyFiveDaysAgo}, '24K Sovereign Gold 10g Bar', 'GOLD-CAP-01', 'MANUAL', 0, 1, ${t.thirtyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (6, ${t.thirtyFiveDaysAgo}, '24K Sovereign Gold 10g Bar', 'GOLD-CAP-01', 'MANUAL', 0, 1, ${t.thirtyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (6, 15, 'DEBIT', 68500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (6, 43, 'DEBIT', 4250.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (6, 10, 'CREDIT', 72750.0)")
 
         // Capitalized Asset Purchase: Pro Workstation Laptop (Journal 7)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (7, ${t.thirtyThreeDaysAgo}, 'Pro Workstation Laptop 16-inch', 'MAC-CAP-01', 'MANUAL', 0, 2, ${t.thirtyThreeDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (7, ${t.thirtyThreeDaysAgo}, 'Pro Workstation Laptop 16-inch', 'MAC-CAP-01', 'MANUAL', 0, 2, ${t.thirtyThreeDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (7, 16, 'DEBIT', 120000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (7, 43, 'DEBIT', 4800.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (7, 10, 'CREDIT', 124800.0)")
 
         // Month M-1 Salary (Journal 8)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (8, ${t.thirtyDaysAgo}, 'TechCorp Salary (Month M-1)', 'SAL-M1-01', 'MANUAL', 0, ${t.thirtyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (8, ${t.thirtyDaysAgo}, 'TechCorp Salary (Month M-1)', 'SAL-M1-01', 'MANUAL', 0, ${t.thirtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (8, 10, 'DEBIT', 85500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (8, 9, 'DEBIT', 9500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (8, 46, 'CREDIT', 95000.0)")
 
         // Advance Tax Q3 Payment (Journal 9)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (9, ${t.twentyEightDaysAgo}, 'Advance Tax Q3 Instalment (ITD Challan 280)', 'ITD-Q3-280', 'MANUAL', 0, ${t.twentyEightDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (9, ${t.twentyEightDaysAgo}, 'Advance Tax Q3 Instalment (ITD Challan 280)', 'ITD-Q3-280', 'MANUAL', 0, ${t.twentyEightDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (9, 8, 'DEBIT', 12000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (9, 10, 'CREDIT', 12000.0)")
 
         // Annual Income Tax Assessment Settlement (Journal 10)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (10, ${t.twentyFiveDaysAgo}, 'Annual Income Tax Assessment Final Settlement', 'ITR-SETTLE-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (10, ${t.twentyFiveDaysAgo}, 'Annual Income Tax Assessment Final Settlement', 'ITR-SETTLE-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 11, 'DEBIT', 28000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 8, 'CREDIT', 12000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 9, 'CREDIT', 15000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 10, 'CREDIT', 1000.0)")
 
         // Apex Bank Statement Imported Entries (Journals 11 & 12 linked to batch 1)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'CSV_IMPORT', 0, 1, ${t.twentyTwoDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'CSV_IMPORT', 0, 1, ${t.twentyTwoDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (11, 35, 4, 'DEBIT', 420.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (11, 10, 'CREDIT', 420.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'CSV_IMPORT', 0, 1, ${t.twentyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'CSV_IMPORT', 0, 1, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (12, 40, 3, 'DEBIT', 1000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (12, 10, 'CREDIT', 1000.0)")
 
         // Voided Accidental Duplicate Entry (Journal 13)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (13, ${t.eighteenDaysAgo}, 'Accidental Duplicate Rent Transfer', 'VOID-RENT-01', 'MANUAL', 1, ${t.eighteenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (13, ${t.eighteenDaysAgo}, 'Accidental Duplicate Rent Transfer', 'VOID-RENT-01', 'MANUAL', 1, ${t.eighteenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (13, 36, 'DEBIT', 24500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (13, 10, 'CREDIT', 24500.0)")
 
         // Compensating Reversal Audit Trail (Journals 14 & 15)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (14, ${t.fifteenDaysAgo}, 'Erroneous Vendor Payment', 'ERR-PAY-01', 'MANUAL', 0, ${t.fifteenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (14, ${t.fifteenDaysAgo}, 'Erroneous Vendor Payment', 'ERR-PAY-01', 'MANUAL', 0, ${t.fifteenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (14, 41, 'DEBIT', 8500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (14, 10, 'CREDIT', 8500.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, created_at) VALUES (15, ${t.fifteenDaysAgo}, 'Reversal: Erroneous Vendor Payment', 'REV-PAY-01', 'MANUAL', 0, 14, ${t.fifteenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, created_at, updated_at) VALUES (15, ${t.fifteenDaysAgo}, 'Reversal: Erroneous Vendor Payment', 'REV-PAY-01', 'MANUAL', 0, 14, ${t.fifteenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (15, 10, 'DEBIT', 8500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (15, 41, 'CREDIT', 8500.0)")
 
         // Contra Bank-to-Cash ATM Withdrawal (Journal 16)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (16, ${t.tenDaysAgo}, 'ATM Cash Withdrawal', 'ATM-TX-01', 'MANUAL', 0, ${t.tenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (16, ${t.tenDaysAgo}, 'ATM Cash Withdrawal', 'ATM-TX-01', 'MANUAL', 0, ${t.tenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (16, 7, 'DEBIT', 5000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (16, 10, 'CREDIT', 5000.0)")
 
         // Month M-0 Salary (Journal 17)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (17, ${t.eightDaysAgo}, 'TechCorp Salary (Current Month)', 'SAL-M0-01', 'MANUAL', 0, ${t.eightDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (17, ${t.eightDaysAgo}, 'TechCorp Salary (Current Month)', 'SAL-M0-01', 'MANUAL', 0, ${t.eightDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (17, 10, 'DEBIT', 85500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (17, 9, 'DEBIT', 9500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (17, 46, 'CREDIT', 95000.0)")
 
         // Freelance Consulting Income with 10% TDS (Journal 18)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (18, ${t.sevenDaysAgo}, 'FinTech Architecture Consulting', 'INV-FT-2024', 'MANUAL', 0, ${t.sevenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (18, ${t.sevenDaysAgo}, 'FinTech Architecture Consulting', 'INV-FT-2024', 'MANUAL', 0, ${t.sevenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (18, 10, 'DEBIT', 45000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (18, 9, 'DEBIT', 5000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (18, 50, 'CREDIT', 50000.0)")
 
         // Micro-Paise Grocery Purchase (Journal 19)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (19, ${t.fiveDaysAgo}, 'Local Kirana Micro Grocery Haul', 'KIRANA-01', 'MANUAL', 0, ${t.fiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (19, ${t.fiveDaysAgo}, 'Local Kirana Micro Grocery Haul', 'KIRANA-01', 'MANUAL', 0, ${t.fiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (19, 33, 4, 'DEBIT', 12.50)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (19, 7, 'CREDIT', 12.50)")
 
         // Peer Debt Loan Recovery (Journal 20)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (20, ${t.fourDaysAgo}, 'Rahul Sharma Partial Debt Repayment', 'LOAN-REC-01', 'MANUAL', 0, ${t.fourDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (20, ${t.fourDaysAgo}, 'Rahul Sharma Partial Debt Repayment', 'LOAN-REC-01', 'MANUAL', 0, ${t.fourDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (20, 10, 'DEBIT', 5000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (20, 19, 'CREDIT', 5000.0)")
 
         // Dining Out Expense (Journal 21)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (21, ${t.threeDaysAgo}, 'Artisan Espresso Cafe', 'CAFE-TX-01', 'MANUAL', 0, ${t.threeDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (21, ${t.threeDaysAgo}, 'Artisan Espresso Cafe', 'CAFE-TX-01', 'MANUAL', 0, ${t.threeDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (21, 35, 4, 'DEBIT', 185.50)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (21, 10, 'CREDIT', 185.50)")
 
         // Utility Bill (Journal 22)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (22, ${t.twoDaysAgo}, 'Broadband Fiber Bill', 'NET-FIB-01', 'MANUAL', 0, ${t.twoDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (22, ${t.twoDaysAgo}, 'Broadband Fiber Bill', 'NET-FIB-01', 'MANUAL', 0, ${t.twoDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (22, 37, 3, 'DEBIT', 1249.49)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (22, 10, 'CREDIT', 1249.49)")
 
         // Hardware Depreciation Posting: Workstation Laptop (Journal 23)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (23, ${t.yesterday}, 'Depreciation: Pro Workstation Laptop Month 1', 'DEP-MAC-01', 'DEPRECIATION', 0, 2, ${t.yesterday})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (23, ${t.yesterday}, 'Depreciation: Pro Workstation Laptop Month 1', 'DEP-MAC-01', 'DEPRECIATION', 0, 2, ${t.yesterday}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (23, 42, 'DEBIT', 2500.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (23, 16, 'CREDIT', 2500.0)")
 
         // Fuel & Petrol (Journal 24)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (24, ${t.today}, 'Highway Fuel Station Fill-Up', 'FUEL-PET-01', 'MANUAL', 0, ${t.today})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (24, ${t.today}, 'Highway Fuel Station Fill-Up', 'FUEL-PET-01', 'MANUAL', 0, ${t.today}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (24, 38, 3, 'DEBIT', 3250.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (24, 22, 'CREDIT', 3250.0)")
 
         // Investment Trade Journal Entries (Journals 25 to 32)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (25, ${t.fortyFiveDaysAgo}, 'Trade: Buy 500 NATSTEEL Swing', 'TRD-BUY-TS-01', 'MANUAL', 0, ${t.fortyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (25, ${t.fortyFiveDaysAgo}, 'Trade: Buy 500 NATSTEEL Swing', 'TRD-BUY-TS-01', 'MANUAL', 0, ${t.fortyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (25, 13, 'DEBIT', 70000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (25, 10, 'CREDIT', 70000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (26, ${t.twentyFiveDaysAgo}, 'Trade: Sell 500 NATSTEEL Swing', 'TRD-SEL-TS-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (26, ${t.twentyFiveDaysAgo}, 'Trade: Sell 500 NATSTEEL Swing', 'TRD-SEL-TS-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (26, 10, 'DEBIT', 74898.11)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (26, 44, 'DEBIT', 101.89)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (26, 13, 'CREDIT', 70000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (26, 48, 'CREDIT', 5000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (27, ${t.thirtyFiveDaysAgo}, 'Trade: Buy 100 DIGIPAY Swing', 'TRD-BUY-DIGIPAY-01', 'MANUAL', 0, ${t.thirtyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (27, ${t.thirtyFiveDaysAgo}, 'Trade: Buy 100 DIGIPAY Swing', 'TRD-BUY-DIGIPAY-01', 'MANUAL', 0, ${t.thirtyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (27, 13, 'DEBIT', 42000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (27, 10, 'CREDIT', 42000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (28, ${t.fifteenDaysAgo}, 'Trade: Stop-Loss 100 DIGIPAY Swing', 'TRD-SEL-DIGIPAY-01', 'MANUAL', 0, ${t.fifteenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (28, ${t.fifteenDaysAgo}, 'Trade: Stop-Loss 100 DIGIPAY Swing', 'TRD-SEL-DIGIPAY-01', 'MANUAL', 0, ${t.fifteenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (28, 10, 'DEBIT', 39914.50)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (28, 44, 'DEBIT', 85.50)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (28, 45, 'DEBIT', 2000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (28, 13, 'CREDIT', 42000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (29, ${t.sevenDaysAgo}, 'Trade: Buy 100 NRBK Swing (Open)', 'TRD-BUY-NRBK-01', 'MANUAL', 0, ${t.sevenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (29, ${t.sevenDaysAgo}, 'Trade: Buy 100 NRBK Swing (Open)', 'TRD-BUY-NRBK-01', 'MANUAL', 0, ${t.sevenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (29, 13, 'DEBIT', 82000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (29, 10, 'CREDIT', 82000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (30, ${t.seventyDaysAgo}, 'Trade: Buy 30 APEXEN (Alpha Broker)', 'TRD-BUY-REL-01', 'MANUAL', 0, ${t.seventyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (30, ${t.seventyDaysAgo}, 'Trade: Buy 30 APEXEN (Alpha Broker)', 'TRD-BUY-REL-01', 'MANUAL', 0, ${t.seventyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (30, 13, 'DEBIT', 72000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (30, 10, 'CREDIT', 72000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (31, ${t.fortyDaysAgo}, 'Trade: Buy 20 APEXEN (Prime Wealth)', 'TRD-BUY-REL-02', 'MANUAL', 0, ${t.fortyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (31, ${t.fortyDaysAgo}, 'Trade: Buy 20 APEXEN (Prime Wealth)', 'TRD-BUY-REL-02', 'MANUAL', 0, ${t.fortyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (31, 14, 'DEBIT', 50000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (31, 10, 'CREDIT', 50000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (32, ${t.thirtyDaysAgo}, 'Trade: Buy 10 CHRONO Sinking Fund Hedge', 'TRD-BUY-CHRONO-01', 'MANUAL', 0, 5, ${t.thirtyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (32, ${t.thirtyDaysAgo}, 'Trade: Buy 10 CHRONO Sinking Fund Hedge', 'TRD-BUY-CHRONO-01', 'MANUAL', 0, 5, ${t.thirtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (32, 13, 'DEBIT', 32000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (32, 10, 'CREDIT', 32000.0)")
 
         // 3-Legged Auto Loan EMI Repayment (Journal 33)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (33, ${t.thirtyDaysAgo}, 'Apex Auto Loan Monthly EMI Repayment', 'EMI-APEX-01', 'MANUAL', 0, 3, ${t.thirtyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (33, ${t.thirtyDaysAgo}, 'Apex Auto Loan Monthly EMI Repayment', 'EMI-APEX-01', 'MANUAL', 0, 3, ${t.thirtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (33, 24, 'DEBIT', 9850.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (33, 49, 3, 'DEBIT', 3650.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (33, 10, 'CREDIT', 13500.0)")
 
         // Credit Card Bill Settlement Transfer (Journal 34)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (34, ${t.twentyFiveDaysAgo}, 'Global Trust Credit Card Bill Settlement', 'CC-SETTLE-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (34, ${t.twentyFiveDaysAgo}, 'Global Trust Credit Card Bill Settlement', 'CC-SETTLE-01', 'MANUAL', 0, ${t.twentyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (34, 22, 'DEBIT', 18450.50)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (34, 10, 'CREDIT', 18450.50)")
 
         // Inter-Bank Reserve Sweep (Journal 35)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (35, ${t.twentyDaysAgo}, 'Monthly Reserve Sweep (Apex to Reserve)', 'SWEEP-01', 'MANUAL', 0, ${t.twentyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (35, ${t.twentyDaysAgo}, 'Monthly Reserve Sweep (Apex to Reserve)', 'SWEEP-01', 'MANUAL', 0, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (35, 27, 'DEBIT', 20000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (35, 10, 'CREDIT', 20000.0)")
 
         // Mutual Fund Monthly SIP Allocation (Journal 36)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (36, ${t.fifteenDaysAgo}, 'Monthly SIP: Global Flexi Cap Fund', 'SIP-GF-01', 'MANUAL', 0, ${t.fifteenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (36, ${t.fifteenDaysAgo}, 'Monthly SIP: Global Flexi Cap Fund', 'SIP-GF-01', 'MANUAL', 0, ${t.fifteenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (36, 14, 6, 'DEBIT', 5000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (36, 10, 'CREDIT', 5000.0)")
 
         // Alpha Broker Web Dividend Voucher (Journal 37 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'CSV_IMPORT', 0, 2, ${t.twentyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'CSV_IMPORT', 0, 2, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (37, 13, 6, 'DEBIT', 350.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (37, 47, 'CREDIT', 350.0)")
 
         // Alpha Broker AMC Charges (Journal 38 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'CSV_IMPORT', 0, 2, ${t.tenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'CSV_IMPORT', 0, 2, ${t.tenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 44, 'DEBIT', 354.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 13, 'CREDIT', 354.0)")
 
         // Monthly Commercial Office Property Depreciation (Journal 39)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (39, ${t.fiveDaysAgo}, 'Depreciation: Commercial Office', 'DEP-OFF-01', 'DEPRECIATION', 0, 4, ${t.fiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (39, ${t.fiveDaysAgo}, 'Depreciation: Commercial Office', 'DEP-OFF-01', 'DEPRECIATION', 0, 4, ${t.fiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (39, 42, 'DEBIT', 5208.33)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (39, 18, 'CREDIT', 5208.33)")
 
         // Vehicle Maintenance & Lifetime TCO Linking: Executive Sedan Service (Journal 40)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (40, ${t.twelveDaysAgo}, 'Executive Sedan 10,000km Service', 'SVC-HND-01', 'MANUAL', 0, 3, ${t.twelveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (40, ${t.twelveDaysAgo}, 'Executive Sedan 10,000km Service', 'SVC-HND-01', 'MANUAL', 0, 3, ${t.twelveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (40, 39, 7, 'DEBIT', 4850.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (40, 10, 'CREDIT', 4850.0)")
 
         // Disbursal: Peer Loan to Rahul Sharma (Journal 41) - Initial Rs 15,000 disbursal
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (41, ${t.thirtyFiveDaysAgo}, 'Peer Loan Disbursal: Rahul Sharma', 'LN-DSB-RS-01', 'MANUAL', 0, ${t.thirtyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (41, ${t.thirtyFiveDaysAgo}, 'Peer Loan Disbursal: Rahul Sharma', 'LN-DSB-RS-01', 'MANUAL', 0, ${t.thirtyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (41, 19, 'DEBIT', 15000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (41, 10, 'CREDIT', 15000.0)")
 
         // Disbursal: Medical Emergency Loan to Priya Patel (Journal 42) - Overdue Rs 8,000
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (42, ${t.fortyFiveDaysAgo}, 'Peer Loan Disbursal: Priya Patel', 'LN-DSB-PP-01', 'MANUAL', 0, ${t.fortyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (42, ${t.fortyFiveDaysAgo}, 'Peer Loan Disbursal: Priya Patel', 'LN-DSB-PP-01', 'MANUAL', 0, ${t.fortyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (42, 20, 'DEBIT', 8000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (42, 10, 'CREDIT', 8000.0)")
 
         // Disbursal: Emergency Travel Loan to Vikram Singh (Journal 43) - Rs 25,000
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (43, ${t.seventyDaysAgo}, 'Peer Loan Disbursal: Vikram Singh', 'LN-DSB-VS-01', 'MANUAL', 0, ${t.seventyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (43, ${t.seventyDaysAgo}, 'Peer Loan Disbursal: Vikram Singh', 'LN-DSB-VS-01', 'MANUAL', 0, ${t.seventyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (43, 21, 'DEBIT', 25000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (43, 10, 'CREDIT', 25000.0)")
 
         // Settlement: Full Repayment from Vikram Singh (Journal 44) - Fully Settled Rs 25,000
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (44, ${t.tenDaysAgo}, 'Peer Loan Settlement: Vikram Singh', 'LN-SET-VS-01', 'MANUAL', 0, ${t.tenDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (44, ${t.tenDaysAgo}, 'Peer Loan Settlement: Vikram Singh', 'LN-SET-VS-01', 'MANUAL', 0, ${t.tenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (44, 10, 'DEBIT', 25000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (44, 21, 'CREDIT', 25000.0)")
 
         // Invoiced: Freelance Design Services Payable to Amit Verma (Journal 45) - Payable Rs 12,000
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (45, ${t.thirtyDaysAgo}, 'Payable Invoicing: Amit Verma Freelance', 'INV-AMIT-01', 'MANUAL', 0, ${t.thirtyDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (45, ${t.thirtyDaysAgo}, 'Payable Invoicing: Amit Verma Freelance', 'INV-AMIT-01', 'MANUAL', 0, ${t.thirtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (45, 30, 5, 'DEBIT', 12000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (45, 25, 'CREDIT', 12000.0)")
 
         // Financing: Executive Sedan & Apex Auto Loan (Journal 46) - Rs 500k loan + Rs 325k equity down payment
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at) VALUES (46, ${t.seventyFiveDaysAgo}, 'Vehicle Capitalization & Apex Auto Loan', 'FIN-AUTO-01', 'MANUAL', 0, 3, ${t.seventyFiveDaysAgo})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (46, ${t.seventyFiveDaysAgo}, 'Vehicle Capitalization & Apex Auto Loan', 'FIN-AUTO-01', 'MANUAL', 0, 3, ${t.seventyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 17, 'DEBIT', 825000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 24, 'CREDIT', 500000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (46, 1, 'CREDIT', 325000.0)")
@@ -528,35 +528,35 @@ object DatabaseSeeder {
         var nextId = 47L
         historicalMonths.forEach { (ts, tag, spendPair) ->
             val (grocAmt, diningAmt) = spendPair
-            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES ($nextId, $ts, 'TechCorp Salary (Month $tag)', 'SAL-$tag-01', 'MANUAL', 0, $ts)")
+            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES ($nextId, $ts, 'TechCorp Salary (Month $tag)', 'SAL-$tag-01', 'MANUAL', 0, $ts, ${t.now})")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 10, 'DEBIT', 85500.0)")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 9, 'DEBIT', 9500.0)")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 46, 'CREDIT', 95000.0)")
             nextId++
 
-            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES ($nextId, ${ts + t.oneDayMs}, 'House Rent Payment ($tag)', 'RENT-$tag-01', 'MANUAL', 0, ${ts + t.oneDayMs})")
+            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES ($nextId, ${ts + t.oneDayMs}, 'House Rent Payment ($tag)', 'RENT-$tag-01', 'MANUAL', 0, ${ts + t.oneDayMs}, ${t.now})")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES ($nextId, 36, 3, 'DEBIT', 24500.0)")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 10, 'CREDIT', 24500.0)")
             nextId++
 
-            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES ($nextId, ${ts + 3 * t.oneDayMs}, 'Supermarket Groceries ($tag)', 'GROC-$tag-01', 'MANUAL', 0, ${ts + 3 * t.oneDayMs})")
+            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES ($nextId, ${ts + 3 * t.oneDayMs}, 'Supermarket Groceries ($tag)', 'GROC-$tag-01', 'MANUAL', 0, ${ts + 3 * t.oneDayMs}, ${t.now})")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES ($nextId, 33, 4, 'DEBIT', $grocAmt)")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 10, 'CREDIT', $grocAmt)")
             nextId++
 
-            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES ($nextId, ${ts + 5 * t.oneDayMs}, 'Weekend Dining ($tag)', 'DIN-$tag-01', 'MANUAL', 0, ${ts + 5 * t.oneDayMs})")
+            db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES ($nextId, ${ts + 5 * t.oneDayMs}, 'Weekend Dining ($tag)', 'DIN-$tag-01', 'MANUAL', 0, ${ts + 5 * t.oneDayMs}, ${t.now})")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES ($nextId, 34, 4, 'DEBIT', $diningAmt)")
             db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES ($nextId, 10, 'CREDIT', $diningAmt)")
             nextId++
         }
 
         // Previous Fiscal Year entries (Journals 59-60) for Audit Archive & Prior FY Reports
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (59, ${t.prevFySampleDateMs}, 'Annual Performance Bonus (${t.prevFyLabel})', 'BON-PFY-01', 'MANUAL', 0, ${t.prevFySampleDateMs})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (59, ${t.prevFySampleDateMs}, 'Annual Performance Bonus (${t.prevFyLabel})', 'BON-PFY-01', 'MANUAL', 0, ${t.prevFySampleDateMs}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (59, 10, 'DEBIT', 45000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (59, 9, 'DEBIT', 5000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (59, 46, 'CREDIT', 50000.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at) VALUES (60, ${t.prevFySampleDateMs + t.oneDayMs}, 'Annual Health & Term Insurance (${t.prevFyLabel})', 'INS-PFY-01', 'MANUAL', 0, ${t.prevFySampleDateMs + t.oneDayMs})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (60, ${t.prevFySampleDateMs + t.oneDayMs}, 'Annual Health & Term Insurance (${t.prevFyLabel})', 'INS-PFY-01', 'MANUAL', 0, ${t.prevFySampleDateMs + t.oneDayMs}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (60, 39, 'DEBIT', 15000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (60, 10, 'CREDIT', 15000.0)")
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -103,21 +104,18 @@ fun TaxPnlOverviewCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Net Profit After Tax (PAT)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = (if (isSurplus) "+" else "") + formatter.format(state.profitAfterTax),
-                        style = MaterialTheme.financialTypography.hero,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSurplus) finColors.income else finColors.expense
-                    )
-                }
+                Text(
+                    text = "Net Profit After Tax (PAT)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
 
                 // Savings Rate Badge
                 Surface(
@@ -133,10 +131,24 @@ fun TaxPnlOverviewCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (isSurplus) finColors.income else finColors.expense,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = (if (isSurplus) "+" else "") + formatter.format(state.profitAfterTax),
+                style = MaterialTheme.financialTypography.hero,
+                fontWeight = FontWeight.Bold,
+                color = if (isSurplus) finColors.income else finColors.expense,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -178,8 +190,8 @@ fun TaxPnlOverviewCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Sub-row: Revenue vs Expense vs Depreciation breakdown
-            Row(
+            // Sub-rows: Revenue vs Expense vs Depreciation breakdown
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
@@ -187,50 +199,58 @@ fun TaxPnlOverviewCard(
                         shape = RoundedCornerShape(12.dp)
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column {
-                    Text(
-                        text = "Operating Inflows",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatter.format(state.grossIncome),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = finColors.income
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Operating Expenses",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatter.format(state.operatingExpenses),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = finColors.expense
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Asset Depreciation",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatter.format(state.depreciationCost),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                PnlBreakdownLine(
+                    label = "Operating Inflows",
+                    value = formatter.format(state.grossIncome),
+                    valueColor = finColors.income
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                PnlBreakdownLine(
+                    label = "Operating Expenses",
+                    value = formatter.format(state.operatingExpenses),
+                    valueColor = finColors.expense
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                PnlBreakdownLine(
+                    label = "Asset Depreciation",
+                    value = formatter.format(state.depreciationCost),
+                    valueColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun PnlBreakdownLine(
+    label: String,
+    value: String,
+    valueColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

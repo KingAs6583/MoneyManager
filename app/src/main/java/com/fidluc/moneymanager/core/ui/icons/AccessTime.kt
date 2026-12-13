@@ -1,13 +1,5 @@
 @file:Suppress(
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName",
-    "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName", "ObjectPropertyName"
+    "ObjectPropertyName"
 )
 
 package com.fidluc.moneymanager.core.ui.icons

@@ -313,8 +313,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         val debtViewModel: DebtLoanViewModel = viewModel(
             factory = DebtLoanViewModel.Factory(
                 debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository,
-                achievementEngine = app.achievementEngine
+                accountRepository = app.accountRepository
             )
         )
         CreateDebtLoanScreen(

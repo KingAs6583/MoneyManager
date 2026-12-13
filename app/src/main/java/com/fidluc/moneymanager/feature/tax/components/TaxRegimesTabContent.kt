@@ -25,6 +25,7 @@ fun TaxRegimesTabContent(
     activeTaxProfile: TaxProfileModel,
     bottomPadding: PaddingValues,
     onOpenDeductionsEditor: () -> Unit,
+    onOpenComparisonPicker: () -> Unit = {},
     onRecordAdvanceTaxClick: (AdvanceTaxMilestone) -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit = {}
 ) {
@@ -56,7 +57,9 @@ fun TaxRegimesTabContent(
             RegimeComparisonCard(
                 state = regimeState,
                 onSelectRegime = { viewModel.selectRegime(it) },
-                onOpenDeductionsEditor = onOpenDeductionsEditor
+                onOpenDeductionsEditor = onOpenDeductionsEditor,
+                onOpenComparisonPicker = onOpenComparisonPicker,
+                onResetComparison = { viewModel.setComparisonProfile(null) }
             )
         }
 

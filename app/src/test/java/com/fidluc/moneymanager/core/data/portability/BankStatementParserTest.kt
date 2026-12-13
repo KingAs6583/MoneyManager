@@ -1,8 +1,11 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.sheetstream.SheetStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class BankStatementParserTest {
 
@@ -77,5 +80,294 @@ class BankStatementParserTest {
         assertEquals(2, preview.newRowsCount)
         assertEquals(1499.0, preview.totalOutflow, 0.01)
         assertEquals(500.0, preview.totalInflow, 0.01)
+    }
+
+    @Test
+    fun parseStatementSource_wrappedContinuationRepeatedHeaderAndFooters_cleansAndMergesBeforeHash() {
+        val csv = """
+            Txn Date,Particulars,Withdrawal Amt,Deposit Amt,Balance
+            10/11/2026,UPI/SWIGGY/12345,350.00,,10000.00
+            ,ORDER ID 998877,,,
+            Page 1 of 2,,,,
+            Txn Date,Particulars,Withdrawal Amt,Deposit Amt,Balance
+            11/11/2026,SALARY CREDIT,,25000.00,35000.00
+            Total,350.00,25000.00,,
+            Closing Balance,,,,35000.00
+        """.trimIndent()
+
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        assertEquals("UPI-SWIGGY-12345 ORDER ID 998877", preview.validRows[0].description)
+        assertEquals("UPI/SWIGGY/12345 ORDER ID 998877", preview.validRows[0].rawDescription)
+        assertEquals(350.0, preview.totalOutflow, 0.01)
+        assertEquals(25000.0, preview.totalInflow, 0.01)
+    }
+
+    @Test
+    fun detectAndParse_excelSerialDatesAndLongPreamble_parsesCorrectly() {
+        val preamble = (1..25).joinToString("\n") { "Bank Metadata Line $it" }
+        val csv = """
+            $preamble
+            Tran Date,Transaction Remarks,Withdrawal Amt,Deposit Amt
+            46331,NEFT TRANSFER,1200.00,
+        """.trimIndent()
+
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        assertEquals(25, mapping.headerRowIndex)
+
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(1, preview.validRows.size)
+        assertTrue(preview.validRows[0].formattedDate.contains("2026"))
+        assertEquals(1200.0, preview.totalOutflow, 0.01)
+    }
+
+    @Test
+    fun detectAndParse_multiSheetXlsxViaSheetStream_autoSelectsTransactionsSheet() {
+        val baos = ByteArrayOutputStream()
+        SheetStream.build(baos) {
+            sheet("Summary") {
+                row(listOf("Account", "John Doe"))
+                row(listOf("Branch", "Mumbai"))
+            }
+            sheet("Transactions") {
+                row(listOf("Txn Date", "Particulars", "Withdrawal Amt", "Deposit Amt"))
+                row(listOf("15/11/2026", "METRO CARD", 200.0, 0.0))
+                row(listOf("16/11/2026", "INTEREST", 0.0, 150.0))
+            }
+        }
+        val xlsxBytes = baos.toByteArray()
+
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(xlsxBytes) })
+        assertEquals(listOf("Summary", "Transactions"), mapping.sheetNames)
+        assertEquals(1, mapping.selectedSheetIndex)
+
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(xlsxBytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.newRowsCount)
+        assertEquals(200.0, preview.totalOutflow, 0.01)
+        assertEquals(150.0, preview.totalInflow, 0.01)
+    }
+
+    @Test
+    fun detectAndParse_creditCardStatement_parsesPositiveAsOutflowAndCrOrNegativeAsInflow() {
+        val csv = """
+            Credit Card Statement,Card No: XXXX-1234
+            Credit Limit,100000.00,Minimum Amount Due,2500.00
+            Txn Date,Merchant,Amount
+            10/11/2026,SWIGGY BANGALORE,450.00
+            11/11/2026,BBPS PAYMENT RECEIVED,12500.00 Cr
+            12/11/2026,AMAZON REFUND,-300.00
+            Total Amount Due,15000.00,
+        """.trimIndent()
+
+        val (mapping, _) = BankStatementParser.detectHeaderMapping(
+            ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8))
+        )
+        assertEquals(StatementKind.CREDIT_CARD, mapping.statementKind)
+        assertEquals(StatementAmountMode.SINGLE_SIGNED_AMOUNT, mapping.amountMode)
+
+        val preview = BankStatementParser.parseStatementStream(
+            inputStream = ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)),
+            mapping = mapping,
+            targetAccountId = 2L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(3, preview.newRowsCount)
+        assertEquals(450.0, preview.totalOutflow, 0.01)
+        assertEquals(12800.0, preview.totalInflow, 0.01)
+    }
+
+    @Test
+    fun parseCreditCardStatement_withFlipSigns_reversesDebitAndCredit() {
+        val csv = """
+            Date,Merchant,Amount
+            10/11/2026,UBER TRIP,-250.00
+        """.trimIndent()
+
+        val (mapping, _) = BankStatementParser.detectHeaderMapping(
+            ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8))
+        )
+        val flipped = mapping.copy(statementKind = StatementKind.CREDIT_CARD, flipSigns = true)
+        val preview = BankStatementParser.parseStatementStream(
+            inputStream = ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)),
+            mapping = flipped,
+            targetAccountId = 2L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(1, preview.newRowsCount)
+        assertEquals(250.0, preview.totalOutflow, 0.01)
+        assertEquals(0.0, preview.totalInflow, 0.01)
+    }
+
+    @Test
+    fun creditCardBillPayment_suggestsPrimaryBankAccount_andRefundStaysUncategorized() {
+        val bankAccount = com.fidluc.moneymanager.data.database.entity.AccountEntity(
+            id = 10L,
+            name = "HDFC Savings",
+            type = com.fidluc.moneymanager.data.database.model.AccountType.ASSET,
+            subType = com.fidluc.moneymanager.data.database.model.AccountSubType.BANK
+        )
+        val (paymentId, paymentLabel) = StatementCategoryMatcher.matchCategory(
+            description = "BBPS PAYMENT RECEIVED - THANK YOU",
+            isCredit = true,
+            expenseCategories = emptyList(),
+            incomeCategories = emptyList(),
+            fallbackExpenseId = 0L,
+            fallbackIncomeId = 0L,
+            allowUnrecognizedNull = true,
+            isCreditCard = true,
+            primaryBankAccount = bankAccount
+        )
+        assertEquals(10L, paymentId)
+        assertEquals("Transfer: HDFC Savings", paymentLabel)
+
+        val (refundId, refundLabel) = StatementCategoryMatcher.matchCategory(
+            description = "AMAZON REFUND",
+            isCredit = true,
+            expenseCategories = emptyList(),
+            incomeCategories = emptyList(),
+            fallbackExpenseId = 0L,
+            fallbackIncomeId = 0L,
+            allowUnrecognizedNull = true,
+            isCreditCard = true,
+            primaryBankAccount = bankAccount
+        )
+        assertEquals(null, refundId)
+        assertEquals("Uncategorized Refund", refundLabel)
+    }
+
+    @Test
+    fun isStatementTableHeader_acceptsTransactionHeaders_andRejectsSummaryHeaders() {
+        org.junit.Assert.assertTrue(
+            BankStatementParser.isStatementTableHeader(listOf("Txn Date", "Merchant", "Amount"))
+        )
+        org.junit.Assert.assertFalse(
+            BankStatementParser.isStatementTableHeader(
+                listOf(
+                    "Credit Limit",
+                    "Available Limit",
+                    "Total Amount Due"
+                )
+            )
+        )
+        org.junit.Assert.assertFalse(
+            BankStatementParser.isStatementTableHeader(listOf("Statement Date", "Card Number"))
+        )
+    }
+
+    @Test
+    fun sanitizeDescription_removesNumericTokens_joinsWithHyphen_andExtractsRefs() {
+        val raw1 = "NACH/ECS/2033194347/NTPC- 1ST \nINT-DIV 26/400259001"
+        org.junit.Assert.assertEquals(
+            "NACH-ECS-NTPC- 1ST INT-DIV 26",
+            BankStatementParser.sanitizeDescription(raw1)
+        )
+        org.junit.Assert.assertEquals(
+            "2033194347, 400259001",
+            BankStatementParser.extractReferenceTokens(raw1)
+        )
+
+        val raw2 = "NACH/10/2040013137\n/GUJARATPIPAVAVPORT"
+        org.junit.Assert.assertEquals(
+            "NACH-GUJARATPIPAVAVPORT",
+            BankStatementParser.sanitizeDescription(raw2)
+        )
+        org.junit.Assert.assertEquals(
+            "2040013137",
+            BankStatementParser.extractReferenceTokens(raw2)
+        )
+
+        val raw3 = "UPI/BADRIYA\nSTORES/YESB/668600123041/UPI"
+        org.junit.Assert.assertEquals(
+            "UPI-BADRIYASTORES-YESB-UPI",
+            BankStatementParser.sanitizeDescription(raw3)
+        )
+        org.junit.Assert.assertEquals(
+            "668600123041",
+            BankStatementParser.extractReferenceTokens(raw3)
+        )
+
+        org.junit.Assert.assertEquals(
+            "Imported Transaction",
+            BankStatementParser.sanitizeDescription("   ")
+        )
+        org.junit.Assert.assertEquals(
+            "'=SUM(A1:A2)",
+            BankStatementParser.sanitizeDescription("=SUM(A1:A2)")
+        )
+    }
+
+    @Test
+    fun detectAndParse_dotSeparatedDates_parsesAccurately() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            31.07.2024,UPI/MERCHANT/123456/UPI,500.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        org.junit.Assert.assertEquals("dd.MM.yyyy", mapping.dateFormat)
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        org.junit.Assert.assertEquals(1, preview.validRows.size)
+        org.junit.Assert.assertEquals("31 Jul 2024", preview.validRows[0].formattedDate)
+    }
+
+    @Test
+    fun parseStatementSource_pdfStyleCurrencyNbspAndDetailDescriptions_parsesAllRows() {
+        val csv = """
+            Date,Particulars,Amount
+            01/08/2024,ORDER DETAILS SWIGGY,"Rs 1,250.00 (Dr)"
+            02/08/2024,REFUND REMARK AMAZON,"500.00${'\u00A0'}Cr."
+            03/08/2024,ATM CASH,"- 200.00"
+            04/08/2024,BANK FEE,"100.00-"
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(4, preview.validRows.size)
+        assertEquals(1550.0, preview.totalOutflow, 0.01)
+        assertEquals(500.0, preview.totalInflow, 0.01)
+    }
+
+    @Test(expected = StatementRowLimitExceededException::class)
+    fun parseStatementSource_exceedingMaxRows_throwsLimitException() {
+        val sb = StringBuilder("Date,Particulars,Debit,Credit\n")
+        repeat(BankStatementParser.MAX_STATEMENT_ROWS + 1) { idx ->
+            sb.append("01/08/2024,TXN $idx,10.00,\n")
+        }
+        val bytes = sb.toString().toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
     }
 }

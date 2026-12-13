@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.tax
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +23,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,11 +61,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
+import com.fidluc.moneymanager.core.ui.util.openExportedFile
+import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
 import com.fidluc.moneymanager.feature.tax.components.TaxPnlFlowsTabContent
@@ -65,6 +76,11 @@ import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
 import com.fidluc.moneymanager.feature.tax.components.TaxRegimesTabContent
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import kotlinx.coroutines.launch
+
+private enum class ProfilePickerMode {
+    ACTIVE,
+    COMPARISON
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,16 +98,32 @@ fun TaxAndPnlScreen(
     val allTaxTemplates by regimesViewModel.allTaxTemplates.collectAsStateWithLifecycle()
     val comparisonProfileId by regimesViewModel.comparisonProfileId.collectAsStateWithLifecycle()
     val fiscalYearLabel by regimesViewModel.fiscalYearLabel.collectAsStateWithLifecycle()
+    val profileSummaryState by regimesViewModel.taxProfileSummaryUiState.collectAsStateWithLifecycle()
+    val lastExportedFile by regimesViewModel.lastExportedFile.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeductionsDialog by remember { mutableStateOf(false) }
     var showTaxPolicyDialog by remember { mutableStateOf(false) }
-    var showProfilePickerSheet by remember { mutableStateOf(false) }
+    var showExportOptionsSheet by remember { mutableStateOf(false) }
+    var pendingExportTaxpayerType by remember { mutableStateOf(profileSummaryState.taxpayerType) }
+    var profilePickerMode by remember { mutableStateOf<ProfilePickerMode?>(null) }
     var recordingAdvanceTaxMilestone by remember { mutableStateOf<AdvanceTaxMilestone?>(null) }
 
     val tabs = remember { listOf("Tax & Regimes", "P&L & Flows") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val exportXlsxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            regimesViewModel.exportFiscalYearXlsx(
+                uri = uri,
+                context = context,
+                exportTaxpayerType = pendingExportTaxpayerType
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         regimesViewModel.userMessage.collect { msg ->
@@ -107,17 +139,22 @@ fun TaxAndPnlScreen(
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
+                    IconButton(
+                        onClick = {
+                            pendingExportTaxpayerType = profileSummaryState.taxpayerType
+                            showExportOptionsSheet = true
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Export Fiscal Year Excel",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     InfoIconButton(
                         topic = HelpTopic.TAX_AND_CAPITAL_GAINS,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
-                    IconButton(onClick = { showTaxPolicyDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Configure Tax Policy & Statutory Limits",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
                 }
             )
         },
@@ -185,22 +222,59 @@ fun TaxAndPnlScreen(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .padding(start = 8.dp)
-                        .clickable { showProfilePickerSheet = true }
+                        .clickable { profilePickerMode = ProfilePickerMode.ACTIVE }
                 ) {
-                    Text(
-                        text = "${activeTaxProfile.displayName} (${activeTaxProfile.currencyCode})",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(
+                            start = 10.dp,
+                            end = 6.dp,
+                            top = 5.dp,
+                            bottom = 5.dp
+                        )
+                    ) {
+                        Text(
+                            text = "Profile: ${activeTaxProfile.displayName} (${activeTaxProfile.currencyCode})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Change Tax Profile",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
+
+            LastExportedFileBanner(
+                exportedFile = lastExportedFile,
+                onOpen = { file ->
+                    if (!openExportedFile(context, file.uri, file.mimeType)) {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("No app found to open Excel (.xlsx) files.")
+                        }
+                    }
+                },
+                onShare = { file ->
+                    shareExportedFile(context, file.uri, file.mimeType, "Share ${file.fileName}")
+                },
+                onDismiss = regimesViewModel::clearLastExportedFile,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
 
             PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
                 tabs.forEachIndexed { index, title ->
@@ -231,6 +305,9 @@ fun TaxAndPnlScreen(
                         activeTaxProfile = activeTaxProfile,
                         bottomPadding = innerPadding,
                         onOpenDeductionsEditor = { showDeductionsDialog = true },
+                        onOpenComparisonPicker = {
+                            profilePickerMode = ProfilePickerMode.COMPARISON
+                        },
                         onRecordAdvanceTaxClick = { recordingAdvanceTaxMilestone = it },
                         onNavigateToTransactionDetail = onNavigateToTransactionDetail
                     )
@@ -239,6 +316,84 @@ fun TaxAndPnlScreen(
                         viewModel = pnlFlowsViewModel,
                         bottomPadding = innerPadding
                     )
+                }
+            }
+        }
+    }
+
+    if (showExportOptionsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        MoneyManagerModalBottomSheet(
+            onDismissRequest = { showExportOptionsSheet = false },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Export Tax & Annual P&L (.xlsx)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Choose how the Tax_and_Annual_PnL sheet treats expenses for $fiscalYearLabel:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = pendingExportTaxpayerType == TaxpayerType.SALARIED,
+                        onClick = { pendingExportTaxpayerType = TaxpayerType.SALARIED },
+                        label = { Text("Personal (Income-Only)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = pendingExportTaxpayerType == TaxpayerType.BUSINESS,
+                        onClick = { pendingExportTaxpayerType = TaxpayerType.BUSINESS },
+                        label = { Text("Business (Income − Exp)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = if (pendingExportTaxpayerType == TaxpayerType.SALARIED) {
+                        "Personal mode taxes Gross Income minus allowable tax deductions. Living expenses are shown separately and not deducted from taxable income."
+                    } else {
+                        "Business mode deducts operating expenses from Gross Income to compute Net Operating Profit (PBT) before tax."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showExportOptionsSheet = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = {
+                            showExportOptionsSheet = false
+                            val safeFy = fiscalYearLabel.ifBlank { "FY" }.replace(" ", "_")
+                            exportXlsxLauncher.launch("MoneyManager_Tax_${safeFy}.xlsx")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("Export (.xlsx)")
+                    }
                 }
             }
         }
@@ -295,11 +450,12 @@ fun TaxAndPnlScreen(
         )
     }
 
-    // Modal: Select Tax Profile Bottom Sheet
-    if (showProfilePickerSheet) {
+    // Modal: Select Tax Profile or Comparison Profile Bottom Sheet
+    profilePickerMode?.let { mode ->
+        val isComparisonPicker = mode == ProfilePickerMode.COMPARISON
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         MoneyManagerModalBottomSheet(
-            onDismissRequest = { showProfilePickerSheet = false },
+            onDismissRequest = { profilePickerMode = null },
             sheetState = sheetState
         ) {
             Column(
@@ -313,32 +469,71 @@ fun TaxAndPnlScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)) {
                         Text(
-                            text = "Select Tax Profile",
+                            text = if (isComparisonPicker) "Compare Against Profile" else "Select Tax Profile",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Tax brackets, capital gains, and schedules adapt dynamically",
+                            text = if (isComparisonPicker) {
+                                "Pick a benchmark profile or reset to your own profile"
+                            } else {
+                                "Tax brackets, capital gains, and schedules adapt dynamically"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            showProfilePickerSheet = false
-                            onNavigateToTemplateEditor(null)
-                        },
-                        shape = RoundedCornerShape(8.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "New Template",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("New", fontSize = 12.sp)
+                        if (isComparisonPicker) {
+                            if (comparisonProfileId != null) {
+                                TextButton(
+                                    onClick = {
+                                        regimesViewModel.setComparisonProfile(null)
+                                        profilePickerMode = null
+                                    }
+                                ) {
+                                    Text("Reset", fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    profilePickerMode = null
+                                    showTaxPolicyDialog = true
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Settings,
+                                    contentDescription = "Policy & Limits",
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Policy", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    profilePickerMode = null
+                                    onNavigateToTemplateEditor(null)
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "New Template",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("New", fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -350,12 +545,22 @@ fun TaxAndPnlScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(allTaxTemplates, key = { it.id }) { template ->
-                        val isSelected = template.id == activeTaxProfile.id
+                        val isSelected = if (isComparisonPicker) {
+                            template.id == (comparisonProfileId ?: activeTaxProfile.id)
+                        } else {
+                            template.id == activeTaxProfile.id
+                        }
                         val isComparison = template.id == comparisonProfileId
                         Card(
                             onClick = {
-                                regimesViewModel.onSelectTaxProfile(template.id)
-                                showProfilePickerSheet = false
+                                if (isComparisonPicker) {
+                                    regimesViewModel.setComparisonProfile(
+                                        if (template.id == activeTaxProfile.id) null else template.id
+                                    )
+                                } else {
+                                    regimesViewModel.onSelectTaxProfile(template.id)
+                                }
+                                profilePickerMode = null
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -427,18 +632,20 @@ fun TaxAndPnlScreen(
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            showProfilePickerSheet = false
-                                            onNavigateToTemplateEditor(template.id)
+                                    if (!isComparisonPicker) {
+                                        IconButton(
+                                            onClick = {
+                                                profilePickerMode = null
+                                                onNavigateToTemplateEditor(template.id)
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit Profile",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit Profile",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
                                     }
                                     if (isSelected) {
                                         Icon(

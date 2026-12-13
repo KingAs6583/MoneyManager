@@ -238,14 +238,23 @@ class CalendarViewModel(
         }
     }
 
+    private data class DaySheetProjectionTuple(
+        val recMap: Map<String, List<CalendarRecurringOccurrence>>,
+        val dueMap: Map<String, List<CalendarDueEvent>>,
+        val flags: CalendarLayerFlags
+    )
+
     val daySheetUiState: StateFlow<CalendarDaySheetUiState?> = combine(
         _selectedDayMillis,
         _selectedDateKey,
         dayTransactionsFlow,
         activeAccountsFlow,
-        combine(projectedRecurringFlow, projectedDueEventsFlow, layerFlagsFlow) { r, d, f ->
-            Triple(r, d, f)
-        }
+        combine(
+            projectedRecurringFlow,
+            projectedDueEventsFlow,
+            layerFlagsFlow,
+            ::DaySheetProjectionTuple
+        )
     ) { dayMillis, dateKey, txs, accounts, (recMap, dueMap, flags) ->
         if (dayMillis == null || dateKey == null) {
             null
@@ -467,7 +476,7 @@ class CalendarViewModel(
         // 2. Credit Card Payment Due Days
         for (account in accounts) {
             val dueDay = account.paymentDueDay
-            if (account.subType == AccountSubType.CREDIT_CARD && dueDay != null && dueDay in 1..31) {
+            if (account.subType == AccountSubType.CREDIT_CARD && dueDay in 1..31) {
                 addMonthlyDayOccurrences(window, dueDay) { key ->
                     result.getOrPut(key) { mutableListOf() }.add(
                         CalendarDueEvent(

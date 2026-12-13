@@ -135,7 +135,10 @@ sealed interface AppRoutes {
     data object FinancialReportsRoute : AppRoutes
 
     @Serializable
-    data class StatementImportRoute(val targetAccountId: Long? = null) : AppRoutes
+    data class StatementImportRoute(
+        val targetAccountId: Long? = null,
+        val openSandbox: Boolean = false
+    ) : AppRoutes
 
     // First-Run Multi-Step Onboarding Walkthrough
     @Serializable
@@ -208,10 +211,6 @@ sealed interface AppRoutes {
     // Full-Screen Developer & QA Test Settings Route (DEBUG ONLY)
     @Serializable
     data object TestSettingsRoute : AppRoutes
-
-    // Full-Screen Read-Only FY Audit Archive Viewer
-    @Serializable
-    data class AuditArchiveRoute(val uriString: String) : AppRoutes
 
     // Full-Screen Help & Financial Glossary
     @Serializable

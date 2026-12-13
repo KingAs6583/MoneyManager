@@ -202,9 +202,6 @@ fun NavGraphBuilder.accountsNavGraph(
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))
             },
-            onNavigateToEnvelopesHub = {
-                navController.navigate(AppRoutes.EnvelopesRoute)
-            },
             showBackButton = false,
             contentPadding = innerPadding
         )

@@ -137,23 +137,23 @@ fun SwingTradeCard(
                 // Left Column: Execution Metrics
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "$qtyStr Qty • Entry: ${formatter.format(trade.entryPrice)}",
+                        text = "$qtyStr Qty • Entry: ${formatter.formatOverview(trade.entryPrice)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = formatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     if (isClosed && trade.exitPrice > 0.0) {
                         Text(
-                            text = "Exit: ${formatter.format(trade.exitPrice)} • Invested: ${
+                            text = "Exit: ${formatter.formatOverview(trade.exitPrice)} • Invested: ${
                                 formatter.formatOverview(
                                     investedAmount
                                 )
                             }",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
@@ -161,18 +161,18 @@ fun SwingTradeCard(
                             text = "Invested: ${formatter.formatOverview(investedAmount)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (trade.totalCharges > 0.0) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Charges: -${formatter.format(trade.totalCharges)}",
+                            text = "Charges: -${formatter.formatOverview(trade.totalCharges)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

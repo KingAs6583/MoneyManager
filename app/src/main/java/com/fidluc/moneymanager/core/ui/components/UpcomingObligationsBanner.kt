@@ -173,7 +173,7 @@ fun UpcomingObligationsBanner(
                                     text = item.subtitle,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = formatter.subtitleMaxLines,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
@@ -202,14 +202,14 @@ fun UpcomingObligationsBanner(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = formatter.titleMaxLines,
                                 overflow = TextOverflow.Ellipsis
                             )
 
                             Spacer(modifier = Modifier.height(4.dp))
 
                             Text(
-                                text = formatter.format(item.amount),
+                                text = formatter.formatOverview(item.amount),
                                 style = MaterialTheme.financialTypography.caption,
                                 fontWeight = FontWeight.Bold,
                                 color = if (item.isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurface

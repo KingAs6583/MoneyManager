@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.statements.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,25 +13,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,14 +38,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
+import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
- * Step 3: Dry-run preview summary, auto-categorized row review with per-row overrides, and commit.
+ * Step 3: Sandbox Review & Bulk Move with merchant grouping, duplicate badges, and pagination.
  */
 @Composable
 fun StatementPreviewCommitStep(
@@ -54,30 +54,50 @@ fun StatementPreviewCommitStep(
     expenseCategories: List<AccountEntity>,
     incomeCategories: List<AccountEntity>,
     onToggleRowIncluded: (Int) -> Unit,
-    onOverrideRowCategory: (Int, Long, String) -> Unit,
+    onOverrideRowCategory: (Int, Long?, String) -> Unit,
     onBackClick: () -> Unit,
-    onCommitClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onCommitCategorizedClick: () -> Unit,
+    onCommitAllClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    assetAccounts: List<AccountEntity> = emptyList(),
+    liabilityAccounts: List<AccountEntity> = emptyList(),
+    fileName: String = "",
+    showUncategorizedOnly: Boolean = false,
+    useRawDescriptions: Boolean = false,
+    onToggleUncategorizedOnly: () -> Unit = {},
+    onToggleUseRawDescriptions: () -> Unit = {},
+    onOverrideGroupCategory: (String, Long?, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onRemoveDuplicates: () -> Unit = {},
+    onResetSandboxClick: () -> Unit = {},
+    onCreateCategoryClick: (isExpense: Boolean, onCreated: (Long, String) -> Unit) -> Unit = { _, _ -> },
+    onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit = { _, _ -> }
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    val hasCommitRows = preview.validRows.any { !it.isDuplicate && it.isIncluded }
+    val hasCommitRows = preview.validRows.any { it.isIncluded }
+    val categorizedCount = preview.validRows.count {
+        it.isIncluded && it.suggestedCategoryId != null && it.suggestedCategoryId > 0L
+    }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Text(
+            text = "Sandbox Review & Bulk Move",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (fileName.isNotBlank()) {
             Text(
-                text = "Statement Ingestion Preview",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = "File: $fileName",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+        }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -131,20 +151,44 @@ fun StatementPreviewCommitStep(
                         .background(finColors.gold.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
                         .padding(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = null,
-                            tint = finColors.gold,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${preview.duplicateCount} duplicates detected and skipped.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = finColors.gold,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Default.Info,
+                                contentDescription = null,
+                                tint = finColors.gold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${preview.duplicateCount} exact/possible duplicates flagged.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.gold,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = finColors.gold.copy(alpha = 0.25f),
+                            modifier = Modifier.clickable { onRemoveDuplicates() }
+                        ) {
+                            Text(
+                                text = "Remove Dups",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = finColors.gold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -168,162 +212,175 @@ fun StatementPreviewCommitStep(
             } else {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
-                Text(
-                    text = "Review Rows & Categories (Showing up to 15):",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                preview.validRows.take(15).forEachIndexed { idx, row ->
-                    StatementPreviewRowItem(
-                        row = row,
-                        categories = if (row.creditAmount > 0.0 && row.debitAmount == 0.0) incomeCategories else expenseCategories,
-                        onToggleIncluded = { onToggleRowIncluded(idx) },
-                        onCategorySelected = { catId, catName ->
-                            onOverrideRowCategory(
-                                idx,
-                                catId,
-                                catName
+                val groups = remember(preview.validRows, showUncategorizedOnly) {
+                    preview.validRows.mapIndexed { idx, row -> IndexedStatementRow(idx, row) }
+                        .filter { !showUncategorizedOnly || it.row.suggestedCategoryId == null }
+                        .groupBy { item ->
+                            val isExp = item.row.debitAmount > 0.0 || item.row.creditAmount == 0.0
+                            StatementCategoryMatcher.extractMerchantPattern(item.row.description) to isExp
+                        }
+                        .map { (key, items) ->
+                            val (pattern, isExp) = key
+                            val total =
+                                items.sumOf { if (isExp) it.row.debitAmount else it.row.creditAmount }
+                            val first = items.first().row
+                            val dupCount =
+                                items.count { it.row.duplicateStatus != StagedDuplicateStatus.NONE }
+                            SandboxMerchantGroup(
+                                pattern = pattern.ifBlank { first.description.take(24) },
+                                isExpense = isExp,
+                                rows = items,
+                                totalAmount = total,
+                                categoryName = first.suggestedCategoryName.ifBlank { "Uncategorized" },
+                                categoryId = first.suggestedCategoryId,
+                                dupCount = dupCount
                             )
                         }
-                    )
                 }
-                if (preview.validRows.size > 15) {
+
+                var visibleGroupLimit by remember(groups.size) { mutableIntStateOf(50) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "+${preview.validRows.size - 15} more rows will be imported with auto-matched categories.",
+                        text = "Grouped (${groups.size})",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.Bold
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        FilterChip(
+                            selected = showUncategorizedOnly,
+                            onClick = onToggleUncategorizedOnly,
+                            label = {
+                                Text(
+                                    "Uncategorized Only",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = useRawDescriptions,
+                            onClick = onToggleUseRawDescriptions,
+                            label = {
+                                Text(
+                                    "Use Raw",
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                }
+
+                groups.take(visibleGroupLimit).forEach { group ->
+                    if (group.rows.size == 1) {
+                        val item = group.rows.first()
+                        StatementPreviewRowItem(
+                            row = item.row,
+                            useRawDescriptions = useRawDescriptions,
+                            categories = if (group.isExpense) expenseCategories else incomeCategories,
+                            assetAccounts = assetAccounts,
+                            liabilityAccounts = liabilityAccounts,
+                            onToggleIncluded = { onToggleRowIncluded(item.index) },
+                            onCategorySelected = { catId, catName ->
+                                onOverrideRowCategory(item.index, catId, catName)
+                            },
+                            onCreateCategoryClick = {
+                                onCreateCategoryClick(group.isExpense) { catId, catName ->
+                                    onOverrideRowCategory(item.index, catId, catName)
+                                }
+                            },
+                            onCreateAccountClick = onCreateAccountClick
+                        )
+                    } else {
+                        SandboxMerchantGroupCard(
+                            group = group,
+                            useRawDescriptions = useRawDescriptions,
+                            categories = if (group.isExpense) expenseCategories else incomeCategories,
+                            assetAccounts = assetAccounts,
+                            liabilityAccounts = liabilityAccounts,
+                            onGroupCategorySelected = { catId, catName ->
+                                onOverrideGroupCategory(
+                                    group.pattern,
+                                    catId,
+                                    catName,
+                                    group.isExpense
+                                )
+                            },
+                            onToggleRowIncluded = onToggleRowIncluded,
+                            onOverrideRowCategory = onOverrideRowCategory,
+                            onCreateCategoryClick = {
+                                onCreateCategoryClick(group.isExpense) { catId, catName ->
+                                    onOverrideGroupCategory(
+                                        group.pattern,
+                                        catId,
+                                        catName,
+                                        group.isExpense
+                                    )
+                                }
+                            },
+                            onCreateAccountClick = onCreateAccountClick
+                        )
+                    }
+                }
+
+                if (groups.size > visibleGroupLimit) {
+                    OutlinedButton(
+                        onClick = { visibleGroupLimit += 50 },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Show More (${groups.size - visibleGroupLimit} remaining groups)")
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Row(
+        Button(
+            onClick = onCommitCategorizedClick,
+            enabled = categorizedCount > 0,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(onClick = onBackClick, modifier = Modifier.weight(1f)) {
-                    Text("Back")
-                }
-                Button(
-                    onClick = onCommitClick,
-                    enabled = hasCommitRows,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Commit (${preview.newRowsCount})", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatementPreviewRowItem(
-    row: ParsedStatementRow,
-    categories: List<AccountEntity>,
-    onToggleIncluded: () -> Unit,
-    onCategorySelected: (Long, String) -> Unit
-) {
-    val finColors = MaterialTheme.financialColors
-    val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (!row.isDuplicate) {
-            Checkbox(
-                checked = row.isIncluded,
-                onCheckedChange = { onToggleIncluded() },
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             Text(
-                text = row.description,
-                style = MaterialTheme.typography.bodySmall,
+                "Move Categorized ($categorizedCount)",
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = row.formattedDate,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!row.isDuplicate && row.suggestedCategoryName.isNotBlank()) {
-                    Box {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { menuExpanded = true }
-                        ) {
-                            Text(
-                                text = row.suggestedCategoryName,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            categories.forEach { cat ->
-                                DropdownMenuItem(
-                                    text = { Text(cat.name) },
-                                    onClick = {
-                                        onCategorySelected(cat.id, cat.name)
-                                        menuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
             }
+        OutlinedButton(
+            onClick = onCommitAllClick,
+            enabled = hasCommitRows,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Move All (${preview.newRowsCount})", maxLines = 1, softWrap = false)
         }
-
-        if (row.isDuplicate) {
-            Text(
-                text = "DUPLICATE",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = finColors.gold
-            )
-        } else if (row.creditAmount > 0.0) {
-            Text(
-                text = "+${privacyFormatter.formatExact(row.creditAmount)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = finColors.income,
-                maxLines = 1,
-                softWrap = false
-            )
-        } else {
-            Text(
-                text = "-${privacyFormatter.formatExact(row.debitAmount)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = finColors.rose,
-                maxLines = 1,
-                softWrap = false
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(onClick = onBackClick) {
+                Text("Back", maxLines = 1, softWrap = false)
+            }
+            TextButton(onClick = onResetSandboxClick) {
+                Text(
+                    "Reset Sandbox",
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

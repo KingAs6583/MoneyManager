@@ -54,9 +54,13 @@ fun TaxHarvestingCard(
                 Text(
                     text = "TAX HARVESTING & SEC 112A",
                     style = MaterialTheme.typography.labelSmall,
-                    letterSpacing = 1.sp,
+                    letterSpacing = 0.8.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -67,7 +71,9 @@ fun TaxHarvestingCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }

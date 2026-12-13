@@ -115,12 +115,14 @@ fun ImportPortfolioScreen(
                     if (it.moveToFirst() && idx >= 0) it.getString(idx) else null
                 } ?: uri.lastPathSegment ?: "holdings.csv"
 
-                val table = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    PortfolioHoldingsCsvParser.parseCsvTable(stream)
-                }.orEmpty()
+                val table = PortfolioHoldingsCsvParser.parseTableSource {
+                    context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Unable to open selected file")
+                }
 
                 if (table.size <= 1) {
-                    parseError = "CSV file has no data rows."
+                    parseError =
+                        "No readable holdings rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
                     csvTable = emptyList()
                 } else {
                     parseError = null
@@ -204,6 +206,9 @@ fun ImportPortfolioScreen(
                                     "text/*",
                                     "text/csv",
                                     "application/csv",
+                                    "application/vnd.ms-excel",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/pdf",
                                     "*/*"
                                 )
                             )
@@ -211,7 +216,7 @@ fun ImportPortfolioScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (selectedFileName.isBlank()) "Choose CSV File" else "Change CSV File")
+                        Text(if (selectedFileName.isBlank()) "Choose Statement File" else "Change Statement File")
                     }
                 }
             }

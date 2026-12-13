@@ -53,8 +53,12 @@ fun UniversalTaxProgressiveCard(
                     text = "PROGRESSIVE TAX ASSESSMENT",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -65,9 +69,11 @@ fun UniversalTaxProgressiveCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(
-                            horizontal = 6.dp,
-                            vertical = 2.dp
+                            horizontal = 8.dp,
+                            vertical = 3.dp
                         )
                     )
                 }

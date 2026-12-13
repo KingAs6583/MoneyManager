@@ -80,8 +80,7 @@ data class DebtsTabUiState(
     val liabilityAccounts: List<AccountTreeNode> = emptyList(),
     val urgentObligations: List<UrgentObligationItem> = emptyList(),
     val isLoading: Boolean = false
-) {
-}
+)
 
 /**
  * Segmented sub-chips within the Portfolio / Investments tab.

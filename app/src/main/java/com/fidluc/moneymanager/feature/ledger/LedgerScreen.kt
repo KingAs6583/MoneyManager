@@ -29,14 +29,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,13 +40,9 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,11 +68,8 @@ import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
-import com.fidluc.moneymanager.core.ui.components.OptionSelectionSheet
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
-import com.fidluc.moneymanager.core.ui.components.SelectionOption
-import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.StreakFlamePill
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
@@ -93,10 +82,14 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.feature.ledger.components.LedgerAccountFilterSheet
+import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkCategorySheet
+import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkDeleteSheet
+import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkVoidSheet
+import com.fidluc.moneymanager.feature.ledger.components.LedgerSelectionTopBar
+import com.fidluc.moneymanager.feature.ledger.components.LedgerTransactionCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -127,6 +120,8 @@ fun LedgerScreen(
     viewModel: LedgerViewModel,
     streakDays: Int = 1,
     isTodayLogged: Boolean = false,
+    pendingSandboxCount: Int = 0,
+    onOpenSandbox: () -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     onNavigateToTemplates: () -> Unit = {},
     onNavigateToScheduledRules: () -> Unit = {},
@@ -207,60 +202,14 @@ fun LedgerScreen(
     AppScreenContainer(
         topBar = {
             if (isSelectionMode) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "${selectedJournalIds.size} selected",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { viewModel.clearSelection() }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Exit selection"
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { viewModel.selectAllVisible() }) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Select All"
-                            )
-                        }
-                        if (uniformSelectionType != null) {
-                            IconButton(onClick = { showBulkCategorySheet = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Change Category"
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { showBulkVoidSheet = true },
-                            enabled = selectedJournalIds.isNotEmpty()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Void Selected"
-                            )
-                        }
-                        IconButton(
-                            onClick = { showBulkDeleteSheet = true },
-                            enabled = selectedJournalIds.isNotEmpty()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Selected",
-                                tint = if (selectedJournalIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    )
+                LedgerSelectionTopBar(
+                    selectedCount = selectedJournalIds.size,
+                    uniformSelectionType = uniformSelectionType,
+                    onClearSelection = { viewModel.clearSelection() },
+                    onSelectAll = { viewModel.selectAllVisible() },
+                    onOpenBulkCategory = { showBulkCategorySheet = true },
+                    onOpenBulkVoid = { showBulkVoidSheet = true },
+                    onOpenBulkDelete = { showBulkDeleteSheet = true }
                 )
             } else {
             RootHubTopBar(
@@ -725,6 +674,38 @@ fun LedgerScreen(
                     contentPadding = screenListContentPadding(hasFab = true),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (pendingSandboxCount > 0) {
+                        item(key = "sandbox_reminder_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenSandbox() }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$pendingSandboxCount imported items in Sandbox",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = "Review →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                     dayGroups.forEach { group ->
                         // Section Header for Day
                         item(key = "header_${group.dayKey}") {
@@ -745,7 +726,7 @@ fun LedgerScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (group.dayIncome > 0.0) {
                                         Text(
-                                            text = "In " + formatter.format(group.dayIncome),
+                                            text = "In " + formatter.formatOverview(group.dayIncome),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = finColors.income
@@ -753,7 +734,7 @@ fun LedgerScreen(
                                     }
                                     if (group.dayExpense > 0.0) {
                                         Text(
-                                            text = "Out " + formatter.format(group.dayExpense),
+                                            text = "Out " + formatter.formatOverview(group.dayExpense),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = finColors.expense
@@ -820,175 +801,45 @@ fun LedgerScreen(
     }
 
     if (showAccountSheet) {
-        val options = remember(filterState.accountMap) {
-            listOf(
-                SelectionOption<Long?>(
-                    value = null,
-                    title = "All Accounts",
-                    subtitle = "Show transactions across all accounts"
-                )
-            ) + filterState.accountMap.values
-                .filter {
-                    (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) &&
-                            !it.isInternalSecurityAccount()
-                }
-                .map { acc ->
-                    SelectionOption<Long?>(
-                        value = acc.id,
-                        title = acc.name,
-                        subtitle = acc.type.name
-                    )
-                }
-        }
-        OptionSelectionSheet(
-            title = "Filter by Account",
-            subtitle = "Select an account to view its ledger",
-            options = options,
-            selectedOption = filterState.selectedAccountId,
-            onOptionSelected = { accId ->
-                viewModel.onAccountFilterSelect(accId)
-                showAccountSheet = false
-            },
-            onDismissRequest = { showAccountSheet = false }
+        LedgerAccountFilterSheet(
+            accountMap = filterState.accountMap,
+            selectedAccountId = filterState.selectedAccountId,
+            onAccountSelected = { accId -> viewModel.onAccountFilterSelect(accId) },
+            onDismiss = { showAccountSheet = false }
         )
     }
 
     if (showBulkVoidSheet) {
-        ModalBottomSheet(onDismissRequest = { showBulkVoidSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Void ${selectedJournalIds.size} Transaction(s)?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Balanced reversal entries will be posted for audit retention. Trade/asset-linked or already-voided entries will be skipped.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { showBulkVoidSheet = false },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Cancel") }
-                    Button(
-                        onClick = {
-                            showBulkVoidSheet = false
-                            viewModel.bulkVoidSelected()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Void All") }
-                }
-            }
-        }
+        LedgerBulkVoidSheet(
+            selectedCount = selectedJournalIds.size,
+            onConfirmVoid = {
+                showBulkVoidSheet = false
+                viewModel.bulkVoidSelected()
+            },
+            onDismiss = { showBulkVoidSheet = false }
+        )
     }
 
     if (showBulkDeleteSheet) {
-        ModalBottomSheet(onDismissRequest = { showBulkDeleteSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Delete ${selectedJournalIds.size} Transaction(s)?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = "This permanently removes the selected entries and their ledger legs. Entries linked to trades or depreciation schedules will be skipped.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { showBulkDeleteSheet = false },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Cancel") }
-                    Button(
-                        onClick = {
-                            showBulkDeleteSheet = false
-                            viewModel.bulkDeleteSelected()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Delete Permanently") }
-                }
-            }
-        }
+        LedgerBulkDeleteSheet(
+            selectedCount = selectedJournalIds.size,
+            onConfirmDelete = {
+                showBulkDeleteSheet = false
+                viewModel.bulkDeleteSelected()
+            },
+            onDismiss = { showBulkDeleteSheet = false }
+        )
     }
 
     if (showBulkCategorySheet && uniformSelectionType != null) {
-        val categoryOptions = remember(filterState.accountMap, uniformSelectionType) {
-            filterState.accountMap.values
-                .filter { it.type == uniformSelectionType && it.isActive }
-                .sortedBy { it.name }
-                .map { cat ->
-                    SelectionOption<Long?>(
-                        value = cat.id,
-                        title = cat.name,
-                        subtitle = cat.type.name
-                    )
-                }
-        }
-        OptionSelectionSheet(
-            title = "Change Category (${selectedJournalIds.size})",
-            subtitle = "Select new ${uniformSelectionType.name.lowercase()} category",
-            options = categoryOptions,
-            selectedOption = null,
-            onOptionSelected = { catId ->
-                if (catId != null) {
-                    viewModel.bulkRecategorizeSelected(catId, uniformSelectionType)
-                }
-                showBulkCategorySheet = false
+        LedgerBulkCategorySheet(
+            selectedCount = selectedJournalIds.size,
+            uniformSelectionType = uniformSelectionType,
+            accountMap = filterState.accountMap,
+            onCategorySelected = { catId ->
+                viewModel.bulkRecategorizeSelected(catId, uniformSelectionType)
             },
-            onDismissRequest = { showBulkCategorySheet = false }
+            onDismiss = { showBulkCategorySheet = false }
         )
     }
-}
-
-@Composable
-fun LedgerTransactionCard(
-    modifier: Modifier = Modifier,
-    transaction: JournalWithLegs,
-    accountMap: Map<Long, AccountEntity> = emptyMap(),
-    isSelectionMode: Boolean = false,
-    isSelected: Boolean = false,
-    onCardClick: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null,
-    onDetailClick: () -> Unit = {},
-    onVoid: () -> Unit,
-    onDelete: () -> Unit
-) {
-    StandardTransactionCard(
-        modifier = modifier,
-        transaction = transaction,
-        accountMap = accountMap,
-        showDate = false,
-        isSelectionMode = isSelectionMode,
-        isSelected = isSelected,
-        onCardClick = onCardClick,
-        onLongClick = onLongClick,
-        onDetailClick = onDetailClick,
-        onVoid = onVoid,
-        onDelete = onDelete
-    )
 }

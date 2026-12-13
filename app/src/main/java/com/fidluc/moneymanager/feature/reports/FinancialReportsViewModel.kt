@@ -10,6 +10,8 @@ import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.ui.util.LastExportedFile
+import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,9 +65,15 @@ class FinancialReportsViewModel(
     private val _reportsConfig = MutableStateFlow(ReportsConfig())
     private val _isExporting = MutableStateFlow(false)
     private val _userMessage = MutableStateFlow<String?>(null)
+    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
 
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+
+    fun clearLastExportedFile() {
+        _lastExportedFile.value = null
+    }
 
     val reportsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
         .map { raw ->
@@ -182,43 +190,81 @@ class FinancialReportsViewModel(
                 val endTime = state.computedEndDate
                 val currency = state.currencySymbol
 
-                val csvContent = when (state.selectedReportType) {
-                    ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
-                        startTime,
-                        endTime,
-                        currency
+                if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                    var exportedCount = 0
+                    (appContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                        exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
+                            startTime = startTime,
+                            endTime = endTime,
+                            outputStream = out
+                        )
+                    } ?: throw IllegalStateException("Unable to open destination file.")
+                    val fileName = resolveExportDisplayName(
+                        context = appContext,
+                        uri = uri,
+                        fallback = "FiscalYear_Workbook.xlsx"
                     )
+                    _lastExportedFile.value = LastExportedFile(
+                        fileName = fileName,
+                        uri = uri,
+                        mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        canOpenDirectly = true
+                    )
+                    _userMessage.value =
+                        "Fiscal-Year Workbook (.xlsx) exported ($exportedCount transactions)."
+                } else {
+                    val csvContent = when (state.selectedReportType) {
+                        ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
 
-                    ReportType.BALANCE_SHEET -> dataPortabilityRepository.generateBalanceSheetReport(
-                        endTime,
-                        currency
-                    )
+                        ReportType.BALANCE_SHEET -> dataPortabilityRepository.generateBalanceSheetReport(
+                            endTime,
+                            currency
+                        )
 
-                    ReportType.LEDGER_LOG -> dataPortabilityRepository.generateLedgerLogReport(
-                        startTime,
-                        endTime,
-                        currency
-                    )
+                        ReportType.LEDGER_LOG -> dataPortabilityRepository.generateLedgerLogReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
 
-                    ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
-                        startTime,
-                        endTime,
-                        currency
-                    )
+                        ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
 
-                    ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(
-                        startTime,
-                        endTime,
-                        currency
+                        ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.FISCAL_YEAR_WORKBOOK -> ""
+                    }
+
+                    (appContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                        out.bufferedWriter().use { it.write(csvContent) }
+                    } ?: throw IllegalStateException("Unable to open destination file.")
+                    val fileName = resolveExportDisplayName(
+                        context = appContext,
+                        uri = uri,
+                        fallback = "${state.selectedReportType.name.lowercase()}.csv"
                     )
+                    _lastExportedFile.value = LastExportedFile(
+                        fileName = fileName,
+                        uri = uri,
+                        mimeType = "text/csv",
+                        canOpenDirectly = true
+                    )
+                    _userMessage.value =
+                        "${state.selectedReportType.displayName} exported successfully."
                 }
-
-                appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.bufferedWriter().use { it.write(csvContent) }
-                }
-
-                _userMessage.value =
-                    "${state.selectedReportType.displayName} exported successfully."
             } catch (e: Exception) {
                 _userMessage.value = "Export failed: ${e.localizedMessage ?: "Unknown error"}"
             } finally {

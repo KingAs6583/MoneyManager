@@ -31,6 +31,54 @@ internal object StatsHealthCalculator {
         return (liquidCash / dailyBurn).coerceAtLeast(0.0)
     }
 
+    /**
+     * Reconstructs end-of-month Net Worth backwards from [currentNetWorth] using
+     * monthly net cashflows (income - expense). Uses primitive DoubleArray for zero-boxing.
+     */
+    fun computeNetWorthTrajectory(
+        currentNetWorth: Double,
+        schedule: SixMonthSchedule,
+        incomeTuples: List<MonthlyAggregationTuple>,
+        spendingTuples: List<MonthlyAggregationTuple>
+    ): NetWorthTrajectory {
+        val months = schedule.windows
+        val n = months.size
+        if (n == 0) return NetWorthTrajectory()
+
+        val incomes = DoubleArray(n)
+        val expenses = DoubleArray(n)
+        val labels = ArrayList<String>(n)
+        for (i in 0 until n) {
+            val key = months[i].key
+            labels.add(months[i].label)
+            for (t in incomeTuples) {
+                if (t.monthKey == key) {
+                    incomes[i] = t.total
+                    break
+                }
+            }
+            for (t in spendingTuples) {
+                if (t.monthKey == key) {
+                    expenses[i] = t.total
+                    break
+                }
+            }
+        }
+
+        val values = DoubleArray(n)
+        values[n - 1] = currentNetWorth
+        for (i in (n - 2) downTo 0) {
+            val nextNetCashflow = incomes[i + 1] - expenses[i + 1]
+            values[i] = values[i + 1] - nextNetCashflow
+        }
+
+        return NetWorthTrajectory(
+            monthLabels = labels,
+            values = values,
+            delta6M = values[n - 1] - values[0]
+        )
+    }
+
     fun computeLongTermReturn(
         summary: LongTermSummaryTuple,
         nowMillis: Long = System.currentTimeMillis()

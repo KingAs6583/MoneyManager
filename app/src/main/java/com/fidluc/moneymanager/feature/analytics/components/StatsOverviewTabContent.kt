@@ -38,6 +38,7 @@ import java.util.Locale
 fun StatsOverviewTabContent(
     modifier: Modifier = Modifier,
     state: StatsOverviewUiState,
+    onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit,
     onNavigateToTaxAndPnl: () -> Unit
 ) {
@@ -76,6 +77,9 @@ fun StatsOverviewTabContent(
                 netWorth = state.netWorth,
                 totalAssets = state.totalAssets,
                 totalLiabilities = state.totalLiabilities,
+                trajectory = state.netWorthTrajectory,
+                trajectoryTimeframe = state.trajectoryTimeframe,
+                onSelectTrajectoryTimeframe = onSelectTrajectoryTimeframe,
                 formatter = formatter
             )
         }

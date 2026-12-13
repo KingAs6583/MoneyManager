@@ -107,8 +107,7 @@ class AccountDetailViewModel(
     val accountId: Long,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    envelopeRepository: EnvelopeRepository,
-    assetRepository: AssetRepository? = null
+    envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
     private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
@@ -456,8 +455,7 @@ class AccountDetailViewModel(
                     accountId,
                     accountRepository,
                     transactionRepository,
-                    envelopeRepository,
-                    assetRepository
+                    envelopeRepository
                 )
             }
         }

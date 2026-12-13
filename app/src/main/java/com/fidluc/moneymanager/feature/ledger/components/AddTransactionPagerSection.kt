@@ -96,10 +96,7 @@ internal fun AddTransactionPagerSection(
                         itemSecondaryLabel = { it.subType.name.replace("_", " ") },
                         searchPlaceholder = "Search account...",
                         onAddNewClick = { onOpenInlineAccountSheet("ASSET") },
-                        addNewLabel = "+ Add New Account",
-                        onNavigateToAssetCreation = onNavigateToAssetCreation,
-                        onNavigateToDebtHub = onNavigateToDebtHub,
-                        onNavigateToInvestments = onNavigateToInvestments
+                        addNewLabel = "+ Add New Account"
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -115,10 +112,7 @@ internal fun AddTransactionPagerSection(
                         isSectionHeader = { it.isHeader },
                         searchPlaceholder = "Search category...",
                         onAddNewClick = { onOpenInlineCategorySheet(AccountType.INCOME) },
-                        addNewLabel = "+ Add New Category",
-                        onNavigateToAssetCreation = onNavigateToAssetCreation,
-                        onNavigateToDebtHub = onNavigateToDebtHub,
-                        onNavigateToInvestments = onNavigateToInvestments
+                        addNewLabel = "+ Add New Category"
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -158,10 +152,7 @@ internal fun AddTransactionPagerSection(
                         },
                         searchPlaceholder = "Search account...",
                         onAddNewClick = { onOpenInlineAccountSheet("ASSET") },
-                        addNewLabel = "+ Add New Account",
-                        onNavigateToAssetCreation = onNavigateToAssetCreation,
-                        onNavigateToDebtHub = onNavigateToDebtHub,
-                        onNavigateToInvestments = onNavigateToInvestments
+                        addNewLabel = "+ Add New Account"
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -177,10 +168,7 @@ internal fun AddTransactionPagerSection(
                         isSectionHeader = { it.isHeader },
                         searchPlaceholder = "Search category...",
                         onAddNewClick = { onOpenInlineCategorySheet(AccountType.EXPENSE) },
-                        addNewLabel = "+ Add New Category",
-                        onNavigateToAssetCreation = onNavigateToAssetCreation,
-                        onNavigateToDebtHub = onNavigateToDebtHub,
-                        onNavigateToInvestments = onNavigateToInvestments
+                        addNewLabel = "+ Add New Category"
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))

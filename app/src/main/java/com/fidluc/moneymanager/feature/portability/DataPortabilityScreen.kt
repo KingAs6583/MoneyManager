@@ -6,13 +6,22 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,18 +31,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.data.portability.BackupVersionRelation
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
 import com.fidluc.moneymanager.core.data.portability.OpenDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.data.portability.OpenFolderWithHintContract
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
@@ -59,6 +75,8 @@ fun DataPortabilityScreen(
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val backupState by viewModel.backupUiState.collectAsStateWithLifecycle()
+    val pendingMergePreview by viewModel.pendingMergePreview.collectAsStateWithLifecycle()
+    val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -105,22 +123,16 @@ fun DataPortabilityScreen(
                 else -> "RESTORE_LOCAL"
             }
             showPasswordPromptDialog = true
+        } else if (isMerge) {
+            if (uri != null) viewModel.prepareMergeFromUri(uri, password = null)
+            else file?.let { viewModel.prepareMergeFromLocalBackup(it, password = null) }
         } else {
-            pendingRestoreTitle =
-                if (isMerge) "Confirm Database Smart Merge" else "Confirm Database Full Restore"
-            pendingRestoreMessage = if (isMerge) {
-                "Smart merge will compare accounts and append new transactions without overwriting existing data. Duplicates are automatically skipped. No app restart required. Do you want to proceed?"
-            } else {
+            pendingRestoreTitle = "Confirm Database Full Restore"
+            pendingRestoreMessage =
                 "Restoring this database snapshot will overwrite your current active database tables. Money Manager will automatically restart to load the restored data. Are you sure you want to proceed?"
-            }
             pendingRestoreAction = {
-                if (isMerge) {
-                    if (uri != null) viewModel.mergeDatabaseFromUri(uri, password = null)
-                    else file?.let { viewModel.mergeLocalBackup(it, password = null) }
-                } else {
-                    if (uri != null) viewModel.restoreDatabaseFromUri(uri, password = null)
-                    else file?.let { viewModel.restoreLocalBackup(it, password = null) }
-                }
+                if (uri != null) viewModel.restoreDatabaseFromUri(uri, password = null)
+                else file?.let { viewModel.restoreLocalBackup(it, password = null) }
             }
             showRestoreConfirmDialog = true
         }
@@ -208,12 +220,23 @@ fun DataPortabilityScreen(
         },
         snackbarHostState = snackbarHostState
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            BackupRestoreTabContent(
+            LastExportedFileBanner(
+                exportedFile = lastExportedFile,
+                onOpen = {},
+                onShare = { file ->
+                    shareExportedFile(context, file.uri, file.mimeType, "Share ${file.fileName}")
+                },
+                onDismiss = viewModel::clearLastExportedFile,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
+            Box(modifier = Modifier.weight(1f)) {
+                BackupRestoreTabContent(
                 uiState = backupState,
                 lastSyncedTimestamp = backupState.lastDriveSyncTimestamp,
                 onQuickBackupClick = {
@@ -353,6 +376,7 @@ fun DataPortabilityScreen(
                     showDbRestoreModeSheet = true
                 }
             )
+            }
         }
     }
 
@@ -426,7 +450,7 @@ fun DataPortabilityScreen(
                     }
 
                     "MERGE_URI" -> targetSafUri?.let {
-                        viewModel.mergeDatabaseFromUri(
+                        viewModel.prepareMergeFromUri(
                             it,
                             password
                         )
@@ -443,7 +467,7 @@ fun DataPortabilityScreen(
                     }
 
                     "MERGE_LOCAL" -> targetLocalBackupFile?.let {
-                        viewModel.mergeLocalBackup(
+                        viewModel.prepareMergeFromLocalBackup(
                             it,
                             password
                         )
@@ -467,6 +491,14 @@ fun DataPortabilityScreen(
         )
     }
 
+    pendingMergePreview?.let { preview ->
+        MergeComparePreviewDialog(
+            preview = preview,
+            onConfirmMerge = { viewModel.confirmPendingMerge() },
+            onDismiss = { viewModel.cancelPendingMerge() }
+        )
+    }
+
     if (backupState.backupProgress.isProcessing || backupState.backupProgress.isSuccess || backupState.backupProgress.isError) {
         PortabilityProgressDialog(
             progress = backupState.backupProgress,
@@ -481,5 +513,99 @@ fun DataPortabilityScreen(
         ) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
+    }
+}
+
+@Composable
+private fun MergeComparePreviewDialog(
+    preview: DatabaseMergePreview,
+    onConfirmMerge: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dateFormatter = remember {
+        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+    }
+    val dateLabel = remember(preview.backupExportedAt, dateFormatter) {
+        dateFormatter.format(Date(preview.backupExportedAt))
+    }
+    val relationBanner: Pair<String, Boolean>? = when (preview.versionRelation) {
+        BackupVersionRelation.SAME_SNAPSHOT ->
+            "Same snapshot version (v${preview.backupExportVersion}). Everything appears up to date." to false
+
+        BackupVersionRelation.OLDER_BACKUP ->
+            "Older backup (v${preview.backupExportVersion} vs live v${preview.liveExportVersion}). Newer live edits will NOT be overwritten." to true
+
+        BackupVersionRelation.DIFFERENT_DEVICE ->
+            "Backup from another device (v${preview.backupExportVersion}). Accounts match by name & type." to false
+
+        BackupVersionRelation.LEGACY_UNVERSIONED ->
+            "Legacy unversioned backup. Only missing items and newer timestamps will merge." to false
+
+        BackupVersionRelation.NEWER_BACKUP -> null
+    }
+    val hasChanges = preview.newAccountsCount > 0 ||
+            preview.updatedAccountsCount > 0 ||
+            preview.newTransactionsCount > 0 ||
+            preview.updatedTransactionsCount > 0
+
+    MoneyManagerAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Compare & Merge Preview") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Backup v${preview.backupExportVersion} • Live v${preview.liveExportVersion}\nExported: $dateLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                relationBanner?.let { (msg, isWarning) ->
+                    Surface(
+                        color = if (isWarning) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isWarning) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                HorizontalDivider()
+                PreviewCountRow("New accounts", preview.newAccountsCount)
+                PreviewCountRow("Updated / renamed accounts", preview.updatedAccountsCount)
+                PreviewCountRow("New transactions", preview.newTransactionsCount)
+                PreviewCountRow("Updated transactions", preview.updatedTransactionsCount)
+                PreviewCountRow("Duplicates skipped", preview.duplicateTransactionsCount)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirmMerge, enabled = hasChanges) {
+                Text(if (hasChanges) "Merge Changes" else "Nothing to Merge")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PreviewCountRow(label: String, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

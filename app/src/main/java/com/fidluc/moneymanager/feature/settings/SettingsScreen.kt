@@ -1,8 +1,6 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,8 +70,6 @@ import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.feature.settings.components.CloseFiscalYearSheet
-import com.fidluc.moneymanager.feature.settings.components.CompletedFiscalYearOption
 import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
 import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
 import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard
@@ -97,7 +93,6 @@ fun SettingsScreen(
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     onNavigateToTestSettings: () -> Unit = {},
-    onNavigateToAuditArchive: (String) -> Unit = {},
     onNavigateToHelpGlossary: () -> Unit = {},
     onNavigateToArchivedItems: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
@@ -117,37 +112,6 @@ fun SettingsScreen(
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
-    var showCloseFySheet by remember { mutableStateOf(false) }
-    var pendingFyOption by remember { mutableStateOf<CompletedFiscalYearOption?>(null) }
-    var pendingFyPassword by remember { mutableStateOf<String?>(null) }
-    var pendingFyPrune by remember { mutableStateOf(true) }
-
-    val exportFyLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        val opt = pendingFyOption
-        if (uri != null && opt != null) {
-            viewModel.closeFiscalYearAndArchive(
-                context = context,
-                fiscalYearLabel = opt.label,
-                fyStartMillis = opt.startMillis,
-                fyEndMillis = opt.endMillis,
-                destinationUri = uri,
-                password = pendingFyPassword,
-                pruneAfterExport = pendingFyPrune
-            )
-        }
-        pendingFyOption = null
-        pendingFyPassword = null
-    }
-
-    val openArchiveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            onNavigateToAuditArchive(uri.toString())
-        }
-    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -425,20 +389,6 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Close & Archive Past Fiscal Year",
-                        subtitle = "Export marked FY audit .db/.enc, save snapshots & prune with 5-day rollback",
-                        icon = Icons.Filled.Archive,
-                        onClick = { showCloseFySheet = true }
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Open FY Audit Archive (Read-Only)",
-                        subtitle = "Inspect any exported FY .db/.enc or backup without merging into live books",
-                        icon = Icons.Default.Storage,
-                        onClick = { openArchiveLauncher.launch(arrayOf("*/*")) }
-                    )
-
-                    SettingsNavigationItem(
                         title = "Reset Transactions (Keep Accounts)",
                         subtitle = "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)",
                         icon = Icons.Default.Delete,
@@ -572,21 +522,6 @@ fun SettingsScreen(
                 viewModel.resetTransactionsKeepingAccounts(context)
             },
             onDismiss = { showResetKeepAccountsSheet = false }
-        )
-    }
-
-    if (showCloseFySheet) {
-        CloseFiscalYearSheet(
-            fiscalYearStartMonth = displayPrefs.fiscalYearStartMonthEnum,
-            onLaunchExport = { option, password, pruneAfter ->
-                showCloseFySheet = false
-                pendingFyOption = option
-                pendingFyPassword = password
-                pendingFyPrune = pruneAfter
-                val ext = if (password.isNullOrBlank()) "db" else "db.enc"
-                exportFyLauncher.launch("mm_fy_${option.label.replace("-", "_")}_audit.$ext")
-            },
-            onDismiss = { showCloseFySheet = false }
         )
     }
 

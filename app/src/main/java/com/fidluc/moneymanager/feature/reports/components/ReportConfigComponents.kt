@@ -106,6 +106,7 @@ internal fun ReportTypeSelectorCard(
                                 ReportType.LEDGER_LOG -> "Detailed audit journal with debit/credit legs & references"
                                 ReportType.TAX_CAPITAL_GAINS -> "Equity STCG/LTCG, advance tax & TDS compliance summary"
                                 ReportType.CATEGORY_SPEND -> "Ranked expense categories with share percentage"
+                                ReportType.FISCAL_YEAR_WORKBOOK -> "Multi-sheet Excel: Accounts, P&L, Balance Sheet & monthly tabs"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

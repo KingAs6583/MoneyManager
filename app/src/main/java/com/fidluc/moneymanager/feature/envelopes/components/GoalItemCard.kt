@@ -104,12 +104,12 @@ fun GoalItemCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "${formatter.format(goal.savedAmount)} saved ($percentText%)",
+                text = "${formatter.formatOverview(goal.savedAmount)} saved ($percentText%)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Target: ${formatter.format(goal.targetAmount)}",
+                text = "Target: ${formatter.formatOverview(goal.targetAmount)}",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface

@@ -279,7 +279,8 @@ class FiscalYearArchiveEngineTest {
             // Verify trade journal still exists + Opening Balance entry posted at fyEnd + 1
             assertNotNull(ledgerDao.getJournalEntryById(tradeJournalId))
             val bankBalanceAfterPrune =
-                ledgerDao.observeAccountSignedBalanceBefore(bankId, Long.MAX_VALUE).first()
+                fileDb.ledgerAnalyticsDao()
+                    .observeAccountSignedBalanceBefore(bankId, Long.MAX_VALUE).first()
             assertEquals(6500.0, bankBalanceAfterPrune, 0.01)
 
             val archiveBytes = outBytes.toByteArray()

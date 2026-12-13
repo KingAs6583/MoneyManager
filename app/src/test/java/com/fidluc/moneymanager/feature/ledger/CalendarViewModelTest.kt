@@ -40,7 +40,13 @@ class CalendarViewModelTest : BaseDatabaseTest() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         appSettingsDataStore = AppSettingsDataStore(context)
         transactionRepository =
-            TransactionRepository(ledgerDao, accountDao, investmentTradeDao, investmentDao)
+            TransactionRepository(
+                ledgerDao,
+                accountDao,
+                investmentTradeDao,
+                investmentDao,
+                ledgerAnalyticsDao = ledgerAnalyticsDao
+            )
         accountRepository = AccountRepository(accountDao)
         recurringTransactionRepository = RecurringTransactionRepository(recurringTransactionDao)
         debtLoanRepository = DebtLoanRepository(debtLoanDao, accountDao, ledgerDao)

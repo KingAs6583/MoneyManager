@@ -27,5 +27,11 @@
         <exclude
             domain="database"
             path="money_manager.db-shm" />
+        <exclude
+            domain="sharedpref"
+            path="." />
+        <exclude
+            domain="root"
+            path="files/datastore" />
     </device-transfer>
 </data-extraction-rules>

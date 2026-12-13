@@ -164,6 +164,27 @@ class TestSettingsViewModel(
         }
     }
 
+    fun seedStressTestData(count: Int = 10_000) {
+        if (_isBusy.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isBusy.value = true
+            try {
+                val db = database.openHelper.writableDatabase
+                com.fidluc.moneymanager.data.database.stresstest.StressDataSeeder.seedStressData(
+                    db,
+                    journalCount = count
+                )
+                _stats.value = database.getDatabaseStats()
+                _statusMessage.value =
+                    "Stress test dataset seeded ($count transactions, 2x ledger legs)"
+            } catch (e: Exception) {
+                _statusMessage.value = "Stress seeding error: ${e.message}"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun resetToCleanDefaults() {
         if (_isBusy.value) return
         viewModelScope.launch(Dispatchers.IO) {

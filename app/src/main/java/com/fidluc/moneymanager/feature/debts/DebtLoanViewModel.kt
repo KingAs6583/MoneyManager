@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -234,8 +233,7 @@ class DebtLoanViewModel(
         fun Factory(
             debtLoanRepository: DebtLoanRepository,
             accountRepository: AccountRepository,
-            assetRepository: AssetRepository? = null,
-            achievementEngine: AchievementEngine? = null
+            assetRepository: AssetRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 DebtLoanViewModel(

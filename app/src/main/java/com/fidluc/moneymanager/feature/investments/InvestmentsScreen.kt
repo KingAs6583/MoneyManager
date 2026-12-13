@@ -31,8 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsDebtsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsOverviewTab
@@ -71,9 +69,6 @@ fun InvestmentsScreen(
 ) {
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle(initialValue = null)
     val snackbarHostState = remember { SnackbarHostState() }
-
-    val settingsActions = LocalSettingsActions.current
-    val privacyFormatter = LocalFinancialPrivacyFormatter.current
 
     var isSearchActive by remember { mutableStateOf(false) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()

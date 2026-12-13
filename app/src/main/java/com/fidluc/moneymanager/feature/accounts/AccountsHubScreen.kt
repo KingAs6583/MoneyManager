@@ -97,7 +97,6 @@ fun AccountCategoryHubScreen(
     onNavigateToEditGoal: (goalId: Long) -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
-    onNavigateToEnvelopesHub: () -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {},
     showBackButton: Boolean = false,
     contentPadding: PaddingValues = PaddingValues()
@@ -413,8 +412,7 @@ fun AccountCategoryHubScreen(
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
                                 onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
                                 onEditGoal = { onNavigateToEditGoal(it.id) },
-                                onDeleteGoal = { pendingDeleteGoal = it },
-                                onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) }
+                                onDeleteGoal = { pendingDeleteGoal = it }
                             )
                         }
                     }

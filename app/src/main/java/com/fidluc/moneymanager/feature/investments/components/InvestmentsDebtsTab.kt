@@ -556,7 +556,7 @@ private fun PersonalDebtObligationCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = formatter.titleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -601,7 +601,7 @@ private fun PersonalDebtObligationCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.format(debt.currentBalance),
+                        text = formatter.formatOverview(debt.currentBalance),
                         style = MaterialTheme.financialTypography.medium,
                         color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else if (isLent) finColors.income else finColors.rose
                     )
@@ -632,12 +632,12 @@ private fun PersonalDebtObligationCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Repaid: ${formatter.format(repaid)}",
+                    text = "Repaid: ${formatter.formatOverview(repaid)}",
                     style = MaterialTheme.financialTypography.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Principal: ${formatter.format(debt.principalAmount)}",
+                    text = "Principal: ${formatter.formatOverview(debt.principalAmount)}",
                     style = MaterialTheme.financialTypography.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

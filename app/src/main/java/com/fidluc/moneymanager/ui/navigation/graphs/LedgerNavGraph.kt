@@ -53,11 +53,17 @@ fun NavGraphBuilder.ledgerNavGraph(
             .collectAsStateWithLifecycle(initialValue = 1)
         val isTodayLogged by app.achievementEngine.isTodayLoggedFlow
             .collectAsStateWithLifecycle(initialValue = false)
+        val pendingSandboxCount by app.statementSandboxRepository.observePendingSandboxCount()
+            .collectAsStateWithLifecycle(initialValue = 0)
 
         LedgerScreen(
             viewModel = ledgerViewModel,
             streakDays = streakDays,
             isTodayLogged = isTodayLogged,
+            pendingSandboxCount = pendingSandboxCount,
+            onOpenSandbox = {
+                navController.navigate(AppRoutes.StatementImportRoute(openSandbox = true))
+            },
             onNavigateToAchievements = {
                 navController.navigate(AppRoutes.AchievementsRoute)
             },

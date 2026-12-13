@@ -243,6 +243,12 @@ fun TestSettingsScreen(
                                         onClick = { showSeedConfirmDialog = true }
                                     )
                                     SettingsNavigationItem(
+                                        title = "Seed 10,000 Stress Transactions",
+                                        subtitle = "Populate 10,000 balanced journals (20,000 legs) for perf profiling",
+                                        icon = Icons.Filled.Storage,
+                                        onClick = { viewModel.seedStressTestData(count = 10_000) }
+                                    )
+                                    SettingsNavigationItem(
                                         title = "Optimize & Defragment (VACUUM)",
                                         subtitle = "Execute WAL checkpoint, ANALYZE, and rebuild storage",
                                         icon = Icons.Default.Refresh,

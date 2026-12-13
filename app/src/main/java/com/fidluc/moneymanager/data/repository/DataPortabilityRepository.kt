@@ -2,24 +2,19 @@ package com.fidluc.moneymanager.data.repository
 
 import android.content.Context
 import android.content.Intent
-import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.CsvReportGenerator
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeEngine
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeResult
 import com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult
+import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
-import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.ReportType
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
 import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import kotlinx.coroutines.CoroutineDispatcher
@@ -65,7 +60,8 @@ class DataPortabilityRepository(
             }
         }
         val incomeList = incomeMap.toList().sortedByDescending { it.second }
-        val expenseList = database.ledgerDao().observeCategorySpendingBetween(startTime, endTime).first()
+        val expenseList =
+            database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime).first()
 
         CsvReportGenerator.generatePnlCsv(
             startTime = startTime,
@@ -121,7 +117,7 @@ class DataPortabilityRepository(
         currencySymbol: String
     ): String = withContext(ioDispatcher) {
         val expenseList =
-            database.ledgerDao().observeCategorySpendingBetween(startTime, endTime).first()
+            database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime).first()
         CsvReportGenerator.generateCategorySpendCsv(
             startTime = startTime,
             endTime = endTime,
@@ -140,7 +136,7 @@ class DataPortabilityRepository(
     ): String = withContext(ioDispatcher) {
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid =
-            database.ledgerDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
+            database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
         val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades)
         CsvReportGenerator.generateTaxCapitalGainsCsv(
             startTime = startTime,
@@ -149,6 +145,24 @@ class DataPortabilityRepository(
             summary = cgSummary,
             advanceTaxPaid = prepaid.advanceTaxPaid,
             tdsWithheld = prepaid.tdsWithheld
+        )
+    }
+
+    /**
+     * Streams a multi-sheet Fiscal-Year `.xlsx` workbook directly into [outputStream].
+     */
+    suspend fun exportFiscalYearWorkbookXlsx(
+        startTime: Long,
+        endTime: Long,
+        outputStream: OutputStream,
+        taxContext: ExcelWorkbookGenerator.TaxWorkbookExportContext? = null
+    ): Int = withContext(ioDispatcher) {
+        ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+            database = database,
+            startTime = startTime,
+            endTime = endTime,
+            outputStream = outputStream,
+            taxContext = taxContext
         )
     }
 
@@ -163,10 +177,12 @@ class DataPortabilityRepository(
         when (reportType) {
             ReportType.PNL -> {
                 val income =
-                    database.ledgerDao().observeCategoryIncomeBetween(startTime, endTime).first()
+                    database.ledgerAnalyticsDao().observeCategoryIncomeBetween(startTime, endTime)
+                        .first()
                         .sumOf { it.totalAmount }
                 val expenses =
-                    database.ledgerDao().observeCategorySpendingBetween(startTime, endTime).first()
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
                         .sumOf { it.totalAmount }
                 ReportPreviewSummary(
                     title = "Income & Expense Statement",
@@ -221,7 +237,8 @@ class DataPortabilityRepository(
                 val trades =
                     database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
                 val prepaid =
-                    database.ledgerDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
+                    database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime)
+                        .first()
                 val cg = CapitalGainsTaxEngine.computeCapitalGains(trades)
                 val totalGains = cg.totalRealizedGains
                 val netDue =
@@ -240,7 +257,8 @@ class DataPortabilityRepository(
 
             ReportType.CATEGORY_SPEND -> {
                 val categories =
-                    database.ledgerDao().observeCategorySpendingBetween(startTime, endTime).first()
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
                         .sortedByDescending { it.totalAmount }
                 val totalSpend = categories.sumOf { it.totalAmount }
                 val topCategory = categories.firstOrNull()?.categoryName ?: "None"
@@ -253,6 +271,29 @@ class DataPortabilityRepository(
                     netLabel = "Total Spent",
                     netValue = totalSpend,
                     isNetFavorable = totalSpend <= 0.0
+                )
+            }
+
+            ReportType.FISCAL_YEAR_WORKBOOK -> {
+                val income =
+                    database.ledgerAnalyticsDao().observeCategoryIncomeBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                val expenses =
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                val txCount =
+                    database.ledgerDao().countNonVoidedTransactionsBetween(startTime, endTime)
+                ReportPreviewSummary(
+                    title = "Fiscal-Year Excel Package (.xlsx)",
+                    metric1Label = "Active Transactions",
+                    metric1Override = "$txCount entries",
+                    metric2Label = "Total Revenues",
+                    metric2Value = income,
+                    netLabel = "Net Surplus / (Deficit)",
+                    netValue = income - expenses,
+                    isNetFavorable = (income - expenses) >= 0.0
                 )
             }
         }
@@ -283,93 +324,6 @@ class DataPortabilityRepository(
             offset += pageSize
         }
         set
-    }
-
-    /**
-     * Atomically commits parsed statement transactions into the double-entry ledger.
-     */
-    suspend fun importStatementTransactions(
-        targetAccountId: Long,
-        fallbackCategoryId: Long,
-        rows: List<ParsedStatementRow>
-    ): Int = withContext(ioDispatcher) {
-        val incomeAccount =
-            database.accountDao().getAllAccounts().firstOrNull { it.type == AccountType.INCOME }
-        val uncategorizedIncomeId = incomeAccount?.id ?: database.accountDao().insertAccount(
-            AccountEntity(
-                name = "Uncategorized Income",
-                type = AccountType.INCOME,
-                subType = AccountSubType.INCOME_CATEGORY
-            )
-        )
-
-        val eligibleRows = rows.filter { !it.isDuplicate && it.isIncluded }
-        var count = 0
-        for (chunk in eligibleRows.chunked(100)) {
-            database.withTransaction {
-                for (row in chunk) {
-                    val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
-                    val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
-
-                    if (roundedDebit > 0.0) {
-                        val debitCategoryId =
-                            row.suggestedCategoryId?.takeIf { it > 0L } ?: fallbackCategoryId
-                        val journal = JournalEntryEntity(
-                            timestamp = row.timestamp,
-                            description = row.description,
-                            referenceNo = "IMPORT-${row.timestamp}",
-                            sourceType = SourceType.CSV_IMPORT
-                        )
-                        val legs = listOf(
-                            LedgerEntryEntity(
-                                journalId = 0,
-                                accountId = debitCategoryId,
-                                amount = roundedDebit,
-                                entryType = EntryType.DEBIT,
-                                notes = "Imported statement debit"
-                            ),
-                            LedgerEntryEntity(
-                                journalId = 0,
-                                accountId = targetAccountId,
-                                amount = roundedDebit,
-                                entryType = EntryType.CREDIT,
-                                notes = "Imported statement debit"
-                            )
-                        )
-                        database.ledgerDao().insertBalancedTransaction(journal, legs)
-                        count++
-                    } else if (roundedCredit > 0.0) {
-                        val creditCategoryId =
-                            row.suggestedCategoryId?.takeIf { it > 0L } ?: uncategorizedIncomeId
-                        val journal = JournalEntryEntity(
-                            timestamp = row.timestamp,
-                            description = row.description,
-                            referenceNo = "IMPORT-${row.timestamp}",
-                            sourceType = SourceType.CSV_IMPORT
-                        )
-                        val legs = listOf(
-                            LedgerEntryEntity(
-                                journalId = 0,
-                                accountId = targetAccountId,
-                                amount = roundedCredit,
-                                entryType = EntryType.DEBIT,
-                                notes = "Imported statement credit"
-                            ),
-                            LedgerEntryEntity(
-                                journalId = 0,
-                                accountId = creditCategoryId,
-                                amount = roundedCredit,
-                                entryType = EntryType.CREDIT,
-                                notes = "Imported statement credit"
-                            )
-                        )
-                        database.ledgerDao().insertBalancedTransaction(journal, legs)
-                        count++
-                    }
-                }
-            }
-        }
-        count
     }
 
     private val backupMutex = Mutex()
@@ -431,6 +385,40 @@ class DataPortabilityRepository(
                 onProgress = onProgress
             )
         }
+    }
+
+    suspend fun prepareMergePreview(
+        context: Context,
+        inputStream: InputStream,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergePreview = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseMergeEngine.prepareMergePreview(
+                context = context,
+                database = database,
+                inputStream = inputStream,
+                password = password,
+                onProgress = onProgress
+            )
+        }
+    }
+
+    suspend fun commitPreparedMerge(
+        preview: DatabaseMergePreview,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergeResult = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseMergeEngine.commitPreparedMerge(
+                database = database,
+                preview = preview,
+                onProgress = onProgress
+            )
+        }
+    }
+
+    suspend fun cancelPreparedMerge(preview: DatabaseMergePreview) = withContext(ioDispatcher) {
+        DatabaseMergeEngine.cancelPreparedMerge(preview)
     }
 
     /**

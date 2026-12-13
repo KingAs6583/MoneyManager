@@ -52,7 +52,13 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
         taxTemplateRepository = TaxTemplateRepository(taxTemplateDao, appSettingsDataStore)
         accountRepository = AccountRepository(accountDao)
         transactionRepository =
-            TransactionRepository(ledgerDao, accountDao, investmentTradeDao, investmentDao)
+            TransactionRepository(
+                ledgerDao,
+                accountDao,
+                investmentTradeDao,
+                investmentDao,
+                ledgerAnalyticsDao = ledgerAnalyticsDao
+            )
         assetRepository = AssetRepository(assetDao, ledgerDao, accountDao, debtLoanDao)
         investmentRepository =
             InvestmentRepository(investmentDao, investmentTradeDao, ledgerDao, accountDao)

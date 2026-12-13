@@ -1,31 +1,33 @@
 package com.fidluc.moneymanager.feature.statements.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,8 +35,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementAmountMode
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.ui.theme.financialColors
+
+private val SUPPORTED_DATE_FORMATS = listOf(
+    "dd/MM/yyyy",
+    "dd.MM.yyyy",
+    "yyyy-MM-dd",
+    "MM/dd/yyyy",
+    "dd-MMM-yyyy",
+    "dd MMM yyyy",
+    "dd-MM-yyyy"
+)
 
 /**
  * Step 2: Fallback category selection, amount mode, header row offset, and column index mapping.
@@ -42,88 +54,156 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatementColumnMappingStep(
-    expenseCategories: List<AccountEntity>,
-    selectedCategoryId: Long?,
     columnMapping: StatementColumnMapping,
-    onCategorySelected: (Long) -> Unit,
     onMappingUpdated: (StatementColumnMapping) -> Unit,
     onBackClick: () -> Unit,
     onDryRunClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sampleRows: List<List<String>> = emptyList(),
+    fileName: String = "",
+    detectedFormat: String = "",
+    onSheetSelected: (Int) -> Unit = {},
+    onStatementKindSelected: (StatementKind) -> Unit = {},
+    onToggleFlipSigns: (Boolean) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    val supportedFormats = listOf(
-        "dd/MM/yyyy",
-        "yyyy-MM-dd",
-        "MM/dd/yyyy",
-        "dd-MMM-yyyy",
-        "dd MMM yyyy",
-        "dd-MM-yyyy"
-    )
+    val headerNames = remember(sampleRows, columnMapping.headerRowIndex) {
+        sampleRows.getOrNull(columnMapping.headerRowIndex).orEmpty()
+    }
+    val rowLabels = remember(sampleRows) {
+        sampleRows.take(16).mapIndexed { idx, row ->
+            val preview = row.filter { it.isNotBlank() }.take(3).joinToString(" · ")
+            if (preview.isNotEmpty()) "Row #${idx + 1} · $preview" else "Row #${idx + 1}"
+        }
+    }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Confirm Header Mapping & Defaults",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+        Text(
+            text = "Confirm Header Mapping & Format",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
 
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
+            StatementKind.entries.forEach { kind ->
+                FilterChip(
+                    selected = columnMapping.statementKind == kind,
+                    onClick = { onStatementKindSelected(kind) },
+                    label = { Text(kind.label, maxLines = 1, softWrap = false) }
+                )
+            }
+            FilterChip(
+                selected = columnMapping.flipSigns,
+                onClick = { onToggleFlipSigns(!columnMapping.flipSigns) },
+                label = { Text("Flip +/-", maxLines = 1, softWrap = false) }
+            )
+        }
+        if (columnMapping.statementKind == StatementKind.CREDIT_CARD) {
             Text(
-                text = "Default Fallback Expense Category",
+                text = "Credit Card mode: Positive = Spend, Negative / Cr = Payment or Refund",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (fileName.isNotBlank()) {
+            val badge = if (detectedFormat.isNotBlank()) "$fileName · $detectedFormat" else fileName
+            Text(
+                text = "File: $badge",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (columnMapping.sheetNames.size > 1) {
+            Text(
+                text = "Workbook Sheet",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold
             )
-            var catExpanded by remember { mutableStateOf(false) }
-            val selectedCategory = expenseCategories.firstOrNull { it.id == selectedCategoryId }
+            var sheetExpanded by remember { mutableStateOf(false) }
+            val activeSheetName = columnMapping.sheetNames
+                .getOrNull(columnMapping.selectedSheetIndex)
+                ?: columnMapping.sheetNames.first()
 
             ExposedDropdownMenuBox(
-                expanded = catExpanded,
-                onExpandedChange = { catExpanded = !catExpanded }
+                expanded = sheetExpanded,
+                onExpandedChange = { sheetExpanded = !sheetExpanded }
             ) {
                 OutlinedTextField(
-                    value = selectedCategory?.name ?: "Select Fallback Category",
+                    value = activeSheetName,
                     onValueChange = {},
                     readOnly = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sheetExpanded) },
                     modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
                         .fillMaxWidth()
+                        .menuAnchor(
+                            ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            enabled = true
+                        ),
+                    shape = RoundedCornerShape(12.dp)
                 )
                 ExposedDropdownMenu(
-                    expanded = catExpanded,
-                    onDismissRequest = { catExpanded = false }
+                    expanded = sheetExpanded,
+                    onDismissRequest = { sheetExpanded = false }
                 ) {
-                    expenseCategories.forEach { cat ->
+                    columnMapping.sheetNames.forEachIndexed { idx, name ->
                         DropdownMenuItem(
-                            text = { Text(cat.name) },
+                            text = { Text(name) },
                             onClick = {
-                                onCategorySelected(cat.id)
-                                catExpanded = false
+                                sheetExpanded = false
+                                if (idx != columnMapping.selectedSheetIndex) {
+                                    onSheetSelected(idx)
+                                }
                             }
                         )
                     }
                 }
             }
+        }
 
-            // Amount Representation Mode
-            var modeExpanded by remember { mutableStateOf(false) }
-            Text(
-                text = "Bank Amount Format",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold
-            )
+        Text(
+            text = "Unrecognized rows are marked Uncategorized in Sandbox.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        var showAmountFormatOverride by remember { mutableStateOf(false) }
+        var modeExpanded by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Amount Format (Auto-detected)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = columnMapping.amountMode.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(onClick = { showAmountFormatOverride = !showAmountFormatOverride }) {
+                Text(if (showAmountFormatOverride) "Done" else "Change")
+            }
+        }
+        if (showAmountFormatOverride) {
             ExposedDropdownMenuBox(
                 expanded = modeExpanded,
                 onExpandedChange = { modeExpanded = !modeExpanded }
@@ -161,175 +241,147 @@ fun StatementColumnMappingStep(
                     }
                 }
             }
+        }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .padding(12.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ColumnIndexSelector(
-                            label = "Header Row",
-                            selectedIndex = columnMapping.headerRowIndex,
-                            maxIndex = 15,
-                            onIndexSelected = { onMappingUpdated(columnMapping.copy(headerRowIndex = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ColumnIndexSelector(
-                            label = "Date Col",
-                            selectedIndex = columnMapping.dateIndex,
-                            onIndexSelected = { onMappingUpdated(columnMapping.copy(dateIndex = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ColumnIndexSelector(
-                            label = "Desc Col",
-                            selectedIndex = columnMapping.descIndex,
-                            onIndexSelected = { onMappingUpdated(columnMapping.copy(descIndex = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        when (columnMapping.amountMode) {
-                            StatementAmountMode.SPLIT_DEBIT_CREDIT -> {
-                                ColumnIndexSelector(
-                                    label = "Debit Col",
-                                    selectedIndex = columnMapping.debitIndex,
-                                    onIndexSelected = {
-                                        onMappingUpdated(
-                                            columnMapping.copy(
-                                                debitIndex = it
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ColumnIndexSelector(
-                                    label = "Credit Col",
-                                    selectedIndex = columnMapping.creditIndex,
-                                    onIndexSelected = {
-                                        onMappingUpdated(
-                                            columnMapping.copy(
-                                                creditIndex = it
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+        ColumnIndexSelector(
+            label = "Header Row",
+            selectedIndex = columnMapping.headerRowIndex,
+            headerNames = rowLabels,
+            maxIndex = maxOf(15, rowLabels.lastIndex),
+            emptyPrefix = "Row",
+            oneBasedDisplay = true,
+            useDirectHeaderLabels = true,
+            onIndexSelected = { onMappingUpdated(columnMapping.copy(headerRowIndex = it)) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        ColumnIndexSelector(
+            label = "Date Column",
+            selectedIndex = columnMapping.dateIndex,
+            headerNames = headerNames,
+            onIndexSelected = { onMappingUpdated(columnMapping.copy(dateIndex = it)) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        ColumnIndexSelector(
+            label = "Description Column",
+            selectedIndex = columnMapping.descIndex,
+            headerNames = headerNames,
+            onIndexSelected = { onMappingUpdated(columnMapping.copy(descIndex = it)) },
+            modifier = Modifier.fillMaxWidth()
+        )
 
-                            StatementAmountMode.SINGLE_SIGNED_AMOUNT -> {
-                                ColumnIndexSelector(
-                                    label = "Amount Col",
-                                    selectedIndex = columnMapping.debitIndex,
-                                    onIndexSelected = {
-                                        onMappingUpdated(
-                                            columnMapping.copy(
-                                                debitIndex = it,
-                                                creditIndex = it
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN -> {
-                                ColumnIndexSelector(
-                                    label = "Amount Col",
-                                    selectedIndex = columnMapping.debitIndex,
-                                    onIndexSelected = {
-                                        onMappingUpdated(
-                                            columnMapping.copy(
-                                                debitIndex = it,
-                                                creditIndex = it
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ColumnIndexSelector(
-                                    label = "Dr/Cr Type Col",
-                                    selectedIndex = columnMapping.amountTypeIndex ?: 3,
-                                    onIndexSelected = {
-                                        onMappingUpdated(
-                                            columnMapping.copy(
-                                                amountTypeIndex = it
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    var formatExpanded by remember { mutableStateOf(false) }
-                    Text(
-                        text = "Date Format",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.income
-                    )
-                    ExposedDropdownMenuBox(
-                        expanded = formatExpanded,
-                        onExpandedChange = { formatExpanded = !formatExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = columnMapping.dateFormat,
-                            onValueChange = {},
-                            readOnly = true,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = formatExpanded) },
-                            modifier = Modifier
-                                .menuAnchor(
-                                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                    enabled = true
-                                )
-                                .fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = formatExpanded,
-                            onDismissRequest = { formatExpanded = false }
-                        ) {
-                            supportedFormats.forEach { fmt ->
-                                DropdownMenuItem(
-                                    text = { Text(fmt) },
-                                    onClick = {
-                                        onMappingUpdated(columnMapping.copy(dateFormat = fmt))
-                                        formatExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+        when (columnMapping.amountMode) {
+            StatementAmountMode.SPLIT_DEBIT_CREDIT -> {
+                ColumnIndexSelector(
+                    label = "Debit Column",
+                    selectedIndex = columnMapping.debitIndex,
+                    headerNames = headerNames,
+                    onIndexSelected = { onMappingUpdated(columnMapping.copy(debitIndex = it)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ColumnIndexSelector(
+                    label = "Credit Column",
+                    selectedIndex = columnMapping.creditIndex,
+                    headerNames = headerNames,
+                    onIndexSelected = { onMappingUpdated(columnMapping.copy(creditIndex = it)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            StatementAmountMode.SINGLE_SIGNED_AMOUNT -> {
+                ColumnIndexSelector(
+                    label = "Amount Column",
+                    selectedIndex = columnMapping.debitIndex,
+                    headerNames = headerNames,
+                    onIndexSelected = {
+                        onMappingUpdated(
+                            columnMapping.copy(debitIndex = it, creditIndex = it)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN -> {
+                ColumnIndexSelector(
+                    label = "Amount Column",
+                    selectedIndex = columnMapping.debitIndex,
+                    headerNames = headerNames,
+                    onIndexSelected = {
+                        onMappingUpdated(
+                            columnMapping.copy(debitIndex = it, creditIndex = it)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                ColumnIndexSelector(
+                    label = "Dr/Cr Type Column",
+                    selectedIndex = columnMapping.amountTypeIndex ?: 3,
+                    headerNames = headerNames,
+                    onIndexSelected = { onMappingUpdated(columnMapping.copy(amountTypeIndex = it)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        var formatExpanded by remember { mutableStateOf(false) }
+        Text(
+            text = "Date Format",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = finColors.income
+        )
+        ExposedDropdownMenuBox(
+            expanded = formatExpanded,
+            onExpandedChange = { formatExpanded = !formatExpanded }
+        ) {
+            OutlinedTextField(
+                value = columnMapping.dateFormat,
+                onValueChange = {},
+                readOnly = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = formatExpanded) },
+                modifier = Modifier
+                    .menuAnchor(
+                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                        enabled = true
+                    )
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = formatExpanded,
+                onDismissRequest = { formatExpanded = false }
             ) {
-                OutlinedButton(onClick = onBackClick, modifier = Modifier.weight(1f)) {
-                    Text("Back")
+                SUPPORTED_DATE_FORMATS.forEach { fmt ->
+                    DropdownMenuItem(
+                        text = { Text(fmt) },
+                        onClick = {
+                            onMappingUpdated(columnMapping.copy(dateFormat = fmt))
+                            formatExpanded = false
+                        }
+                    )
                 }
-                Button(
-                    onClick = onDryRunClick,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Dry-Run Preview")
-                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onBackClick,
+                modifier = Modifier.weight(0.38f)
+            ) {
+                Text("Back", maxLines = 1, softWrap = false)
+            }
+            Button(
+                onClick = onDryRunClick,
+                modifier = Modifier.weight(0.62f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text("Dry-Run Preview", maxLines = 1, softWrap = false)
             }
         }
     }
@@ -340,16 +392,30 @@ fun StatementColumnMappingStep(
 private fun ColumnIndexSelector(
     label: String,
     selectedIndex: Int,
+    headerNames: List<String>,
     onIndexSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    maxIndex: Int = 9
+    maxIndex: Int = maxOf(9, headerNames.lastIndex),
+    emptyPrefix: String = "Column",
+    oneBasedDisplay: Boolean = false,
+    useDirectHeaderLabels: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
+    fun displayLabel(idx: Int): String {
+        val displayNum = if (oneBasedDisplay) idx + 1 else idx
+        val header = headerNames.getOrNull(idx)?.trim().orEmpty()
+        return when {
+            header.isNotEmpty() && useDirectHeaderLabels -> header
+            header.isNotEmpty() -> "$header (#$displayNum)"
+            else -> "$emptyPrefix #$displayNum"
+        }
+    }
     Column(modifier = modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -358,9 +424,11 @@ private fun ColumnIndexSelector(
             onExpandedChange = { expanded = !expanded }
         ) {
             OutlinedTextField(
-                value = "#$selectedIndex",
+                value = displayLabel(selectedIndex),
                 onValueChange = {},
                 readOnly = true,
+                singleLine = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 modifier = Modifier
                     .menuAnchor(
                         type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
@@ -374,7 +442,13 @@ private fun ColumnIndexSelector(
             ) {
                 (0..maxIndex).forEach { idx ->
                     DropdownMenuItem(
-                        text = { Text("#$idx") },
+                        text = {
+                            Text(
+                                displayLabel(idx),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         onClick = {
                             onIndexSelected(idx)
                             expanded = false

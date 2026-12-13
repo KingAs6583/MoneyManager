@@ -51,6 +51,9 @@ interface InvestmentTradeDao {
     @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
     fun observeAllTrades(): Flow<List<InvestmentTradeEntity>>
 
+    @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC LIMIT :limit OFFSET :offset")
+    fun observeTradesPaged(limit: Int, offset: Int): Flow<List<InvestmentTradeEntity>>
+
     @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
     fun observeTradesByAccount(accountId: Long): Flow<List<InvestmentTradeEntity>>
 

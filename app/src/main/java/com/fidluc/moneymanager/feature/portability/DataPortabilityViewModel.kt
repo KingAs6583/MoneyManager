@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.core.cloud.GoogleDriveSyncCoordinator
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
 import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
@@ -20,6 +21,8 @@ import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.ui.util.LastExportedFile
+import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -71,6 +74,13 @@ class DataPortabilityViewModel(
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
+    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
+    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+
+    fun clearLastExportedFile() {
+        _lastExportedFile.value = null
+    }
+
     private data class BackupDataTuple(
         val accounts: List<AccountEntity>,
         val txCount: Int,
@@ -82,6 +92,8 @@ class DataPortabilityViewModel(
     private val _userFolderBackups = MutableStateFlow<List<UserFolderBackupItem>>(emptyList())
     private val _backupProgress = MutableStateFlow(BackupProgressUiState())
     private val _isEncryptionEnabled = MutableStateFlow(false)
+    private val _pendingMergePreview = MutableStateFlow<DatabaseMergePreview?>(null)
+    val pendingMergePreview: StateFlow<DatabaseMergePreview?> = _pendingMergePreview.asStateFlow()
 
     val backupsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
         .map { raw ->
@@ -313,7 +325,8 @@ class DataPortabilityViewModel(
             initialStep = "Writing database export...",
             onError = { "Database export failed: $it" }
         ) { progressCallback ->
-            appContext.contentResolver.openOutputStream(uri)?.use { out ->
+            (appContext.contentResolver.openOutputStream(uri, "wt")
+                ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
                 dataPortabilityRepository.exportDatabaseToStream(
                     appContext,
                     out,
@@ -321,6 +334,17 @@ class DataPortabilityViewModel(
                     progressCallback
                 )
             }
+            val fileName = resolveExportDisplayName(
+                context = appContext,
+                uri = uri,
+                fallback = if (password != null) "money_manager_backup.enc" else "money_manager_backup.db"
+            )
+            _lastExportedFile.value = LastExportedFile(
+                fileName = fileName,
+                uri = uri,
+                mimeType = "application/octet-stream",
+                canOpenDirectly = false
+            )
             loadLocalBackups()
             "Database export saved successfully."
         }
@@ -366,6 +390,97 @@ class DataPortabilityViewModel(
             appConfigDataStore?.setOnboardingCompleted(true)
             _restartRequiredEvent.trySend(Unit)
             result.message.ifBlank { "Database successfully restored from ${file.name}." }
+        }
+    }
+
+    fun prepareMergeFromUri(uri: Uri, password: String? = null) {
+        viewModelScope.launch {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Inspecting backup snapshot...",
+                progress = 0.05f
+            )
+            try {
+                val preview = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    dataPortabilityRepository.prepareMergePreview(
+                        context = appContext,
+                        inputStream = stream,
+                        password = password,
+                        onProgress = { step, pct ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = pct
+                            )
+                        }
+                    )
+                } ?: throw IllegalStateException("Unable to open selected backup file.")
+                _backupProgress.value = BackupProgressUiState()
+                _pendingMergePreview.value = preview
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = "Compare failed: ${e.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun prepareMergeFromLocalBackup(file: File, password: String? = null) {
+        viewModelScope.launch {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Inspecting local backup...",
+                progress = 0.05f
+            )
+            try {
+                val preview = FileInputStream(file).use { stream ->
+                    dataPortabilityRepository.prepareMergePreview(
+                        context = appContext,
+                        inputStream = stream,
+                        password = password,
+                        onProgress = { step, pct ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = pct
+                            )
+                        }
+                    )
+                }
+                _backupProgress.value = BackupProgressUiState()
+                _pendingMergePreview.value = preview
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = "Compare failed: ${e.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun confirmPendingMerge() {
+        val preview = _pendingMergePreview.value ?: return
+        _pendingMergePreview.value = null
+        runDatabaseOperation(
+            initialStep = "Applying verified merge...",
+            onError = { "Merge failed: $it" }
+        ) { progressCallback ->
+            val result = dataPortabilityRepository.commitPreparedMerge(
+                preview = preview,
+                onProgress = progressCallback
+            )
+            result.message.ifBlank { "Merge complete." }
+        }
+    }
+
+    fun cancelPendingMerge() {
+        val preview = _pendingMergePreview.value ?: return
+        _pendingMergePreview.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            dataPortabilityRepository.cancelPreparedMerge(preview)
         }
     }
 

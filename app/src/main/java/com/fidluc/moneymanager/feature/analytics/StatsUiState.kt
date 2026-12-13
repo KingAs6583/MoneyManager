@@ -61,6 +61,28 @@ data class HealthScoreBreakdown(
 )
 
 @Immutable
+data class NetWorthTrajectory(
+    val monthLabels: List<String> = emptyList(),
+    val values: DoubleArray = DoubleArray(0),
+    val delta6M: Double = 0.0
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is NetWorthTrajectory) return false
+        return monthLabels == other.monthLabels &&
+                values.contentEquals(other.values) &&
+                delta6M == other.delta6M
+    }
+
+    override fun hashCode(): Int {
+        var result = monthLabels.hashCode()
+        result = 31 * result + values.contentHashCode()
+        result = 31 * result + delta6M.hashCode()
+        return result
+    }
+}
+
+@Immutable
 data class StatsOverviewUiState(
     val netWorth: Double = 0.0,
     val totalAssets: Double = 0.0,
@@ -81,6 +103,7 @@ data class StatsOverviewUiState(
     val digestSaved: Double = 0.0,
     val digestSavingsRate: Double = 0.0,
     val digestNetWorthDelta: Double = 0.0,
+    val trajectoryTimeframe: TrendsTimeframe = TrendsTimeframe.SIX_M,
 
     // KPI Trends (reference month vs previous month)
     val prevMonthIncome: Double = 0.0,
@@ -97,6 +120,7 @@ data class StatsOverviewUiState(
     val longTermCostBasis: Double = 0.0,
     val longTermCurrentValue: Double = 0.0,
     val isSimpleReturn: Boolean = false,
+    val netWorthTrajectory: NetWorthTrajectory = NetWorthTrajectory(),
 
     val isLoading: Boolean = false
 )

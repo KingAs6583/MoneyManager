@@ -18,6 +18,8 @@ internal object SeederSecondaryEntitiesHelper {
         seedRecurringTransactions(db, t)
         seedAccountFiscalSnapshots(db, t)
         seedCustomTaxTemplates(db, t)
+        seedMerchantRules(db, t)
+        seedStagedTransactions(db, t)
     }
 
     private fun seedInvestmentPositions(
@@ -105,47 +107,47 @@ internal object SeederSecondaryEntitiesHelper {
 
     private fun seedDebtLoans(db: SupportSQLiteDatabase, t: DatabaseSeeder.SeederTimeline) {
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (1, 19, NULL, 'Rahul Sharma', 'LENT_TO_OTHER', 15000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwentyFiveDays}, NULL, 'ACTIVE', 'Personal zero-interest loan for laptop repair')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (1, 19, NULL, 'Rahul Sharma', 'LENT_TO_OTHER', 15000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwentyFiveDays}, NULL, 'ACTIVE', 'Personal zero-interest loan for laptop repair', ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (2, 20, NULL, 'Priya Patel', 'LENT_TO_OTHER', 8000.0, 0.0, NULL, NULL, ${t.fortyFiveDaysAgo}, ${t.fifteenDaysAgo}, NULL, 'DEFAULTED', 'Urgent medical aid loan; overdue notice triggered')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (2, 20, NULL, 'Priya Patel', 'LENT_TO_OTHER', 8000.0, 0.0, NULL, NULL, ${t.fortyFiveDaysAgo}, ${t.fifteenDaysAgo}, NULL, 'DEFAULTED', 'Urgent medical aid loan; overdue notice triggered', ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (3, 21, NULL, 'Vikram Singh', 'LENT_TO_OTHER', 25000.0, 0.0, NULL, NULL, ${t.seventyDaysAgo}, ${t.tenDaysAgo}, NULL, 'SETTLED', 'Emergency travel loan completely repaid')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (3, 21, NULL, 'Vikram Singh', 'LENT_TO_OTHER', 25000.0, 0.0, NULL, NULL, ${t.seventyDaysAgo}, ${t.tenDaysAgo}, NULL, 'SETTLED', 'Emergency travel loan completely repaid', ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (4, 25, NULL, 'Amit Verma', 'BORROWED_FROM_OTHER', 12000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Pending design review milestone fee payable')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (4, 25, NULL, 'Amit Verma', 'BORROWED_FROM_OTHER', 12000.0, 0.0, NULL, NULL, ${t.thirtyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Pending design review milestone fee payable', ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (5, 24, 3, 'Apex Bank Ltd', 'FORMAL_LOAN', 500000.0, 8.75, 60, 5, ${t.seventyFiveDaysAgo}, ${t.inFourYears}, 13500.0, 'ACTIVE', 'Car purchase financing with 8.75% fixed interest')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (5, 24, 3, 'Apex Bank Ltd', 'FORMAL_LOAN', 500000.0, 8.75, 60, 5, ${t.seventyFiveDaysAgo}, ${t.inFourYears}, 13500.0, 'ACTIVE', 'Car purchase financing with 8.75% fixed interest', ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes) " +
-                    "VALUES (6, 23, NULL, 'FPL Technologies / OneCard', 'CREDIT_CARD', 18500.0, 36.0, NULL, 8, ${t.fortyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Revolving credit card debt facility')"
+            "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
+                    "VALUES (6, 23, NULL, 'FPL Technologies / OneCard', 'CREDIT_CARD', 18500.0, 36.0, NULL, 8, ${t.fortyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Revolving credit card debt facility', ${t.now})"
         )
     }
 
     private fun seedFinancialGoals(db: SupportSQLiteDatabase, t: DatabaseSeeder.SeederTimeline) {
         db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (1, 'Emergency 6-Month Safety Net', 150000.0, 50000.0, ${t.inNinetyDays}, 1, 0, ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
+                    "VALUES (1, 'Emergency 6-Month Safety Net', 150000.0, 50000.0, ${t.inNinetyDays}, 1, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (2, 'Workstation Laptop Upgrade Fund', 180000.0, 32000.0, ${t.inTwoHundredNinetyDays}, 5, 0, ${t.thirtyThreeDaysAgo})"
+            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
+                    "VALUES (2, 'Workstation Laptop Upgrade Fund', 180000.0, 32000.0, ${t.inTwoHundredNinetyDays}, 5, 0, ${t.thirtyThreeDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (3, 'Vehicle Maintenance & Insurance Vault', 50000.0, 25000.0, ${t.inNinetyDays}, 7, 0, ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
+                    "VALUES (3, 'Vehicle Maintenance & Insurance Vault', 50000.0, 25000.0, ${t.inNinetyDays}, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at) " +
-                    "VALUES (4, 'Japan Spring Cherry Blossom Vacation', 150000.0, 150000.0, ${t.thirtyDaysAgo}, 6, 1, ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
+                    "VALUES (4, 'Japan Spring Cherry Blossom Vacation', 150000.0, 150000.0, ${t.thirtyDaysAgo}, 6, 1, ${t.seventyFiveDaysAgo}, ${t.now})"
         )
     }
 
@@ -154,60 +156,60 @@ internal object SeederSecondaryEntitiesHelper {
         t: DatabaseSeeder.SeederTimeline
     ) {
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (1, 'Groceries Haul', 3500.0, 'EXPENSE', 10, 33, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Weekly supermarket grocery run', 0, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (1, 'Groceries Haul', 3500.0, 'EXPENSE', 10, 33, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Weekly supermarket grocery run', 0, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (2, 'Weekend Dining (5% GST Inclusive)', 2625.0, 'EXPENSE', 10, 34, 4, 1, 5.0, 'INCLUSIVE', 11, 0, 'Restaurant dinner with inclusive tax', 1, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (2, 'Weekend Dining (5% GST Inclusive)', 2625.0, 'EXPENSE', 10, 34, 4, 1, 5.0, 'INCLUSIVE', 11, 0, 'Restaurant dinner with inclusive tax', 1, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (3, 'Hardware Purchase (18% GST Exclusive)', 50000.0, 'EXPENSE', 10, 41, 5, 1, 18.0, 'EXCLUSIVE', 8, 0, 'IT equipment with input tax credit', 2, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (3, 'Hardware Purchase (18% GST Exclusive)', 50000.0, 'EXPENSE', 10, 41, 5, 1, 18.0, 'EXCLUSIVE', 8, 0, 'IT equipment with input tax credit', 2, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (4, 'Consulting Fee (10% TDS Withheld)', 50000.0, 'INCOME', 50, 10, NULL, 1, 10.0, 'INCLUSIVE', 9, 0, 'Freelance client invoice with TDS', 3, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (4, 'Consulting Fee (10% TDS Withheld)', 50000.0, 'INCOME', 50, 10, NULL, 1, 10.0, 'INCLUSIVE', 9, 0, 'Freelance client invoice with TDS', 3, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (5, 'ATM Cash Withdrawal', 5000.0, 'TRANSFER', 10, 7, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Cash wallet top-up from ATM', 4, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (5, 'ATM Cash Withdrawal', 5000.0, 'TRANSFER', 10, 7, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Cash wallet top-up from ATM', 4, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (6, 'Credit Card Bill Settlement', 18450.50, 'TRANSFER', 10, 22, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly Global Trust Credit Card bill payment', 5, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (6, 'Credit Card Bill Settlement', 18450.50, 'TRANSFER', 10, 22, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly Global Trust Credit Card bill payment', 5, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (7, 'Mutual Fund SIP Allocation', 5000.0, 'TRANSFER', 10, 14, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly Prime Wealth SIP allotment', 6, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (7, 'Mutual Fund SIP Allocation', 5000.0, 'TRANSFER', 10, 14, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly Prime Wealth SIP allotment', 6, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (8, 'Espresso Coffee & Snacks', 220.0, 'EXPENSE', 10, 35, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Afternoon coffee break', 7, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (8, 'Espresso Coffee & Snacks', 220.0, 'EXPENSE', 10, 35, 4, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Afternoon coffee break', 7, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (9, 'Automobile Fuel', 2500.0, 'EXPENSE', 22, 38, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Vehicle fuel on Global Trust Credit Card', 8, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (9, 'Automobile Fuel', 2500.0, 'EXPENSE', 22, 38, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Vehicle fuel on Global Trust Credit Card', 8, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (10, 'Broadband Internet', 1249.49, 'EXPENSE', 10, 37, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly optical fiber connection', 9, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (10, 'Broadband Internet', 1249.49, 'EXPENSE', 10, 37, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly optical fiber connection', 9, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (11, 'Peer Loan Lending (Rahul)', 5000.0, 'TRANSFER', 10, 19, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Friendly temporary loan disbursement', 10, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (11, 'Peer Loan Lending (Rahul)', 5000.0, 'TRANSFER', 10, 19, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Friendly temporary loan disbursement', 10, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (12, 'Secondary Bank Reserve Transfer', 10000.0, 'TRANSFER', 10, 27, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Savings transfer to Reserve bank account', 11, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (12, 'Secondary Bank Reserve Transfer', 10000.0, 'TRANSFER', 10, 27, NULL, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Savings transfer to Reserve bank account', 11, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (13, 'House Rent Direct Transfer', 24500.0, 'EXPENSE', 10, 36, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly apartment rental payment', 12, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (13, 'House Rent Direct Transfer', 24500.0, 'EXPENSE', 10, 36, 3, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Monthly apartment rental payment', 12, ${t.now}, ${t.now})"
         )
         db.execSQL(
-            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at) " +
-                    "VALUES (14, 'Alpha Stock Investment', 10000.0, 'TRANSFER', 10, 13, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Direct equity portfolio top-up', 13, ${t.now})"
+            "INSERT INTO transaction_bookmarks (id, title, amount, transaction_type, from_account_id, to_account_id, envelope_id, has_tax, tax_rate, tax_mode, tax_account_id, inherit_tax_from_profile, notes, order_index, created_at, updated_at) " +
+                    "VALUES (14, 'Alpha Stock Investment', 10000.0, 'TRANSFER', 10, 13, 6, 0, 0.0, 'EXCLUSIVE', NULL, 0, 'Direct equity portfolio top-up', 13, ${t.now}, ${t.now})"
         )
     }
 
@@ -216,52 +218,52 @@ internal object SeederSecondaryEntitiesHelper {
         t: DatabaseSeeder.SeederTimeline
     ) {
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (1, 'TechCorp Monthly Salary', 95000.0, 46, 10, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly salary deposit reminder', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (1, 'TechCorp Monthly Salary', 95000.0, 46, 10, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly salary deposit reminder', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (2, 'Apartment House Rent', 24500.0, 10, 36, 3, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly rent transfer to landlord', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (2, 'Apartment House Rent', 24500.0, 10, 36, 3, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly rent transfer to landlord', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (4, 'Global Flexi Cap SIP', 5000.0, 10, 14, 6, 'MONTHLY', 1, ${t.yesterday}, 1, 1, 1, 'Auto-post mutual fund investment (due catch-up)', ${t.oneHundredEightyDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (4, 'Global Flexi Cap SIP', 5000.0, 10, 14, 6, 'MONTHLY', 1, ${t.yesterday}, 1, 1, 1, 'Auto-post mutual fund investment (due catch-up)', ${t.oneHundredEightyDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (5, 'Broadband Internet Bill', 1249.49, 10, 37, 3, 'MONTHLY', 1, ${t.twoDaysAgo}, 1, 0, 1, 'Overdue internet bill ready for 1-tap post', ${t.oneHundredEightyDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (5, 'Broadband Internet Bill', 1249.49, 10, 37, 3, 'MONTHLY', 1, ${t.twoDaysAgo}, 1, 0, 1, 'Overdue internet bill ready for 1-tap post', ${t.oneHundredEightyDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (6, 'Global Trust Credit Card Bill', 18450.50, 10, 22, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Credit card bill due date reminder', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (6, 'Global Trust Credit Card Bill', 18450.50, 10, 22, NULL, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Credit card bill due date reminder', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (7, 'Daily Metro Transit Pass', 80.0, 7, 6, 3, 'DAILY', 1, ${t.inFiveDays}, 1, 0, 0, 'Daily office metro transit pass', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (7, 'Daily Metro Transit Pass', 80.0, 7, 6, 3, 'DAILY', 1, ${t.inFiveDays}, 1, 0, 0, 'Daily office metro transit pass', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (8, 'Weekend Farm Fresh Groceries', 2500.0, 10, 34, 4, 'WEEKLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Weekly organic groceries restock', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (8, 'Weekend Farm Fresh Groceries', 2500.0, 10, 34, 4, 'WEEKLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Weekly organic groceries restock', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (9, 'Bi-Weekly UI Retainer Retainer', 20000.0, 48, 10, NULL, 'BI_WEEKLY', 1, ${t.inTwelveDays}, 1, 0, 1, 'Bi-weekly freelance design retainer', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (9, 'Bi-Weekly UI Retainer Retainer', 20000.0, 48, 10, NULL, 'BI_WEEKLY', 1, ${t.inTwelveDays}, 1, 0, 1, 'Bi-weekly freelance design retainer', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (10, 'Quarterly Advance Tax Installment', 15000.0, 10, 8, NULL, 'QUARTERLY', 1, ${t.inNinetyDays}, 1, 0, 1, 'Statutory advance tax quarterly installment', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (10, 'Quarterly Advance Tax Installment', 15000.0, 10, 8, NULL, 'QUARTERLY', 1, ${t.inNinetyDays}, 1, 0, 1, 'Statutory advance tax quarterly installment', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (11, 'Vehicle Comprehensive Insurance', 18500.0, 10, 43, 7, 'YEARLY', 1, ${t.inTwoHundredNinetyDays}, 1, 0, 1, 'Annual comprehensive motor insurance premium', ${t.seventyFiveDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (11, 'Vehicle Comprehensive Insurance', 18500.0, 10, 43, 7, 'YEARLY', 1, ${t.inTwoHundredNinetyDays}, 1, 0, 1, 'Annual comprehensive motor insurance premium', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at) " +
-                    "VALUES (12, 'Streaming Media Bundle', 649.0, 22, 37, 3, 'MONTHLY', 1, ${t.inTwelveDays}, 0, 0, 0, 'Paused subscription rule', ${t.oneHundredEightyDaysAgo})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (12, 'Streaming Media Bundle', 649.0, 22, 37, 3, 'MONTHLY', 1, ${t.inTwelveDays}, 0, 0, 0, 'Paused subscription rule', ${t.oneHundredEightyDaysAgo}, ${t.now})"
         )
     }
 
@@ -288,5 +290,37 @@ internal object SeederSecondaryEntitiesHelper {
                     "VALUES ('custom_consulting_30', 'Freelance 30% Flat + 4% Surcharge', 'IN', 'INR', 1, 0, 4, 50000.0, '$consultingSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$quarterlyMilestones', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', ${t.now}, ${t.now})"
         )
     }
-}
 
+    private fun seedMerchantRules(
+        db: SupportSQLiteDatabase,
+        t: DatabaseSeeder.SeederTimeline
+    ) {
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (1, 'STARBUCKS', 35, 1, 5, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (2, 'SWIGGY', 34, 1, 12, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (3, 'UBER', 40, 1, 8, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (4, 'SHELL PETROL', 38, 1, 3, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (5, 'TECHCORP SALARY', 46, 0, 6, ${t.now})")
+    }
+
+    private fun seedStagedTransactions(
+        db: SupportSQLiteDatabase,
+        t: DatabaseSeeder.SeederTimeline
+    ) {
+        db.execSQL(
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (1, 1, 10, ${t.twoDaysAgo}, 'Starbucks Coffee Reserve', 350.0, 0.0, 248500.0, 'stg_fp_01', 'NONE', NULL, NULL, 35, 'Coffee & Snacks', 1, 'PENDING', ${t.twoDaysAgo}, ${t.twoDaysAgo})"
+        )
+        db.execSQL(
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (2, 1, 10, ${t.threeDaysAgo}, 'Swiggy Gourmet Order', 890.0, 0.0, 248850.0, 'stg_fp_02', 'NONE', NULL, NULL, 34, 'Dining Out', 1, 'UNCATEGORIZED', ${t.threeDaysAgo}, ${t.threeDaysAgo})"
+        )
+        db.execSQL(
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (3, 1, 10, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 420.0, 0.0, 250000.0, 'stg_fp_03', 'EXACT_DUPLICATE', 11, 'Artisan Coffee House', 35, 'Coffee & Snacks', 0, 'CONFIRMED_MOVED', ${t.fifteenDaysAgo}, ${t.fifteenDaysAgo})"
+        )
+        db.execSQL(
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (4, 1, 10, ${t.fiveDaysAgo}, 'Duplicate Grocery Purchase', 1200.0, 0.0, 249000.0, 'stg_fp_04', 'POSSIBLE_DUPLICATE', 4, 'Nature Basket Supermarket', 33, 'Groceries', 0, 'DISCARDED', ${t.fiveDaysAgo}, ${t.fiveDaysAgo})"
+        )
+    }
+}

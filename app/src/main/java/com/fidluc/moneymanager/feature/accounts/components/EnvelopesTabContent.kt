@@ -54,8 +54,7 @@ fun EnvelopesTabContent(
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
     onEditGoal: (GoalEntity) -> Unit = {},
-    onDeleteGoal: (GoalEntity) -> Unit = {},
-    onToggleGoalCompleted: (GoalEntity) -> Unit = {}
+    onDeleteGoal: (GoalEntity) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

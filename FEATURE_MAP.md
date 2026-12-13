@@ -955,6 +955,17 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
     - [
       `RestoreModeBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/components/RestoreModeBottomSheet.kt) -
       Options for complete overwrite vs incremental reconciliation restore.
+  - **Versioned `.db` Snapshot & Compare Merge (`DatabaseBackupEngine` / `DatabaseMergeEngine`)**:
+    Every `.db` / `.db.enc` export stamps a monotonic `export_version`, `device_id`, and
+    `exported_at` into `export_metadata` (Room `version = 2`, `MIGRATION_1_2`). Smart Merge runs
+    `prepareMergePreview` (O (1)-memory SQL `COUNT` diff) and displays `MergeComparePreviewDialog`
+    in `DataPortabilityScreen.kt` before committing `(id, updated_at)` account/transaction updates
+    and 250-row chunked inserts.
+  - **Streaming Fiscal-Year `.xlsx` Export (`ExcelWorkbookGenerator` / `FinancialReportsScreen`)**:
+    Uses `SheetStream` (`v1.1.0`) to stream `Summary_Accounts` (Opening, Inflows, Outflows, Net
+    Change, Closing + `SUM` formulas), `Profit_and_Loss`, `Balance_Sheet`, `Summary_Envelopes`
+    (Opening Balance, Allocated, Spent, Net Change, Closing Balance + `TOTAL` `SUM` row), and
+    non-empty `MMM_yyyy` monthly sheets in 250-row pages (`is_voided = 0`).
 - **ViewModel & UiState**:
     - **ViewModel**: [
       `DataPortabilityViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityViewModel.kt) -
@@ -1433,9 +1444,6 @@ Cross-cutting infrastructure supporting all feature domains.
 - **Archived Items Hub**: [
   `ArchivedItemsScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/ArchivedItemsScreen.kt) -
   Full-screen searchable archive for Accounts, Categories, and Envelopes with restore & drilldown.
-- **Audit Archive**: [
-  `AuditArchiveScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/AuditArchiveScreen.kt) -
-  Voided transactions & audit history viewer.
 - **Help & Financial Glossary**: [
   `HelpGlossaryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/HelpGlossaryScreen.kt) -
   Searchable, category-filterable glossary powered by `HelpTopic`.
@@ -1487,7 +1495,7 @@ Cross-cutting infrastructure supporting all feature domains.
 | **Milestones & Badges**           | `AchievementsScreen`                                                                                                                                  | None (direct engine flow)                                               | `AppConfigDataStore`, `AppSettingsDataStore`                             | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
 | **Milestone Test Lab**            | `AchievementTestLabScreen`                                                                                                                            | None                                                                    | `AppConfigDataStore`                                                     | `AchievementEngine`                                                                                                                             | None                                                              | `SettingsNavGraph.kt`    |
 | **QA Lab & Test Hub**             | `TestSettingsScreen`                                                                                                                                  | `TestSettingsViewModel`                                                 | DataStore + Database                                                     | `DatabaseStats`, `DatabaseSeeder`, `AchievementEngine`                                                                                          | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
-| **Archived Items & Glossary**     | `ArchivedItemsScreen`, `HelpGlossaryScreen`, `AuditArchiveScreen`                                                                                     | `SettingsViewModel`, `LedgerViewModel`                                  | `AccountRepository`, `EnvelopeRepository`, `TransactionRepository`       | `HelpTopic`, `InfoIconButton`, `AccountDao`, `EnvelopeDao`                                                                                      | `AccountEntity`, `EnvelopeEntity`                                 | `SettingsNavGraph.kt`    |
+| **Archived Items & Glossary**     | `ArchivedItemsScreen`, `HelpGlossaryScreen`                                                                                                           | `SettingsViewModel`, `LedgerViewModel`                                  | `AccountRepository`, `EnvelopeRepository`, `TransactionRepository`       | `HelpTopic`, `InfoIconButton`, `AccountDao`, `EnvelopeDao`                                                                                      | `AccountEntity`, `EnvelopeEntity`                                 | `SettingsNavGraph.kt`    |
 | **Settings**                      | `SettingsScreen`                                                                                                                                      | `SettingsViewModel`                                                     | DataStore + Database                                                     | Multiple DAOs                                                                                                                                   | Multiple Entities                                                 | `SettingsNavGraph.kt`    |
 | **Financial Calc**                | `CalculatorScreen`                                                                                                                                    | None (Inline Compose state)                                             | None                                                                     | None                                                                                                                                            | None                                                              | `LedgerNavGraph.kt`      |
 | **Onboarding**                    | `OnboardingScreen`                                                                                                                                    | None (State in DataStore)                                               | `AppConfigDataStore`                                                     | None                                                                                                                                            | None                                                              | `OnboardingNavGraph.kt`  |

@@ -287,4 +287,28 @@ interface EnvelopeDao {
 
     @Query("DELETE FROM envelopes")
     suspend fun deleteAllEnvelopes()
+
+    @Query(
+        """
+        SELECT et.envelope_id AS envelopeId,
+               COALESCE(SUM(CASE WHEN et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0) AS totalAllocated,
+               COALESCE(SUM(CASE WHEN et.amount < 0 THEN ABS(et.amount) ELSE 0.0 END), 0.0) AS totalSpent
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE et.timestamp >= :startTime
+          AND et.timestamp <= :endTime
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+        GROUP BY et.envelope_id
+    """
+    )
+    suspend fun getEnvelopePeriodFlowsBetween(
+        startTime: Long,
+        endTime: Long
+    ): List<EnvelopePeriodFlowTuple>
 }
+
+data class EnvelopePeriodFlowTuple(
+    val envelopeId: Long,
+    val totalAllocated: Double,
+    val totalSpent: Double
+)

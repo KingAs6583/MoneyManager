@@ -171,9 +171,9 @@ fun AggregatedHoldingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val detailsStr = if (holding.isFixedIncome) {
-                    "Principal ${formatter.format(holding.totalInvestedAmount)}"
+                    "Principal ${formatter.formatOverview(holding.totalInvestedAmount)}"
                 } else {
-                    "$qtyStr Qty • Avg ${formatter.format(holding.weightedAveragePrice)}"
+                    "$qtyStr Qty • Avg ${formatter.formatOverview(holding.weightedAveragePrice)}"
                 }
                 val hasDistinctName = holding.name.isNotBlank() && !holding.name.equals(
                     holding.symbol,
@@ -186,7 +186,7 @@ fun AggregatedHoldingCard(
                     text = leftSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )

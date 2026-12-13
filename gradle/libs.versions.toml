@@ -33,6 +33,8 @@ baselineprofile = "1.6.0-alpha03"
 benchmarkMacroJunit4 = "1.3.3"
 profileinstaller = "1.4.1"
 uiautomator = "2.3.0"
+sheetstream = "v1.1.0"
+pdftablestream = "1.1.0"
 
 
 [libraries]
@@ -100,6 +102,10 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacroJunit4" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+
+# Excel & Digital PDF Streaming Parsers
+sheetstream = { group = "com.github.KingAs6583", name = "SheetStream", version.ref = "sheetstream" }
+pdftablestream = { group = "com.github.KingAs6583", name = "PdfTableStream", version.ref = "pdftablestream" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

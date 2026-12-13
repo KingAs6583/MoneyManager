@@ -58,7 +58,10 @@ data class GoalEntity(
     val notes: String = "",
 
     @ColumnInfo(name = "created_at")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long = System.currentTimeMillis()
 ) {
     val progressPercentage: Double
         get() = if (targetAmount > 0.0) ((savedAmount / targetAmount) * 100.0).coerceIn(0.0, 100.0) else 0.0

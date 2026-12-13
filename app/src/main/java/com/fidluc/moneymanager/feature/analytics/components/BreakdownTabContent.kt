@@ -362,7 +362,7 @@ private fun SplitPeriodControlsRow(
                         item
                     )
                 },
-                label = { Text(label, fontSize = 11.sp) },
+                label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                 trailingIcon = if (item == SplitPeriodPreset.CUSTOM) {
                     {
                         Icon(
@@ -383,7 +383,15 @@ private fun SplitPeriodControlsRow(
             FilterChip(
                 selected = comparisonBaseline != ComparisonBaseline.PREV_PERIOD,
                 onClick = { compMenuExpanded = true },
-                label = { Text(comparisonLabel, fontSize = 11.sp, maxLines = 1) },
+                label = {
+                    Text(
+                        comparisonLabel,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 trailingIcon = {
                     Icon(
                         Icons.Default.KeyboardArrowDown,

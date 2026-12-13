@@ -2,10 +2,13 @@ package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import java.io.File
@@ -16,6 +19,7 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.system.exitProcess
 
 /**
@@ -34,6 +38,64 @@ object DatabaseBackupEngine {
     private const val BACKUP_DIR_NAME = "backups"
     private const val MAX_LOCAL_BACKUPS = 5
     private const val MAX_RESTORE_BYTES = 100L * 1024L * 1024L
+    private const val META_PREFS = "mm_export_meta"
+    private const val KEY_DEVICE_ID = "device_id"
+
+    /**
+     * Atomically increments `export_version` and stamps `device_id` + `exported_at`
+     * inside the live SQLite database before WAL checkpointing so every exported
+     * `.db` / `.db.enc` file is self-describing.
+     */
+    fun bumpExportMetadata(context: Context, database: MoneyManagerDatabase): Long {
+        val prefs =
+            context.applicationContext.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+        var persistedDeviceId = prefs.getString(KEY_DEVICE_ID, null)
+        if (persistedDeviceId.isNullOrBlank()) {
+            persistedDeviceId = UUID.randomUUID().toString()
+            prefs.edit { putString(KEY_DEVICE_ID, persistedDeviceId) }
+        }
+        val appVersionCode = try {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode
+            }
+        } catch (_: Exception) {
+            0
+        }
+
+        val now = System.currentTimeMillis()
+        var nextVersion = 1L
+        database.runInTransaction {
+            val sdb = database.openHelper.writableDatabase
+            var existingDeviceId: String? = null
+            var currentVersion = 0L
+            sdb.query("SELECT device_id, export_version FROM export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        existingDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        currentVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                    }
+                }
+            val resolvedDeviceId = existingDeviceId?.takeIf { it.isNotBlank() } ?: persistedDeviceId
+            nextVersion = currentVersion + 1L
+            sdb.execSQL(
+                "INSERT OR REPLACE INTO export_metadata (id, device_id, export_version, exported_at, app_version_code) VALUES (1, ?, ?, ?, ?)",
+                arrayOf<Any>(resolvedDeviceId, nextVersion, now, appVersionCode)
+            )
+        }
+        return nextVersion
+    }
 
     /**
      * Synchronizes and checkpoints Room's Write-Ahead Log into the primary SQLite database file.
@@ -69,7 +131,8 @@ object DatabaseBackupEngine {
         password: String? = null,
         onProgress: ((step: String, progress: Float) -> Unit)? = null
     ): LocalBackupItem {
-        onProgress?.invoke("Flushing database WAL...", 0.15f)
+        onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
+        bumpExportMetadata(context, database)
         checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
@@ -143,7 +206,8 @@ object DatabaseBackupEngine {
         password: String? = null,
         onProgress: ((step: String, progress: Float) -> Unit)? = null
     ) {
-        onProgress?.invoke("Flushing database WAL...", 0.15f)
+        onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
+        bumpExportMetadata(context, database)
         checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)

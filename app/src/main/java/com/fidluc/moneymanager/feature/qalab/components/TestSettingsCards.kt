@@ -171,6 +171,21 @@ internal fun DatabaseMetricsCard(
                         Modifier.weight(1f)
                     )
                 }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    MetricChip(
+                        "Staged Txns",
+                        stats.stagedTransactionsCount.toString(),
+                        Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    MetricChip(
+                        "Merchant Rules",
+                        stats.merchantRulesCount.toString(),
+                        Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -240,7 +255,7 @@ internal fun SystemDiagnosticsCard(refreshKey: Int = 0) {
             label = "Version",
             value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • ${BuildConfig.BUILD_TYPE}"
         )
-        DiagnosticRow(label = "Room Schema", value = "v1 (19 entities, baseline)")
+        DiagnosticRow(label = "Room Schema", value = "v1 (21 entities, baseline)")
         DiagnosticRow(label = "SQLite + WAL", value = runtimeStats.second)
         DiagnosticRow(
             label = "ART Heap / CPU",

@@ -30,7 +30,8 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         super.setUp()
         transactionRepository = TransactionRepository(
             ledgerDao = ledgerDao,
-            accountDao = accountDao
+            accountDao = accountDao,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
         )
     }
 

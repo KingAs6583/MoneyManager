@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
@@ -149,12 +150,50 @@ class StatsHealthViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
+    private val _trajectoryTimeframe =
+        kotlinx.coroutines.flow.MutableStateFlow(TrendsTimeframe.SIX_M)
+
+    fun setTrajectoryTimeframe(timeframe: TrendsTimeframe) {
+        if (timeframe == TrendsTimeframe.SIX_M || timeframe == TrendsTimeframe.TWELVE_M || timeframe == TrendsTimeframe.FY) {
+            _trajectoryTimeframe.value = timeframe
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val netWorthTrajectoryFlow: Flow<NetWorthTrajectory> =
+        _trajectoryTimeframe.flatMapLatest { timeframe ->
+            val schedule = StatsDateHelper.computeTrendsSchedule(
+                timeframe = timeframe,
+                fyStartMonth = fyContext.startMonth.calendarMonth
+            )
+            combine(
+                accountRepository.observeNetWorth(),
+                transactionRepository.observeMonthlyIncomeBetween(
+                    schedule.startTime,
+                    schedule.endTime
+                ),
+                transactionRepository.observeMonthlySpendingBetween(
+                    schedule.startTime,
+                    schedule.endTime
+                )
+            ) { currentNetWorth, incomeTuples, spendingTuples ->
+                StatsHealthCalculator.computeNetWorthTrajectory(
+                    currentNetWorth = currentNetWorth,
+                    schedule = schedule,
+                    incomeTuples = incomeTuples,
+                    spendingTuples = spendingTuples
+                )
+            }
+        }.flowOn(Dispatchers.Default)
+
     val overviewUiState: StateFlow<StatsOverviewUiState> = combine(
         netWorthSnapshotFlow,
         monthComparisonFlow,
         tradingIntelFlow,
-        accountRepository.observeCreditCardUtilization()
-    ) { nwSnapshot, monthComp, trading, creditCards ->
+        accountRepository.observeCreditCardUtilization(),
+        netWorthTrajectoryFlow
+    ) { nwSnapshot, monthComp, trading, creditCards, trajectory ->
+        val currentTrajectoryTimeframe = _trajectoryTimeframe.value
         val digestSaved =
             (monthComp.lastMonthIncome - monthComp.lastMonthExpenses).coerceAtLeast(0.0)
         val digestSavingsRate = if (monthComp.lastMonthIncome > 0.0) {
@@ -216,6 +255,7 @@ class StatsHealthViewModel(
             digestSaved = digestSaved,
             digestSavingsRate = digestSavingsRate,
             digestNetWorthDelta = digestNetWorthDelta,
+            trajectoryTimeframe = currentTrajectoryTimeframe,
             prevMonthIncome = monthComp.prevMonthIncome,
             prevMonthExpenses = monthComp.prevMonthExpenses,
             liquidCashDays = liquidCashDays,
@@ -228,6 +268,7 @@ class StatsHealthViewModel(
             longTermCostBasis = lt.totalCostBasis,
             longTermCurrentValue = lt.totalCurrentValue,
             isSimpleReturn = cagrResult.second,
+            netWorthTrajectory = trajectory,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

@@ -64,14 +64,14 @@ fun InvestmentsAccountItemCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = account.subType.name.replace("_", " "),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = formatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

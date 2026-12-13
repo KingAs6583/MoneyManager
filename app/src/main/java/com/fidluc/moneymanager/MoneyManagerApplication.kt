@@ -8,6 +8,7 @@ import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricSecurityManager
+import com.fidluc.moneymanager.core.utils.StrictModeConfig
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
@@ -17,6 +18,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
+import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
@@ -42,6 +44,7 @@ interface AppContainer {
     val transactionBookmarkRepository: TransactionBookmarkRepository
     val taxTemplateRepository: TaxTemplateRepository
     val dataPortabilityRepository: DataPortabilityRepository
+    val statementSandboxRepository: StatementSandboxRepository
     val appSettingsDataStore: AppSettingsDataStore
     val appConfigDataStore: AppConfigDataStore
     val biometricAuthManager: BiometricAuthManager
@@ -69,7 +72,8 @@ class MoneyManagerApplication : Application(), AppContainer {
             ledgerDao = database.ledgerDao(),
             accountDao = database.accountDao(),
             investmentTradeDao = database.investmentTradeDao(),
-            investmentDao = database.investmentDao()
+            investmentDao = database.investmentDao(),
+            ledgerAnalyticsDao = database.ledgerAnalyticsDao()
         )
     }
 
@@ -126,6 +130,10 @@ class MoneyManagerApplication : Application(), AppContainer {
         DataPortabilityRepository(database)
     }
 
+    override val statementSandboxRepository: StatementSandboxRepository by lazy {
+        StatementSandboxRepository(database)
+    }
+
     override val appSettingsDataStore: AppSettingsDataStore by lazy {
         AppSettingsDataStore(this)
     }
@@ -173,6 +181,7 @@ class MoneyManagerApplication : Application(), AppContainer {
     override fun onCreate() {
         super.onCreate()
         if (android.os.Build.FINGERPRINT != "robolectric") {
+            StrictModeConfig.enableStrictMode(BuildConfig.DEBUG)
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
                     startupCatchUpEngine.catchUpIfNecessary()

@@ -197,21 +197,36 @@ to re-run this exact audit on the full codebase or any single feature/file.
     - `OceanWaveChartCard`, `SparklineComponent`, `TaxPnlOverviewCard`, `AchievementsComponents`,
       `AchievementsDetailSheet`, and `MilestoneCelebrationDialog` all cache `Brush` allocations via
       `remember`.
-- **FY Close, Archive Guard & Read-Only Audit Viewer**:
-    - `FiscalYearArchiveEngine` enforces mandatory 5-day local backup before Mode A reset or Mode B
-      FY close, writes `archive_metadata` (`FISCAL_YEAR_AUDIT`), and
-      `BackupSqliteValidator.checkIsFiscalYearArchive` blocks Full Restore and Smart Merge from
-      ingesting FY archives.
-    - `AuditArchiveViewModel` + `AuditArchiveScreen` open archives in an isolated `cacheDir`
-      read-only SQLite handle and wipe temp files in `onCleared()`.
-- **Analytics (`BreakdownTabContent.kt`, `TrendsTabContent.kt`)**:
-    - Split tab uses a single neutral `surface` hero card with a proportional stacked segment bar
-      and
-      tonal semantic palette (no rainbow/tinted boxes); Trends tab isolates
-      `CartesianChartModelProducer`
-      per mode (`Bar` vs `Line`) and hosts in-memory `CompareMonthsCard` (0 extra DB queries).
-- **Monolithic Files (600–850 lines)**:
-    - `TrendsTabContent.kt` (621 lines — consider extracting `CompareMonthsCard` and
-      `MonthPickerChip`
-      into `TrendsComponents.kt`). *(Note: `AchievementEngine.kt`, `OnboardingScreen.kt`, and
-      `SettingsScreen.kt` are now all under 600 lines.)*
+- **FY Close & Read-Only Archive Cleanup:**
+    - `Close & Archive Past Fiscal Year` and `Open FY Audit Archive (Read-Only)`
+      (`AuditArchiveScreen` / `AuditArchiveViewModel` / `AuditArchiveRoute`) were removed in favor
+      of **Fiscal-Year Workbook (.xlsx)** export (`ExcelWorkbookGenerator.kt`: `Summary_Accounts`,
+      `Profit_and_Loss`, `Balance_Sheet`, `Summary_Envelopes`, and streamed `MMM_yyyy` sheets) and
+      **Versioned `.db` Compare & Merge** (`DatabaseMergeEngine.kt`).
+      `FiscalYearArchiveEngine.resetTransactionsKeepingAccounts` remains active for Mode A reset.
+- **Raw `AlertDialog` & Draw-Pass `Brush` Allocations (`UX-D1`, `GC-A1`)**:
+    - [DataPortabilityScreen.kt:L529](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt#L529)
+      and [StatementImportScreen.kt:L306, L342](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportScreen.kt#L306)
+      use raw `AlertDialog(` instead of `MoneyManagerAlertDialog`.
+    - [OverviewKpiGrid.kt:L265-L272](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/OverviewKpiGrid.kt#L265-L272)
+      allocates `Brush.verticalGradient(...)` inside `Canvas`.
+- **Analytics (`BreakdownTabContent.kt`, `TrendsTabContent.kt`, `VisoColumnChart.kt`,
+  `VisoComboChart.kt`)**:
+    - Split tab uses a single neutral `surface` hero card with semantic tinted `DomainSegmentPill`s;
+      Trends tab fixes `TextButton` content padding (`Custom A vs B`, `Open in Split`) and dark-mode
+      axis label colors (`rememberTextComponent` with `onSurfaceVariant`). `NetWorthTrajectoryChart`
+      supports `6M / 12M / FY` with zero-boxing `DoubleArray` calculation.
+- **Tax & Profit/Loss (`TaxAndPnlScreen.kt`, `RegimeComparisonCard.kt`,
+  `RecordAdvanceTaxBottomSheet.kt`, `ExcelWorkbookGenerator.kt`)**:
+    - Top bar Gear icon moved into Profile Picker (`Policy`); FY `.xlsx` workbook includes
+      `Tax_and_Annual_PnL` sheet; all card header badges use `Modifier.weight(1f)` +
+      `softWrap = false`; Chapter VI-A `Adjust` row is gated to India profiles;
+      `RecordAdvanceTaxBottomSheet` and all Investment bottom sheets use scrollable body + pinned
+      sticky action footer.
+- **Remaining Open Watchlist**:
+    - `LedgerScreen.kt` (858 lines) is the only Kotlin file > 850 lines (34 files in 600–831 range).
+    - Remaining `combine(..., ::Pair)` / `::Triple` wrappers in `AccountsHubViewModel.kt:L124`,
+      `BrokerDetailViewModel.kt:L63`, and `TaxRegimesViewModel.kt:L405,L407,L471` (`GC-C1`).
+    - Remaining raw `AlertDialog` calls in `OnboardingRestoreCard.kt`, `TaxPolicyConfigDialog.kt`,
+      `PortabilityProgressDialog.kt`, `BackupPasswordDialog.kt`, and `RestoreConfirmationDialog.kt`
+      (`UX-D2`).

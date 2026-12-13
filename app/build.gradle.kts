@@ -26,8 +26,21 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -43,6 +56,13 @@ android {
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
+        }
+        create("benchmark") {
+            initWith(buildTypes.getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            isProfileable = true
         }
     }
     compileOptions {
@@ -117,6 +137,9 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     // File Access
     implementation(libs.androidx.documentfile)
+    // Excel & Digital PDF Streaming Parsers
+    implementation(libs.sheetstream)
+    implementation(libs.pdftablestream)
     // icons 1MB size
     implementation(libs.androidx.compose.material.icons.core)
 

@@ -45,11 +45,11 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val accounts = accountDao.getAllAccounts()
         assertTrue("Expected at least 25 accounts seeded", accounts.size >= 25)
 
-        val zerodha = accountDao.getAccountByName("Zerodha Brokerage Vault")
-        assertNotNull("Zerodha Brokerage Vault account must exist", zerodha)
+        val alpha = accountDao.getAccountByName("Alpha Brokerage Vault")
+        assertNotNull("Alpha Brokerage Vault account must exist", alpha)
 
-        val groww = accountDao.getAccountByName("Groww Brokerage Account")
-        assertNotNull("Groww Brokerage Account must exist", groww)
+        val prime = accountDao.getAccountByName("Prime Wealth Account")
+        assertNotNull("Prime Wealth Account must exist", prime)
 
         // 2. Verify Double-Entry Balance for EVERY Journal Entry
         val cursor = db.openHelper.writableDatabase.query(
@@ -78,12 +78,12 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val positions = investmentDao.observeAllPositions().first()
         assertTrue("Expected at least 7 positions seeded", positions.size >= 7)
 
-        // Verify scrip aggregation combining Zerodha + Groww for RELIANCE
+        // Verify scrip aggregation combining Alpha + Prime for APEXEN
         val aggregatedList = investmentRepository.observeAggregatedHoldings().first()
-        val relianceHolding = aggregatedList.find { it.symbol == "RELIANCE" }
-        assertNotNull("RELIANCE holding must exist in aggregated portfolio", relianceHolding)
+        val relianceHolding = aggregatedList.find { it.symbol == "APEXEN" }
+        assertNotNull("APEXEN holding must exist in aggregated portfolio", relianceHolding)
 
-        // 30 shares @ 2400 (Zerodha) + 20 shares @ 2500 (Groww) = 50 shares @ 2440 weighted average
+        // 30 shares @ 2400 (Alpha) + 20 shares @ 2500 (Prime) = 50 shares @ 2440 weighted average
         assertEquals(50.0, relianceHolding!!.totalQuantity, 0.001)
         assertEquals(2440.0, relianceHolding.weightedAveragePrice, 0.01)
         assertEquals(122000.0, relianceHolding.totalInvestedAmount, 0.01)
@@ -95,8 +95,8 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val mutualFunds =
             investmentDao.observePositionsByAssetType("MUTUAL_FUND", IntentTag.LONG_TERM).first()
         assertEquals(2, mutualFunds.size)
-        assertTrue(mutualFunds.any { it.symbol == "PARAG_PARIKH" })
-        assertTrue(mutualFunds.any { it.symbol == "HDFC_MIDCAP" })
+        assertTrue(mutualFunds.any { it.symbol == "FLEXI_CAP_FUND" })
+        assertTrue(mutualFunds.any { it.symbol == "MIDCAP_FUND" })
     }
 
     @Test
@@ -106,7 +106,7 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val swingTrades = investmentTradeDao.observeSwingTrades().first()
         assertEquals(4, swingTrades.size)
 
-        val winnerTrade = swingTrades.find { it.symbol == "TATASTEEL" }
+        val winnerTrade = swingTrades.find { it.symbol == "NATSTEEL" }
         assertNotNull(winnerTrade)
         assertEquals(TradeType.SWING, winnerTrade!!.tradeType)
         assertEquals(TradeStatus.CLOSED, winnerTrade.tradeStatus)
@@ -114,7 +114,7 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         assertEquals(101.89, winnerTrade.totalCharges, 0.01)
         assertEquals(4898.11, winnerTrade.netPnl, 0.01)
 
-        val loserTrade = swingTrades.find { it.symbol == "PAYTM" }
+        val loserTrade = swingTrades.find { it.symbol == "DIGIPAY" }
         assertNotNull(loserTrade)
         assertEquals(TradeType.SWING, loserTrade!!.tradeType)
         assertEquals(TradeStatus.CLOSED, loserTrade.tradeStatus)
@@ -122,14 +122,14 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         assertEquals(85.50, loserTrade.totalCharges, 0.01)
         assertEquals(-2085.50, loserTrade.netPnl, 0.01)
 
-        val openTrade = swingTrades.find { it.symbol == "SBIN" }
+        val openTrade = swingTrades.find { it.symbol == "NRBK" }
         assertNotNull(openTrade)
         assertEquals(TradeType.SWING, openTrade!!.tradeType)
         assertEquals(TradeStatus.OPEN, openTrade.tradeStatus)
         assertEquals(0.0, openTrade.netPnl, 0.01)
 
         val cancelledTrade =
-            swingTrades.find { it.symbol == "INFY" && it.tradeStatus == TradeStatus.CANCELLED }
+            swingTrades.find { it.symbol == "SOFTSYS" && it.tradeStatus == TradeStatus.CANCELLED }
         assertNotNull(cancelledTrade)
         assertEquals(TradeType.SWING, cancelledTrade!!.tradeType)
         assertEquals(TradeStatus.CANCELLED, cancelledTrade.tradeStatus)
@@ -495,5 +495,23 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val goalsCount = goalsCursor.getInt(0)
         goalsCursor.close()
         assertTrue("Expected at least 2 financial goals", goalsCount >= 2)
+    }
+
+    @Test
+    fun seedDatabase_populatesStagedTransactionsAndMerchantRules() = runBlocking {
+        DatabaseSeeder.seedDatabase(db.openHelper.writableDatabase)
+        val sqliteDb = db.openHelper.writableDatabase
+
+        val stagedCursor = sqliteDb.query("SELECT COUNT(*) FROM staged_transactions")
+        stagedCursor.moveToFirst()
+        val stagedCount = stagedCursor.getInt(0)
+        stagedCursor.close()
+        assertTrue("Expected at least 4 staged transactions seeded", stagedCount >= 4)
+
+        val rulesCursor = sqliteDb.query("SELECT COUNT(*) FROM merchant_rules")
+        rulesCursor.moveToFirst()
+        val rulesCount = rulesCursor.getInt(0)
+        rulesCursor.close()
+        assertTrue("Expected at least 5 merchant rules seeded", rulesCount >= 5)
     }
 }
