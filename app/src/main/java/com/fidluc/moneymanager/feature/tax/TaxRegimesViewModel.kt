@@ -331,8 +331,8 @@ class TaxRegimesViewModel(
 
     private data class RegimeFlowInputsTuple(
         val grossIncome: Double,
-        val incomeCats: List<com.fidluc.moneymanager.data.database.model.CategorySpendingTuple>,
-        val spendingCats: List<com.fidluc.moneymanager.data.database.model.CategorySpendingTuple>
+        val incomeCats: List<CategorySpendingTuple>,
+        val spendingCats: List<CategorySpendingTuple>
     )
 
     private data class RegimeCgPrepaidTuple(

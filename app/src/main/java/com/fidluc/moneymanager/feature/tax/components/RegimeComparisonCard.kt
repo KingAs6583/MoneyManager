@@ -44,12 +44,12 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
 fun RegimeComparisonCard(
+    modifier: Modifier = Modifier,
     state: RegimeComparisonUiState,
     onSelectRegime: (TaxRegime) -> Unit,
     onOpenDeductionsEditor: () -> Unit,
     onOpenComparisonPicker: () -> Unit = {},
     onResetComparison: () -> Unit = {},
-    modifier: Modifier = Modifier
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

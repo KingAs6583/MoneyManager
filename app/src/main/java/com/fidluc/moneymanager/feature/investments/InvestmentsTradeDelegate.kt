@@ -167,8 +167,7 @@ internal class InvestmentsTradeDelegate(
                     sellPrice = sellPrice,
                     brokerageFee = brokerageFee,
                     taxes = taxes,
-                    destinationAccountId = destinationAccountId,
-                    notes = notes
+                    destinationAccountId = destinationAccountId
                 )
                 onMessage("Sale recorded successfully.")
             } catch (e: Exception) {

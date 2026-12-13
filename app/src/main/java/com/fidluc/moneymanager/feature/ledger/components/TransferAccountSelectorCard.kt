@@ -20,10 +20,7 @@ fun TransferAccountSelectorCard(
     onFromAccountSelected: (Long) -> Unit,
     selectedToAccountId: Long?,
     onToAccountSelected: (Long) -> Unit,
-    onAddNewAccountClick: (field: String) -> Unit,
-    onNavigateToDebtLoan: (() -> Unit)?,
-    onNavigateToAssetCreation: ((String) -> Unit)? = null,
-    onNavigateToInvestments: (() -> Unit)? = null
+    onAddNewAccountClick: (field: String) -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),

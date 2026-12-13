@@ -47,6 +47,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun NetWorthPositionCard(
+    modifier: Modifier = Modifier,
     netWorth: Double,
     totalAssets: Double,
     totalLiabilities: Double,
@@ -54,7 +55,6 @@ internal fun NetWorthPositionCard(
     trajectoryTimeframe: com.fidluc.moneymanager.feature.analytics.TrendsTimeframe = com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.SIX_M,
     onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit = {},
     formatter: FinancialPrivacyFormatter,
-    modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
     FinanceCard(contentPadding = 14.dp, modifier = modifier.fillMaxWidth()) {

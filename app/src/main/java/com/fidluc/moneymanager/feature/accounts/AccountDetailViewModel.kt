@@ -14,7 +14,6 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
-import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
@@ -447,8 +446,7 @@ class AccountDetailViewModel(
             accountId: Long,
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
-            envelopeRepository: EnvelopeRepository,
-            assetRepository: AssetRepository? = null
+            envelopeRepository: EnvelopeRepository
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AccountDetailViewModel(

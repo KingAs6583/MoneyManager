@@ -219,10 +219,7 @@ internal fun AddTransactionPagerSection(
                                 )
                             }
                         },
-                        onAddNewAccountClick = { targetField -> onOpenInlineAccountSheet(targetField) },
-                        onNavigateToDebtLoan = onNavigateToDebtHub,
-                        onNavigateToAssetCreation = onNavigateToAssetCreation,
-                        onNavigateToInvestments = onNavigateToInvestments
+                        onAddNewAccountClick = { targetField -> onOpenInlineAccountSheet(targetField) }
                     )
                 }
             }

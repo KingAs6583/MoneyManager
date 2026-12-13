@@ -269,8 +269,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 accountId = route.accountId,
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
-                assetRepository = app.assetRepository
+                envelopeRepository = app.envelopeRepository
             )
         )
         AccountDetailScreen(
