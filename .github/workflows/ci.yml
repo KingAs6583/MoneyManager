@@ -36,14 +36,14 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
+      - name: Run Android Lint & Debug Unit Tests
+        id: gradle_checks
+        run: ./gradlew :app:lintDebug :app:testDebugUnitTest --no-configuration-cache --stacktrace
+
       - name: Run Seeder Schema & SQL Parity Audits
         run: |
           python3 scripts/audit_seeder_schema.py
           python3 scripts/verify_seeder_sql_parity.py
-
-      - name: Run Android Lint & Debug Unit Tests
-        id: gradle_checks
-        run: ./gradlew :app:lintDebug :app:testDebugUnitTest --no-configuration-cache --stacktrace
 
       - name: Publish Lint & Test Step Summary
         if: always()
