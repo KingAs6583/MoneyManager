@@ -80,6 +80,7 @@ fun CategoryDetailScreen(
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
     val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
     val transactions by viewModel.transactionsUiState.collectAsStateWithLifecycle()
+    val directTransactions by viewModel.directTransactionsUiState.collectAsStateWithLifecycle()
     val categoryAccountMap by viewModel.categoryAccountMap.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -369,7 +370,13 @@ fun CategoryDetailScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onNavigateToCategoryDetail(sub.accountId) }
+                                    .then(
+                                        if (!sub.isDirectSelf) {
+                                            Modifier.clickable { onNavigateToCategoryDetail(sub.accountId) }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -414,12 +421,14 @@ fun CategoryDetailScreen(
                                             style = MaterialTheme.financialTypography.small,
                                             color = if (summaryState.isIncome) finColors.income else finColors.expense
                                         )
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Drill Down",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        if (!sub.isDirectSelf) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Drill Down",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -505,6 +514,27 @@ fun CategoryDetailScreen(
                             onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                         )
                     }
+                }
+            } else if (directTransactions.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "Direct Transactions",
+                        badgeText = "${directTransactions.size} records"
+                    )
+                }
+
+                items(
+                    items = directTransactions,
+                    key = { "cat_direct_tx_${it.journal.id}" },
+                    contentType = { "transaction" }
+                ) { item ->
+                    StandardTransactionCard(
+                        transaction = item,
+                        accountMap = categoryAccountMap,
+                        allowExpand = true,
+                        onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
+                        onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
+                    )
                 }
             }
 

@@ -156,6 +156,29 @@ fun OceanWaveChartCard(
     val horizontalStrokeColors = remember(primaryWaveColor, secondaryWaveColor) {
         listOf(primaryWaveColor, secondaryWaveColor)
     }
+    val horizontalStrokeBrush = remember(horizontalStrokeColors) {
+        Brush.horizontalGradient(colors = horizontalStrokeColors)
+    }
+    val verticalFillBrushCache = remember(verticalFillColors) {
+        object {
+            var startY: Float = Float.NaN
+            var endY: Float = Float.NaN
+            var brush: Brush? = null
+            fun get(top: Float, bottom: Float): Brush {
+                val existing = brush
+                if (existing != null && startY == top && endY == bottom) return existing
+                return Brush.verticalGradient(
+                    colors = verticalFillColors,
+                    startY = top,
+                    endY = bottom,
+                ).also {
+                    startY = top
+                    endY = bottom
+                    brush = it
+                }
+            }
+        }
+    }
     val yAxisLabelStyle = remember(axisLabelColor) {
         TextStyle(
             color = axisLabelColor,
@@ -364,19 +387,13 @@ fun OceanWaveChartCard(
                     // 3. Draw Vertical Gradient Fill
                     drawPath(
                         path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = verticalFillColors,
-                            startY = topPadding,
-                            endY = usableHeight,
-                        ),
+                        brush = verticalFillBrushCache.get(topPadding, usableHeight),
                     )
 
                     // 4. Draw Wave Stroke
                     drawPath(
                         path = strokePath,
-                        brush = Brush.horizontalGradient(
-                            colors = horizontalStrokeColors,
-                        ),
+                        brush = horizontalStrokeBrush,
                         style = Stroke(width = 3.dp.toPx()),
                     )
 
@@ -471,12 +488,7 @@ fun OceanWaveChartCard(
                     )
                     // Pill container border
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            listOf(
-                                primaryWaveColor,
-                                secondaryWaveColor
-                            )
-                        ),
+                        brush = horizontalStrokeBrush,
                         topLeft = Offset(clampedPillX, pillY),
                         size = Size(pillW, pillH),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),

@@ -55,4 +55,18 @@ automatically trigger. It will:
 
 > **Note on Signing**: Currently, the workflow outputs an `unsigned` release APK. Before
 > distributing to Google Play, you will need to add your signing Keystore securely to GitHub Secrets
-> and configure the signing step in the `.github/workflows/android-release.yml` file.
+> and configure the signing step in the `.github/workflows/release.yml` file.
+
+---
+
+## Continuous Integration (Lint, Seeder Audits & Unit Tests)
+
+Every `push` or `pull_request` to `main`, `dev`, or `master` (plus manual **Actions → Run
+workflow**) triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), which:
+
+1. Runs `scripts/audit_seeder_schema.py` and `scripts/verify_seeder_sql_parity.py`.
+2. Executes `./gradlew :app:lintDebug :app:testDebugUnitTest --no-configuration-cache --stacktrace`.
+3. Publishes a **GitHub Step Summary** (`$GITHUB_STEP_SUMMARY`) with Lint Error/Warning/Info counts
+   and top findings, and uploads `lint-and-test-reports` (`retention-days: 5`, keeping the latest 2
+   runs).
+4. Reports PR/Commit pass/fail status directly in GitHub notifications.

@@ -57,12 +57,9 @@ class BrokerDetailViewModel(
         accountRepository.observeAccount(brokerId),
         accountRepository.observeAccountBalance(brokerId),
         investmentRepository.observeTotalPortfolioValue(brokerId),
-        combine(
-            investmentRepository.observeTotalInvestedAmount(brokerId),
-            investmentRepository.observeTotalUnrealizedPnl(brokerId),
-            ::Pair
-        )
-    ) { account, balanceTuple, portValue, (invAmount, unPnl) ->
+        investmentRepository.observeTotalInvestedAmount(brokerId),
+        investmentRepository.observeTotalUnrealizedPnl(brokerId)
+    ) { account, balanceTuple, portValue, invAmount, unPnl ->
         val cash = balanceTuple?.currentBalance ?: 0.0
         val retPct = if (invAmount > 0.0) (unPnl / invAmount) * 100.0 else 0.0
         BrokerSummaryUiState(

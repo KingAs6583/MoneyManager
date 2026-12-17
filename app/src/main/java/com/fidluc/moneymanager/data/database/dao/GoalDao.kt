@@ -33,11 +33,19 @@ interface GoalDao {
     @Query("SELECT * FROM financial_goals ORDER BY is_completed ASC, target_date ASC")
     fun observeAllGoals(): Flow<List<GoalEntity>>
 
-    @Query("UPDATE financial_goals SET saved_amount = :savedAmount WHERE id = :id")
-    suspend fun updateSavedAmount(id: Long, savedAmount: Double)
+    @Query("UPDATE financial_goals SET saved_amount = :savedAmount, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateSavedAmount(
+        id: Long,
+        savedAmount: Double,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
-    @Query("UPDATE financial_goals SET is_completed = :isCompleted WHERE id = :id")
-    suspend fun setGoalCompleted(id: Long, isCompleted: Boolean)
+    @Query("UPDATE financial_goals SET is_completed = :isCompleted, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setGoalCompleted(
+        id: Long,
+        isCompleted: Boolean,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Query("SELECT * FROM financial_goals ORDER BY id ASC")
     suspend fun getAllGoals(): List<GoalEntity>

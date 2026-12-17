@@ -44,6 +44,9 @@ interface AssetDao {
     @Query("SELECT * FROM asset_holdings WHERE status = :status ORDER BY purchase_date DESC")
     fun observeAssetsByStatus(status: AssetStatus = AssetStatus.ACTIVE): Flow<List<AssetHoldingEntity>>
 
+    @Query("SELECT * FROM asset_holdings WHERE status != 'ACTIVE' ORDER BY purchase_date DESC")
+    fun observeDisposedAssets(): Flow<List<AssetHoldingEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSchedules(schedules: List<DepreciationScheduleEntity>): List<Long>
 
@@ -84,6 +87,12 @@ interface AssetDao {
 
     @Query("SELECT COALESCE(SUM(depreciation_amount), 0.0) FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 1")
     suspend fun getAccumulatedDepreciation(assetId: Long): Double
+
+    @Query("SELECT COUNT(*) FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 1")
+    suspend fun getExecutedScheduleCount(assetId: Long): Int
+
+    @Query("DELETE FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 0")
+    suspend fun deletePendingSchedulesByAssetId(assetId: Long)
 
     /**
      * Native calculation of current net book value (Purchase Cost - Accumulated Depreciation)

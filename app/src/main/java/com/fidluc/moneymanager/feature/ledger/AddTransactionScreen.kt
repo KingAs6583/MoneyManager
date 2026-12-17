@@ -49,6 +49,9 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionBlueprintBar
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionModals
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionPagerSection
+import com.fidluc.moneymanager.feature.ledger.components.SplitFriendPickerSheet
+import com.fidluc.moneymanager.feature.ledger.components.SplitMode
+import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
 import com.fidluc.moneymanager.feature.ledger.components.resolveAppliedTemplate
 import com.fidluc.moneymanager.feature.ledger.components.submitAddTransaction
@@ -91,6 +94,7 @@ fun AddTransactionScreen(
     val activeAssets by viewModel.activeAssetsState.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarksState.collectAsStateWithLifecycle()
     val activeTaxProfile by viewModel.activeTaxProfile.collectAsStateWithLifecycle()
+    val personalDebtContacts by viewModel.personalDebtContacts.collectAsStateWithLifecycle()
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -155,6 +159,12 @@ fun AddTransactionScreen(
     // Toggle for Advanced Details
     var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
 
+    // Split Expense State (collapsed by default; creation mode only)
+    var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
+    var splitMode by remember { mutableStateOf(SplitMode.EQUAL) }
+    var splitParticipants by remember { mutableStateOf<List<SplitParticipantUi>>(emptyList()) }
+    var showSplitFriendPicker by remember { mutableStateOf(false) }
+
     // Account & Category selections (null by default - blank default requirement)
     var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedToAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -163,6 +173,7 @@ fun AddTransactionScreen(
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
+    var lastAutoAssetCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // Inline Creation Sheet State
     var showInlineAccountSheet by remember { mutableStateOf(false) }
@@ -202,6 +213,7 @@ fun AddTransactionScreen(
                     1 -> { // Expense
                         selectedAssetAccountId = prefill.primaryAccountId
                         selectedExpenseCategoryId = prefill.secondaryAccountId
+                        lastAutoAssetCategoryId = prefill.secondaryAccountId
                     }
 
                     2 -> { // Transfer
@@ -214,6 +226,25 @@ fun AddTransactionScreen(
                     showAdditionalDetails = true
                 }
                 isPrefilled = true
+            }
+        }
+    }
+
+    LaunchedEffect(selectedExpenseCategoryId, expenseCategories, activeAssets) {
+        val catId = selectedExpenseCategoryId
+        if (catId != null && catId != lastAutoAssetCategoryId) {
+            if (prefillJournalId == null || isPrefilled) {
+                val cat = expenseCategories.firstOrNull { it.id == catId }
+                if (cat != null) {
+                    val defaultAsset =
+                        cat.defaultAssetId?.takeIf { id -> activeAssets.any { it.id == id } }
+                    if (defaultAsset != null && (selectedLinkedAssetId == null || lastAutoAssetCategoryId != null)) {
+                        selectedLinkedAssetId = defaultAsset
+                    } else if (defaultAsset == null && lastAutoAssetCategoryId != null && prefilledAssetId == null) {
+                        selectedLinkedAssetId = null
+                    }
+                    lastAutoAssetCategoryId = catId
+                }
             }
         }
     }
@@ -310,7 +341,10 @@ fun AddTransactionScreen(
         prefillJournalId = prefillJournalId,
         viewModel = viewModel,
         coroutineScope = coroutineScope,
-        snackbarHostState = snackbarHostState
+        snackbarHostState = snackbarHostState,
+        isSplitEnabled = isSplitEnabled && prefillJournalId == null,
+        splitMode = splitMode,
+        splitParticipants = splitParticipants
     )
 
     val themeTabColor = when (selectedTabTypeIndex) {
@@ -544,11 +578,72 @@ fun AddTransactionScreen(
                 onNavigateToAssetCreation = onNavigateToAssetCreation,
                 onNavigateToDebtHub = effectiveDebtHub,
                 onNavigateToInvestments = onNavigateToInvestments,
-                formatter = formatter
+                formatter = formatter,
+                showSplitSection = prefillJournalId == null,
+                isSplitEnabled = isSplitEnabled,
+                onToggleSplit = { enabled ->
+                    isSplitEnabled = enabled
+                    if (!enabled) {
+                        splitParticipants = emptyList()
+                    }
+                },
+                splitMode = splitMode,
+                onSplitModeChange = { splitMode = it },
+                splitParticipants = splitParticipants,
+                onParticipantExactShareChange = { name, text ->
+                    splitParticipants = splitParticipants.map {
+                        if (it.name.equals(
+                                name,
+                                ignoreCase = true
+                            )
+                        ) it.copy(exactShareText = text) else it
+                    }
+                },
+                onRemoveSplitParticipant = { name ->
+                    splitParticipants =
+                        splitParticipants.filterNot { it.name.equals(name, ignoreCase = true) }
+                },
+                onOpenSplitFriendPicker = { showSplitFriendPicker = true }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showSplitFriendPicker) {
+        val selectedSplitNames = remember(splitParticipants) {
+            splitParticipants.map { it.name }.toSet()
+        }
+        SplitFriendPickerSheet(
+            availableContacts = personalDebtContacts,
+            selectedNames = selectedSplitNames,
+            onToggleContact = { contact ->
+                val exists =
+                    splitParticipants.any { it.name.equals(contact.name, ignoreCase = true) }
+                splitParticipants = if (exists) {
+                    splitParticipants.filterNot { it.name.equals(contact.name, ignoreCase = true) }
+                } else {
+                    splitParticipants + SplitParticipantUi(
+                        name = contact.name,
+                        netBalance = contact.netBalance
+                    )
+                }
+            },
+            onAddNewFriend = { newName ->
+                val existing =
+                    personalDebtContacts.firstOrNull { it.name.equals(newName, ignoreCase = true) }
+                val alreadySelected =
+                    splitParticipants.any { it.name.equals(newName, ignoreCase = true) }
+                if (!alreadySelected) {
+                    splitParticipants = splitParticipants + SplitParticipantUi(
+                        name = existing?.name ?: newName,
+                        netBalance = existing?.netBalance ?: 0.0
+                    )
+                }
+            },
+            onDismiss = { showSplitFriendPicker = false },
+            formatter = formatter
+        )
     }
 
     AddTransactionModals(

@@ -127,10 +127,16 @@ fun TransactionAdditionalDetailsCard(
                             itemKey = { it.id },
                             searchPlaceholder = "Search envelope..."
                         )
+                        Text(
+                            text = "Tags this spend to a budget bucket without moving bank cash",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    if (activeAssets.isNotEmpty()) {
+                    if (selectedLinkedAssetId != null && activeAssets.isNotEmpty()) {
                         TransactionBottomSheetSelector(
                             label = "Linked Capital Asset (Optional)",
                             items = activeAssets,
@@ -151,7 +157,7 @@ fun TransactionAdditionalDetailsCard(
                         onChargesChanged(calcTax, calcFrict)
                     },
                     currencySymbol = formatter.currencySymbol,
-                    initiallyExpanded = isExpanded || taxAmount > 0.0 || frictionalCost > 0.0,
+                    initiallyExpanded = taxAmount > 0.0 || frictionalCost > 0.0,
                     isIncomeMode = isIncomeMode,
                     initialTaxAmount = taxAmount,
                     initialFrictionalCost = frictionalCost

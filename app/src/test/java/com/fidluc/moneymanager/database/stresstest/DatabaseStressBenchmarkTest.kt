@@ -42,6 +42,12 @@ class DatabaseStressBenchmarkTest : BaseDatabaseTest() {
         ledgerCursor.close()
         assertTrue("Expected at least 20,000 ledger legs seeded", ledgerCount >= 20000)
 
+        val stagedCursor = sqliteDb.query("SELECT COUNT(*) FROM staged_transactions")
+        stagedCursor.moveToFirst()
+        val stagedCount = stagedCursor.getInt(0)
+        stagedCursor.close()
+        assertTrue("Expected at least 500 staged sandbox rows seeded", stagedCount >= 500)
+
         assertTrue("10,000 transaction batch seed should complete under 5000 ms", elapsedMs < 5000)
     }
 
@@ -118,6 +124,14 @@ class DatabaseStressBenchmarkTest : BaseDatabaseTest() {
             val result = QaIntegrityAuditor.runLedgerParityAudit(db)
             assertTrue("QA Ledger Parity Audit should pass under 10k transactions", result.passed)
         }
+
+        val incomeCreditCursor = sqliteDb.query(
+            "SELECT COUNT(*) FROM ledger_entries l JOIN accounts a ON l.account_id = a.id WHERE a.type = 'INCOME' AND l.entry_type = 'CREDIT'"
+        )
+        incomeCreditCursor.moveToFirst()
+        val incomeCreditCount = incomeCreditCursor.getInt(0)
+        incomeCreditCursor.close()
+        assertTrue("Income stress transactions must be credited", incomeCreditCount > 0)
 
         println("--------------------------------------------------")
         println(" BENCHMARK 4: QA Integrity Auditor (10,000 journals)")

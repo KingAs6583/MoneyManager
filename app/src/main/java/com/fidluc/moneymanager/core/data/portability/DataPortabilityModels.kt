@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import java.io.File
 
 /**
@@ -87,7 +89,11 @@ data class ParsedStatementRow(
     val matchedDescription: String? = null,
     val stagedId: Long = 0L,
     val rawDescription: String = description,
-    val extractedReference: String? = null
+    val extractedReference: String? = null,
+    val linkedAssetId: Long? = null,
+    val linkedAssetName: String = "",
+    val triageBucket: StagedTriageBucket = StagedTriageBucket.SANDBOX_GENERAL,
+    val splitLoanPrincipal: Boolean = false
 )
 
 /**
@@ -116,6 +122,7 @@ data class LocalBackupItem(
 /**
  * UI state for tracking asynchronous backup, export, and restore operations with live progress.
  */
+@Immutable
 data class BackupProgressUiState(
     val isProcessing: Boolean = false,
     val currentStep: String = "",

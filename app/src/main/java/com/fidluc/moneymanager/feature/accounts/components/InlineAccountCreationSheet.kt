@@ -66,6 +66,16 @@ private val INLINE_ACCOUNT_OPTIONS = listOf(
         AccountSubType.PHYSICAL_ASSET
     ),
     InlineAccountTypeOption("Brokerage / Investment", AccountType.ASSET, AccountSubType.BROKERAGE),
+    InlineAccountTypeOption(
+        "Friend / P2P Lending (Receivable)",
+        AccountType.ASSET,
+        AccountSubType.RECEIVABLE
+    ),
+    InlineAccountTypeOption(
+        "Friend / P2P Borrowed (Payable)",
+        AccountType.LIABILITY,
+        AccountSubType.PAYABLE
+    ),
     InlineAccountTypeOption("Loan / Payable", AccountType.LIABILITY, AccountSubType.LOAN)
 )
 

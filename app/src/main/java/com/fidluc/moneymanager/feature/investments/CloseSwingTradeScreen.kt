@@ -26,16 +26,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
@@ -60,6 +55,7 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
@@ -105,7 +101,6 @@ fun CloseSwingTradeScreen(
     var destinationAccountId by remember(trade?.id) {
         mutableLongStateOf(trade?.accountId ?: 0L)
     }
-    var accountDropdownExpanded by remember { mutableStateOf(false) }
     var exitTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var isDeliverySwing by remember { mutableStateOf(true) }
@@ -364,53 +359,17 @@ fun CloseSwingTradeScreen(
                     }
 
                     val selectedDest = allCashAccounts.find { it.id == destinationAccountId }
-                    ExposedDropdownMenuBox(
-                        expanded = accountDropdownExpanded,
-                        onExpandedChange = { accountDropdownExpanded = it },
+                    SearchableBottomSheetSelector(
+                        label = "Credit Proceeds To",
+                        items = allCashAccounts,
+                        selectedItem = selectedDest,
+                        onSelect = { destinationAccountId = it.id },
+                        itemLabel = { it.name },
+                        itemKey = { it.id },
+                        searchPlaceholder = "Search account...",
+                        placeholder = brokerName,
                         modifier = Modifier.weight(1.2f)
-                    ) {
-                        OutlinedTextField(
-                            value = selectedDest?.name ?: brokerName,
-                            onValueChange = {},
-                            readOnly = true,
-                            singleLine = true,
-                            label = {
-                                Text(
-                                    "Credit Proceeds To",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountDropdownExpanded) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(
-                                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                    enabled = true
-                                )
-                        )
-                        ExposedDropdownMenu(
-                            expanded = accountDropdownExpanded,
-                            onDismissRequest = { accountDropdownExpanded = false }
-                        ) {
-                            allCashAccounts.forEach { acc ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            acc.name,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    onClick = {
-                                        destinationAccountId = acc.id
-                                        accountDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
 
                 // 5. Exit Charges Preset & Editable Breakdown

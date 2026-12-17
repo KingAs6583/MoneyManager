@@ -118,6 +118,29 @@ class StartupCatchUpEngine(
         }
     }
 
+    /**
+     * Manually confirms and posts a non-auto (reminder) recurring rule and advances its next due date.
+     */
+    suspend fun confirmAndPostRule(
+        recurring: RecurringTransactionEntity,
+        executionTimestamp: Long = System.currentTimeMillis()
+    ) {
+        val allEnvelopes = envelopeDao.getActiveEnvelopesSync().associateBy { it.id }
+        executeSingleRecurringTransaction(recurring, executionTimestamp, allEnvelopes)
+        val nextDue =
+            calculateNextDueDate(recurring.nextDueDate, recurring.frequency, recurring.interval)
+        recurringTransactionDao.markExecuted(recurring.id, nextDue, executionTimestamp)
+    }
+
+    /**
+     * Skips the current due cycle of a recurring reminder without posting a ledger transaction.
+     */
+    suspend fun skipRuleCycle(recurring: RecurringTransactionEntity) {
+        val nextDue =
+            calculateNextDueDate(recurring.nextDueDate, recurring.frequency, recurring.interval)
+        recurringTransactionDao.updateRecurring(recurring.copy(nextDueDate = nextDue))
+    }
+
     private suspend fun executeSingleRecurringTransaction(
         recurring: RecurringTransactionEntity,
         executionTimestamp: Long,

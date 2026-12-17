@@ -43,6 +43,7 @@ data class CapitalAssetsTabUiState(
     val totalElectronicsValue: Double = 0.0,
     val totalOtherValue: Double = 0.0,
     val assetAccounts: List<AccountTreeNode> = emptyList(),
+    val disposedAssets: List<AssetHoldingEntity> = emptyList(),
     val isLoading: Boolean = false
 )
 

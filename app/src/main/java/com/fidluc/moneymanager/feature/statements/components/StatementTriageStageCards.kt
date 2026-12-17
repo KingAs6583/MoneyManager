@@ -1,0 +1,496 @@
+package com.fidluc.moneymanager.feature.statements.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.repository.SystemCategoryProvisioner
+import com.fidluc.moneymanager.domain.statements.IncomeTriageKind
+import com.fidluc.moneymanager.feature.statements.IncomeStageConfirmInput
+import com.fidluc.moneymanager.feature.statements.TriageStageSummary
+import com.fidluc.moneymanager.feature.statements.UtilityStageConfirmInput
+import com.fidluc.moneymanager.ui.theme.financialColors
+
+private val UTILITY_SUBCATEGORY_PRESETS = listOf(
+    "Electricity",
+    "Water",
+    "Mobile & DTH Recharge",
+    "Internet & Broadband",
+    "Gas"
+)
+
+@Composable
+internal fun IncomeTriageCard(
+    summary: TriageStageSummary,
+    incomeCategories: List<AccountEntity>,
+    onConfirm: (
+        selections: List<IncomeStageConfirmInput>,
+        unselectedRows: List<ParsedStatementRow>,
+        saveRule: Boolean
+    ) -> Unit,
+    onSkipStage: () -> Unit,
+    onCreateCategoryClick: (parentNameHint: String?, onCreated: (Long, String) -> Unit) -> Unit
+) {
+    val finColors = MaterialTheme.financialColors
+    val privacy = LocalFinancialPrivacyFormatter.current
+    val allRows = remember(summary.incomeGroups) { summary.incomeGroups.flatMap { it.rows } }
+    val checkedMap = remember(allRows) {
+        mutableStateMapOf<Long, Boolean>().apply {
+            allRows.forEach { put(it.stagedId, true) }
+        }
+    }
+    var salaryEmployerLabel by remember { mutableStateOf("") }
+    var customSalaryCategory by remember { mutableStateOf<AccountEntity?>(null) }
+    var saveRule by remember { mutableStateOf(true) }
+    val totalAmount by remember(allRows) {
+        derivedStateOf {
+            allRows.filter { checkedMap[it.stagedId] != false }.sumOf { it.creditAmount }
+        }
+    }
+    val selectedTotal by remember(allRows) {
+        derivedStateOf { allRows.count { checkedMap[it.stagedId] != false } }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Stage C · Structured Income",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Salary, Dividends, Cashback & Bank/FD Interest",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "+${privacy.formatExact(totalAmount)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = finColors.income
+                )
+            }
+
+            summary.incomeGroups.forEach { group ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = when (group.kind) {
+                                IncomeTriageKind.SALARY -> "Salary -> ${customSalaryCategory?.name ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
+                                IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Dividend Income"
+                                IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Interest Income"
+                                IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Rewards & Cashback"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income
+                        )
+                        if (group.kind == IncomeTriageKind.SALARY) {
+                            OutlinedTextField(
+                                value = salaryEmployerLabel,
+                                onValueChange = {
+                                    salaryEmployerLabel = it
+                                    customSalaryCategory = null
+                                },
+                                label = { Text("Employer Sub-category (Optional, under Salary & Wages)") },
+                                placeholder = { Text("Leave blank to use Salary & Wages") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextButton(
+                                onClick = {
+                                    onCreateCategoryClick(SystemCategoryProvisioner.PARENT_SALARY_WAGES) { id, name ->
+                                        customSalaryCategory =
+                                            incomeCategories.firstOrNull { it.id == id }
+                                        salaryEmployerLabel = name
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Create Custom Salary Sub-category")
+                            }
+                        }
+                        TriageRowChecklist(
+                            rows = group.rows,
+                            checkedMap = checkedMap,
+                            isDebit = false
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { saveRule = !saveRule },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = saveRule, onCheckedChange = { saveRule = it })
+                Text(
+                    "Remember rules for future salary / dividend / interest",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                    Text("Send to Sandbox", maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        val selections = summary.incomeGroups.mapNotNull { group ->
+                            val chosen = group.rows.filter { checkedMap[it.stagedId] != false }
+                            if (chosen.isEmpty()) return@mapNotNull null
+                            val subName = when (group.kind) {
+                                IncomeTriageKind.SALARY -> customSalaryCategory?.name
+                                    ?: salaryEmployerLabel.trim()
+                                        .ifBlank { SystemCategoryProvisioner.PARENT_SALARY_WAGES }
+
+                                else -> group.targetCategoryName
+                            }
+                            val catId =
+                                if (group.kind == IncomeTriageKind.SALARY && salaryEmployerLabel.isNotBlank()) {
+                                    customSalaryCategory?.id
+                                } else {
+                                    group.existingCategoryId
+                                }
+                            IncomeStageConfirmInput(
+                                kind = group.kind,
+                                rows = chosen,
+                                subCategoryName = subName,
+                                existingCategoryId = catId
+                            )
+                        }
+                        val unselected = allRows.filter { checkedMap[it.stagedId] == false }
+                        onConfirm(selections, unselected, saveRule)
+                    },
+                    enabled = selectedTotal > 0,
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Text("Confirm ($selectedTotal)", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UtilitiesTriageCard(
+    summary: TriageStageSummary,
+    expenseCategories: List<AccountEntity>,
+    onConfirm: (
+        selections: List<UtilityStageConfirmInput>,
+        unselectedRows: List<ParsedStatementRow>,
+        saveRule: Boolean
+    ) -> Unit,
+    onSkipStage: () -> Unit,
+    onCreateCategoryClick: (parentNameHint: String?, onCreated: (Long, String) -> Unit) -> Unit
+) {
+    val finColors = MaterialTheme.financialColors
+    val privacy = LocalFinancialPrivacyFormatter.current
+    val allRows = remember(summary.utilityGroups) { summary.utilityGroups.flatMap { it.rows } }
+    val checkedMap = remember(allRows) {
+        mutableStateMapOf<Long, Boolean>().apply {
+            allRows.forEach { put(it.stagedId, true) }
+        }
+    }
+    val selectedSubNames = remember(summary.utilityGroups) {
+        mutableStateMapOf<String, String>().apply {
+            summary.utilityGroups.forEach { put(it.subCategoryName, it.targetCategoryName) }
+        }
+    }
+    var saveRule by remember { mutableStateOf(true) }
+    val totalAmount by remember(allRows) {
+        derivedStateOf {
+            allRows.filter { checkedMap[it.stagedId] != false }.sumOf { it.debitAmount }
+        }
+    }
+    val selectedTotal by remember(allRows) {
+        derivedStateOf { allRows.count { checkedMap[it.stagedId] != false } }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Stage D · Utilities & Bills",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Nested cleanly under '${SystemCategoryProvisioner.PARENT_HOUSING_UTILITIES}'",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "-${privacy.formatExact(totalAmount)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = finColors.rose
+                )
+            }
+
+            summary.utilityGroups.forEach { group ->
+                val chosenSub = selectedSubNames[group.subCategoryName] ?: group.subCategoryName
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${SystemCategoryProvisioner.PARENT_HOUSING_UTILITIES} -> $chosenSub (${group.rows.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "All",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable {
+                                        group.rows.forEach { checkedMap[it.stagedId] = true }
+                                    }
+                                )
+                                Text(
+                                    text = "None",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.clickable {
+                                        group.rows.forEach { checkedMap[it.stagedId] = false }
+                                    }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            UTILITY_SUBCATEGORY_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = chosenSub.equals(preset, ignoreCase = true),
+                                    onClick = { selectedSubNames[group.subCategoryName] = preset },
+                                    label = { Text(preset, fontSize = 11.sp, maxLines = 1) }
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    onCreateCategoryClick(SystemCategoryProvisioner.PARENT_HOUSING_UTILITIES) { _, name ->
+                                        selectedSubNames[group.subCategoryName] = name
+                                    }
+                                },
+                                label = { Text("+ Custom", fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                        TriageRowChecklist(
+                            rows = group.rows,
+                            checkedMap = checkedMap,
+                            isDebit = true
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { saveRule = !saveRule },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = saveRule, onCheckedChange = { saveRule = it })
+                Text(
+                    "Remember rules for future utility bills",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                    Text("Send to Sandbox", maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        val selections = summary.utilityGroups.mapNotNull { group ->
+                            val chosen = group.rows.filter { checkedMap[it.stagedId] != false }
+                            if (chosen.isEmpty()) return@mapNotNull null
+                            val finalSub =
+                                selectedSubNames[group.subCategoryName] ?: group.subCategoryName
+                            val existingId = expenseCategories.firstOrNull {
+                                it.name.equals(finalSub, ignoreCase = true)
+                            }?.id
+                            UtilityStageConfirmInput(
+                                rows = chosen,
+                                subCategoryName = finalSub,
+                                existingCategoryId = existingId
+                            )
+                        }
+                        val unselected = allRows.filter { checkedMap[it.stagedId] == false }
+                        onConfirm(selections, unselected, saveRule)
+                    },
+                    enabled = selectedTotal > 0,
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Text(
+                        "Confirm Bills ($selectedTotal)",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TriageRowChecklist(
+    rows: List<ParsedStatementRow>,
+    checkedMap: MutableMap<Long, Boolean>,
+    isDebit: Boolean
+) {
+    val finColors = MaterialTheme.financialColors
+    val privacy = LocalFinancialPrivacyFormatter.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.take(12).forEach { row ->
+            val checked = checkedMap[row.stagedId] != false
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { checkedMap[row.stagedId] = !checked }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = { checkedMap[row.stagedId] = it }
+                )
+                Column(modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp)) {
+                    Text(
+                        text = row.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = row.formattedDate,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val amt = if (isDebit) row.debitAmount else row.creditAmount
+                Text(
+                    text = "${if (isDebit) "-" else "+"}${privacy.formatExact(amt)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDebit) finColors.rose else finColors.income,
+                    maxLines = 1
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        }
+        if (rows.size > 12) {
+            Text(
+                text = "+ ${rows.size - 12} more matching row(s) included",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

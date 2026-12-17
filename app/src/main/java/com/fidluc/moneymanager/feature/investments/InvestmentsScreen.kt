@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 fun InvestmentsScreen(
     modifier: Modifier = Modifier,
     viewModel: InvestmentsViewModel,
+    initialTab: Int = 0,
     onNavigateToAddMaintenance: (assetId: Long) -> Unit = {},
     onNavigateToAssetHistory: (assetId: Long) -> Unit = {},
     onNavigateToLiquidateAsset: (assetId: Long) -> Unit = {},
@@ -75,8 +76,16 @@ fun InvestmentsScreen(
     var showSecuritySpeedDial by remember { mutableStateOf(false) }
 
     val tabs = remember { listOf("Overview", "Assets", "Debts", "Invest") }
-    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val initialPage = initialTab.coerceIn(0, tabs.lastIndex)
+    val pagerState = rememberPagerState(initialPage = initialPage) { tabs.size }
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(initialTab) {
+        val target = initialTab.coerceIn(0, tabs.lastIndex)
+        if (initialTab != 0 && pagerState.currentPage != target) {
+            pagerState.scrollToPage(target)
+        }
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         showSecuritySpeedDial = false
@@ -129,12 +138,15 @@ fun InvestmentsScreen(
                     onAddAsset = onNavigateToAddAsset,
                     onAddDebtLoan = onNavigateToCreateDebtLoan,
                     onRecordTrade = {
-                        val assetType = when (viewModel.selectedPortfolioChip.value) {
-                            PortfolioChip.MUTUAL_FUNDS -> "MUTUAL_FUND"
-                            PortfolioChip.FIXED_INCOME -> "FIXED_DEPOSIT"
-                            else -> "EQUITY"
+                        if (viewModel.selectedPortfolioChip.value == PortfolioChip.FIXED_INCOME) {
+                            onNavigateToAddSecurity()
+                        } else {
+                            val assetType = when (viewModel.selectedPortfolioChip.value) {
+                                PortfolioChip.MUTUAL_FUNDS -> "MUTUAL_FUND"
+                                else -> "EQUITY"
+                            }
+                            onNavigateToRecordTrade(assetType, "", "", null)
                         }
-                        onNavigateToRecordTrade(assetType, "", "", null)
                     },
                     onAddPosition = onNavigateToAddSecurity
                 )

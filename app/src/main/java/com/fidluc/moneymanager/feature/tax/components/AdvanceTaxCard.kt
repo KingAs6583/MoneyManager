@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.tax.AdvanceTaxUiState
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
@@ -39,6 +41,10 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 fun AdvanceTaxCard(
     state: AdvanceTaxUiState,
     modifier: Modifier = Modifier,
+    remindersEnabled: Boolean = false,
+    reminderLeadDays: Int = 7,
+    onToggleReminders: (Boolean) -> Unit = {},
+    onSelectLeadDays: (Int) -> Unit = {},
     onRecordPaymentClick: (AdvanceTaxMilestone) -> Unit = {},
     onPaymentClick: (Long) -> Unit = {}
 ) {
@@ -59,17 +65,27 @@ fun AdvanceTaxCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "PREPAID CREDITS & ADVANCE TAX",
-                    style = MaterialTheme.typography.labelSmall,
-                    letterSpacing = 0.8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
-                )
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "PREPAID CREDITS & ADVANCE TAX",
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    InfoIconButton(
+                        topic = HelpTopic.ADVANCE_TAX,
+                        compact = true
+                    )
+                }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -210,6 +226,50 @@ fun AdvanceTaxCard(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.income
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tax Deadline Reminders",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (remindersEnabled) "Notify $reminderLeadDays days before due date" else "Off (enable for local alerts)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = remindersEnabled,
+                    onCheckedChange = onToggleReminders
+                )
+            }
+
+            if (remindersEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(3, 7, 14).forEach { days ->
+                        androidx.compose.material3.FilterChip(
+                            selected = reminderLeadDays == days,
+                            onClick = { onSelectLeadDays(days) },
+                            label = { Text("${days}d before", fontSize = 11.sp) }
                         )
                     }
                 }

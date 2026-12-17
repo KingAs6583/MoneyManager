@@ -139,6 +139,96 @@ fun ScheduledRulesScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (uiState.dueReminders.isNotEmpty()) {
+                    item(key = "due_reminders_header") {
+                        Text(
+                            text = "Due for Confirmation (${uiState.dueReminders.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(uiState.dueReminders, key = { "due_${it.id}" }) { reminder ->
+                        val fromAcc = uiState.accountNameMap[reminder.fromAccountId]
+                            ?: "Account #${reminder.fromAccountId}"
+                        val toAcc = uiState.accountNameMap[reminder.toAccountId]
+                            ?: "Account #${reminder.toAccountId}"
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = 0.35f
+                                )
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = reminder.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val dueFormatted =
+                                            remember(reminder.nextDueDate, dateFormatPattern) {
+                                                dateFormat.format(Date(reminder.nextDueDate))
+                                            }
+                                        Text(
+                                            text = "$fromAcc -> $toAcc • Due $dueFormatted",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = LocalFinancialPrivacyFormatter.current.formatOverview(
+                                            reminder.amount
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.Button(
+                                        onClick = { viewModel.confirmDueReminder(reminder) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Confirm & Post")
+                                    }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { viewModel.skipDueReminder(reminder) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Skip Cycle")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "all_rules_header") {
+                        Text(
+                            text = "All Scheduled Rules",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                }
                 items(uiState.rules, key = { it.id }) { rule ->
                     ScheduledRuleCard(
                         rule = rule,
@@ -192,7 +282,7 @@ fun ScheduledRuleCard(
                         rule.frequency.name.lowercase().replaceFirstChar { it.uppercase() }
                     }
                     Text(
-                        text = "$frequencyTitle • Next: $dateFormatted",
+                        text = "$frequencyTitle • Next: $dateFormatted • ${if (rule.autoPost) "Auto-Post" else "Manual Confirm"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

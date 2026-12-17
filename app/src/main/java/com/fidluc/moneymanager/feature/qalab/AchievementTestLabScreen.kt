@@ -403,12 +403,16 @@ private fun TestBadgeRow(
 ) {
     val tier = badge.tier
 
+    val borderBrush = remember(tier.borderGradientColors) {
+        Brush.linearGradient(tier.borderGradientColors)
+    }
+
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 1.dp,
-            brush = Brush.linearGradient(tier.borderGradientColors)
+            brush = borderBrush
         ),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -421,7 +425,7 @@ private fun TestBadgeRow(
             Surface(
                 shape = CircleShape,
                 color = tier.containerColor,
-                border = BorderStroke(1.5.dp, Brush.linearGradient(tier.borderGradientColors)),
+                border = BorderStroke(1.5.dp, borderBrush),
                 modifier = Modifier.size(42.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {

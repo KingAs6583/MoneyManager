@@ -66,7 +66,7 @@ DataStore, and Material Design 3.
    - Material 3 vector icons exclusively in `core/ui/icons` - **zero text emojis** in UI or code.
 7. **Database Versioning, Migrations & Toolchain**:
     - Room database is at **`version = 1`** (`exportSchema = true`) with a clean pre-production
-      baseline across all 19 entities (zero legacy migrations needed;
+      baseline across all 22 entities (zero legacy migrations needed;
       `DatabaseMigrations.ALL_MIGRATIONS = emptyArray()`).
     - Android Gradle config targets **`compileSdk = 37`**, **`targetSdk = 37`**, **`minSdk = 24`**,
       with JVM toolchain locked to **`JavaVersion.VERSION_11`**.
@@ -148,7 +148,7 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 ---
 
-## 3. Database Architecture (Room SQLite v1 - 19 Entities)
+## 3. Database Architecture (Room SQLite v1 - 22 Entities)
 
 - **Database Class**: `MoneyManagerDatabase.kt` (Room SQLite `version = 1`, `exportSchema = true`)
 - **Database File**: `money_manager.db`
@@ -157,7 +157,7 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
   `fallbackToDestructiveMigration(dropAllTables = true)` active for schema iterations prior to
   production release.
 
-### Entity Reference (19 Tables):
+### Entity Reference (22 Tables):
 
 1. **`AccountEntity` (`accounts`)**:
     - Master chart of accounts for cash, banks, credit cards, loans, physical assets, and
@@ -264,6 +264,19 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
       `ltcg_annual_exemption`), `advance_tax_threshold`, `advance_tax_schedule_json`, indirect tax
       defaults (`GST`/`VAT`), and withholding (`TDS`) defaults.
 
+20. **`StagedTransactionEntity` (`staged_transactions`)**:
+    - Sandbox staging rows parsed from CSV, Excel (`.xls`/`.xlsx`), or PDF bank/credit-card
+      statements prior to double-entry ledger commit, tracking duplicate match status
+      (`FuzzyDuplicateMatcher`), suggested category/account, and approval state.
+
+21. **`MerchantRuleEntity` (`merchant_rules`)**:
+    - Learned merchant/narration-to-category mapping rules automatically persisted during Statement
+      Sandbox review for deterministic auto-categorization on subsequent imports.
+
+22. **`ExportMetadataEntity` (`export_metadata`)**:
+    - Self-describing snapshot metadata (`export_version`, `device_id`, `exported_at`) embedded in
+      database exports to power 2-stage smart merge previews (`DatabaseMergeEngine`).
+
 ### Database Seeding (`DatabaseSeeder.kt` & `DefaultDataSeeder.kt`)
 
 - **Atomic Transaction Enclosure**: All seed insertions are wrapped within `db.beginTransaction()`,
@@ -298,19 +311,19 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 All 11 repositories, 13 DAOs, DataStores, security managers, and core engines are lazily
 instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 
-| Repository                           | DAO Dependencies                                                 | Key Responsibilities                                                                                                                                                                     |
-|:-------------------------------------|:-----------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`AccountRepository`**              | `AccountDao`                                                     | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                                 |
-| **`TransactionRepository`**          | `LedgerDao`, `AccountDao`, `InvestmentTradeDao`, `InvestmentDao` | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows.             |
-| **`EnvelopeRepository`**             | `EnvelopeDao`                                                    | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                               |
-| **`AssetRepository`**                | `AssetDao`, `LedgerDao`, `AccountDao`, `DebtLoanDao`             | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs, asset liquidation.                                                                              |
-| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao`                         | Personal loans, auto-provisioned counterparty accounts, 1-tap partial repayments with double-entry legs.                                                                                 |
-| **`InvestmentRepository`**           | `InvestmentDao`, `InvestmentTradeDao`, `LedgerDao`, `AccountDao` | Investment positions, dual-intent tracking, swing trade lifecycle, fixed income settlement, dividends, and corporate actions.                                                            |
-| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                                        | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                   |
-| **`GoalRepository`**                 | `GoalDao`                                                        | Target savings goals, progress tracking, envelope synchronization.                                                                                                                       |
-| **`TaxTemplateRepository`**          | `TaxTemplateDao`, `AppSettingsDataStore`                         | Multi-jurisdiction statutory & custom tax profile CRUD, active template selection.                                                                                                       |
-| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`, `TaxTemplateRepository`   | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                           |
-| **`DataPortabilityRepository`**      | All Room DAOs                                                    | Formal CSV reports (P&L, Balance Sheet, Ledger Log), full AES-256 SQLite snapshots, quick rolling backups, SAF export/restore, SQLite ATTACH merge, streaming bank statement CSV parser. |
+| Repository                           | DAO Dependencies                                                                       | Key Responsibilities                                                                                                                                                                                                |
+|:-------------------------------------|:---------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`AccountRepository`**              | `AccountDao`                                                                           | Chart of accounts, hierarchical category tree, net worth stream, native balance tuples, credit card utilization metrics.                                                                                            |
+| **`TransactionRepository`**          | `LedgerDao`, `LedgerAnalyticsDao`, `AccountDao`, `InvestmentTradeDao`, `InvestmentDao` | Atomic `recordExpense` (with tax/making charges/linked asset), `recordIncome`, `recordTransfer`, `voidTransaction`, date-range queries, category spending, daily cash flows.                                        |
+| **`EnvelopeRepository`**             | `EnvelopeDao`                                                                          | Envelope CRUD, virtual funding, auto-allocation income pipeline, inter-envelope transfers.                                                                                                                          |
+| **`AssetRepository`**                | `AssetDao`, `LedgerDao`, `AccountDao`, `DebtLoanDao`                                   | Physical asset capitalization, gold purity, lifetime maintenance TCO, depreciation runs, asset liquidation.                                                                                                         |
+| **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao`                                               | Formal & personal loans, counterparty accounts, 4-tab personal IOU flow with same-person Dr/Cr auto-netting, bad debt write-off & recovery, 1-tap repayments.                                                       |
+| **`InvestmentRepository`**           | `InvestmentDao`, `InvestmentTradeDao`, `LedgerDao`, `AccountDao`                       | Investment positions, dual-intent tracking, swing trade lifecycle, fixed income settlement, dividends, and corporate actions.                                                                                       |
+| **`RecurringTransactionRepository`** | `RecurringTransactionDao`                                                              | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                                              |
+| **`GoalRepository`**                 | `GoalDao`                                                                              | Target savings goals, progress tracking, envelope synchronization.                                                                                                                                                  |
+| **`TaxTemplateRepository`**          | `TaxTemplateDao`, `AppSettingsDataStore`                                               | Multi-jurisdiction statutory & custom tax profile CRUD, active template selection.                                                                                                                                  |
+| **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`, `TaxTemplateRepository`                         | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                                                      |
+| **`DataPortabilityRepository`**      | All Room DAOs                                                                          | Formal CSV & multi-sheet Fiscal-Year `.xlsx` workbooks (`ExcelWorkbookGenerator`), AES-256 SQLite snapshots, 2-stage smart merge (`DatabaseMergeEngine`), Google Drive sync, Statement Sandbox (`StagedImportDao`). |
 
 ### Domain Engines (`domain/`):
 
@@ -540,7 +553,19 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
       and `TaxProfileParser`.
   - **Interactive Tax Cards**: `TaxProfileSummaryCard`, `RegimeComparisonCard`, `CapitalGainsCard`,
     `AdvanceTaxCard`, `TaxHarvestingCard`, `TaxPnlOverviewCard`, `DeductionEditorDialog`, and
-    `RecordAdvanceTaxBottomSheet` (backed by split `TaxRegimesViewModel` & `TaxPnlFlowsViewModel`).
+    `RecordAdvanceTaxBottomSheet` (backed by split `TaxRegimesViewModel` & `TaxPnlFlowsViewModel`),
+    plus
+    intra-year STCL/LTCL set-off & prior-year carry-forward and opt-in WorkManager
+    `TaxReminderWorker` deadline notifications.
+- **Expense Split, Searchable Pickers & Contextual Help**:
+    - `AddTransactionScreen` includes collapsed-by-default `SplitExpenseCard` +
+      `SplitFriendPickerSheet` (Equal/Exact split with Dr/Cr auto-netting via
+      `PersonalDebtLedgerDelegate`), collapsed-by-default `TaxChargesSection`, and asset-gated
+      `Linked Capital Asset`.
+    - Shared `SearchableBottomSheetSelector` (`core/ui/components/`) and `FilterChip` selectors
+      replace unbounded `ExposedDropdownMenuBox` pickers across Templates, Envelopes, Accounts,
+      Debts, Investments, and Statements, paired with expanded `HelpTopic` contextual
+      `InfoIconButton` coverage.
 - **Analytics Integration (`feature/analytics`)**:
     - `StatsScreen.kt` is a 3-tab hub (`Health | Split | Trends`) backed by per-tab ViewModels
       (`StatsHealthViewModel`, `StatsSplitViewModel`, `StatsTrendsViewModel`) alongside
@@ -657,17 +682,17 @@ com.fidluc.moneymanager/
 │   └── ui/
 │       ├── charts/                    # Vico Viso* charts & custom Canvas charts (Sparkline, OceanWaveChartCard, etc.)
 │       ├── components/                # AppScreenContainer, StandardTransactionCard, StreakFlamePill, TopBars, FeatureInfoBottomSheet, etc.
-│       ├── help/                      # HelpTopic (27 plain-English topics) & InfoIconButton
+│       ├── help/                      # HelpTopic (37 plain-English topics) & InfoIconButton
 │       ├── icons/                     # Kotlin ImageVector custom icons (Zero emojis)
 │       └── privacy/                   # PrivacyScalerMode, FinancialPrivacyFormatter & LocalPrivacyScaler
 ├── data/
 │   ├── database/
-│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (19 entities, version = 1)
+│   │   ├── MoneyManagerDatabase.kt    # Room Database declaration (22 entities, version = 1)
 │   │   ├── DatabaseSeeder.kt          # Atomic SQLite seeder (3-month continuous dataset & edge cases)
 │   │   ├── DefaultDataSeeder.kt       # Production default chart of accounts & tax templates seeder
 │   │   ├── converter/                 # RoomTypeConverters for all financial enums
-│   │   ├── dao/                       # 13 DAOs: Account, AccountFiscalSnapshot, Asset, DebtLoan, Envelope, Goal, ImportBatch, Investment, InvestmentTrade, Ledger, RecurringTransaction, TaxTemplate, TransactionBookmark
-│   │   ├── entity/                    # 19 Room Entities
+│   │   ├── dao/                       # 16 DAOs: Account, AccountFiscalSnapshot, Asset, DebtLoan, Envelope, ExportMetadata, Goal, ImportBatch, Investment, InvestmentTrade, Ledger, LedgerAnalytics, RecurringTransaction, StagedImport, TaxTemplate, TransactionBookmark
+│   │   ├── entity/                    # 22 Room Entities
 │   │   ├── migration/                 # DatabaseMigrations (Pre-production baseline, emptyArray)
 │   │   └── model/                     # Enums, Tuples, Relations (JournalWithLegs, etc.)
 │   └── repository/                    # 11 Clean Repositories (Account, Asset, DataPortability, DebtLoan, Envelope, Goal, Investment, RecurringTransaction, TaxTemplate, TransactionBookmark, Transaction)
@@ -689,7 +714,7 @@ com.fidluc.moneymanager/
 │   ├── qalab/                         # TestSettingsScreen, AchievementTestLabScreen, CapitalTestLabScreen (debug-only QA labs)
 │   ├── reports/                       # FinancialReportsScreen & FinancialReportsViewModel (P&L, Balance Sheet, Tax PDF/CSV)
 │   ├── settings/                      # SettingsScreen, SettingsViewModel, ArchivedItemsScreen, HelpGlossaryScreen
-│   ├── statements/                    # StatementImportScreen & StatementImportViewModel (Stream-based CSV/OFX Ingestion)
+│   ├── statements/                    # StatementImportScreen & StatementImportViewModel (CSV/Excel/PDF Sandbox Ingestion)
 │   ├── tax/                           # TaxAndPnlScreen, TaxTemplateEditorScreen, Tax engines (Universal & India regimes, CG, Advance Tax, Harvesting)
 │   └── templates/                     # SavedTemplatesScreen & CreateTemplateScreen
 └── ui/
@@ -880,6 +905,30 @@ com.fidluc.moneymanager/
       on an API 28+ device/emulator captures Money Manager's own Kotlin hot paths into
       `baseline-prof.txt` for
       sideloaded Release APKs and day-1 Play installs (Debug builds do not use AOT profiles).
+    - **Cash-Perspective P2P & Loan Presentation (`StandardTransactionCard.kt`,
+      `PersonDebtDetailViewModel.kt`)**:
+      While double-entry `ledger_entries` remain strict Tally-style (`DEBIT Receivable` on lend,
+      `CREDIT Receivable` on repayment), `resolveTransferPresentation(...)` in
+      `StandardTransactionCard.kt` and `PersonDebtDetailViewModel` map P2P Receivable/Payable and
+      Loan rows to user cash perspective: **Red `-`** (`Lent via ...`, `Paid back via ...`,
+      `Paid via ...`) for cash out and **Green `+`** (`Repaid into ...`, `Borrowed into ...`,
+      `Disbursed into ...`) for cash in, with `periodInflow = totalCredit` and
+      `periodOutflow = totalDebit`.
+    - **Parent Category Direct Transactions & Opt-In Migration (`CategoryDetailScreen.kt`,
+      `CreateCategoryScreen.kt`)**:
+      When a parent category has both direct transactions and child subcategories,
+      `CategoryDetailScreen` displays a `"Direct (<Category>)"` share row and a **Direct
+      Transactions**
+      section. Creating a new subcategory under a parent with existing direct transactions offers an
+      opt-in checkbox (`reassignCategoryTransactions`) that moves them to the subcategory and
+      updates
+      `journal_entries.updated_at`.
+    - **CI Lint, Tests & Migration Backup Parity (`.github/workflows/ci.yml`,
+      `.agent/rules/DATABASE_MIGRATION_AND_BACKUP_PARITY.md`)**:
+      `.github/workflows/ci.yml` runs Python seeder audits (`audit_seeder_schema.py`,
+      `verify_seeder_sql_parity.py`), `:app:lintDebug`, and `:app:testDebugUnitTest`, publishing
+      counts to `$GITHUB_STEP_SUMMARY`. Any Room schema migration must also update `.db` restore
+      (`DatabaseBackupEngine`) and hot-merge (`DatabaseMergeEngine`) compatibility.
 
 
 

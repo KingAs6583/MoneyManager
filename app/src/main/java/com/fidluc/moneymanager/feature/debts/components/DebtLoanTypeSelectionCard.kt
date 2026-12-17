@@ -35,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -239,7 +239,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { onOpeningBalanceChange(false) },
                             label = {
                                 Text(
-                                    text = "New Disbursal",
+                                    text = "New (Updates Bank)",
                                     fontSize = 11.sp,
                                     fontWeight = if (!isOpeningBalance) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
@@ -256,7 +256,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { onOpeningBalanceChange(true) },
                             label = {
                                 Text(
-                                    text = "Historical Loan",
+                                    text = "Existing (Opening)",
                                     fontSize = 11.sp,
                                     fontWeight = if (isOpeningBalance) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
@@ -388,7 +388,9 @@ fun DebtLoanTypeSelectionCard(
                                 }
                             }
                         }
-                        ModalBottomSheet(onDismissRequest = { showContactPickerSheet = false }) {
+                        MoneyManagerModalBottomSheet(onDismissRequest = {
+                            showContactPickerSheet = false
+                        }) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

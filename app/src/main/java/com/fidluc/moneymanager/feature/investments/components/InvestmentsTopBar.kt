@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 
 /**
@@ -91,7 +92,7 @@ fun InvestmentsTopBar(
                     )
                     TopBarOverflowMenuItem(
                         text = "Import Holdings (CSV)",
-                        icon = Icons.AutoMirrored.Filled.ListAlt,
+                        icon = Icons.Filled.FileUpload,
                         onClick = {
                             showOverflowMenu = false
                             onNavigateToImportPortfolio()

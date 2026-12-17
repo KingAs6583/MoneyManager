@@ -185,7 +185,8 @@ class AccountRepository(
         currency: String = "INR",
         includeInNetWorth: Boolean = true,
         displayPercentage: Double = 100.0,
-        defaultEnvelopeId: Long? = null
+        defaultEnvelopeId: Long? = null,
+        defaultAssetId: Long? = null
     ): Long = withContext(ioDispatcher) {
         try {
             accountDao.insertAccount(
@@ -197,7 +198,8 @@ class AccountRepository(
                     currency = currency,
                     includeInNetWorth = includeInNetWorth,
                     displayPercentage = displayPercentage,
-                    defaultEnvelopeId = defaultEnvelopeId
+                    defaultEnvelopeId = defaultEnvelopeId,
+                    defaultAssetId = defaultAssetId
                 )
             )
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
@@ -210,7 +212,8 @@ class AccountRepository(
             accountDao.updateAccount(
                 account.copy(
                     name = account.name.toStandardizedName(),
-                    notes = account.notes.trim()
+                    notes = account.notes.trim(),
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
@@ -219,17 +222,23 @@ class AccountRepository(
     }
 
     suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(account.copy(isActive = false))
+        val now = System.currentTimeMillis()
+        accountDao.updateAccount(account.copy(isActive = false, updatedAt = now))
         // Cascade archive any active child subcategories so they are not orphaned
         val children =
             accountDao.getAllAccounts().filter { it.parentId == account.id && it.isActive }
         children.forEach { child ->
-            accountDao.updateAccount(child.copy(isActive = false))
+            accountDao.updateAccount(child.copy(isActive = false, updatedAt = now))
         }
     }
 
     suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(account.copy(isActive = true))
+        accountDao.updateAccount(
+            account.copy(
+                isActive = true,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =

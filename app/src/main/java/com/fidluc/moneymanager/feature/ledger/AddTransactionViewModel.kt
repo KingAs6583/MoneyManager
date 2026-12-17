@@ -15,9 +15,12 @@ import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
@@ -25,6 +28,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
+import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOption
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
@@ -74,8 +78,44 @@ class AddTransactionViewModel(
     assetRepository: AssetRepository,
     bookmarkRepository: TransactionBookmarkRepository,
     private val achievementEngine: AchievementEngine? = null,
-    taxTemplateRepository: TaxTemplateRepository? = null
+    taxTemplateRepository: TaxTemplateRepository? = null,
+    private val debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
+
+    val personalDebtContacts: StateFlow<List<PersonalDebtContactOption>> =
+        (debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()))
+            .map { summaries ->
+                val byName = linkedMapOf<String, Pair<String, Double>>()
+                for (row in summaries) {
+                    if (row.debtType == DebtType.FORMAL_LOAN || row.debtType == DebtType.CREDIT_CARD) continue
+                    val displayName = row.counterpartyName.trim()
+                    if (displayName.isBlank()) continue
+                    val key = displayName.lowercase()
+                    val signedBalance = when {
+                        row.status != DebtStatus.ACTIVE -> 0.0
+                        row.debtType == DebtType.LENT_TO_OTHER -> row.currentBalance.coerceAtLeast(
+                            0.0
+                        )
+
+                        row.debtType == DebtType.BORROWED_FROM_OTHER -> -row.currentBalance.coerceAtLeast(
+                            0.0
+                        )
+
+                        else -> 0.0
+                    }
+                    val existing = byName[key]
+                    byName[key] = if (existing == null) {
+                        displayName to signedBalance
+                    } else {
+                        existing.first to (existing.second + signedBalance)
+                    }
+                }
+                byName.values
+                    .map { (name, net) -> PersonalDebtContactOption(name = name, netBalance = net) }
+                    .sortedBy { it.name.lowercase() }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val activeTaxProfile: StateFlow<TaxProfileModel?> =
         (taxTemplateRepository?.activeProfileFlow ?: flowOf(null))
@@ -245,6 +285,68 @@ class AddTransactionViewModel(
                 triggerAchievementCheck()
             } catch (e: Exception) {
                 _errorChannel.trySend(e.message ?: "Failed to save transaction")
+            }
+        }
+    }
+
+    fun saveSplitExpense(
+        myShare: Double,
+        friendShares: List<Pair<String, Double>>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long?,
+        description: String,
+        notes: String,
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val debtRepo = debtLoanRepository
+                    ?: throw IllegalStateException("DebtLoanRepository is required to split expenses")
+                val cleanDesc = description.ifBlank { "Split Expense" }
+                val splitNote = buildString {
+                    append("Split: ")
+                    append(cleanDesc)
+                    if (notes.isNotBlank()) {
+                        append(" — ")
+                        append(notes.trim())
+                    }
+                }
+                debtRepo.runInTransaction {
+                    transactionRepository.recordExpense(
+                        amount = myShare,
+                        fromAccountId = fromAccountId,
+                        categoryAccountId = categoryAccountId,
+                        envelopeId = envelopeId,
+                        description = cleanDesc,
+                        notes = notes,
+                        linkedAssetId = linkedAssetId,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
+                        taxAccountId = taxAccountId,
+                        timestamp = timestamp
+                    )
+                    for ((friendName, shareAmount) in friendShares) {
+                        if (shareAmount > 0.0) {
+                            debtRepo.recordPersonalIouWithNetting(
+                                counterpartyName = friendName,
+                                action = DebtLoanRepository.PersonalIouAction.LEND,
+                                amount = shareAmount,
+                                bankAccountId = fromAccountId,
+                                notes = splitNote,
+                                timestamp = timestamp
+                            )
+                        }
+                    }
+                }
+                _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
+            } catch (e: Exception) {
+                _errorChannel.trySend(e.message ?: "Failed to save split expense")
             }
         }
     }
@@ -632,7 +734,8 @@ class AddTransactionViewModel(
             assetRepository: AssetRepository,
             bookmarkRepository: TransactionBookmarkRepository,
             achievementEngine: AchievementEngine? = null,
-            taxTemplateRepository: TaxTemplateRepository? = null
+            taxTemplateRepository: TaxTemplateRepository? = null,
+            debtLoanRepository: DebtLoanRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AddTransactionViewModel(
@@ -642,7 +745,8 @@ class AddTransactionViewModel(
                     assetRepository,
                     bookmarkRepository,
                     achievementEngine,
-                    taxTemplateRepository
+                    taxTemplateRepository,
+                    debtLoanRepository
                 )
             }
         }

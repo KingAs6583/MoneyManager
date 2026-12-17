@@ -17,31 +17,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.data.portability.StatementKind
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 
 /**
  * Step 1: Target financial account selection and file picker trigger.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatementTargetFileStep(
     activeAccounts: List<AccountEntity>,
@@ -103,41 +93,18 @@ fun StatementTargetFileStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            var expanded by remember { mutableStateOf(false) }
             val selectedAccount = activeAccounts.firstOrNull { it.id == selectedAccountId }
-
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded }
-            ) {
-                OutlinedTextField(
-                    value = selectedAccount?.let { "${it.name} (${it.subType})" }
-                        ?: "Select Target Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    activeAccounts.forEach { acc ->
-                        DropdownMenuItem(
-                            text = { Text("${acc.name} (${acc.subType})") },
-                            onClick = {
-                                onAccountSelected(acc.id)
-                                expanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            SearchableBottomSheetSelector(
+                label = "",
+                items = activeAccounts,
+                selectedItem = selectedAccount,
+                onSelect = { onAccountSelected(it.id) },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { it.subType.name.replace("_", " ") },
+                itemKey = { it.id },
+                searchPlaceholder = "Search account...",
+                placeholder = "Select Target Account"
+            )
 
             Spacer(modifier = Modifier.height(4.dp))
 

@@ -17,11 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -193,7 +190,6 @@ internal fun BrokerCashTransferSheet(
     }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
-    var accountMenuExpanded by remember { mutableStateOf(false) }
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -240,39 +236,18 @@ internal fun BrokerCashTransferSheet(
                 )
             }
 
-            ExposedDropdownMenuBox(
-                expanded = accountMenuExpanded,
-                onExpandedChange = { accountMenuExpanded = it }
-            ) {
-                val selectedBank = bankAccounts.firstOrNull { it.id == selectedBankAccountId }
-                OutlinedTextField(
-                    value = selectedBank?.name ?: "Select Bank Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(if (isDeposit) "Source Bank Account" else "Destination Bank Account") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountMenuExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = accountMenuExpanded,
-                    onDismissRequest = { accountMenuExpanded = false }
-                ) {
-                    bankAccounts.forEach { acc ->
-                        DropdownMenuItem(
-                            text = { Text("${acc.name} (${acc.currency})") },
-                            onClick = {
-                                selectedBankAccountId = acc.id
-                                accountMenuExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            val selectedBank = bankAccounts.firstOrNull { it.id == selectedBankAccountId }
+            SearchableBottomSheetSelector(
+                label = if (isDeposit) "Source Bank Account" else "Destination Bank Account",
+                items = bankAccounts,
+                selectedItem = selectedBank,
+                onSelect = { selectedBankAccountId = it.id },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { it.currency },
+                itemKey = { it.id },
+                searchPlaceholder = "Search bank account...",
+                placeholder = "Select Bank Account"
+            )
 
             OutlinedTextField(
                 value = amountText,

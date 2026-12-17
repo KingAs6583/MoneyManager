@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -85,11 +87,21 @@ fun StatsOverviewTabContent(
         }
 
         item(key = "overview_scorecard_header") {
-            SectionHeader(
-                title = "Financial Health Scorecard",
-                badgeText = "Vital Indicators",
-                badgeColor = finColors.income
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionHeader(
+                    title = "Financial Health Scorecard",
+                    badgeText = "Vital Indicators",
+                    badgeColor = finColors.income,
+                    modifier = Modifier.weight(1f)
+                )
+                InfoIconButton(
+                    topic = HelpTopic.FINANCIAL_HEALTH_SCORECARD
+                )
+            }
         }
 
         item(key = "overview_kpi_row1") { OverviewKpiRowOne(state, formatter) }

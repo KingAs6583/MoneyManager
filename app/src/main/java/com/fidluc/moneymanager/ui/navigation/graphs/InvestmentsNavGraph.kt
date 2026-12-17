@@ -75,6 +75,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         InvestmentsScreen(
             viewModel = investmentsViewModel,
+            initialTab = route.initialTab,
             onNavigateToAddMaintenance = { assetId ->
                 navController.navigate(
                     AppRoutes.AddTransactionRoute(
@@ -167,6 +168,12 @@ fun NavGraphBuilder.investmentsNavGraph(
         val activeLoans by app.debtLoanRepository
             .observeDebtsByType(DebtType.FORMAL_LOAN)
             .collectAsStateWithLifecycle(initialValue = emptyList())
+        val loanSummaries by app.debtLoanRepository
+            .observeDebtLoanSummaries()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val loanRemainingBalances = remember(loanSummaries) {
+            loanSummaries.associate { it.id to it.currentBalance }
+        }
         val rawAssetAccounts by app.accountRepository
             .observeAccountsByType(AccountType.ASSET)
             .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -175,11 +182,19 @@ fun NavGraphBuilder.investmentsNavGraph(
                 it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
             }
         }
+        val accountBalances by app.accountRepository
+            .observeAccountBalances()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankBalanceMap = remember(accountBalances) {
+            accountBalances.associate { it.accountId to it.currentBalance }
+        }
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
             activeLoans = activeLoans,
+            loanRemainingBalances = loanRemainingBalances,
             bankAccounts = bankAccounts,
-            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, bankId, notes, timestamp ->
+            bankAccountBalances = bankBalanceMap,
+            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, foreclosureCharges, bankId, notes, timestamp ->
                 app.debtLoanRepository.recordLoanEmiRepayment(
                     debtId = debtId,
                     loanAccountId = loanAccId,
@@ -188,7 +203,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                     interestExpenseAccountId = null,
                     bankAccountId = bankId,
                     notes = notes,
-                    timestamp = timestamp
+                    timestamp = timestamp,
+                    foreclosureCharges = foreclosureCharges
                 )
             },
             onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
@@ -207,11 +223,11 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
     }
 
-    // 2a-2. Clean Personal IOU Transaction Screen (Lend/Receive or Borrow/Pay Back)
+    // 2a-2. Clean Personal IOU Transaction Screen (Lend/Receive/Borrow/Pay Back)
     composable<AppRoutes.PersonalDebtTransactionRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.PersonalDebtTransactionRoute>()
-        val activeDebts by app.debtLoanRepository
-            .observeActiveDebts()
+        val debtSummaries by app.debtLoanRepository
+            .observeDebtLoanSummaries()
             .collectAsStateWithLifecycle(initialValue = emptyList())
         val rawAssetAccounts by app.accountRepository
             .observeAccountsByType(AccountType.ASSET)
@@ -221,14 +237,37 @@ fun NavGraphBuilder.investmentsNavGraph(
                 it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
             }
         }
+        val accountBalances by app.accountRepository
+            .observeAccountBalances()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val bankBalanceMap = remember(accountBalances) {
+            accountBalances.associate { it.accountId to it.currentBalance }
+        }
+        val calculatorResult by backStackEntry.savedStateHandle
+            .getStateFlow<Double?>("calculator_result", null)
+            .collectAsStateWithLifecycle()
+        var editingJournal by remember {
+            mutableStateOf<com.fidluc.moneymanager.data.database.model.JournalWithLegs?>(
+                null
+            )
+        }
+        LaunchedEffect(route.editingJournalId) {
+            val jId = route.editingJournalId
+            if (jId != null && jId > 0L) {
+                editingJournal = app.debtLoanRepository.getJournalWithLegsById(jId)
+            }
+        }
         PersonalDebtTransactionScreen(
             initialMode = route.initialMode,
             initialDebtId = route.debtLoanId,
-            activeDebts = activeDebts,
+            editingJournal = editingJournal,
+            personalSummaries = debtSummaries,
             bankAccounts = bankAccounts,
-            onRecordAdditionalPrincipal = { debtId, amount, bankId, notes, timestamp, dueDate ->
-                app.debtLoanRepository.recordAdditionalPersonalPrincipal(
-                    debtId = debtId,
+            bankAccountBalances = bankBalanceMap,
+            onRecordPersonalIou = { counterpartyName, action, amount, bankId, notes, timestamp, dueDate ->
+                app.debtLoanRepository.recordPersonalIouWithNetting(
+                    counterpartyName = counterpartyName,
+                    action = action,
                     amount = amount,
                     bankAccountId = bankId,
                     notes = notes,
@@ -236,22 +275,26 @@ fun NavGraphBuilder.investmentsNavGraph(
                     dueDate = dueDate
                 )
             },
-            onRecordRepayment = { debtId, amount, bankId, notes ->
-                val debt = activeDebts.find { it.id == debtId }
-                    ?: app.debtLoanRepository.getDebtLoanById(debtId)
-                if (debt != null) {
-                    app.debtLoanRepository.recordRepayment(
-                        debtId = debtId,
-                        accountId = debt.accountId,
-                        debtType = debt.debtType,
-                        repaymentAmount = amount,
-                        bankAccountId = bankId,
-                        notes = notes
-                    )
-                }
+            onUpdatePersonalIou = { journalId, counterpartyName, action, amount, bankId, notes, timestamp ->
+                app.debtLoanRepository.updatePersonalIouTransaction(
+                    journalId = journalId,
+                    counterpartyName = counterpartyName,
+                    action = action,
+                    amount = amount,
+                    bankAccountId = bankId,
+                    notes = notes,
+                    timestamp = timestamp
+                )
             },
             onCreateNewContactDebt = { debtType ->
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = debtType))
+            },
+            onNavigateToCalculator = { currentAmount ->
+                navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
+            },
+            calculatorResult = calculatorResult,
+            onClearCalculatorResult = {
+                backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
             },
             onNavigateBack = { navController.popBackStack() }
         )
@@ -341,10 +384,14 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
         var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
+        var canEditCost by remember { mutableStateOf(false) }
         LaunchedEffect(route.assetId) {
             if (route.assetId != null && route.assetId > 0L) {
-                existingAsset = investmentsViewModel.getAssetById(route.assetId)
+                val resolved = investmentsViewModel.getAssetById(route.assetId)
                     ?: investmentsViewModel.getAssetByAccountId(route.assetId)
+                existingAsset = resolved
+                canEditCost =
+                    resolved != null && investmentsViewModel.canEditPurchaseCost(resolved.id)
             }
         }
 
@@ -355,15 +402,18 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialIncludeInNetWorth = route.initialIncludeInNetWorth,
             assetId = route.assetId,
             existingAsset = existingAsset,
+            canEditCost = canEditCost,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
-            onUpdate = { name, category, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes ->
-                if (route.assetId != null) {
+            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes ->
+                val targetId = existingAsset?.id ?: route.assetId
+                if (targetId != null) {
                     investmentsViewModel.updateCapitalizedAsset(
-                        assetId = route.assetId,
+                        assetId = targetId,
                         name = name,
                         category = category,
+                        purchaseCost = purchaseCost,
                         salvageValue = salvage,
                         usefulLifeMonths = months,
                         depreciationMethod = method,

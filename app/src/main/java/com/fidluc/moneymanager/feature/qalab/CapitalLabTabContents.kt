@@ -17,11 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +47,13 @@ internal fun CapitalLabEquityTab(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    var selectedEquityAccountId by remember { mutableStateOf<Long?>(null) }
+
+    val visibleJournals = remember(uiState.equityJournals, selectedEquityAccountId) {
+        val targetId = selectedEquityAccountId
+        if (targetId == null) uiState.equityJournals
+        else uiState.equityJournals.filter { j -> j.legs.any { it.accountId == targetId } }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -61,10 +73,25 @@ internal fun CapitalLabEquityTab(
             }
         } else {
             items(uiState.equityAccounts, key = { "eq_${it.account.id}" }) { item ->
+                val isSelected = selectedEquityAccountId == item.account.id
                 Card(
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = if (isSelected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            selectedEquityAccountId =
+                                if (isSelected) null else item.account.id
+                        }
                 ) {
                     Row(
                         modifier = Modifier
@@ -108,9 +135,17 @@ internal fun CapitalLabEquityTab(
 
         item {
             Spacer(modifier = Modifier.height(4.dp))
-            LabSectionTitle("EQUITY & OPENING BALANCE JOURNALS (${uiState.equityJournals.size})")
+            LabSectionTitle("EQUITY & OPENING BALANCE JOURNALS (${visibleJournals.size})")
+            selectedEquityAccountId?.let { filterId ->
+                val filterName = uiState.accountNameMap[filterId] ?: "Equity #$filterId"
+                FilterChip(
+                    selected = true,
+                    onClick = { selectedEquityAccountId = null },
+                    label = { Text("Filtered: $filterName  ✕", fontSize = 11.sp) }
+                )
+            }
         }
-        if (uiState.equityJournals.isEmpty()) {
+        if (visibleJournals.isEmpty()) {
             item {
                 Text(
                     text = "No Opening Balances Equity journal entries yet.",
@@ -119,7 +154,7 @@ internal fun CapitalLabEquityTab(
                 )
             }
         } else {
-            items(uiState.equityJournals, key = { "j_${it.journal.id}" }) { jwl ->
+            items(visibleJournals, key = { "j_${it.journal.id}" }) { jwl ->
                 val debitTotal = jwl.legs
                     .filter { it.entryType.name == "DEBIT" }
                     .sumOf { it.amount }
@@ -165,7 +200,7 @@ internal fun CapitalLabEquityTab(
                             )
                         }
                         Text(
-                            text = "${DateUtils.formatDisplayDate(jwl.journal.timestamp)} • $legsSummary",
+                            text = "${DateUtils.formatDisplayDate(jwl.journal.timestamp)} • ${jwl.journal.sourceType.name} • $legsSummary",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,

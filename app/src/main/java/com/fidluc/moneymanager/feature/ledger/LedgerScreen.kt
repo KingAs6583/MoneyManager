@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -43,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +64,6 @@ import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
@@ -76,6 +73,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.icons.EventRepeat
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
@@ -84,10 +82,7 @@ import com.fidluc.moneymanager.core.utils.emptyStateCentered
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.feature.ledger.components.LedgerAccountFilterSheet
-import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkCategorySheet
-import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkDeleteSheet
-import com.fidluc.moneymanager.feature.ledger.components.LedgerBulkVoidSheet
+import com.fidluc.moneymanager.feature.ledger.components.LedgerModalsHost
 import com.fidluc.moneymanager.feature.ledger.components.LedgerSelectionTopBar
 import com.fidluc.moneymanager.feature.ledger.components.LedgerTransactionCard
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -121,6 +116,7 @@ fun LedgerScreen(
     streakDays: Int = 1,
     isTodayLogged: Boolean = false,
     pendingSandboxCount: Int = 0,
+    dueRemindersCount: Int = 0,
     onOpenSandbox: () -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     onNavigateToTemplates: () -> Unit = {},
@@ -288,7 +284,7 @@ fun LedgerScreen(
                             )
                             TopBarOverflowMenuItem(
                                 text = "Recurring Rules",
-                                icon = Icons.Default.DateRange,
+                                icon = Icons.Filled.EventRepeat,
                                 onClick = {
                                     showOverflowMenu = false
                                     onNavigateToScheduledRules()
@@ -577,6 +573,37 @@ fun LedgerScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+                if (dueRemindersCount > 0) {
+                    Surface(
+                        onClick = onNavigateToScheduledRules,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "$dueRemindersCount recurring rule(s) awaiting confirmation",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Review",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
             // Body Content: Transaction Stream List
             if (txState.isLoading) {
                 FullScreenLoadingIndicator()
@@ -785,61 +812,34 @@ fun LedgerScreen(
         }
     }
 
-    // Modal: Date Picker Dialog
-    if (showDatePickerDialog) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = headerState.selectedDateMillis
-        )
-        MoneyManagerDatePickerDialog(
-            state = datePickerState,
-            onDismissRequest = { showDatePickerDialog = false },
-            onConfirm = { selectedMillis ->
-                selectedMillis?.let { viewModel.onSelectDateMillis(it) }
-                showDatePickerDialog = false
-            }
-        )
-    }
-
-    if (showAccountSheet) {
-        LedgerAccountFilterSheet(
-            accountMap = filterState.accountMap,
-            selectedAccountId = filterState.selectedAccountId,
-            onAccountSelected = { accId -> viewModel.onAccountFilterSelect(accId) },
-            onDismiss = { showAccountSheet = false }
-        )
-    }
-
-    if (showBulkVoidSheet) {
-        LedgerBulkVoidSheet(
-            selectedCount = selectedJournalIds.size,
-            onConfirmVoid = {
-                showBulkVoidSheet = false
-                viewModel.bulkVoidSelected()
-            },
-            onDismiss = { showBulkVoidSheet = false }
-        )
-    }
-
-    if (showBulkDeleteSheet) {
-        LedgerBulkDeleteSheet(
-            selectedCount = selectedJournalIds.size,
-            onConfirmDelete = {
-                showBulkDeleteSheet = false
-                viewModel.bulkDeleteSelected()
-            },
-            onDismiss = { showBulkDeleteSheet = false }
-        )
-    }
-
-    if (showBulkCategorySheet && uniformSelectionType != null) {
-        LedgerBulkCategorySheet(
-            selectedCount = selectedJournalIds.size,
-            uniformSelectionType = uniformSelectionType,
-            accountMap = filterState.accountMap,
-            onCategorySelected = { catId ->
-                viewModel.bulkRecategorizeSelected(catId, uniformSelectionType)
-            },
-            onDismiss = { showBulkCategorySheet = false }
-        )
-    }
+    LedgerModalsHost(
+        showDatePickerDialog = showDatePickerDialog,
+        selectedDateMillis = headerState.selectedDateMillis,
+        onSelectDateMillis = { viewModel.onSelectDateMillis(it) },
+        onDismissDatePicker = { showDatePickerDialog = false },
+        showAccountSheet = showAccountSheet,
+        accountMap = filterState.accountMap,
+        selectedAccountId = filterState.selectedAccountId,
+        onAccountSelected = { accId -> viewModel.onAccountFilterSelect(accId) },
+        onDismissAccountSheet = { showAccountSheet = false },
+        showBulkVoidSheet = showBulkVoidSheet,
+        selectedCount = selectedJournalIds.size,
+        onConfirmBulkVoid = {
+            showBulkVoidSheet = false
+            viewModel.bulkVoidSelected()
+        },
+        onDismissBulkVoid = { showBulkVoidSheet = false },
+        showBulkDeleteSheet = showBulkDeleteSheet,
+        onConfirmBulkDelete = {
+            showBulkDeleteSheet = false
+            viewModel.bulkDeleteSelected()
+        },
+        onDismissBulkDelete = { showBulkDeleteSheet = false },
+        showBulkCategorySheet = showBulkCategorySheet,
+        uniformSelectionType = uniformSelectionType,
+        onBulkCategorySelected = { catId ->
+            viewModel.bulkRecategorizeSelected(catId, uniformSelectionType!!)
+        },
+        onDismissBulkCategory = { showBulkCategorySheet = false }
+    )
 }

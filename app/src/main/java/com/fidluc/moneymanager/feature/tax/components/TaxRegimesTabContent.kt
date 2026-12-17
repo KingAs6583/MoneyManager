@@ -1,5 +1,9 @@
 package com.fidluc.moneymanager.feature.tax.components
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,8 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.utils.PermissionManager
 import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
@@ -92,8 +98,31 @@ fun TaxRegimesTabContent(
 
         item(key = "advance_tax", contentType = "advance_tax_card") {
             val advanceTaxState by viewModel.advanceTaxUiState.collectAsStateWithLifecycle()
+            val remindersEnabled by viewModel.taxRemindersEnabled.collectAsStateWithLifecycle()
+            val reminderLeadDays by viewModel.taxReminderLeadDays.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    viewModel.setTaxRemindersEnabled(true, context)
+                }
+            }
             AdvanceTaxCard(
                 state = advanceTaxState,
+                remindersEnabled = remindersEnabled,
+                reminderLeadDays = reminderLeadDays,
+                onToggleReminders = { enabled ->
+                    if (enabled &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !PermissionManager.hasNotificationPermission(context)
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.setTaxRemindersEnabled(enabled, context)
+                    }
+                },
+                onSelectLeadDays = { days -> viewModel.setTaxReminderLeadDays(days) },
                 onRecordPaymentClick = onRecordAdvanceTaxClick,
                 onPaymentClick = onNavigateToTransactionDetail
             )

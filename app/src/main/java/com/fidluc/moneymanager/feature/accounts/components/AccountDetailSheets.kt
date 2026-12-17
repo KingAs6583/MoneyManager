@@ -13,11 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 
@@ -47,8 +44,6 @@ internal fun MoveToEnvelopeSheet(
     var selectedCategoryId by remember { mutableLongStateOf(categories.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
-    var envelopeExpanded by remember { mutableStateOf(false) }
-    var categoryExpanded by remember { mutableStateOf(false) }
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -66,73 +61,29 @@ internal fun MoveToEnvelopeSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            ExposedDropdownMenuBox(
-                expanded = envelopeExpanded,
-                onExpandedChange = { envelopeExpanded = it }
-            ) {
-                val selectedEnv = envelopes.firstOrNull { it.id == selectedEnvelopeId }
-                OutlinedTextField(
-                    value = selectedEnv?.name ?: "Select Envelope",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Target Envelope") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = envelopeExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = envelopeExpanded,
-                    onDismissRequest = { envelopeExpanded = false }
-                ) {
-                    envelopes.forEach { env ->
-                        DropdownMenuItem(
-                            text = { Text(env.name) },
-                            onClick = {
-                                selectedEnvelopeId = env.id
-                                envelopeExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            val selectedEnv = envelopes.firstOrNull { it.id == selectedEnvelopeId }
+            SearchableBottomSheetSelector(
+                label = "Target Envelope",
+                items = envelopes,
+                selectedItem = selectedEnv,
+                onSelect = { selectedEnvelopeId = it.id },
+                itemLabel = { it.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search envelope...",
+                placeholder = "Select Envelope"
+            )
 
-            ExposedDropdownMenuBox(
-                expanded = categoryExpanded,
-                onExpandedChange = { categoryExpanded = it }
-            ) {
-                val selectedCat = categories.firstOrNull { it.id == selectedCategoryId }
-                OutlinedTextField(
-                    value = selectedCat?.name ?: "Select Category",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Expense/Funding Category") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = categoryExpanded,
-                    onDismissRequest = { categoryExpanded = false }
-                ) {
-                    categories.forEach { cat ->
-                        DropdownMenuItem(
-                            text = { Text(cat.name) },
-                            onClick = {
-                                selectedCategoryId = cat.id
-                                categoryExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            val selectedCat = categories.firstOrNull { it.id == selectedCategoryId }
+            SearchableBottomSheetSelector(
+                label = "Expense/Funding Category",
+                items = categories,
+                selectedItem = selectedCat,
+                onSelect = { selectedCategoryId = it.id },
+                itemLabel = { it.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search category...",
+                placeholder = "Select Category"
+            )
 
             OutlinedTextField(
                 value = amountText,
@@ -185,7 +136,6 @@ internal fun TransferToAccountSheet(
     var selectedTargetId by remember { mutableLongStateOf(otherAccounts.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
-    var accountExpanded by remember { mutableStateOf(false) }
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -203,39 +153,18 @@ internal fun TransferToAccountSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            ExposedDropdownMenuBox(
-                expanded = accountExpanded,
-                onExpandedChange = { accountExpanded = it }
-            ) {
-                val selectedAcc = otherAccounts.firstOrNull { it.id == selectedTargetId }
-                OutlinedTextField(
-                    value = selectedAcc?.name ?: "Select Destination Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Destination Account") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = accountExpanded,
-                    onDismissRequest = { accountExpanded = false }
-                ) {
-                    otherAccounts.forEach { acc ->
-                        DropdownMenuItem(
-                            text = { Text("${acc.name} (${acc.currency})") },
-                            onClick = {
-                                selectedTargetId = acc.id
-                                accountExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            val selectedAcc = otherAccounts.firstOrNull { it.id == selectedTargetId }
+            SearchableBottomSheetSelector(
+                label = "Destination Account",
+                items = otherAccounts,
+                selectedItem = selectedAcc,
+                onSelect = { selectedTargetId = it.id },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { it.currency },
+                itemKey = { it.id },
+                searchPlaceholder = "Search destination account...",
+                placeholder = "Select Destination Account"
+            )
 
             OutlinedTextField(
                 value = amountText,

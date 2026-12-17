@@ -29,13 +29,18 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -89,14 +94,23 @@ class CapitalTestLabViewModel(
         _statusMessage.value = null
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val equityJournalsFlow = accountRepository.observeAllActiveAccounts()
+        .map { accounts -> accounts.filter { it.type == AccountType.EQUITY }.map { it.id } }
+        .distinctUntilChanged()
+        .flatMapLatest { equityIds ->
+            if (equityIds.isEmpty()) flowOf(emptyList())
+            else transactionRepository.observeTransactionsForAccounts(equityIds, limit = 200)
+        }
+
     val uiState: StateFlow<CapitalTestLabUiState> = combine(
         listOf(
             accountRepository.observeAllActiveAccounts(),
             accountRepository.observeAccountBalances(),
-            transactionRepository.observeRecentTransactions(limit = 500),
+            equityJournalsFlow,
             assetRepository.observeAssetBookValues(),
             investmentRepository.observeTrades(),
-            envelopeRepository?.observeEnvelopeBalances() ?: kotlinx.coroutines.flow.flowOf(
+            envelopeRepository?.observeEnvelopeBalances() ?: flowOf(
                 emptyList()
             )
         )
@@ -140,9 +154,7 @@ class CapitalTestLabViewModel(
             }
         }
 
-        val equityJournals = journals.filter { j ->
-            !j.journal.isVoided && j.legs.any { it.accountId in equityIds }
-        }
+        val equityJournals = journals.filter { !it.journal.isVoided }
 
         var totalPurchase = 0.0
         var totalNbv = 0.0

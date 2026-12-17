@@ -39,7 +39,7 @@ class TransactionBookmarkRepository(
     }
 
     suspend fun updateBookmark(bookmark: TransactionBookmarkEntity) = withContext(ioDispatcher) {
-        bookmarkDao.updateBookmark(bookmark)
+        bookmarkDao.updateBookmark(bookmark.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteBookmark(id: Long) = withContext(ioDispatcher) {

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,7 +34,8 @@ data class SubcategoryShare(
     val accountId: Long,
     val name: String,
     val balance: Double,
-    val percentageOfParent: Double
+    val percentageOfParent: Double,
+    val isDirectSelf: Boolean = false
 )
 
 private data class PeriodMetricsData(
@@ -184,7 +186,7 @@ class CategoryDetailViewModel(
             val subShares = if (isParent && metrics.subTuples.isNotEmpty()) {
                 val totalSubPeriod = metrics.subTuples.sumOf { it.periodSpent }
                 val baseTotal = if (periodSpent > 0.0) periodSpent else totalSubPeriod
-                metrics.subTuples.map { subTuple ->
+                val mappedSubs = metrics.subTuples.map { subTuple ->
                     val pct =
                         if (baseTotal > 0.0) (subTuple.periodSpent / baseTotal) * 100.0 else 0.0
                     SubcategoryShare(
@@ -194,8 +196,22 @@ class CategoryDetailViewModel(
                         percentageOfParent = pct
                     )
                 }
+                val directPeriodAmount = (periodSpent - totalSubPeriod).coerceAtLeast(0.0)
+                if (directPeriodAmount > 0.005) {
+                    val directPct =
+                        if (baseTotal > 0.0) (directPeriodAmount / baseTotal) * 100.0 else 0.0
+                    mappedSubs + SubcategoryShare(
+                        accountId = categoryId,
+                        name = "Direct (${category?.name ?: "Main"})",
+                        balance = directPeriodAmount,
+                        percentageOfParent = directPct,
+                        isDirectSelf = true
+                    )
+                } else {
+                    mappedSubs
+                }
             } else {
-                targetNode.children.map { child ->
+                val mappedSubs = targetNode.children.map { child ->
                     val pct =
                         if (groupTotal > 0.0) (child.directBalance / groupTotal) * 100.0 else 0.0
                     SubcategoryShare(
@@ -204,6 +220,19 @@ class CategoryDetailViewModel(
                         balance = child.directBalance,
                         percentageOfParent = pct
                     )
+                }
+                if (isParent && targetNode.directBalance > 0.005) {
+                    val directPct =
+                        if (groupTotal > 0.0) (targetNode.directBalance / groupTotal) * 100.0 else 0.0
+                    mappedSubs + SubcategoryShare(
+                        accountId = categoryId,
+                        name = "Direct (${category?.name ?: "Main"})",
+                        balance = targetNode.directBalance,
+                        percentageOfParent = directPct,
+                        isDirectSelf = true
+                    )
+                } else {
+                    mappedSubs
                 }
             }
 
@@ -285,6 +314,19 @@ class CategoryDetailViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = emptyList()
     )
+
+    val directTransactionsUiState: StateFlow<List<JournalWithLegs>> = allRelevantTransactions
+        .map { txs ->
+            txs.filter { journalWithLegs ->
+                journalWithLegs.legs.any { it.accountId == categoryId }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
 
     val envelopeRulesUiState: StateFlow<CategoryEnvelopeRulesUiState> = combine(
         envelopeRepository.observeActiveRules(),

@@ -1,0 +1,90 @@
+package com.fidluc.moneymanager.feature.debts
+
+import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.MainDispatcherRule
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.database.BaseDatabaseTest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+    private lateinit var debtLoanRepository: DebtLoanRepository
+    private lateinit var accountRepository: AccountRepository
+    private lateinit var transactionRepository: TransactionRepository
+
+    @Before
+    override fun setUp() {
+        super.setUp()
+        debtLoanRepository =
+            DebtLoanRepository(debtLoanDao, accountDao, ledgerDao, ioDispatcher = testDispatcher)
+        accountRepository = AccountRepository(accountDao, ioDispatcher = testDispatcher)
+        transactionRepository = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ioDispatcher = testDispatcher
+        )
+    }
+
+    @Test
+    fun receivableUiState_mapsRepaymentToInflowAndLendingToOutflow() = runTest(testDispatcher) {
+        val bankId = accountRepository.createAccount(
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val rahulId = accountRepository.createAccount(
+            name = "Receivable: Rahul",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+
+        // Lend 500 from Bank -> Rahul (Debit Receivable, Credit Bank)
+        transactionRepository.recordTransfer(
+            amount = 500.0,
+            fromAccountId = bankId,
+            toAccountId = rahulId,
+            description = "Lent to Rahul"
+        )
+        // Rahul repays 150 into Bank (Debit Bank, Credit Receivable)
+        transactionRepository.recordTransfer(
+            amount = 150.0,
+            fromAccountId = rahulId,
+            toAccountId = bankId,
+            description = "Repayment from Rahul"
+        )
+
+        val vm = PersonDebtDetailViewModel(
+            debtLoanId = null,
+            accountId = rahulId,
+            debtLoanRepository = debtLoanRepository,
+            accountRepository = accountRepository,
+            transactionRepository = transactionRepository
+        )
+        try {
+            val state = vm.uiState.first { it.transactions.size == 2 }
+            assertEquals(150.0, state.periodInflow, 0.001)
+            assertEquals(500.0, state.periodOutflow, 0.001)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+}

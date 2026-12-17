@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.envelopes
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -68,11 +67,6 @@ fun CreateEnvelopeRuleScreen(
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
     var valueText by remember { mutableStateOf("") }
     var priorityText by remember { mutableStateOf("1") }
-
-    var categoryExpanded by remember { mutableStateOf(false) }
-    var targetEnvelopeExpanded by remember { mutableStateOf(false) }
-    var ruleTypeExpanded by remember { mutableStateOf(false) }
-    var spilloverExpanded by remember { mutableStateOf(false) }
 
     val isEditMode = existingRule != null
 
@@ -133,130 +127,59 @@ fun CreateEnvelopeRuleScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Income Category Dropdown
-            ExposedDropdownMenuBox(
-                expanded = categoryExpanded,
-                onExpandedChange = { categoryExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MoneyManagerTextField(
-                    value = selectedCategory?.name ?: "Select Income Category",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = "Triggering Income Category",
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = categoryExpanded,
-                    onDismissRequest = { categoryExpanded = false }
-                ) {
-                    incomeCategories.forEach { cat ->
-                        DropdownMenuItem(
-                            text = { Text(cat.name, fontWeight = FontWeight.SemiBold) },
-                            onClick = {
-                                selectedCategory = cat
-                                categoryExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            // Income Category Selector
+            SearchableBottomSheetSelector(
+                label = "Triggering Income Category",
+                items = incomeCategories,
+                selectedItem = selectedCategory,
+                onSelect = { selectedCategory = it },
+                itemLabel = { it.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search income category...",
+                placeholder = "Select Income Category"
+            )
 
-            // Target Virtual Envelope Dropdown
-            ExposedDropdownMenuBox(
-                expanded = targetEnvelopeExpanded,
-                onExpandedChange = { targetEnvelopeExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MoneyManagerTextField(
-                    value = selectedTargetEnvelope?.name ?: "Select Target Envelope",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = "Target Virtual Envelope",
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetEnvelopeExpanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = targetEnvelopeExpanded,
-                    onDismissRequest = { targetEnvelopeExpanded = false }
-                ) {
-                    envelopes.forEach { env ->
-                        DropdownMenuItem(
-                            text = { Text(env.name, fontWeight = FontWeight.SemiBold) },
-                            onClick = {
-                                selectedTargetEnvelope = env
-                                targetEnvelopeExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            // Target Virtual Envelope Selector
+            SearchableBottomSheetSelector(
+                label = "Target Virtual Envelope",
+                items = envelopes,
+                selectedItem = selectedTargetEnvelope,
+                onSelect = { selectedTargetEnvelope = it },
+                itemLabel = { it.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search envelope...",
+                placeholder = "Select Target Envelope"
+            )
 
-            // Rule Type Dropdown
-            ExposedDropdownMenuBox(
-                expanded = ruleTypeExpanded,
-                onExpandedChange = { ruleTypeExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MoneyManagerTextField(
-                    value = when (selectedRuleType) {
-                        RuleType.FIXED_AMOUNT -> "Fixed Amount (${formatter.currencySymbol})"
-                        RuleType.PERCENTAGE -> "Percentage Split (%)"
+            // Allocation Mode Chips
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Allocation Mode",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedRuleType == RuleType.PERCENTAGE,
+                        onClick = { selectedRuleType = RuleType.PERCENTAGE },
+                        label = { Text("Percentage Split (%)") }
+                    )
+                    FilterChip(
+                        selected = selectedRuleType == RuleType.FIXED_AMOUNT,
+                        onClick = { selectedRuleType = RuleType.FIXED_AMOUNT },
+                        label = { Text("Fixed Amount (${formatter.currencySymbol})") }
+                    )
+                }
+                Text(
+                    text = if (selectedRuleType == RuleType.FIXED_AMOUNT) {
+                        "Deducts a specific currency amount first before percentage splits"
+                    } else {
+                        "Allocates a percentage of the remaining income"
                     },
-                    onValueChange = {},
-                    readOnly = true,
-                    label = "Allocation Mode",
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ruleTypeExpanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ExposedDropdownMenu(
-                    expanded = ruleTypeExpanded,
-                    onDismissRequest = { ruleTypeExpanded = false }
-                ) {
-                    RuleType.entries.forEach { type ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = when (type) {
-                                            RuleType.FIXED_AMOUNT -> "Fixed Amount (${formatter.currencySymbol})"
-                                            RuleType.PERCENTAGE -> "Percentage Split (%)"
-                                        },
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = when (type) {
-                                            RuleType.FIXED_AMOUNT -> "Deducts a specific currency amount first before percentage splits"
-                                            RuleType.PERCENTAGE -> "Allocates a percentage of the remaining income"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            onClick = {
-                                selectedRuleType = type
-                                ruleTypeExpanded = false
-                            }
-                        )
-                    }
-                }
             }
 
             // Allocation Value Input
@@ -281,52 +204,27 @@ fun CreateEnvelopeRuleScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Optional Spillover Envelope Dropdown
-            ExposedDropdownMenuBox(
-                expanded = spilloverExpanded,
-                onExpandedChange = { spilloverExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MoneyManagerTextField(
-                    value = selectedSpilloverEnvelope?.name ?: "None (Optional)",
-                    onValueChange = {},
-                    readOnly = true,
+            // Optional Spillover Envelope Selector
+            val spilloverCandidates = remember(envelopes, selectedTargetEnvelope) {
+                envelopes.filter { it.id != selectedTargetEnvelope?.id }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SearchableBottomSheetSelector(
                     label = "Cap Spillover Overflow Envelope (Optional)",
-                    supportingText = {
-                        Text(
-                            text = "If target envelope hits its cap limit, surplus cash automatically flows here",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = spilloverExpanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
+                    items = spilloverCandidates,
+                    selectedItem = selectedSpilloverEnvelope,
+                    onSelect = { selectedSpilloverEnvelope = it },
+                    itemLabel = { it.name },
+                    itemKey = { it.id },
+                    searchPlaceholder = "Search spillover envelope...",
+                    placeholder = "None (Optional)",
+                    onClearSelection = { selectedSpilloverEnvelope = null }
                 )
-                ExposedDropdownMenu(
-                    expanded = spilloverExpanded,
-                    onDismissRequest = { spilloverExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("None", fontWeight = FontWeight.SemiBold) },
-                        onClick = {
-                            selectedSpilloverEnvelope = null
-                            spilloverExpanded = false
-                        }
-                    )
-                    envelopes.filter { it.id != selectedTargetEnvelope?.id }.forEach { env ->
-                        DropdownMenuItem(
-                            text = { Text(env.name, fontWeight = FontWeight.SemiBold) },
-                            onClick = {
-                                selectedSpilloverEnvelope = env
-                                spilloverExpanded = false
-                            }
-                        )
-                    }
-                }
+                Text(
+                    text = "If target envelope hits its cap limit, surplus cash automatically flows here",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

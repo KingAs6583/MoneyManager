@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
@@ -21,25 +22,29 @@ import kotlinx.coroutines.launch
 @Immutable
 data class ScheduledRulesUiState(
     val rules: List<RecurringTransactionEntity> = emptyList(),
+    val dueReminders: List<RecurringTransactionEntity> = emptyList(),
     val accountNameMap: Map<Long, String> = emptyMap(),
     val isLoading: Boolean = false
 )
 
 class ScheduledRulesViewModel(
     private val recurringRepo: RecurringTransactionRepository,
-    accountRepo: AccountRepository
+    accountRepo: AccountRepository,
+    private val startupCatchUpEngine: StartupCatchUpEngine? = null
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(false)
 
     val uiState: StateFlow<ScheduledRulesUiState> = combine(
         recurringRepo.observeAllRecurring(),
+        recurringRepo.observeDueReminders(System.currentTimeMillis()),
         accountRepo.observeAllActiveAccounts(),
         _isLoading
-    ) { rules, accounts, loading ->
+    ) { rules, dueReminders, accounts, loading ->
         val nameMap = accounts.associate { it.id to it.name }
         ScheduledRulesUiState(
             rules = rules,
+            dueReminders = dueReminders,
             accountNameMap = nameMap,
             isLoading = loading
         )
@@ -48,6 +53,20 @@ class ScheduledRulesViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = ScheduledRulesUiState(isLoading = true)
     )
+
+    fun confirmDueReminder(rule: RecurringTransactionEntity) {
+        val engine = startupCatchUpEngine ?: return
+        viewModelScope.launch {
+            engine.confirmAndPostRule(rule)
+        }
+    }
+
+    fun skipDueReminder(rule: RecurringTransactionEntity) {
+        val engine = startupCatchUpEngine ?: return
+        viewModelScope.launch {
+            engine.skipRuleCycle(rule)
+        }
+    }
 
     fun toggleActive(rule: RecurringTransactionEntity) {
         viewModelScope.launch {
@@ -64,10 +83,11 @@ class ScheduledRulesViewModel(
     companion object {
         fun Factory(
             recurringRepo: RecurringTransactionRepository,
-            accountRepo: AccountRepository
+            accountRepo: AccountRepository,
+            startupCatchUpEngine: StartupCatchUpEngine? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                ScheduledRulesViewModel(recurringRepo, accountRepo)
+                ScheduledRulesViewModel(recurringRepo, accountRepo, startupCatchUpEngine)
             }
         }
     }

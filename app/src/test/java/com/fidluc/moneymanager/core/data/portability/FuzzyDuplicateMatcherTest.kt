@@ -95,4 +95,89 @@ class FuzzyDuplicateMatcherTest {
         assertNull(unknownId)
         assertEquals("Uncategorized", unknownName)
     }
+
+    @Test
+    fun calendarDayDeduplicator_ledgerMatchWithoutDescriptionIsExact_sandboxMatchIsPossible() {
+        val ts = 1720000000000L
+        val ledger = listOf(
+            CalendarCandidate(
+                journalId = 101L,
+                stagedId = null,
+                timestamp = ts,
+                amount = 250.0,
+                isDebit = true,
+                description = "Coffee",
+                fingerprint = "fp-ledger-coffee"
+            )
+        )
+        val sandbox = listOf(
+            CalendarCandidate(
+                journalId = null,
+                stagedId = 202L,
+                timestamp = ts,
+                amount = 500.0,
+                isDebit = true,
+                description = "UPI/UBER/999",
+                fingerprint = "fp-sandbox-uber"
+            )
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = ledger,
+            pendingSandboxCandidates = sandbox
+        )
+
+        val ledgerMatch = index.matchRow(
+            timestamp = ts + 60_000L,
+            amount = 250.0,
+            isDebit = true,
+            description = "UPI-STARBUCKS-887766",
+            fingerprint = "fp-stmt-starbucks"
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, ledgerMatch.status)
+        assertEquals(101L, ledgerMatch.matchedJournalId)
+
+        val sandboxDifferentDesc = index.matchRow(
+            timestamp = ts + 120_000L,
+            amount = 500.0,
+            isDebit = true,
+            description = "UPI/ZOMATO/444",
+            fingerprint = "fp-stmt-zomato"
+        )
+        assertEquals(StagedDuplicateStatus.NONE, sandboxDifferentDesc.status)
+
+        val sandboxSameMerchantNewRef = index.matchRow(
+            timestamp = ts + 180_000L,
+            amount = 500.0,
+            isDebit = true,
+            description = "UPI/UBER/888",
+            fingerprint = "fp-stmt-uber-2"
+        )
+        assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, sandboxSameMerchantNewRef.status)
+    }
+
+    @Test
+    fun learnedMerchantRule_withSlashOrHyphenNormalized_matchesRawNarration() {
+        val dining = AccountEntity(
+            id = 10L,
+            name = "Food & Dining",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val rule = MerchantRuleEntity(
+            normalizedPattern = "upi swiggy",
+            categoryId = 10L,
+            isExpense = true
+        )
+        val (catId, _) = StatementCategoryMatcher.matchCategory(
+            description = "UPI/SWIGGY-ORDER123",
+            isCredit = false,
+            expenseCategories = listOf(dining),
+            incomeCategories = emptyList(),
+            fallbackExpenseId = 0L,
+            fallbackIncomeId = 0L,
+            learnedRules = listOf(rule),
+            allowUnrecognizedNull = true
+        )
+        assertEquals(10L, catId)
+    }
 }

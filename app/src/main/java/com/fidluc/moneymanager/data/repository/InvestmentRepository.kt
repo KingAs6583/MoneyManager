@@ -306,7 +306,12 @@ class InvestmentRepository(
         if (cleanNew != cleanOld && accountDao != null) {
             val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
             if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
-                accountDao.updateAccount(oldAcc.copy(name = "Portfolio: $cleanNew"))
+                accountDao.updateAccount(
+                    oldAcc.copy(
+                        name = "Portfolio: $cleanNew",
+                        updatedAt = now
+                    )
+                )
             }
         }
     }

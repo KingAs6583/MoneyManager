@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.DecimalFormat
 import kotlin.math.round
@@ -170,12 +172,21 @@ fun TaxChargesSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = if (isIncomeMode) "Paycheck Tax (TDS)" else "Tax & Fees",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isIncomeMode) "Paycheck Tax (TDS)" else "Tax & Fees",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        InfoIconButton(
+                            topic = HelpTopic.TAX_CHARGES,
+                            compact = true
+                        )
+                    }
                     Text(
                         text = if (activeTaxAmount > 0 || activeFrictionalCost > 0) {
                             if (isIncomeMode) {

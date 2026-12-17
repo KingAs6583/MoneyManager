@@ -27,12 +27,19 @@ import com.fidluc.moneymanager.data.database.model.isInternalSecurityAccount
             parentColumns = ["id"],
             childColumns = ["default_envelope_id"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = AssetHoldingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["default_asset_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
         Index(value = ["type", "is_active"], name = "index_accounts_type_active"),
         Index(value = ["parent_id"], name = "index_accounts_parent"),
         Index(value = ["default_envelope_id"], name = "index_accounts_default_envelope"),
+        Index(value = ["default_asset_id"], name = "index_accounts_default_asset"),
         Index(value = ["type", "name"], unique = true, name = "index_accounts_type_name_unique")
     ]
 )
@@ -46,6 +53,9 @@ data class AccountEntity(
 
     @ColumnInfo(name = "default_envelope_id")
     val defaultEnvelopeId: Long? = null,
+
+    @ColumnInfo(name = "default_asset_id")
+    val defaultAssetId: Long? = null,
 
     @ColumnInfo(name = "name")
     val name: String,

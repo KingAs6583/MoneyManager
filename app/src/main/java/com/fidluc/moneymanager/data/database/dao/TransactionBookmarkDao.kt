@@ -24,8 +24,12 @@ interface TransactionBookmarkDao {
     @Update
     suspend fun updateBookmarks(bookmarks: List<TransactionBookmarkEntity>)
 
-    @Query("UPDATE transaction_bookmarks SET order_index = :orderIndex WHERE id = :id")
-    suspend fun updateOrderIndex(id: Long, orderIndex: Int)
+    @Query("UPDATE transaction_bookmarks SET order_index = :orderIndex, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateOrderIndex(
+        id: Long,
+        orderIndex: Int,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Delete
     suspend fun deleteBookmark(bookmark: TransactionBookmarkEntity)

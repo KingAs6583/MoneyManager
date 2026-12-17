@@ -13,7 +13,9 @@ object UniversalCapitalGainsEngine {
 
     fun computeCapitalGains(
         trades: List<InvestmentTradeEntity>,
-        profile: TaxProfileModel
+        profile: TaxProfileModel,
+        priorYearStcl: Double = 0.0,
+        priorYearLtcl: Double = 0.0
     ): CapitalGainsSummary {
         var equityStcg = 0.0
         var equityLtcg = 0.0
@@ -65,15 +67,51 @@ object UniversalCapitalGainsEngine {
             }
         }
 
-        // Evaluate capital loss set-off (STCL offsetting taxable LTCG)
+        // Evaluate capital loss set-off (STCL offsets STCG then LTCG if allowed; LTCL offsets LTCG only)
         var netLtcg = (equityLtcg + otherLtcg)
         var netStcg = (equityStcg + otherStcg)
 
+        // 1. Intra-year STCL offsetting positive LTCG
+        var stclSetOffAgainstLtcg = 0.0
         if (netStcg < 0.0 && netLtcg > 0.0 && profile.allowStclAgainstLtcg) {
             val stclAbs = kotlin.math.abs(netStcg)
-            netLtcg = (netLtcg - stclAbs).coerceAtLeast(0.0)
-            netStcg = 0.0
+            val absorbed = minOf(stclAbs, netLtcg)
+            netLtcg -= absorbed
+            netStcg += absorbed
+            stclSetOffAgainstLtcg = absorbed
         }
+
+        // 2. Prior-year carried-forward STCL (offsets STCG first, then LTCG if allowed)
+        var remainingPriorStcl = priorYearStcl.coerceAtLeast(0.0)
+        var priorStclUsed = 0.0
+        if (remainingPriorStcl > 0.0 && netStcg > 0.0) {
+            val used = minOf(remainingPriorStcl, netStcg)
+            netStcg -= used
+            remainingPriorStcl -= used
+            priorStclUsed += used
+        }
+        if (remainingPriorStcl > 0.0 && netLtcg > 0.0 && profile.allowStclAgainstLtcg) {
+            val used = minOf(remainingPriorStcl, netLtcg)
+            netLtcg -= used
+            remainingPriorStcl -= used
+            priorStclUsed += used
+        }
+
+        // 3. Prior-year carried-forward LTCL (offsets LTCG only)
+        var remainingPriorLtcl = priorYearLtcl.coerceAtLeast(0.0)
+        var priorLtclUsed = 0.0
+        if (remainingPriorLtcl > 0.0 && netLtcg > 0.0) {
+            val used = minOf(remainingPriorLtcl, netLtcg)
+            netLtcg -= used
+            remainingPriorLtcl -= used
+            priorLtclUsed += used
+        }
+
+        // Unabsorbed losses to carry forward
+        val carryForwardStcl =
+            (if (netStcg < 0.0) kotlin.math.abs(netStcg) else 0.0) + remainingPriorStcl
+        val carryForwardLtcgLoss =
+            (if (netLtcg < 0.0) kotlin.math.abs(netLtcg) else 0.0) + remainingPriorLtcl
 
         val totalLtcg = netLtcg.coerceAtLeast(0.0)
         val remainingExemption = profile.ltcgAnnualExemption.coerceAtLeast(0.0)
@@ -103,7 +141,12 @@ object UniversalCapitalGainsEngine {
             totalRealizedGains = totalRealized,
             stcgTax = stcgTax,
             ltcgTax = ltcgTax,
-            totalCapitalGainsTax = totalCapGainsTax
+            totalCapitalGainsTax = totalCapGainsTax,
+            stclSetOffAgainstLtcg = FinancialMathUtils.roundFiat(stclSetOffAgainstLtcg),
+            priorYearStclUsed = FinancialMathUtils.roundFiat(priorStclUsed),
+            priorYearLtclUsed = FinancialMathUtils.roundFiat(priorLtclUsed),
+            carryForwardStcl = FinancialMathUtils.roundFiat(carryForwardStcl),
+            carryForwardLtcgLoss = FinancialMathUtils.roundFiat(carryForwardLtcgLoss)
         )
     }
 }

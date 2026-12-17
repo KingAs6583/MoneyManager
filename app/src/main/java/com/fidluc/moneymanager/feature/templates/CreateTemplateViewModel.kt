@@ -20,11 +20,14 @@ import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -38,7 +41,7 @@ data class CreateTemplateUiState(
     val toAccountId: Long? = null,
     val envelopeId: Long? = null,
     val hasTax: Boolean = false,
-    val inheritTaxFromProfile: Boolean = true,
+    val inheritTaxFromProfile: Boolean = false,
     val taxRateInput: String = "18.0",
     val taxMode: String = "EXCLUSIVE", // EXCLUSIVE or INCLUSIVE
     val taxAccountId: Long? = null,
@@ -47,8 +50,7 @@ data class CreateTemplateUiState(
     val envelopes: List<EnvelopeEntity> = emptyList(),
     val activeTaxProfile: TaxProfileModel? = null,
     val isSaving: Boolean = false,
-    val isSaved: Boolean = false,
-    val errorMessage: String? = null
+    val isSaved: Boolean = false
 )
 
 class CreateTemplateViewModel(
@@ -64,6 +66,9 @@ class CreateTemplateViewModel(
     private val _uiState = MutableStateFlow(CreateTemplateUiState(templateId = templateId))
     val uiState: StateFlow<CreateTemplateUiState> = _uiState.asStateFlow()
 
+    private val _errorChannel = Channel<String>(Channel.BUFFERED)
+    val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
+
     init {
         loadInitialData()
     }
@@ -78,16 +83,9 @@ class CreateTemplateViewModel(
             }.first()
 
             _uiState.update { current ->
-                val defaultFrom =
-                    accounts.firstOrNull { it.type == AccountType.ASSET } ?: accounts.firstOrNull()
-                val defaultTo =
-                    accounts.firstOrNull { it.type == AccountType.EXPENSE } ?: accounts.getOrNull(1)
-                    ?: accounts.firstOrNull()
                 current.copy(
                     accounts = accounts,
-                    envelopes = envelopes,
-                    fromAccountId = current.fromAccountId ?: defaultFrom?.id,
-                    toAccountId = current.toAccountId ?: defaultTo?.id
+                    envelopes = envelopes
                 )
             }
         }
@@ -233,41 +231,25 @@ class CreateTemplateViewModel(
     fun onAmountChange(amount: String) = _uiState.update { it.copy(amountInput = amount) }
     fun onTransactionTypeChange(type: String) = _uiState.update { current ->
         val accounts = current.accounts
-        val (newFrom, newTo) = when (type.uppercase()) {
-            "INCOME" -> {
-                val incomeCat =
-                    accounts.firstOrNull { it.id == current.fromAccountId && it.type == AccountType.INCOME }
-                        ?: accounts.firstOrNull { it.type == AccountType.INCOME }
-                val depositAcc =
-                    accounts.firstOrNull { it.id == current.toAccountId && it.type == AccountType.ASSET }
-                        ?: accounts.firstOrNull { it.type == AccountType.ASSET }
-                Pair(incomeCat?.id ?: current.fromAccountId, depositAcc?.id ?: current.toAccountId)
+        val fromValid = when (type.uppercase()) {
+            "INCOME" -> accounts.any { it.id == current.fromAccountId && it.type == AccountType.INCOME }
+            else -> accounts.any {
+                it.id == current.fromAccountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY)
+            }
+        }
+        val toValid = when (type.uppercase()) {
+            "INCOME" -> accounts.any { it.id == current.toAccountId && it.type == AccountType.ASSET }
+            "TRANSFER" -> accounts.any {
+                it.id == current.toAccountId && it.id != current.fromAccountId &&
+                        (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY)
             }
 
-            "TRANSFER" -> {
-                val fromAcc =
-                    accounts.firstOrNull { it.id == current.fromAccountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) }
-                        ?: accounts.firstOrNull { it.type == AccountType.ASSET }
-                val toAcc =
-                    accounts.firstOrNull { it.id == current.toAccountId && it.id != fromAcc?.id && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) }
-                        ?: accounts.firstOrNull { it.id != fromAcc?.id && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) }
-                Pair(fromAcc?.id ?: current.fromAccountId, toAcc?.id ?: current.toAccountId)
-            }
-
-            else -> { // EXPENSE
-                val paymentAcc =
-                    accounts.firstOrNull { it.id == current.fromAccountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) }
-                        ?: accounts.firstOrNull { it.type == AccountType.ASSET }
-                val expenseCat =
-                    accounts.firstOrNull { it.id == current.toAccountId && it.type == AccountType.EXPENSE }
-                        ?: accounts.firstOrNull { it.type == AccountType.EXPENSE }
-                Pair(paymentAcc?.id ?: current.fromAccountId, expenseCat?.id ?: current.toAccountId)
-            }
+            else -> accounts.any { it.id == current.toAccountId && it.type == AccountType.EXPENSE }
         }
         current.copy(
             transactionType = type,
-            fromAccountId = newFrom,
-            toAccountId = newTo
+            fromAccountId = if (fromValid) current.fromAccountId else null,
+            toAccountId = if (toValid) current.toAccountId else null
         )
     }
     fun onFromAccountChange(id: Long) = _uiState.update { it.copy(fromAccountId = id) }
@@ -285,17 +267,17 @@ class CreateTemplateViewModel(
     fun onSaveTemplate() {
         val state = _uiState.value
         if (state.title.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Title is required") }
+            _errorChannel.trySend("Title is required")
             return
         }
         val fromId = state.fromAccountId
         val toId = state.toAccountId
         if (fromId == null || toId == null) {
-            _uiState.update { it.copy(errorMessage = "Both accounts must be selected") }
+            _errorChannel.trySend("Both accounts must be selected")
             return
         }
         if (fromId == toId) {
-            _uiState.update { it.copy(errorMessage = "Source and destination accounts cannot be identical") }
+            _errorChannel.trySend("Source and destination accounts cannot be identical")
             return
         }
 
@@ -325,15 +307,15 @@ class CreateTemplateViewModel(
 
         if (hasTax) {
             if (!inheritTax && effectiveTaxRate <= 0.0) {
-                _uiState.update { it.copy(errorMessage = "Tax rate must be greater than 0%") }
+                _errorChannel.trySend("Tax rate must be greater than 0%")
                 return
             }
             if (taxAccountId == null) {
-                _uiState.update { it.copy(errorMessage = "Please select a Tax Account") }
+                _errorChannel.trySend("Please select a Tax Account")
                 return
             }
             if (taxAccountId == fromId || taxAccountId == toId) {
-                _uiState.update { it.copy(errorMessage = "Tax account cannot be identical to source or destination account") }
+                _errorChannel.trySend("Tax account cannot be identical to source or destination account")
                 return
             }
         }
@@ -341,7 +323,7 @@ class CreateTemplateViewModel(
         val amount = state.amountInput.toDoubleOrNull() ?: 0.0
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            _uiState.update { it.copy(isSaving = true) }
             try {
                 val entity = TransactionBookmarkEntity(
                     id = state.templateId ?: 0,
@@ -365,12 +347,11 @@ class CreateTemplateViewModel(
                 }
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to save: ${e.message}") }
+                _uiState.update { it.copy(isSaving = false) }
+                _errorChannel.trySend("Failed to save: ${e.message}")
             }
         }
     }
-
-    fun clearErrorMessage() = _uiState.update { it.copy(errorMessage = null) }
 
     companion object {
         fun provideFactory(

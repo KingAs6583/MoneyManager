@@ -106,10 +106,14 @@ internal class InvestmentsAssetDelegate(
     suspend fun getAssetByAccountId(accountId: Long): AssetHoldingEntity? =
         assetRepository.getAssetByAccountId(accountId)
 
+    suspend fun canEditPurchaseCost(assetId: Long): Boolean =
+        assetRepository.canEditPurchaseCost(assetId)
+
     fun updateCapitalizedAsset(
         assetId: Long,
         name: String,
         category: AssetCategory,
+        purchaseCost: Double? = null,
         salvageValue: Double,
         usefulLifeMonths: Int,
         depreciationMethod: DepreciationMethod,
@@ -127,6 +131,7 @@ internal class InvestmentsAssetDelegate(
                 val updated = existing.copy(
                     assetName = name.trim(),
                     category = category,
+                    purchaseCost = purchaseCost ?: existing.purchaseCost,
                     salvageValue = salvageValue,
                     usefulLifeMonths = usefulLifeMonths,
                     depreciationMethod = depreciationMethod,

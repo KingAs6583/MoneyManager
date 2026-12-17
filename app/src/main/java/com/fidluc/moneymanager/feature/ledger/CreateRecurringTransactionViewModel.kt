@@ -17,21 +17,25 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @Immutable
 data class CreateRecurringUiState(
     val assetAccounts: List<AccountEntity> = emptyList(),
+    val expenseAccounts: List<AccountEntity> = emptyList(),
+    val incomeAccounts: List<AccountEntity> = emptyList(),
     val categoryAccounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
     val isSaving: Boolean = false,
-    val isSaved: Boolean = false,
-    val errorMessage: String? = null
+    val isSaved: Boolean = false
 )
 
 class CreateRecurringTransactionViewModel(
@@ -42,6 +46,9 @@ class CreateRecurringTransactionViewModel(
 
     private val _uiState = MutableStateFlow(CreateRecurringUiState())
     val uiState: StateFlow<CreateRecurringUiState> = _uiState.asStateFlow()
+
+    private val _errorChannel = Channel<String>(Channel.BUFFERED)
+    val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     init {
         loadData()
@@ -55,12 +62,16 @@ class CreateRecurringTransactionViewModel(
             ) { accounts, envelopes ->
                 val assetAccounts =
                     accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
+                val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
+                val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
                 val categoryAccounts = accounts.filter {
                     it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
                 }
                 _uiState.update {
                     it.copy(
                         assetAccounts = assetAccounts,
+                        expenseAccounts = expenseAccounts,
+                        incomeAccounts = incomeAccounts,
                         categoryAccounts = categoryAccounts,
                         envelopes = envelopes
                     )
@@ -80,20 +91,20 @@ class CreateRecurringTransactionViewModel(
         nextDueDate: Long = System.currentTimeMillis()
     ) {
         if (title.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Title cannot be blank") }
+            _errorChannel.trySend("Title cannot be blank")
             return
         }
         if (amount <= 0.0) {
-            _uiState.update { it.copy(errorMessage = "Amount must be greater than zero") }
+            _errorChannel.trySend("Amount must be greater than zero")
             return
         }
         if (fromAccountId <= 0L || toAccountId <= 0L) {
-            _uiState.update { it.copy(errorMessage = "Please select both source and destination accounts") }
+            _errorChannel.trySend("Please select both source and destination accounts")
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            _uiState.update { it.copy(isSaving = true) }
             try {
                 recurringRepo.createRecurring(
                     RecurringTransactionEntity(
@@ -110,18 +121,10 @@ class CreateRecurringTransactionViewModel(
                 )
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSaving = false,
-                        errorMessage = e.message ?: "Failed to save recurring rule"
-                    )
-                }
+                _uiState.update { it.copy(isSaving = false) }
+                _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
             }
         }
-    }
-
-    fun clearError() {
-        _uiState.update { it.copy(errorMessage = null) }
     }
 
     companion object {

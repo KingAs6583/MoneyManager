@@ -17,7 +17,8 @@ internal object InvestmentsMappers {
     fun buildCapitalAssetsTabUiState(
         assets: List<AssetBookValueTuple>,
         assetNodes: List<AccountTreeNode>,
-        query: String
+        query: String,
+        disposedAssets: List<com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity> = emptyList()
     ): CapitalAssetsTabUiState {
         val hasQuery = query.isNotBlank()
         val filtered = ArrayList<AssetBookValueTuple>(assets.size)
@@ -67,6 +68,12 @@ internal object InvestmentsMappers {
             }
         }
 
+        val filteredDisposed = if (query.isBlank()) disposedAssets else {
+            disposedAssets.filter {
+                it.assetName.contains(query, ignoreCase = true) ||
+                        it.category.name.contains(query, ignoreCase = true)
+            }
+        }
         return CapitalAssetsTabUiState(
             capitalizedAssets = filtered,
             goldAssets = gold,
@@ -80,6 +87,7 @@ internal object InvestmentsMappers {
             totalElectronicsValue = electronicsVal,
             totalOtherValue = otherVal,
             assetAccounts = assetNodes,
+            disposedAssets = filteredDisposed,
             isLoading = false
         )
     }

@@ -130,7 +130,10 @@ fun HelpGlossaryScreen(
                         label = { Text("All") }
                     )
                 }
-                items(HelpCategory.entries) { category ->
+                items(
+                    items = HelpCategory.entries,
+                    key = { it.name }
+                ) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = {

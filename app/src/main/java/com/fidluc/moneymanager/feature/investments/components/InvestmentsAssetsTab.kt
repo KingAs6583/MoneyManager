@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,7 +58,7 @@ fun InvestmentsAssetsTab(
         contentPadding = screenListContentPadding(hasFab = true),
         modifier = modifier.fillMaxSize()
     ) {
-        if (state.capitalizedAssets.isEmpty()) {
+        if (state.capitalizedAssets.isEmpty() && state.disposedAssets.isEmpty()) {
             item {
                 if (searchQuery.isNotBlank()) {
                     Box(
@@ -137,6 +138,68 @@ fun InvestmentsAssetsTab(
                 onLiquidateAsset = onLiquidateAsset,
                 onEditAsset = onEditAsset
             )
+        }
+
+        if (state.disposedAssets.isNotEmpty()) {
+            item(key = "disposed_assets_header") {
+                Text(
+                    text = "SOLD & DISPOSED ASSETS (${state.disposedAssets.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                )
+            }
+            items(
+                items = state.disposedAssets,
+                key = { "disposed_${it.id}" }
+            ) { disposed ->
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = disposed.assetName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${
+                                    disposed.category.name.replace(
+                                        '_',
+                                        ' '
+                                    )
+                                } • ${disposed.status.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formatter.formatOverview(disposed.purchaseCost),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Original Cost",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }

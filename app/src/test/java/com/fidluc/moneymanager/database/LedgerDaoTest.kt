@@ -392,4 +392,116 @@ class LedgerDaoTest : BaseDatabaseTest() {
         assertEquals(1, delRes.affectedCount)
         assertEquals(null, ledgerDao.getJournalEntryById(j2))
     }
+
+    @Test
+    fun countDirectTransactionsForAccount_and_reassignCategoryTransactions_movesActiveAndUpdatesTimestamp() =
+        runTest {
+            val bank = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Main Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val utilities = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Utilities",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val electricity = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Electricity",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    parentId = utilities
+                )
+            )
+
+            val j1 = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 1000L,
+                    updatedAt = 1000L,
+                    description = "Bill 1",
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            val j2 = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 2000L,
+                    updatedAt = 2000L,
+                    description = "Bill 2",
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 700.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 700.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Voided transaction should be ignored by count and reassignment
+            val jVoided = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 3000L,
+                    updatedAt = 3000L,
+                    description = "Voided Bill",
+                    isVoided = true,
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            assertEquals(2, ledgerDao.countDirectTransactionsForAccount(utilities))
+            assertEquals(0, ledgerDao.countDirectTransactionsForAccount(electricity))
+
+            val movedCount = ledgerDao.reassignCategoryTransactions(
+                fromCategoryId = utilities,
+                toCategoryId = electricity,
+                updatedAt = 999999L
+            )
+            assertEquals(2, movedCount)
+            assertEquals(0, ledgerDao.countDirectTransactionsForAccount(utilities))
+            assertEquals(2, ledgerDao.countDirectTransactionsForAccount(electricity))
+
+            assertEquals(999999L, ledgerDao.getJournalEntryById(j1)?.updatedAt)
+            assertEquals(999999L, ledgerDao.getJournalEntryById(j2)?.updatedAt)
+            assertEquals(3000L, ledgerDao.getJournalEntryById(jVoided)?.updatedAt)
+        }
 }

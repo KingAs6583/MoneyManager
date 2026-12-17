@@ -313,8 +313,8 @@ interface AccountDao {
         endTime: Long
     ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>>
 
-    @Query("UPDATE accounts SET default_envelope_id = NULL")
-    suspend fun clearDefaultEnvelopes()
+    @Query("UPDATE accounts SET default_envelope_id = NULL, updated_at = :updatedAt")
+    suspend fun clearDefaultEnvelopes(updatedAt: Long = System.currentTimeMillis())
 
     @Query("DELETE FROM accounts")
     suspend fun deleteAllAccounts()

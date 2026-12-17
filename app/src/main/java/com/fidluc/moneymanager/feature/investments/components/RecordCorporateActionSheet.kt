@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -20,16 +19,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,6 +40,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -77,11 +73,9 @@ fun RecordCorporateActionSheet(
 
     // Demat Broker selection
     var selectedBrokerId by remember { mutableStateOf(brokerAccounts.firstOrNull()?.id) }
-    var brokerMenuExpanded by remember { mutableStateOf(false) }
 
     // Bank Account selection (for dividend)
     var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
-    var bankMenuExpanded by remember { mutableStateOf(false) }
 
     // Dividend Form Fields
     var grossDividendInput by remember { mutableStateOf("") }
@@ -111,12 +105,9 @@ fun RecordCorporateActionSheet(
         }
     }
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier.imePadding()
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
@@ -252,38 +243,16 @@ fun RecordCorporateActionSheet(
 
             // Broker Demat Account Selector (if multiple brokers exist)
             if (brokerAccounts.size > 1) {
-                ExposedDropdownMenuBox(
-                    expanded = brokerMenuExpanded,
-                    onExpandedChange = { brokerMenuExpanded = !brokerMenuExpanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val brokerName = brokerAccounts.firstOrNull { it.id == selectedBrokerId }?.name
-                        ?: "All Demat Accounts"
-                    OutlinedTextField(
-                        value = brokerName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Holding Demat Account") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = brokerMenuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = brokerMenuExpanded,
-                        onDismissRequest = { brokerMenuExpanded = false }
-                    ) {
-                        brokerAccounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.name) },
-                                onClick = {
-                                    selectedBrokerId = acc.id
-                                    brokerMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                SearchableBottomSheetSelector(
+                    label = "Holding Demat Account",
+                    items = brokerAccounts,
+                    selectedItem = brokerAccounts.firstOrNull { it.id == selectedBrokerId },
+                    onSelect = { selectedBrokerId = it.id },
+                    itemLabel = { it.name },
+                    itemKey = { it.id },
+                    searchPlaceholder = "Search demat account...",
+                    placeholder = "All Demat Accounts"
+                )
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
@@ -291,38 +260,16 @@ fun RecordCorporateActionSheet(
             when (selectedMode) {
                 CorporateActionMode.DIVIDEND -> {
                     // Bank Account Selector
-                    ExposedDropdownMenuBox(
-                        expanded = bankMenuExpanded,
-                        onExpandedChange = { bankMenuExpanded = !bankMenuExpanded },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val bankName = bankAccounts.firstOrNull { it.id == selectedBankId }?.name
-                            ?: "Select Payout Account"
-                        OutlinedTextField(
-                            value = bankName,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Receiving Bank Account *") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bankMenuExpanded) },
-                            modifier = Modifier
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = bankMenuExpanded,
-                            onDismissRequest = { bankMenuExpanded = false }
-                        ) {
-                            bankAccounts.forEach { bank ->
-                                DropdownMenuItem(
-                                    text = { Text(bank.name) },
-                                    onClick = {
-                                        selectedBankId = bank.id
-                                        bankMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    SearchableBottomSheetSelector(
+                        label = "Receiving Bank Account *",
+                        items = bankAccounts,
+                        selectedItem = bankAccounts.firstOrNull { it.id == selectedBankId },
+                        onSelect = { selectedBankId = it.id },
+                        itemLabel = { it.name },
+                        itemKey = { it.id },
+                        searchPlaceholder = "Search bank account...",
+                        placeholder = "Select Payout Account"
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 

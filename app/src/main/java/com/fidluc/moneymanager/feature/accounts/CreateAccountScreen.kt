@@ -54,6 +54,7 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
@@ -114,7 +115,6 @@ fun CreateAccountScreen(
     var stealthPercentageText by remember { mutableStateOf("100") }
 
     var typeMenuExpanded by remember { mutableStateOf(false) }
-    var envelopeMenuExpanded by remember { mutableStateOf(false) }
 
     // Pre-fill existing account if editing and self-protect from invalid types
     LaunchedEffect(accountId, accountsState.allFinancialNodes) {
@@ -442,6 +442,12 @@ fun CreateAccountScreen(
                 onValueChange = { initialBalanceText = it },
                 label = if (accountId != null) "Opening Balance (${formatter.currencySymbol})" else "Initial Opening Balance (${formatter.currencySymbol})",
                 placeholder = "0.00",
+                trailingIcon = {
+                    InfoIconButton(
+                        topic = HelpTopic.OPENING_BALANCE,
+                        compact = true
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -465,6 +471,21 @@ fun CreateAccountScreen(
                 val dueDayVal = paymentDueDayText.toIntOrNull()
                 val isDueDayInvalid =
                     paymentDueDayText.isNotBlank() && (dueDayVal == null || dueDayVal !in 1..31)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Billing Cycle & Due Dates",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    InfoIconButton(
+                        topic = HelpTopic.CREDIT_CARD_DATES,
+                        compact = true
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -510,11 +531,20 @@ fun CreateAccountScreen(
                     .padding(vertical = 4.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Include in Net Worth",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "Include in Net Worth",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        InfoIconButton(
+                            topic = HelpTopic.INCLUDE_IN_NET_WORTH,
+                            compact = true
+                        )
+                    }
                     Text(
                         "Count this account in Net Worth and asset totals",
                         style = MaterialTheme.typography.bodySmall,
@@ -533,6 +563,12 @@ fun CreateAccountScreen(
                     onValueChange = { stealthPercentageText = it },
                     label = "Stealth Display Percentage (%)",
                     placeholder = "100% (or 70% to hide)",
+                    trailingIcon = {
+                        InfoIconButton(
+                            topic = HelpTopic.STEALTH_SCALING,
+                            compact = true
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -541,48 +577,33 @@ fun CreateAccountScreen(
 
             // Default Budget Envelope (Optional for Expense Categories)
             if (selectedTypeOption.type == AccountType.EXPENSE && envelopesState.envelopes.isNotEmpty()) {
-                val currentEnvelopeName =
-                    envelopesState.envelopes.find { it.envelopeId == selectedEnvelopeId }?.envelopeName
-                        ?: "None (Unassigned)"
-                ExposedDropdownMenuBox(
-                    expanded = envelopeMenuExpanded,
-                    onExpandedChange = { envelopeMenuExpanded = it }
+                val selectedEnv =
+                    envelopesState.envelopes.find { it.envelopeId == selectedEnvelopeId }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    MoneyManagerTextField(
-                        value = currentEnvelopeName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = "Default Budget Envelope (Optional)",
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = envelopeMenuExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(
-                                type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                enabled = true
-                            )
+                    Text(
+                        text = "Category Budget Link",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    ExposedDropdownMenu(
-                        expanded = envelopeMenuExpanded,
-                        onDismissRequest = { envelopeMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("None (Unassigned)", fontWeight = FontWeight.Medium) },
-                            onClick = {
-                                selectedEnvelopeId = null
-                                envelopeMenuExpanded = false
-                            }
-                        )
-                        envelopesState.envelopes.forEach { env ->
-                            DropdownMenuItem(
-                                text = { Text(env.envelopeName, fontWeight = FontWeight.Medium) },
-                                onClick = {
-                                    selectedEnvelopeId = env.envelopeId
-                                    envelopeMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
+                    InfoIconButton(
+                        topic = HelpTopic.DEFAULT_BUDGET_ENVELOPE,
+                        compact = true
+                    )
                 }
+                SearchableBottomSheetSelector(
+                    label = "Default Budget Envelope (Optional)",
+                    items = envelopesState.envelopes,
+                    selectedItem = selectedEnv,
+                    onSelect = { selectedEnvelopeId = it.envelopeId },
+                    itemLabel = { it.envelopeName },
+                    itemKey = { it.envelopeId },
+                    searchPlaceholder = "Search envelope...",
+                    placeholder = "None (Unassigned)",
+                    onClearSelection = { selectedEnvelopeId = null }
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

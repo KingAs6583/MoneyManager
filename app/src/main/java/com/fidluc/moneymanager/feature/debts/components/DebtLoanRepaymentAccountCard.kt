@@ -163,7 +163,7 @@ fun DebtLoanRepaymentAccountCard(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "SCHEDULE & DUE DATES",
+                    text = if (debtType == DebtType.FORMAL_LOAN) "LOAN DATES" else "SCHEDULE & DUE DATES",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 1.sp
@@ -174,7 +174,7 @@ fun DebtLoanRepaymentAccountCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Loan Date (Disbursement)
+                    // Loan Date (Disbursement / Start)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -184,7 +184,7 @@ fun DebtLoanRepaymentAccountCard(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "Loan Date",
+                                text = if (debtType == DebtType.FORMAL_LOAN) "Start Date" else "Loan Date",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -208,17 +208,23 @@ fun DebtLoanRepaymentAccountCard(
                         }
                     }
 
-                    // Due Date
+                    // Due Date (Editable for Personal IOUs; auto-calculated from tenure for Formal Loans)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onOpenDueDatePicker() }
+                            .then(
+                                if (debtType != DebtType.FORMAL_LOAN) {
+                                    Modifier.clickable { onOpenDueDatePicker() }
+                                } else {
+                                    Modifier
+                                }
+                            )
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = if (debtType == DebtType.FORMAL_LOAN) "Loan Maturity Date" else "Due Date",
+                                text = if (debtType == DebtType.FORMAL_LOAN) "Calculated Maturity" else "Due Date",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -234,7 +240,8 @@ fun DebtLoanRepaymentAccountCard(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = dueTimestamp?.let { DateUtils.formatDate(it) } ?: "None",
+                                    text = dueTimestamp?.let { DateUtils.formatDate(it) }
+                                        ?: "Set tenure",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -243,10 +250,11 @@ fun DebtLoanRepaymentAccountCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                if (debtType != DebtType.FORMAL_LOAN) {
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                // Quick Due Date Shortcuts
-                Row(
+                    // Quick Due Date Shortcuts
+                    Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
@@ -301,6 +309,7 @@ fun DebtLoanRepaymentAccountCard(
                             }
                         }
                     }
+                }
                 }
             }
         }

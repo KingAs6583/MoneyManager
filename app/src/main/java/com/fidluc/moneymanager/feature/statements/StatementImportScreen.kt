@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.statements
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,14 +56,30 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
+import com.fidluc.moneymanager.feature.statements.components.SandboxClassificationScreen
+import com.fidluc.moneymanager.feature.statements.components.SandboxMerchantRulesScreen
 import com.fidluc.moneymanager.feature.statements.components.StatementColumnMappingStep
+import com.fidluc.moneymanager.feature.statements.components.StatementGuidedTriageStep
 import com.fidluc.moneymanager.feature.statements.components.StatementPreviewCommitStep
 import com.fidluc.moneymanager.feature.statements.components.StatementTargetFileStep
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+private data class InlineCategoryPromptState(
+    val isExpense: Boolean,
+    val initialParentName: String? = null,
+    val onCreated: (Long, String) -> Unit
+)
+
+private data class InlineAccountPromptState(
+    val prefillName: String,
+    val initialSubType: AccountSubType,
+    val onCreated: (Long, String) -> Unit
+)
+
 /**
- * Dedicated 3-step Bank Statement Ingestion & Reconciliation Screen.
+ * Dedicated 4-step Bank Statement Ingestion, Guided Triage & Reconciliation Screen.
  * Anti-God Object: composes focused step subcomponents.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,14 +96,10 @@ fun StatementImportScreen(
     val context = LocalContext.current
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     var inlineAccountPrefill by remember {
-        mutableStateOf<Pair<String, ((Long, String) -> Unit)>?>(
-            null
-        )
+        mutableStateOf<InlineAccountPromptState?>(null)
     }
     var inlineCategoryPrompt by remember {
-        mutableStateOf<Pair<Boolean, ((Long, String) -> Unit)>?>(
-            null
-        )
+        mutableStateOf<InlineCategoryPromptState?>(null)
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -113,216 +127,458 @@ fun StatementImportScreen(
         }
     }
 
-    AppScreenContainer(
-        isStandalone = true,
-        topBar = {
-            DrilldownTopBar(
-                title = "Import Statement",
-                onNavigateBack = onNavigateBack,
-                actions = {
-                    InfoIconButton(
-                        topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+    when (uiState.activeSubScreen) {
+        SandboxSubScreen.RULES_MANAGER -> {
+            SandboxMerchantRulesScreen(
+                rules = uiState.merchantRules,
+                expenseCategories = uiState.expenseCategories,
+                incomeCategories = uiState.incomeCategories,
+                transferAccounts = uiState.assetAccounts + uiState.liabilityAccounts,
+                onClose = { viewModel.closeSubScreen() },
+                onSaveAndApplyRule = { pattern, targetId, isExpense, applyToBoth ->
+                    viewModel.saveAndApplyCustomRule(pattern, targetId, isExpense, applyToBoth)
+                },
+                onReapplyAllRules = { viewModel.rerunAutoMatch(overrideWithLearnedRules = true) },
+                onDeleteRule = { ruleId -> viewModel.deleteMerchantRule(ruleId) },
+                onCreateCategoryClick = { isExp, onCreated ->
+                    inlineCategoryPrompt = InlineCategoryPromptState(isExp, null, onCreated)
+                },
+                onCreateAccountClick = { prefillName, onCreated ->
+                    inlineAccountPrefill =
+                        InlineAccountPromptState(prefillName, AccountSubType.RECEIVABLE, onCreated)
                 }
             )
-        },
-        snackbarHostState = snackbarHostState,
-        modifier = modifier
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Step Progress Indicator
-            StepProgressHeader(currentStep = uiState.importStep)
+        }
 
-            uiState.errorMessage?.let { errorText ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "Error",
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
+        SandboxSubScreen.CLASSIFY_ITEM -> {
+            val target = uiState.classificationTarget
+            if (target != null) {
+                SandboxClassificationScreen(
+                    target = target,
+                    categories = if (target.isExpense) uiState.expenseCategories else uiState.incomeCategories,
+                    expenseCategories = uiState.expenseCategories,
+                    assetAccounts = uiState.assetAccounts,
+                    liabilityAccounts = uiState.liabilityAccounts,
+                    capitalAssets = uiState.capitalAssets,
+                    advancedOptionsEnabled = uiState.advancedOptionsEnabled,
+                    onClose = { viewModel.closeSubScreen() },
+                    onApply = { categoryId, categoryName, linkedAssetId, applyToAllMatching, saveRule, keywordPattern, customTitle, includeRawInNotes, splitLoanPrincipal ->
+                        viewModel.applyClassification(
+                            stagedIds = target.stagedIds,
+                            categoryId = categoryId,
+                            categoryName = categoryName,
+                            linkedAssetId = linkedAssetId,
+                            keywordPattern = keywordPattern,
+                            applyToAllMatching = applyToAllMatching,
+                            saveRule = saveRule,
+                            isExpense = target.isExpense,
+                            splitLoanPrincipal = splitLoanPrincipal,
+                            customTitle = customTitle,
+                            updateCustomTitle = true,
+                            includeRawInNotes = includeRawInNotes,
+                            updateIncludeRaw = true
                         )
-                        Text(
-                            text = errorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                    },
+                    onDiscard = { viewModel.discardStagedRows(target.stagedIds) },
+                    onCapitalizeAsset = { stagedId, assetName, purchaseDate ->
+                        viewModel.capitalizeStagedRowAsAsset(stagedId, assetName, purchaseDate)
+                    },
+                    onCreateCategoryClick = { isExp, onCreated ->
+                        inlineCategoryPrompt = InlineCategoryPromptState(isExp, null, onCreated)
+                    },
+                    onCreateAccountClick = { prefillName, onCreated ->
+                        inlineAccountPrefill = InlineAccountPromptState(
+                            prefillName,
+                            AccountSubType.RECEIVABLE,
+                            onCreated
+                        )
+                    }
+                )
+            } else {
+                viewModel.closeSubScreen()
+            }
+        }
+
+        SandboxSubScreen.WIZARD -> {
+            AppScreenContainer(
+                isStandalone = true,
+                topBar = {
+                    DrilldownTopBar(
+                        title = "Import Statement",
+                        onNavigateBack = onNavigateBack,
+                        actions = {
+                            InfoIconButton(
+                                topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    )
+                },
+                snackbarHostState = snackbarHostState,
+                modifier = modifier
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StepProgressHeader(currentStep = uiState.importStep)
+
+                    uiState.errorMessage?.let { errorText ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Error",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = errorText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { viewModel.dismissError() }) {
+                                    Text(
+                                        text = "Dismiss",
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    } else if (uiState.importStep == 4) {
+                        var showCommitUncatDialog by remember { mutableStateOf(false) }
+                        var showResetDialog by remember { mutableStateOf(false) }
+                        val scopedSummaries = remember(
+                            uiState.sandboxAccountSummaries,
+                            uiState.sandboxAccountFilterId
+                        ) {
+                            if (uiState.sandboxAccountFilterId != null) {
+                                uiState.sandboxAccountSummaries.filter { it.accountId == uiState.sandboxAccountFilterId }
+                            } else {
+                                uiState.sandboxAccountSummaries
+                            }
+                        }
+                        val scopedTotalCount =
+                            remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+
+                        StatementPreviewCommitStep(
+                            accountSummaries = uiState.sandboxAccountSummaries,
+                            selectedAccountFilterId = uiState.sandboxAccountFilterId,
+                            activeTab = uiState.activeSandboxTab,
+                            pagedRows = uiState.pagedSandboxRows,
+                            hasMoreRows = uiState.hasMoreSandboxRows,
+                            ledgerTitleMode = uiState.ledgerTitleMode,
+                            includeRawInNotesForClassified = uiState.includeRawInNotesForClassified,
+                            includeRawInNotesForUncategorized = uiState.includeRawInNotesForUncategorized,
+                            searchQuery = uiState.searchQuery,
+                            activeFilter = uiState.activeFilter,
+                            advancedOptionsEnabled = uiState.advancedOptionsEnabled,
+                            isMultiSelectMode = uiState.isMultiSelectMode,
+                            selectedStagedIds = uiState.selectedStagedIds,
+                            statementClosingBalanceInput = uiState.statementClosingBalanceInput,
+                            targetAccountBalance = uiState.targetAccountBalance,
+                            triagePendingCount = uiState.triageSummary.totalPendingCount,
+                            merchantRulesCount = uiState.merchantRules.size,
+                            onSelectAccountFilter = { viewModel.selectSandboxAccountFilter(it) },
+                            onSelectTab = { viewModel.selectSandboxTab(it) },
+                            onLoadMoreClick = { viewModel.loadMoreSandboxRows() },
+                            onSetLedgerTitleMode = { viewModel.setLedgerTitleMode(it) },
+                            onToggleIncludeRawInNotesDefault = {
+                                viewModel.toggleIncludeRawInNotesDefault(
+                                    it
+                                )
+                            },
+                            onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                            onFilterSelected = { viewModel.setSandboxFilter(it) },
+                            onToggleAdvancedOptions = { viewModel.toggleAdvancedOptions() },
+                            onToggleMultiSelectMode = { viewModel.toggleMultiSelectMode() },
+                            onToggleBulkRowSelect = { viewModel.toggleBulkRowSelection(it) },
+                            onSelectAllVisible = { viewModel.selectAllVisibleRows(it) },
+                            onClearBulkSelection = { viewModel.clearBulkSelection() },
+                            onClosingBalanceInputChange = { viewModel.updateClosingBalanceInput(it) },
+                            onRerunAutoMatch = { viewModel.rerunAutoMatch() },
+                            onRecheckDuplicates = { viewModel.recheckSandboxDuplicates() },
+                            onOpenRulesScreen = { viewModel.openRulesScreen() },
+                            onOpenTriageClick = { viewModel.reopenGuidedTriage() },
+                            onDiscardSelectedRows = { viewModel.discardStagedRows(it) },
+                            onOpenClassifier = { viewModel.openClassifierScreen(it) },
+                            onToggleRowIncluded = { id, cur ->
+                                viewModel.toggleStagedRowIncluded(
+                                    id,
+                                    cur
+                                )
+                            },
+                            onRemoveDuplicates = { viewModel.removeAllDuplicatesFromSandbox() },
+                            onResetSandboxClick = { showResetDialog = true },
+                            onSaveAndExitClick = onNavigateBack,
+                            onBackClick = {
+                                when {
+                                    uiState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
+                                        3
+                                    )
+
+                                    uiState.isAllSandboxMode -> viewModel.setImportStep(1)
+                                    else -> viewModel.setImportStep(2)
+                                }
+                            },
+                            onCommitReadyClick = { viewModel.commitCategorizedOnly() },
+                            onCommitRemainingUncatClick = { showCommitUncatDialog = true },
+                            readyCategoryBreakdown = uiState.readyCategoryBreakdown,
+                            readyCategoryFilterId = uiState.readyCategoryFilterId,
+                            groupByCleanDescription = uiState.groupByCleanDescription,
+                            uncategorizedGroups = uiState.uncategorizedGroups,
+                            onSelectReadyCategoryFilter = { viewModel.selectReadyCategoryFilter(it) },
+                            onToggleGroupByCleanDescription = { viewModel.toggleGroupByCleanDescription() },
+                            onUnclassifySelectedRows = { viewModel.unclassifyStagedRows(it) },
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { viewModel.dismissError() }) {
-                            Text(
-                                text = "Dismiss",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontWeight = FontWeight.SemiBold
+                        if (showCommitUncatDialog) {
+                            ConfirmationDialog(
+                                title = "Move Remaining as Uncategorized",
+                                message = "Move $scopedTotalCount selected transactions into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
+                                confirmButtonText = "Move All ($scopedTotalCount)",
+                                onConfirm = {
+                                    showCommitUncatDialog = false
+                                    viewModel.commitAllSelected()
+                                },
+                                onDismiss = { showCommitUncatDialog = false }
                             )
                         }
-                    }
-                }
-            }
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            } else {
-                when (uiState.importStep) {
-                    1 -> StatementTargetFileStep(
-                        activeAccounts = uiState.activeAccounts,
-                        selectedAccountId = uiState.selectedTargetAccountId,
-                        pendingSandboxCount = uiState.pendingSandboxCount,
-                        statementKind = uiState.detectedStatementKind,
-                        onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
-                        onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
-                        onSelectFileClick = {
-                            context.securityManager.suppressNextAutoLock()
-                            filePickerLauncher.launch(statementsInitialUri)
-                        },
-                        onOpenSandbox = { viewModel.openPersistentSandbox() }
-                    )
-
-                    2 -> StatementColumnMappingStep(
-                        columnMapping = uiState.columnMapping,
-                        sampleRows = uiState.sampleRows,
-                        fileName = uiState.selectedFileName,
-                        detectedFormat = uiState.detectedFileFormat,
-                        onMappingUpdated = { viewModel.updateColumnMapping(it) },
-                        onSheetSelected = { viewModel.selectSheet(it) },
-                        onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
-                        onToggleFlipSigns = { viewModel.onToggleFlipSigns(it) },
-                        onBackClick = { viewModel.setImportStep(1) },
-                        onDryRunClick = {
-                            selectedFileUri?.let { uri ->
-                                viewModel.generateImportPreview(uri)
-                            }
-                        }
-                    )
-
-                    3 -> {
-                        val preview = uiState.importPreview
-                        if (preview != null) {
-                            var showCommitAllDialog by remember { mutableStateOf(false) }
-                            var showResetDialog by remember { mutableStateOf(false) }
-                            StatementPreviewCommitStep(
-                                preview = preview,
-                                expenseCategories = uiState.expenseCategories,
-                                incomeCategories = uiState.incomeCategories,
-                                assetAccounts = uiState.assetAccounts,
-                                liabilityAccounts = uiState.liabilityAccounts,
-                                fileName = uiState.selectedFileName,
-                                showUncategorizedOnly = uiState.showUncategorizedOnly,
-                                useRawDescriptions = uiState.useRawDescriptions,
-                                onToggleUncategorizedOnly = { viewModel.toggleUncategorizedFilter() },
-                                onToggleUseRawDescriptions = { viewModel.toggleUseRawDescriptions() },
-                                onToggleRowIncluded = { viewModel.toggleRowIncluded(it) },
-                                onOverrideRowCategory = { idx, catId, catName ->
-                                    viewModel.overrideRowCategory(idx, catId, catName)
+                        if (showResetDialog) {
+                            ConfirmationDialog(
+                                title = if (uiState.sandboxAccountFilterId != null) "Reset Account Sandbox" else "Reset All Sandbox",
+                                message = "Clear pending staged transactions for this Sandbox view? Already-committed ledger transactions will not be affected.",
+                                confirmButtonText = "Reset",
+                                onConfirm = {
+                                    showResetDialog = false
+                                    viewModel.resetSandbox()
                                 },
-                                onOverrideGroupCategory = { pattern, catId, catName, isExp ->
-                                    viewModel.overrideGroupCategory(pattern, catId, catName, isExp)
-                                },
-                                onRemoveDuplicates = { viewModel.removeAllDuplicatesFromSandbox() },
-                                onResetSandboxClick = { showResetDialog = true },
-                                onCreateCategoryClick = { isExpense, onCreated ->
-                                    inlineCategoryPrompt = isExpense to onCreated
-                                },
-                                onCreateAccountClick = { prefillName, onCreated ->
-                                    inlineAccountPrefill = prefillName to onCreated
-                                },
-                                onBackClick = { viewModel.setImportStep(2) },
-                                onCommitCategorizedClick = { viewModel.commitCategorizedOnly() },
-                                onCommitAllClick = { showCommitAllDialog = true }
+                                onDismiss = { showResetDialog = false }
                             )
-                            if (showCommitAllDialog) {
-                                ConfirmationDialog(
-                                    title = "Move All to Ledger",
-                                    message = "Move ${preview.newRowsCount} selected transactions into the ledger? Any remaining unrecognized items will be marked Uncategorized.",
-                                    confirmButtonText = "Move All (${preview.newRowsCount})",
-                                    onConfirm = {
-                                        showCommitAllDialog = false
-                                        viewModel.commitAllSelected()
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            when (uiState.importStep) {
+                                1 -> StatementTargetFileStep(
+                                    activeAccounts = uiState.activeAccounts,
+                                    selectedAccountId = uiState.selectedTargetAccountId,
+                                    pendingSandboxCount = uiState.pendingSandboxCount,
+                                    statementKind = uiState.detectedStatementKind,
+                                    onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
+                                    onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
+                                    onSelectFileClick = {
+                                        context.securityManager.suppressNextAutoLock()
+                                        filePickerLauncher.launch(statementsInitialUri)
                                     },
-                                    onDismiss = { showCommitAllDialog = false }
+                                    onOpenSandbox = { viewModel.openPersistentSandbox() }
                                 )
-                            }
-                            if (showResetDialog) {
-                                ConfirmationDialog(
-                                    title = "Reset Sandbox",
-                                    message = "Clear all pending staged transactions from the Sandbox? Already-committed ledger transactions will not be affected.",
-                                    confirmButtonText = "Reset Sandbox",
-                                    onConfirm = {
-                                        showResetDialog = false
-                                        viewModel.resetSandbox()
-                                    },
-                                    onDismiss = { showResetDialog = false }
+
+                                2 -> StatementColumnMappingStep(
+                                    columnMapping = uiState.columnMapping,
+                                    sampleRows = uiState.sampleRows,
+                                    fileName = uiState.selectedFileName,
+                                    detectedFormat = uiState.detectedFileFormat,
+                                    onMappingUpdated = { viewModel.updateColumnMapping(it) },
+                                    onSheetSelected = { viewModel.selectSheet(it) },
+                                    onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
+                                    onToggleFlipSigns = { viewModel.onToggleFlipSigns(it) },
+                                    onBackClick = { viewModel.setImportStep(1) },
+                                    onDryRunClick = {
+                                        selectedFileUri?.let { uri ->
+                                            viewModel.generateImportPreview(uri)
+                                        }
+                                    }
                                 )
+
+                                3 -> {
+                                    val targetName = uiState.activeAccounts
+                                        .firstOrNull { it.id == uiState.selectedTargetAccountId }
+                                        ?.name ?: "Bank"
+                                    val loanAccounts = remember(uiState.liabilityAccounts) {
+                                        uiState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN }
+                                    }
+                                    StatementGuidedTriageStep(
+                                        summary = uiState.triageSummary,
+                                        activeStage = uiState.activeTriageStage,
+                                        targetAccountName = targetName,
+                                        expenseCategories = uiState.expenseCategories,
+                                        incomeCategories = uiState.incomeCategories,
+                                        formalLoanSummaries = uiState.formalLoanSummaries,
+                                        loanAccounts = loanAccounts,
+                                        onSelectStage = { viewModel.setActiveTriageStage(it) },
+                                        onConfirmCharges = { selected, unselected, customId, customName, saveRule ->
+                                            viewModel.confirmBankChargesStage(
+                                                selected,
+                                                unselected,
+                                                customId,
+                                                customName,
+                                                saveRule
+                                            )
+                                        },
+                                        onConfirmEmis = { selected, unselected, loanId, loanName, splitPrincipal, saveRule ->
+                                            viewModel.confirmEmiStage(
+                                                selected,
+                                                unselected,
+                                                loanId,
+                                                loanName,
+                                                splitPrincipal,
+                                                saveRule
+                                            )
+                                        },
+                                        onConfirmIncome = { selections, unselected, saveRule ->
+                                            viewModel.confirmIncomeStage(
+                                                selections,
+                                                unselected,
+                                                saveRule
+                                            )
+                                        },
+                                        onConfirmUtilities = { selections, unselected, saveRule ->
+                                            viewModel.confirmUtilitiesStage(
+                                                selections,
+                                                unselected,
+                                                saveRule
+                                            )
+                                        },
+                                        onSkipStageToSandbox = { viewModel.skipStageToSandbox(it) },
+                                        onSkipAllToSandbox = { viewModel.skipAllTriageToSandbox() },
+                                        onBackToMapping = {
+                                            if (uiState.isAllSandboxMode) viewModel.setImportStep(1) else viewModel.setImportStep(
+                                                2
+                                            )
+                                        },
+                                        onCreateCategoryClick = { isExp, parentHint, onCreated ->
+                                            inlineCategoryPrompt = InlineCategoryPromptState(
+                                                isExp,
+                                                parentHint,
+                                                onCreated
+                                            )
+                                        },
+                                        onCreateLoanAccountClick = { prefillName, onCreated ->
+                                            inlineAccountPrefill = InlineAccountPromptState(
+                                                prefillName,
+                                                AccountSubType.LOAN,
+                                                onCreated
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
+
+                    if (uiState.encryptedFileMessage != null) {
+                        ConfirmationDialog(
+                            title = "Password-Protected File",
+                            message = uiState.encryptedFileMessage
+                                ?: "This file is encrypted. Please unlock it or export an unencrypted PDF, Excel, or CSV file.",
+                            confirmButtonText = "Pick Another File",
+                            onConfirm = {
+                                viewModel.dismissEncryptedFilePrompt()
+                                context.securityManager.suppressNextAutoLock()
+                                filePickerLauncher.launch(statementsInitialUri)
+                            },
+                            onDismiss = { viewModel.dismissEncryptedFilePrompt() }
+                        )
+                    }
                 }
-            }
-            if (uiState.encryptedFileMessage != null) {
-                ConfirmationDialog(
-                    title = "Password-Protected File",
-                    message = uiState.encryptedFileMessage
-                        ?: "This file is encrypted. Please unlock it or export an unencrypted PDF, Excel, or CSV file.",
-                    confirmButtonText = "Pick Another File",
-                    onConfirm = {
-                        viewModel.dismissEncryptedFilePrompt()
-                        context.securityManager.suppressNextAutoLock()
-                        filePickerLauncher.launch(statementsInitialUri)
-                    },
-                    onDismiss = { viewModel.dismissEncryptedFilePrompt() }
-                )
             }
         }
     }
 
-    inlineAccountPrefill?.let { (prefillName, onCreated) ->
+    inlineAccountPrefill?.let { prompt ->
         InlineAccountCreationSheet(
-            initialName = prefillName,
+            initialName = prompt.prefillName,
+            initialSubType = prompt.initialSubType,
             onDismiss = { inlineAccountPrefill = null },
-            onAccountCreated = { name, type, subType, _ ->
+            onAccountCreated = { name, type, subType, initialBalance ->
                 inlineAccountPrefill = null
-                viewModel.createAccountInline(name, type, subType, onCreated)
+                viewModel.createAccountInline(name, type, subType, initialBalance, prompt.onCreated)
             }
         )
     }
 
-    inlineCategoryPrompt?.let { (isExpense, onCreated) ->
+    inlineCategoryPrompt?.let { prompt ->
         var catName by remember { mutableStateOf("") }
+        val pool = if (prompt.isExpense) uiState.expenseCategories else uiState.incomeCategories
+        val topParents = remember(pool) { pool.filter { it.parentId == null } }
+        var selectedParentId by remember(prompt.initialParentName, topParents) {
+            mutableStateOf(
+                prompt.initialParentName?.let { hint ->
+                    topParents.firstOrNull { it.name.equals(hint, ignoreCase = true) }?.id
+                }
+            )
+        }
         MoneyManagerAlertDialog(
             onDismissRequest = { inlineCategoryPrompt = null },
-            title = { Text(if (isExpense) "New Expense Category" else "New Income Category") },
+            title = { Text(if (prompt.isExpense) "New Expense Category" else "New Income Category") },
             text = {
-                OutlinedTextField(
-                    value = catName,
-                    onValueChange = { catName = it },
-                    label = { Text("Category Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = catName,
+                        onValueChange = { catName = it },
+                        label = { Text("Category Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (topParents.isNotEmpty()) {
+                        Text(
+                            text = "Parent Category (Optional)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedParentId == null,
+                                onClick = { selectedParentId = null },
+                                label = { Text("Top-level", fontSize = 11.sp) }
+                            )
+                            topParents.forEach { parent ->
+                                FilterChip(
+                                    selected = selectedParentId == parent.id,
+                                    onClick = { selectedParentId = parent.id },
+                                    label = { Text(parent.name, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -330,7 +586,12 @@ fun StatementImportScreen(
                         val trimmed = catName.trim()
                         if (trimmed.isNotEmpty()) {
                             inlineCategoryPrompt = null
-                            viewModel.createCategoryInline(trimmed, isExpense, onCreated)
+                            viewModel.createCategoryInline(
+                                trimmed,
+                                prompt.isExpense,
+                                selectedParentId,
+                                prompt.onCreated
+                            )
                         }
                     },
                     enabled = catName.isNotBlank()
@@ -407,9 +668,10 @@ private fun StepProgressHeader(currentStep: Int) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         listOf(
-            "1. Target & File",
-            "2. Column Mapping",
-            "3. Review & Import"
+            "1. Account",
+            "2. Columns",
+            "3. Triage",
+            "4. Sandbox"
         ).forEachIndexed { index, label ->
             val stepNumber = index + 1
             val isCurrent = currentStep == stepNumber

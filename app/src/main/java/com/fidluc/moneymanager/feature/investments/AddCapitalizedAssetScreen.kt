@@ -71,9 +71,11 @@ fun AddCapitalizedAssetScreen(
     initialIncludeInNetWorth: Boolean = true,
     assetId: Long? = null,
     existingAsset: AssetHoldingEntity? = null,
+    canEditCost: Boolean = false,
     onUpdate: ((
         name: String,
         category: AssetCategory,
+        purchaseCost: Double?,
         salvageValue: Double,
         usefulLifeMonths: Int,
         depreciationMethod: DepreciationMethod,
@@ -112,7 +114,7 @@ fun AddCapitalizedAssetScreen(
     val isEditMode = assetId != null && assetId > 0L
 
     var name by remember { mutableStateOf(initialName) }
-    var selectedCategory by remember { mutableStateOf(AssetCategory.ELECTRONICS) }
+    var selectedCategory by remember { mutableStateOf<AssetCategory?>(null) }
     var costText by remember {
         mutableStateOf(
             if (initialCost != null && initialCost > 0.0) {
@@ -149,13 +151,13 @@ fun AddCapitalizedAssetScreen(
 
     var isOpeningBalance by remember { mutableStateOf(initialCost != null && initialCost > 0.0) }
     var paymentOption by remember { mutableStateOf("CASH") }
-    var selectedBankAccountId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
+    var selectedBankAccountId by remember { mutableStateOf<Long?>(null) }
     var selectedLoanAccountId by remember { mutableStateOf(loanAccounts.firstOrNull()?.id) }
     var newLoanName by remember { mutableStateOf("") }
     var downPaymentText by remember { mutableStateOf("") }
     var financedText by remember { mutableStateOf("") }
     var enableSinkingFund by remember { mutableStateOf(false) }
-    var selectedEnvelopeId by remember { mutableStateOf(envelopes.firstOrNull()?.id) }
+    var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(existingAsset) {
         existingAsset?.let { asset ->
@@ -260,13 +262,15 @@ fun AddCapitalizedAssetScreen(
                 costText = costText,
                 onCostChange = { costText = it },
                 isEditMode = isEditMode,
+                canEditCost = canEditCost,
                 purchaseTimestamp = purchaseTimestamp,
                 onOpenDatePicker = { showDatePicker = true }
             )
 
-            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
+            val currentCategory = selectedCategory
+            if (currentCategory == AssetCategory.GOLD || currentCategory == AssetCategory.REAL_ESTATE) {
                 CapitalizedAssetNonDepreciatingBanner(
-                    selectedCategory = selectedCategory,
+                    selectedCategory = currentCategory,
                     costText = costText,
                     quantityText = quantityText,
                     unitText = unitText
@@ -340,11 +344,20 @@ fun AddCapitalizedAssetScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Replacement Sinking Fund",
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "Replacement Sinking Fund",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                InfoIconButton(
+                                    topic = HelpTopic.ASSET_REPLACEMENT_SINKING_FUND,
+                                    compact = true
+                                )
+                            }
                             Text(
                                 "Auto-reserve cash into an envelope as monthly depreciation occurs",
                                 style = MaterialTheme.typography.bodySmall,
@@ -417,10 +430,13 @@ fun AddCapitalizedAssetScreen(
                     val qty = quantityText.toDoubleOrNull() ?: 1.0
 
                     if (isEditMode) {
-                        if (name.isNotBlank()) {
+                        val category = selectedCategory ?: return@Button
+                        val parsedEditedCost = if (canEditCost) costText.toDoubleOrNull() else null
+                        if (name.isNotBlank() && (!canEditCost || (parsedEditedCost != null && parsedEditedCost > 0.0))) {
                             onUpdate?.invoke(
                                 name,
-                                selectedCategory,
+                                category,
+                                parsedEditedCost,
                                 salvage,
                                 effectiveUsefulLifeMonths,
                                 selectedDepreciationMethod,
@@ -430,6 +446,8 @@ fun AddCapitalizedAssetScreen(
                         }
                         return@Button
                     }
+
+                    val category = selectedCategory ?: return@Button
 
                     val cost = costText.toDoubleOrNull() ?: 0.0
                     val frictional = frictionalText.toDoubleOrNull() ?: 0.0
@@ -449,7 +467,7 @@ fun AddCapitalizedAssetScreen(
                     if (name.isNotBlank() && cost > 0.0) {
                         onConfirm(
                             name,
-                            selectedCategory,
+                            category,
                             cost,
                             frictional,
                             effectiveUsefulLifeMonths,

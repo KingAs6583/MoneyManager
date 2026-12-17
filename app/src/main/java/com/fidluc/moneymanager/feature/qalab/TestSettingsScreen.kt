@@ -237,6 +237,18 @@ fun TestSettingsScreen(
                                         onClick = { viewModel.runEnvelopePoolAudit() }
                                     )
                                     SettingsNavigationItem(
+                                        title = "Run updated_at Timestamp Audit",
+                                        subtitle = "Verify all 13 mutable tables carry non-zero updated_at",
+                                        icon = Icons.Default.CheckCircle,
+                                        onClick = { viewModel.runUpdatedAtAudit() }
+                                    )
+                                    SettingsNavigationItem(
+                                        title = "Run Sandbox & Category Hierarchy Audit",
+                                        subtitle = "Check orphan staged rows, category parents & direct txns",
+                                        icon = Icons.Default.CheckCircle,
+                                        onClick = { viewModel.runSandboxAndCategoryAudit() }
+                                    )
+                                    SettingsNavigationItem(
                                         title = "Seed Full Demo Ledger",
                                         subtitle = "Populate 3 months of balanced accounting (19 entities)",
                                         icon = Icons.Filled.Storage,

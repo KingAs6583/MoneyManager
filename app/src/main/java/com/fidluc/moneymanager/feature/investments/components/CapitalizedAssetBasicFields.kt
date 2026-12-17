@@ -41,7 +41,7 @@ private data class InitialValuationPreview(
 
 @Composable
 internal fun CapitalizedAssetCategorySection(
-    selectedCategory: AssetCategory,
+    selectedCategory: AssetCategory?,
     onCategorySelected: (AssetCategory) -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
@@ -78,10 +78,12 @@ internal fun CapitalizedAssetIdentityFields(
     costText: String,
     onCostChange: (String) -> Unit,
     isEditMode: Boolean,
+    canEditCost: Boolean,
     purchaseTimestamp: Long,
     onOpenDatePicker: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
+    val isCostReadOnly = isEditMode && !canEditCost
 
     MoneyManagerTextField(
         value = name,
@@ -94,15 +96,15 @@ internal fun CapitalizedAssetIdentityFields(
 
     MoneyManagerTextField(
         value = costText,
-        onValueChange = { if (!isEditMode) onCostChange(it) },
-        readOnly = isEditMode,
+        onValueChange = { if (!isCostReadOnly) onCostChange(it) },
+        readOnly = isCostReadOnly,
         label = "Purchase Cost (${formatter.currencySymbol})",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
-        supportingText = if (isEditMode) {
+        supportingText = if (isCostReadOnly) {
             {
                 Text(
-                    "Purchase cost is locked to preserve double-entry balance.",
+                    "Purchase cost is locked because depreciation, disposal, or split financing entries exist.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

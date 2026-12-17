@@ -28,7 +28,12 @@ data class CapitalGainsSummary(
     val totalRealizedGains: Double = 0.0,
     val stcgTax: Double = 0.0,
     val ltcgTax: Double = 0.0,
-    val totalCapitalGainsTax: Double = 0.0
+    val totalCapitalGainsTax: Double = 0.0,
+    val stclSetOffAgainstLtcg: Double = 0.0,
+    val priorYearStclUsed: Double = 0.0,
+    val priorYearLtclUsed: Double = 0.0,
+    val carryForwardStcl: Double = 0.0,
+    val carryForwardLtcgLoss: Double = 0.0
 )
 
 /**
@@ -41,7 +46,9 @@ data class TaxDeductions(
     val section80CCD1B: Double = 0.0,  // Voluntary NPS (Max ₹50,000)
     val section24b: Double = 0.0,      // Home Loan Interest (Max ₹2,00,000)
     val section80TTA: Double = 0.0,    // Savings Bank Interest (Max ₹10,000 / ₹50,000 for seniors)
-    val otherDeductions: Double = 0.0
+    val otherDeductions: Double = 0.0,
+    val priorYearStcl: Double = 0.0,
+    val priorYearLtcl: Double = 0.0
 ) {
     /**
      * Total eligible Chapter VI-A deductions under the Old Tax Regime.

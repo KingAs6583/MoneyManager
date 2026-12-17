@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.accounts
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,27 +28,25 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,8 +57,11 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -73,6 +75,7 @@ fun CreateCategoryScreen(
     categoryId: Long? = null
 ) {
     val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
+    val activeAssets by viewModel.activePhysicalAssets.collectAsStateWithLifecycle()
     val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -82,15 +85,27 @@ fun CreateCategoryScreen(
     var isExpense by remember { mutableStateOf(true) }
     var isSubcategoryMode by remember { mutableStateOf(parentId != null) }
     var activeParentId by remember { mutableStateOf(parentId) }
-    var parentDropdownExpanded by remember { mutableStateOf(false) }
 
     var stealthPercentageText by remember { mutableStateOf("100") }
     var showAdvancedPrivacy by remember { mutableStateOf(false) }
+    var selectedDefaultAssetId by remember { mutableStateOf<Long?>(null) }
+    var parentDirectTxCount by remember { mutableIntStateOf(0) }
+    var migrateParentTransactions by remember { mutableStateOf(false) }
 
     val isEditMode = categoryId != null && categoryId > 0L
 
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
+
+    LaunchedEffect(isEditMode, isSubcategoryMode, activeParentId) {
+        val pid = activeParentId
+        parentDirectTxCount = if (!isEditMode && isSubcategoryMode && pid != null) {
+            viewModel.getDirectTransactionCount(pid)
+        } else {
+            0
+        }
+        migrateParentTransactions = false
+    }
 
     // Pre-fill existing category if editing
     LaunchedEffect(categoryId, categoriesState) {
@@ -107,6 +122,10 @@ fun CreateCategoryScreen(
                         .toString() else "100"
                 activeParentId = found.parentId
                 isSubcategoryMode = found.parentId != null
+            }
+            val accountEntity = viewModel.getAccountById(categoryId)
+            if (accountEntity != null) {
+                selectedDefaultAssetId = accountEntity.defaultAssetId
             }
         }
     }
@@ -439,55 +458,22 @@ fun CreateCategoryScreen(
                             color = finColors.expense
                         )
                     } else {
-                        ExposedDropdownMenuBox(
-                            expanded = parentDropdownExpanded,
-                            onExpandedChange = { parentDropdownExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = activeParentNode?.name ?: "Select Parent Category",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Parent Category") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = parentDropdownExpanded) },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(
-                                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                        enabled = true
-                                    )
-                            )
-                            ExposedDropdownMenu(
-                                expanded = parentDropdownExpanded,
-                                onDismissRequest = { parentDropdownExpanded = false }
-                            ) {
-                                eligibleParents.forEach { parent ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(parent.name, fontWeight = FontWeight.SemiBold)
-                                                if (parent.children.isNotEmpty()) {
-                                                    Text(
-                                                        text = "${parent.children.size} children",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            activeParentId = parent.accountId
-                                            isExpense = (parent.type == AccountType.EXPENSE)
-                                            parentDropdownExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        SearchableBottomSheetSelector(
+                            label = "Parent Category",
+                            items = eligibleParents,
+                            selectedItem = activeParentNode,
+                            onSelect = { parent ->
+                                activeParentId = parent.accountId
+                                isExpense = (parent.type == AccountType.EXPENSE)
+                            },
+                            itemLabel = { it.name },
+                            itemSecondaryLabel = { parent ->
+                                if (parent.children.isNotEmpty()) "${parent.children.size} children" else ""
+                            },
+                            itemKey = { it.accountId },
+                            searchPlaceholder = "Search parent category...",
+                            placeholder = "Select Parent Category"
+                        )
                     }
                 }
             }
@@ -510,13 +496,22 @@ fun CreateCategoryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = "Advanced Privacy (Stealth Scaling)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Advanced Privacy (Stealth Scaling)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                InfoIconButton(
+                                    topic = HelpTopic.STEALTH_SCALING,
+                                    compact = true
+                                )
+                            }
                             Text(
                                 text = "Current scaling: ${stealthPercentageText.ifBlank { "100" }}%",
                                 style = MaterialTheme.typography.labelSmall,
@@ -555,6 +550,92 @@ fun CreateCategoryScreen(
                 }
             }
 
+            if (isExpense && activeAssets.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "DEFAULT LINKED ASSET (OPTIONAL)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "Auto-links this asset when logging expenses or importing statements under this category (e.g., Petrol -> Car).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedDefaultAssetId == null,
+                            onClick = { selectedDefaultAssetId = null },
+                            label = { Text("None", fontSize = 12.sp, maxLines = 1) }
+                        )
+                        activeAssets.forEach { asset ->
+                            FilterChip(
+                                selected = selectedDefaultAssetId == asset.id,
+                                onClick = {
+                                    selectedDefaultAssetId =
+                                        if (selectedDefaultAssetId == asset.id) null else asset.id
+                                },
+                                label = { Text(asset.assetName, fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Optional migration of existing direct transactions on parent category
+            if (!isEditMode && isSubcategoryMode && activeParentId != null && parentDirectTxCount > 0) {
+                val parentName = allCategoryNodes
+                    .firstOrNull { it.accountId == activeParentId }
+                    ?.name ?: "Parent Category"
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { migrateParentTransactions = !migrateParentTransactions }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(
+                            checked = migrateParentTransactions,
+                            onCheckedChange = { migrateParentTransactions = it }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Move $parentDirectTxCount existing transaction${if (parentDirectTxCount == 1) "" else "s"} from \"$parentName\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Reassign direct transactions on \"$parentName\" to this new subcategory.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // 8. Save / Submit Button
@@ -581,6 +662,7 @@ fun CreateCategoryScreen(
                             type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
                             displayPercentage = stealthPct,
+                            defaultAssetId = if (isExpense) selectedDefaultAssetId else null,
                             onSuccess = onNavigateBack
                         )
                     } else {
@@ -589,6 +671,8 @@ fun CreateCategoryScreen(
                             type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
                             displayPercentage = stealthPct,
+                            defaultAssetId = if (isExpense) selectedDefaultAssetId else null,
+                            migrateParentTransactions = isSubcategoryMode && migrateParentTransactions,
                             onSuccess = onNavigateBack
                         )
                     }

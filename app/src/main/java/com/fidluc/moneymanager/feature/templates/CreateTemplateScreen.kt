@@ -21,11 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -96,10 +93,9 @@ fun CreateTemplateScreen(
         }
     }
 
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearErrorMessage()
+    LaunchedEffect(Unit) {
+        viewModel.errorMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
         }
     }
 
@@ -197,42 +193,20 @@ fun CreateTemplateScreen(
                 filtered.ifEmpty { uiState.accounts }
             }
 
-            var fromExpanded by remember { mutableStateOf(false) }
             val fromAccount = uiState.accounts.firstOrNull { it.id == uiState.fromAccountId }
-            ExposedDropdownMenuBox(
-                expanded = fromExpanded,
-                onExpandedChange = { fromExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = fromAccount?.name ?: "Select Source Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(if (uiState.transactionType == "INCOME") "Income Category *" else "Paid From Account *") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = fromExpanded,
-                    onDismissRequest = { fromExpanded = false }
-                ) {
-                    eligibleFromAccounts.forEach { account ->
-                        DropdownMenuItem(
-                            text = { Text("${account.name} (${account.type.name})") },
-                            onClick = {
-                                viewModel.onFromAccountChange(account.id)
-                                fromExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            SearchableBottomSheetSelector(
+                label = if (uiState.transactionType == "INCOME") "Income Category *" else "Paid From Account *",
+                items = eligibleFromAccounts,
+                selectedItem = fromAccount,
+                onSelect = { viewModel.onFromAccountChange(it.id) },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { it.type.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search account...",
+                placeholder = "Select Source Account"
+            )
 
-            // To Account Dropdown
+            // To Account Selector
             val eligibleToAccounts = remember(uiState.accounts, uiState.transactionType) {
                 val filtered = when (uiState.transactionType.uppercase()) {
                     "INCOME" -> uiState.accounts.filter { it.type == AccountType.ASSET }
@@ -242,83 +216,32 @@ fun CreateTemplateScreen(
                 filtered.ifEmpty { uiState.accounts }
             }
 
-            var toExpanded by remember { mutableStateOf(false) }
             val toAccount = uiState.accounts.firstOrNull { it.id == uiState.toAccountId }
-            ExposedDropdownMenuBox(
-                expanded = toExpanded,
-                onExpandedChange = { toExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = toAccount?.name ?: "Select Destination Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(if (uiState.transactionType == "INCOME") "Deposited To Account *" else "Expense Category / Account *") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = toExpanded,
-                    onDismissRequest = { toExpanded = false }
-                ) {
-                    eligibleToAccounts.forEach { account ->
-                        DropdownMenuItem(
-                            text = { Text("${account.name} (${account.type.name})") },
-                            onClick = {
-                                viewModel.onToAccountChange(account.id)
-                                toExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            SearchableBottomSheetSelector(
+                label = if (uiState.transactionType == "INCOME") "Deposited To Account *" else "Expense Category / Account *",
+                items = eligibleToAccounts,
+                selectedItem = toAccount,
+                onSelect = { viewModel.onToAccountChange(it.id) },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { it.type.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search category or account...",
+                placeholder = "Select Destination Account"
+            )
 
-            // Envelope Dropdown (Optional)
-            var envExpanded by remember { mutableStateOf(false) }
+            // Envelope Selector (Optional)
             val selectedEnv = uiState.envelopes.firstOrNull { it.id == uiState.envelopeId }
-            ExposedDropdownMenuBox(
-                expanded = envExpanded,
-                onExpandedChange = { envExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = selectedEnv?.name ?: "None (Optional)",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Budget Envelope (Optional)") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = envExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                )
-                ExposedDropdownMenu(
-                    expanded = envExpanded,
-                    onDismissRequest = { envExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("None") },
-                        onClick = {
-                            viewModel.onEnvelopeChange(null)
-                            envExpanded = false
-                        }
-                    )
-                    uiState.envelopes.forEach { env ->
-                        DropdownMenuItem(
-                            text = { Text(env.name) },
-                            onClick = {
-                                viewModel.onEnvelopeChange(env.id)
-                                envExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            SearchableBottomSheetSelector(
+                label = "Budget Envelope (Optional)",
+                items = uiState.envelopes,
+                selectedItem = selectedEnv,
+                onSelect = { viewModel.onEnvelopeChange(it.id) },
+                itemLabel = { it.name },
+                itemKey = { it.id },
+                searchPlaceholder = "Search envelope...",
+                placeholder = "None (Optional)",
+                onClearSelection = { viewModel.onEnvelopeChange(null) }
+            )
 
             // Tax Calculation Card
             Card(
@@ -486,66 +409,32 @@ fun CreateTemplateScreen(
                             }
                         }
 
-                        // Tax Account Dropdown
-                        var taxAccExpanded by remember { mutableStateOf(false) }
+                        // Tax Account Selector
                         val selectedTaxAcc =
                             uiState.accounts.firstOrNull { it.id == uiState.taxAccountId }
-                        ExposedDropdownMenuBox(
-                            expanded = taxAccExpanded,
-                            onExpandedChange = { taxAccExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = selectedTaxAcc?.let { "${it.name} (${it.type})" }
-                                    ?: "Select Linked Tax Account *",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Tax Account *") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = taxAccExpanded) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(
-                                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                        enabled = true
-                                    )
-                            )
-                            val sortedAccounts = remember(uiState.accounts) {
-                                uiState.accounts.sortedByDescending {
-                                    it.name.contains("tax", ignoreCase = true)
-                                }
-                            }
-                            ExposedDropdownMenu(
-                                expanded = taxAccExpanded,
-                                onDismissRequest = { taxAccExpanded = false }
-                            ) {
-                                sortedAccounts.forEach { account ->
-                                    val isRecommended =
-                                        account.name.contains("tax", ignoreCase = true)
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    account.name,
-                                                    fontWeight = if (isRecommended) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                                Text(
-                                                    text = if (isRecommended) "Suggested" else account.type.name,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isRecommended) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            viewModel.onTaxAccountChange(account.id)
-                                            taxAccExpanded = false
-                                        }
-                                    )
-                                }
+                        val sortedAccounts = remember(uiState.accounts) {
+                            uiState.accounts.sortedByDescending {
+                                it.name.contains("tax", ignoreCase = true)
                             }
                         }
+                        SearchableBottomSheetSelector(
+                            label = "Tax Account *",
+                            items = sortedAccounts,
+                            selectedItem = selectedTaxAcc,
+                            onSelect = { viewModel.onTaxAccountChange(it.id) },
+                            itemLabel = { it.name },
+                            itemSecondaryLabel = {
+                                if (it.name.contains(
+                                        "tax",
+                                        ignoreCase = true
+                                    )
+                                ) "Suggested · ${it.type.name}"
+                                else it.type.name
+                            },
+                            itemKey = { it.id },
+                            searchPlaceholder = "Search tax account...",
+                            placeholder = "Select Linked Tax Account *"
+                        )
 
                         // Live Calculation Preview Card
                         val effectiveMode =

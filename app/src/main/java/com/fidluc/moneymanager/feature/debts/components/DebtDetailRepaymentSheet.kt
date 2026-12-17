@@ -16,11 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
@@ -62,7 +59,6 @@ internal fun DebtDetailRepaymentModalSheet(
     }
     var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var notes by remember { mutableStateOf("") }
-    var bankDropdownExpanded by remember { mutableStateOf(false) }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -154,38 +150,15 @@ internal fun DebtDetailRepaymentModalSheet(
             if (bankAccounts.isNotEmpty()) {
                 val selectedAccount =
                     bankAccounts.firstOrNull { it.id == selectedBankId } ?: bankAccounts.first()
-
-                ExposedDropdownMenuBox(
-                    expanded = bankDropdownExpanded,
-                    onExpandedChange = { bankDropdownExpanded = it },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = selectedAccount.name,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(if (isLent) "Deposit Into Account" else "Pay From Account") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bankDropdownExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = bankDropdownExpanded,
-                        onDismissRequest = { bankDropdownExpanded = false }
-                    ) {
-                        bankAccounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.name) },
-                                onClick = {
-                                    selectedBankId = acc.id
-                                    bankDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                SearchableBottomSheetSelector(
+                    label = if (isLent) "Deposit Into Account" else "Pay From Account",
+                    items = bankAccounts,
+                    selectedItem = selectedAccount,
+                    onSelect = { selectedBankId = it.id },
+                    itemLabel = { it.name },
+                    itemKey = { it.id },
+                    searchPlaceholder = "Search account..."
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

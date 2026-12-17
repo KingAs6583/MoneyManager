@@ -55,12 +55,16 @@ fun NavGraphBuilder.ledgerNavGraph(
             .collectAsStateWithLifecycle(initialValue = false)
         val pendingSandboxCount by app.statementSandboxRepository.observePendingSandboxCount()
             .collectAsStateWithLifecycle(initialValue = 0)
+        val dueRemindersCount by app.recurringTransactionRepository
+            .observeDueReminders(System.currentTimeMillis())
+            .collectAsStateWithLifecycle(initialValue = emptyList())
 
         LedgerScreen(
             viewModel = ledgerViewModel,
             streakDays = streakDays,
             isTodayLogged = isTodayLogged,
             pendingSandboxCount = pendingSandboxCount,
+            dueRemindersCount = dueRemindersCount.size,
             onOpenSandbox = {
                 navController.navigate(AppRoutes.StatementImportRoute(openSandbox = true))
             },
@@ -112,7 +116,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 assetRepository = app.assetRepository,
                 bookmarkRepository = app.transactionBookmarkRepository,
                 achievementEngine = app.achievementEngine,
-                taxTemplateRepository = app.taxTemplateRepository
+                taxTemplateRepository = app.taxTemplateRepository,
+                debtLoanRepository = app.debtLoanRepository
             )
         )
         AddTransactionScreen(
@@ -130,10 +135,10 @@ fun NavGraphBuilder.ledgerNavGraph(
                 navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
             },
             onNavigateToDebtLoan = {
-                navController.navigate(AppRoutes.InvestmentsRoute())
+                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2))
             },
             onNavigateToDebtHub = {
-                navController.navigate(AppRoutes.InvestmentsRoute())
+                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2))
             },
             onNavigateToAssetCreation = { query ->
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(initialName = query))
@@ -175,7 +180,7 @@ fun NavGraphBuilder.ledgerNavGraph(
             onNavigateToEditAsset = { assetId ->
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
             },
-            onNavigateToEditLoanByAccount = { accountId, isOpeningBalance ->
+            onNavigateToEditLoanByAccount = { accountId, isOpeningBalance, journalId ->
                 scope.launch {
                     val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
                     if (debtLoan != null) {
@@ -191,7 +196,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                             else -> navController.navigate(
                                 AppRoutes.PersonalDebtTransactionRoute(
                                     initialMode = debtLoan.debtType.name,
-                                    debtLoanId = debtLoan.id
+                                    debtLoanId = debtLoan.id,
+                                    editingJournalId = journalId
                                 )
                             )
                         }
@@ -242,7 +248,8 @@ fun NavGraphBuilder.ledgerNavGraph(
         val scheduledViewModel: ScheduledRulesViewModel = viewModel(
             factory = ScheduledRulesViewModel.Factory(
                 recurringRepo = app.recurringTransactionRepository,
-                accountRepo = app.accountRepository
+                accountRepo = app.accountRepository,
+                startupCatchUpEngine = app.startupCatchUpEngine
             )
         )
         ScheduledRulesScreen(
@@ -326,11 +333,8 @@ fun NavGraphBuilder.ledgerNavGraph(
             onPayLoanClick = {
                 navController.navigate(AppRoutes.LoanTransactionRoute())
             },
-            onLendClick = {
-                navController.navigate(AppRoutes.PersonalDebtTransactionRoute(initialMode = "LENT_TO_OTHER"))
-            },
-            onBorrowClick = {
-                navController.navigate(AppRoutes.PersonalDebtTransactionRoute(initialMode = "BORROWED_FROM_OTHER"))
+            onPersonalIouClick = {
+                navController.navigate(AppRoutes.PersonalDebtTransactionRoute())
             },
             onBuyAssetClick = {
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute())

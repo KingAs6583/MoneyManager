@@ -329,6 +329,62 @@ class UniversalTaxEngineTest {
     }
 
     @Test
+    fun testUniversalCapitalGainsEngine_capitalLossSetOffAndCarryForward() {
+        val now = System.currentTimeMillis()
+        val twoYearsAgo = now - (750L * 24 * 60 * 60 * 1000)
+        val thirtyDaysAgo = now - (30L * 24 * 60 * 60 * 1000)
+
+        val trades = listOf(
+            // LTCG +10,000
+            InvestmentTradeEntity(
+                id = 20,
+                accountId = 101L,
+                symbol = "AAPL",
+                companyName = "Apple",
+                tradeType = TradeType.SELL,
+                quantity = 10.0,
+                entryPrice = 100.0,
+                exitPrice = 1100.0,
+                netPnl = 10_000.0,
+                tradeTimestamp = twoYearsAgo,
+                exitTimestamp = now,
+                tradeStatus = TradeStatus.CLOSED,
+                intentTag = IntentTag.LONG_TERM,
+                assetType = "EQUITY"
+            ),
+            // STCL -15,000 (10,000 offsets LTCG, 5,000 carried forward)
+            InvestmentTradeEntity(
+                id = 21,
+                accountId = 101L,
+                symbol = "TSLA",
+                companyName = "Tesla",
+                tradeType = TradeType.SELL,
+                quantity = 10.0,
+                entryPrice = 2000.0,
+                exitPrice = 500.0,
+                netPnl = -15_000.0,
+                tradeTimestamp = thirtyDaysAgo,
+                exitTimestamp = now,
+                tradeStatus = TradeStatus.CLOSED,
+                intentTag = IntentTag.LONG_TERM,
+                assetType = "EQUITY"
+            )
+        )
+
+        val summary = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = usFederalProfile,
+            priorYearStcl = 2_000.0,
+            priorYearLtcl = 3_000.0
+        )
+
+        assertEquals(10_000.0, summary.stclSetOffAgainstLtcg, 0.01)
+        assertEquals(0.0, summary.totalCapitalGainsTax, 0.01)
+        assertEquals(7_000.0, summary.carryForwardStcl, 0.01)
+        assertEquals(3_000.0, summary.carryForwardLtcgLoss, 0.01)
+    }
+
+    @Test
     fun testUniversalTaxEngine_finiteBrackets_excessTaxedAtTopMarginalRate() {
         val customProfile = TaxProfileModel(
             id = "custom_test",

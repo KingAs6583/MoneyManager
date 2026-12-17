@@ -38,6 +38,7 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
 import com.fidluc.moneymanager.feature.debts.components.DebtLoanPrincipalInterestCard
 import com.fidluc.moneymanager.feature.debts.components.DebtLoanRepaymentAccountCard
@@ -127,10 +128,11 @@ fun CreateDebtLoanScreen(
     var showDueDatePicker by remember { mutableStateOf(false) }
 
     var interestRateText by remember { mutableStateOf("") }
+    var interestType by remember { mutableStateOf(InterestCalculationType.REDUCING) }
     var tenureMonthsText by remember { mutableStateOf("36") }
     var paymentDueDayText by remember { mutableStateOf("5") }
     var selectedAssetId by remember { mutableStateOf<Long?>(null) }
-    var isOpeningBalance by remember { mutableStateOf(debtType != DebtType.FORMAL_LOAN) }
+    var isOpeningBalance by remember { mutableStateOf(false) }
     val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
 
     var notes by remember { mutableStateOf("") }
@@ -145,7 +147,8 @@ fun CreateDebtLoanScreen(
         remainingAmountText,
         isOpeningBalance,
         interestRateText,
-        tenureMonthsText
+        tenureMonthsText,
+        interestType
     ) {
         val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
         val p =
@@ -153,7 +156,25 @@ fun CreateDebtLoanScreen(
                 ?: 0.0)
         val r = interestRateText.toDoubleOrNull() ?: 0.0
         val n = tenureMonthsText.toIntOrNull() ?: 0
-        LoanAmortizationEngine.calculateMonthlyEmi(p, r, n)
+        LoanAmortizationEngine.calculateMonthlyEmi(p, r, n, interestType)
+    }
+
+    val effectiveReducingApr = remember(
+        amountText,
+        remainingAmountText,
+        isOpeningBalance,
+        interestRateText,
+        tenureMonthsText,
+        interestType
+    ) {
+        if (interestType != InterestCalculationType.FLAT) return@remember 0.0
+        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val p =
+            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
+                ?: 0.0)
+        val r = interestRateText.toDoubleOrNull() ?: 0.0
+        val n = tenureMonthsText.toIntOrNull() ?: 0
+        LoanAmortizationEngine.calculateEffectiveReducingApr(p, r, n)
     }
 
     LaunchedEffect(liveCalculatedEmi, isEmiManuallyEdited, isEditMode) {
@@ -183,6 +204,7 @@ fun CreateDebtLoanScreen(
                 dueTimestamp = existing.dueDate
                 interestRateText =
                     if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
+                interestType = existing.interestType
                 tenureMonthsText = existing.tenureMonths?.toString() ?: "36"
                 paymentDueDayText = existing.paymentDueDay?.toString() ?: "5"
                 val savedEmi = existing.emiAmount
@@ -274,6 +296,7 @@ fun CreateDebtLoanScreen(
                                     paymentDueDay = parsedDueDay,
                                     emiAmount = emiVal,
                                     assetId = selectedAssetId,
+                                    interestType = interestType,
                                     onSuccess = onNavigateBack
                                 )
                                 return@Button
@@ -324,6 +347,7 @@ fun CreateDebtLoanScreen(
                                 assetId = selectedAssetId,
                                 isOpeningBalance = isOpeningBalance,
                                 openingRemainingAmount = parsedRemaining,
+                                interestType = interestType,
                                 onSuccess = onNavigateBack
                             )
                         },
@@ -390,7 +414,7 @@ fun CreateDebtLoanScreen(
                 onDebtTypeChange = {
                     debtType = it
                     selectedContactAccountId = null
-                    isOpeningBalance = (it != DebtType.FORMAL_LOAN)
+                    isOpeningBalance = false
                 },
                 isEditMode = isEditMode,
                 isOpeningBalance = isOpeningBalance,
@@ -435,6 +459,9 @@ fun CreateDebtLoanScreen(
                 debtType = debtType,
                 interestRateText = interestRateText,
                 onInterestRateChange = { interestRateText = it },
+                interestType = interestType,
+                onInterestTypeChange = { interestType = it },
+                effectiveReducingApr = effectiveReducingApr,
                 tenureMonthsText = tenureMonthsText,
                 onTenureMonthsChange = { tenureMonthsText = it },
                 paymentDueDayText = paymentDueDayText,
@@ -460,6 +487,20 @@ fun CreateDebtLoanScreen(
                 onAssetSelect = { selectedAssetId = it },
                 formatter = formatter
             )
+
+            // Auto-calculate maturity date for Formal Loans from Start Date + Tenure Months
+            LaunchedEffect(debtType, startTimestamp, tenureMonthsText) {
+                if (debtType == DebtType.FORMAL_LOAN) {
+                    val months = tenureMonthsText.toIntOrNull() ?: 0
+                    if (months > 0) {
+                        val cal = java.util.Calendar.getInstance().apply {
+                            timeInMillis = startTimestamp
+                            add(java.util.Calendar.MONTH, months)
+                        }
+                        dueTimestamp = cal.timeInMillis
+                    }
+                }
+            }
 
             DebtLoanRepaymentAccountCard(
                 isEditMode = isEditMode,

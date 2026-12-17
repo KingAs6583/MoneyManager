@@ -19,7 +19,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
@@ -59,6 +58,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -163,7 +163,7 @@ fun BrokerDetailScreen(
                             )
                             TopBarOverflowMenuItem(
                                 text = "Transfer Funds",
-                                icon = Icons.Default.DateRange,
+                                icon = Icons.Filled.SwapHoriz,
                                 onClick = {
                                     showOverflowMenu = false
                                     showTransferSheet = true
@@ -358,7 +358,7 @@ fun BrokerDetailScreen(
                                     .height(38.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.DateRange,
+                                    imageVector = Icons.Filled.SwapHoriz,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )

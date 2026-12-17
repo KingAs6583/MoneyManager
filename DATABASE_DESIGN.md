@@ -28,8 +28,9 @@ strategies, and mathematical integrity rules for **Money Manager**.
       payees.
 5. **Snapshot Isolation & Flow Deduplication:**
     - **Multi-Table `@Transaction` Scoping:** All multi-table `JOIN` and subquery `@Query` methods
-      across `AccountDao`, `DebtLoanDao`, `AssetDao`, `EnvelopeDao`, `InvestmentDao`, and
-      `LedgerDao` are annotated with `@Transaction` so SQLite reads a single atomic snapshot.
+      across `AccountDao`, `DebtLoanDao`, `AssetDao`, `EnvelopeDao`, `InvestmentDao`,
+      `LedgerDao`, and `LedgerAnalyticsDao` (15 separated analytics/aggregation queries) are
+      annotated with `@Transaction` so SQLite reads a single atomic snapshot.
     - **Repository `.distinctUntilChanged()` Boundaries:** All `observe*` `Flow` methods across
       repositories (`AccountRepository`, `AssetRepository`, `DebtLoanRepository`,
       `EnvelopeRepository`, `TransactionRepository`, `InvestmentRepository`, `GoalRepository`,
@@ -459,6 +460,31 @@ CREATE VIRTUAL TABLE transactions_fts USING fts5(
 );
 ```
 
+### Tables 14–22: Additional Core, Sandbox & Metadata Entities (22 Total Entities in
+`MoneyManagerDatabase`)
+
+- **Table 14 (`recurring_transactions`)**: `RecurringTransactionEntity` — Scheduled rules
+  (frequency, next due date, auto-execute flag).
+- **Table 15 (`goals`)**: `GoalEntity` — Target savings goals, target dates, optional linked
+  `envelope_id`.
+- **Table 16 (`transaction_bookmarks`)**: `TransactionBookmarkEntity` — 1-tap quick entry templates
+  (`sort_order`, `usage_count`).
+- **Table 17 (`account_fiscal_snapshots`)**: `AccountFiscalSnapshotEntity` — Fiscal-year
+  closing/opening snapshots for fast rollups.
+- **Table 18 (`investment_trades`)**: `InvestmentTradeEntity` — Executed buy/sell/swing trades with
+  itemized statutory charges and `LONG_TERM` / `TRADING` intent.
+- **Table 19 (`tax_templates`)**: `TaxTemplateEntity` — Multi-jurisdiction statutory & custom tax
+  brackets, CG rates, and advance tax schedules.
+- **Table 20 (`staged_transactions`)** (`StagedImportDao`): `StagedTransactionEntity` — Statement
+  Sandbox staging rows (CSV/Excel/PDF) with duplicate status (`FuzzyDuplicateMatcher`), optional
+  `linked_asset_id` for Asset Service/Repair linking, and review state (`PENDING`, `UNCATEGORIZED`,
+  `CONFIRMED_MOVED`, `DISCARDED`) before ledger commit.
+- **Table 21 (`merchant_rules`)** (`StagedImportDao`): `MerchantRuleEntity` — Learned
+  merchant/narration-to-category rules persisted during statement review.
+- **Table 22 (`export_metadata`)** (`ExportMetadataDao`): `ExportMetadataEntity` — Self-describing
+  snapshot metadata (`export_version`, `device_id`, `exported_at`) used by `DatabaseMergeEngine` for
+  2-stage smart merge previews.
+
 ---
 
 ## 4. Database Optimization & Transaction Invariants
@@ -564,4 +590,25 @@ The user sees exact transparency:
 1. **Net worth calculation** uses `purchase_cost` (₹90,000) so resale value is realistic.
 2. **Asset detail screen** shows the full purchase outlay breakdown (`total_outlay` and
    `frictional_cost`) so the user never forgets how much was spent on fees and taxes.
+
+---
+
+## 7. Schema Migrations & `.db` Import/Merge Parity
+
+Because Money Manager supports exporting, restoring, and hot-merging external `.db` / `.db.enc`
+database files, **every Room schema migration (`MoneyManagerDatabase` version bump) must also update
+the `.db` import/restore/merge pipeline**:
+
+1. **Restore (`DatabaseBackupEngine.kt`)**: Pre-reopen integrity/metadata checks must not assume new
+   tables or columns exist in older `.db` backups; Room `Migration(old, new)` must run cleanly on
+   reopen.
+2. **Hot-Merge (`DatabaseMergeEngine.kt`)**: `ATTACH`-based preview and merge SQL must handle new
+   tables/columns and remain backward-compatible with older `backup_db` schemas (explicit column
+   lists, safe defaults, or `sqlite_master` / `table_info` checks).
+3. **Seeders & Scripts**: Sync `DefaultDataSeeder.kt`, `DatabaseSeeder.kt`, `StressDataSeeder.kt`,
+   `scripts/generate_stress_db.py`, and `scripts/audit_seeder_schema.py` with the exported Room
+   schema JSON.
+4. **Verification**: Add migration + `.db` restore/merge tests in `DatabaseBackupEngineTest`,
+   `DatabaseMergeEngineTest`, and `DataPortabilityRepositoryTest`.
+
 

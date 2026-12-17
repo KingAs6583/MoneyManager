@@ -20,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -39,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -140,7 +140,7 @@ fun SmartEmiRepaymentSheet(
                 "Finance",
                 ignoreCase = true
             )
-        } ?: expenseCategories.firstOrNull()
+        }
         mutableStateOf(interestCategory?.id)
     }
 
@@ -151,7 +151,7 @@ fun SmartEmiRepaymentSheet(
                     "Finance",
                     ignoreCase = true
                 )
-            } ?: expenseCategories.firstOrNull()
+            }
             selectedExpenseCategoryId = interestCategory?.id
         }
     }
@@ -159,10 +159,9 @@ fun SmartEmiRepaymentSheet(
     var notes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
     ) {
         Column(

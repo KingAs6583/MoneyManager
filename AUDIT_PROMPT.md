@@ -48,3 +48,8 @@ Perform a strict **READ-ONLY** (ZERO changes to `app/src/` or `baselineprofile/s
 - Update `FULL_CODEBASE_AUDIT_REPORT.md` (grouped by feature) and `issues.md` (prioritized P0/P1/P2/P3 matrix) with **exact file paths and line numbers verified in this session**.
 - Confirm `git status` shows **zero edits** to `app/src/` and `baselineprofile/src/`.
 ```
+
+# Question
+
+according you is this app is ready for production? and near to complete? and is performance
+effective and gc friendly

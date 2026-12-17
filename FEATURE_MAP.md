@@ -271,8 +271,9 @@ ledger settlement without distorting nominal income and expense calculations.
       Full-screen loan payment / disbursal form (funding accounts filtered to liquid `BANK`/`CASH`).
     - [
       `PersonalDebtTransactionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonalDebtTransactionScreen.kt) -
-      Full-screen lend / borrow / repayment form (funding accounts filtered to liquid `BANK`/
-      `CASH`).
+      Unified 4-tab (`Lend`, `Receive`, `Borrow`, `Pay Back`) personal IOU screen with same-person
+      Dr/Cr auto-netting (`CounterpartyNetItem`), contextual Info `ModalBottomSheet` (Dr, Cr,
+      Auto-Netting, Good vs. Bad Debt), and funding accounts filtered to liquid `BANK`/`CASH`.
 - **Creation Screen**: [
   `CreateDebtLoanScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/CreateDebtLoanScreen.kt) -
   Dedicated full-screen creation route (Zero Popup Rule) supporting loan origination mode ("New
@@ -301,7 +302,7 @@ ledger settlement without distorting nominal income and expense calculations.
 - **Hub ViewModel**: [
   `DebtLoanViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/DebtLoanViewModel.kt)
     - Key methods: `createLoan()`, `recordRepayment()`, `recordLoanEmiRepayment()`,
-      `clearMessage()`.
+      `recordPersonalIouWithNetting()`, `writeOffBadDebt()`, `recoverBadDebt()`, `clearMessage()`.
 - **Detail ViewModel (Personal)**: [
   `PersonDebtDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailViewModel.kt)
     - Key methods: `setTimeframeFilter()`, `recordRepayment()`, `recordAdditionalPrincipal()`,
@@ -396,14 +397,21 @@ task execution, and 1-tap entry bookmark templates.
     - [
       `AddTransactionModals.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/AddTransactionModals.kt)
     - [
+      `SplitExpenseCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/SplitExpenseCard.kt) & [
+      `SplitFriendPickerSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/SplitFriendPickerSheet.kt) -
+      Lightweight Split Expense (`Equal` / `Exact` shares) with all-contact Debtors & Creditors
+      picker and automatic Dr/Cr netting via `PersonalDebtLedgerDelegate`.
+  - [
       `TransactionFormHeader.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionFormHeader.kt) -
       Tab strip and amount input keypad.
     - [
-      `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) -
-      Date, account, category, and envelope selector rows.
+      `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) & [
+      `SearchableBottomSheetSelector.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/SearchableBottomSheetSelector.kt) -
+      Shared searchable bottom-sheet pickers for accounts, categories, envelopes, and brokers.
     - [
       `TransactionAdditionalDetailsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionAdditionalDetailsCard.kt) -
-      Notes, tags, payee, receipt attachments.
+      Optional Budget Envelope, asset-linked Capital Asset (shown only when asset-linked), and
+      collapsed-by-default Tax & Fees (`InfoIconButton`).
     - [
       `CategoryDisplayHelper.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/CategoryDisplayHelper.kt)
 - **Transaction Details**: [
@@ -998,8 +1006,15 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
       Description, Reference).
     - [
       `StatementPreviewCommitStep.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementPreviewCommitStep.kt) -
-      Step 3: Preview of parsed rows, duplicate detection flags, balance reconciliation diffs, and
-      atomic Room batch commit.
+      Step 3: Sandbox preview with search, filter chips (`All`, `Uncategorized`, `Inflow`,
+      `Outflow`, `Dups`, `Ready`), `Advanced` mode toggle, `Re-run Match`, multi-select bulk triage,
+      optional Closing Balance reconciliation, `Save & Exit`, and atomic Room batch commit.
+  - [
+    `SandboxClassificationSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/SandboxClassificationSheet.kt) -
+    Searchable `ModalBottomSheet` replacing dropdown menus with Quick Picks, grouped Transfers
+    (*Brokers & Investments*, *Friends & P2P*, *Loans & Credit Cards*, *Bank & Cash*), and (when
+    `Advanced` is ON) **Asset Service** (`linkedAssetId`) linking, keyword batch rules, and
+    `Ignore / Skip`.
 - **ViewModel & UiState**:
     - **ViewModel**: [
       `StatementImportViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportViewModel.kt)
@@ -1125,7 +1140,8 @@ and provides interactive side-by-side regime comparison.
     - [
       `CapitalGainsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/CapitalGainsCard.kt) -
       Short-term (STCG) vs Long-term (LTCG) asset gains with jurisdiction-configurable annual
-      exemptions and asset-class holding period thresholds.
+      exemptions, intra-year STCL set-off, optional prior-year STCL/LTCL carry-forward inputs, and
+      unabsorbed loss tracking.
     - [
       `RegimeComparisonCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RegimeComparisonCard.kt) -
       Dynamic side-by-side tax slab breakdown and differential comparison between the active tax
@@ -1133,8 +1149,10 @@ and provides interactive side-by-side regime comparison.
       recommendations.
     - [
       `AdvanceTaxCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/AdvanceTaxCard.kt) -
-      Universal milestone installment tracking (Q1-Q4) parameterized by regional statutory schedules
-      and threshold safety checks.
+      Universal milestone installment tracking (Q1-Q4) parameterized by regional statutory
+      schedules,
+      threshold safety checks, `HelpTopic.ADVANCE_TAX`, and opt-in WorkManager deadline reminders
+      (`TaxReminderWorker` / `TaxReminderScheduler`).
     - [
       `RecordAdvanceTaxBottomSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/components/RecordAdvanceTaxBottomSheet.kt) -
       Universal installment tax payment recording bottom sheet with dynamic milestone targets and
@@ -1860,4 +1878,35 @@ When you receive a specific task, follow these direct jump recipes:
       device/emulator (API 28+) generates `baseline-prof.txt` for Money Manager's own Kotlin classes
       (`MainActivity`, `App.kt`, Room DB, Vico charts, primary tabs) so sideloaded Release APKs and
       day-1 Play installs also get install-time AOT compilation.
+9. Recent UX, Navigation & CI Additions:
+    - **Cash-Perspective P2P/Loan Cards & Inflow/Outflow**:
+      [
+      `StandardTransactionCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/StandardTransactionCard.kt)
+      (`resolveTransferPresentation` + [
+      `StandardTransactionCardHelperTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/core/ui/components/StandardTransactionCardHelperTest.kt))
+      and [
+      `PersonDebtDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailViewModel.kt)
+      ([
+      `PersonDebtDetailViewModelTest.kt`](file:///d:/Projects/MoneyManager/app/src/test/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailViewModelTest.kt)).
+    - **Parent Category Direct Transactions & Subcategory Migration**:
+      [
+      `CategoryDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CategoryDetailScreen.kt),
+      [
+      `CategoryDetailViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CategoryDetailViewModel.kt),
+      [
+      `CreateCategoryScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CreateCategoryScreen.kt),
+      [
+      `LedgerDao.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/LedgerDao.kt)
+      (`reassignCategoryTransactions`).
+    - **Bottom-Bar & Accounts Manage Navigation**:
+      [
+      `AppBottomNavBar.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt)
+      and
+      [
+      `AccountsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/AccountsNavGraph.kt)
+      (`popUpTo<AppRoutes.LedgerRoute>`).
+    - **CI Lint & Migration Parity**:
+      [`ci.yml`](file:///d:/Projects/MoneyManager/.github/workflows/ci.yml) and
+      [
+      `DATABASE_MIGRATION_AND_BACKUP_PARITY.md`](file:///d:/Projects/MoneyManager/.agent/rules/DATABASE_MIGRATION_AND_BACKUP_PARITY.md).
 

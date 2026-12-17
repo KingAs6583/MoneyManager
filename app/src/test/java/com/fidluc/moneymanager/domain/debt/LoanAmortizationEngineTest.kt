@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.domain.debt
 
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -64,5 +65,25 @@ class LoanAmortizationEngineTest {
         assertEquals(83.33, interest, 0.01)
         assertEquals(378.12, principal, 0.01)
         assertEquals(461.45, principal + interest, 0.01)
+    }
+
+    @Test
+    fun testFlatRateEmiAndEffectiveApr() {
+        // $100,000 at 10% FLAT for 12 months -> Total Interest = 10,000, EMI = 110,000 / 12 = 9,166.67
+        val flatEmi = LoanAmortizationEngine.calculateMonthlyEmi(
+            principal = 100000.0,
+            annualInterestRatePercent = 10.0,
+            tenureMonths = 12,
+            interestType = InterestCalculationType.FLAT
+        )
+        assertEquals(9166.67, flatEmi, 0.01)
+
+        // Effective Reducing APR for 10% Flat over 12 months is ~17.97%
+        val effectiveApr = LoanAmortizationEngine.calculateEffectiveReducingApr(
+            principal = 100000.0,
+            flatAnnualRatePercent = 10.0,
+            tenureMonths = 12
+        )
+        assertEquals(17.97, effectiveApr, 0.15)
     }
 }

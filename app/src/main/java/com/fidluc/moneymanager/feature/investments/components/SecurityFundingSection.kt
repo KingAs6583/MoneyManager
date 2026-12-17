@@ -46,6 +46,9 @@ internal fun SecurityFundingSection(
     brokerBalances: Map<Long, Double>,
     selectedBrokerAccountId: Long?,
     onSelectBrokerAccount: (Long) -> Unit,
+    bankAccounts: List<AccountEntity> = emptyList(),
+    selectedBankAccountId: Long? = null,
+    onSelectBankAccount: (Long) -> Unit = {},
     customBrokerName: String,
     onCustomBrokerNameChange: (String) -> Unit,
     onCreateBrokerageAccount: (String) -> Unit,
@@ -88,6 +91,42 @@ internal fun SecurityFundingSection(
                 Switch(checked = isOpeningBalance, onCheckedChange = onOpeningBalanceChange)
             }
 
+            if (isFixedDeposit) {
+                if (isOpeningBalance) {
+                    Text(
+                        text = "Pre-existing Fixed Deposit — recorded against Opening Balances Equity with zero cash deduction.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = finColors.income
+                    )
+                } else {
+                    Text(
+                        text = "Deduct Principal From Bank / Cash Account",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (bankAccounts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            bankAccounts.forEach { acc ->
+                                FilterChip(
+                                    selected = selectedBankAccountId == acc.id,
+                                    onClick = { onSelectBankAccount(acc.id) },
+                                    label = { Text(acc.name, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "No active Bank/Cash account found.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = finColors.gold
+                        )
+                    }
+                }
+            } else {
             Text(
                 text = when {
                     isOpeningBalance -> "Link to Demat / Vault Account (Zero cash deducted)"
@@ -249,6 +288,7 @@ internal fun SecurityFundingSection(
                         )
                     }
                 }
+            }
             }
         }
     }

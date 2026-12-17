@@ -49,11 +49,20 @@ interface RecurringTransactionDao {
     )
     suspend fun getDueAutoPostRecurringSync(currentTimestamp: Long): List<RecurringTransactionEntity>
 
-    @Query("UPDATE recurring_transactions SET next_due_date = :nextDueDate, last_executed_date = :lastExecuted WHERE id = :id")
-    suspend fun markExecuted(id: Long, nextDueDate: Long, lastExecuted: Long)
+    @Query("UPDATE recurring_transactions SET next_due_date = :nextDueDate, last_executed_date = :lastExecuted, updated_at = :updatedAt WHERE id = :id")
+    suspend fun markExecuted(
+        id: Long,
+        nextDueDate: Long,
+        lastExecuted: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
-    @Query("UPDATE recurring_transactions SET is_active = :isActive WHERE id = :id")
-    suspend fun setRecurringActive(id: Long, isActive: Boolean)
+    @Query("UPDATE recurring_transactions SET is_active = :isActive, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setRecurringActive(
+        id: Long,
+        isActive: Boolean,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Query("SELECT * FROM recurring_transactions ORDER BY id ASC")
     suspend fun getAllRecurring(): List<RecurringTransactionEntity>
@@ -61,8 +70,11 @@ interface RecurringTransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecurringList(entries: List<RecurringTransactionEntity>): List<Long>
 
-    @Query("UPDATE recurring_transactions SET next_due_date = next_due_date - :shiftMs WHERE is_active = 1")
-    suspend fun shiftActiveDueDatesBack(shiftMs: Long): Int
+    @Query("UPDATE recurring_transactions SET next_due_date = next_due_date - :shiftMs, updated_at = :updatedAt WHERE is_active = 1")
+    suspend fun shiftActiveDueDatesBack(
+        shiftMs: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int
 
     @Query("DELETE FROM recurring_transactions")
     suspend fun deleteAllRecurring()

@@ -1,0 +1,228 @@
+package com.fidluc.moneymanager.data.repository
+
+import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.data.portability.CalendarCandidate
+import com.fidluc.moneymanager.core.data.portability.CalendarDayDeduplicator
+import com.fidluc.moneymanager.core.data.portability.ExistingLedgerCandidate
+import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.entity.StagedRowStatus
+import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/**
+ * Internal delegate handling Statement Sandbox learned merchant rules, auto-matching,
+ * and calendar-day duplicate re-checks.
+ */
+internal class StatementRuleAndDedupDelegate(
+    private val database: MoneyManagerDatabase,
+    private val ioDispatcher: CoroutineDispatcher
+) {
+    fun normalizeExplicitPattern(raw: String): String {
+        return raw.trim()
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+    }
+
+    suspend fun upsertMerchantRuleInternal(
+        pattern: String,
+        categoryId: Long,
+        isExpense: Boolean
+    ) {
+        val existing = database.stagedImportDao().findMerchantRule(pattern, isExpense)
+        database.stagedImportDao().upsertMerchantRule(
+            MerchantRuleEntity(
+                id = existing?.id ?: 0L,
+                normalizedPattern = pattern,
+                categoryId = categoryId,
+                isExpense = isExpense,
+                hitCount = (existing?.hitCount ?: 0) + 1,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun saveCustomMerchantRule(
+        pattern: String,
+        categoryId: Long,
+        isExpense: Boolean,
+        applyToBothDirections: Boolean = false
+    ) = withContext(ioDispatcher) {
+        val clean = normalizeExplicitPattern(pattern)
+        if (clean.isNotBlank() && categoryId > 0L) {
+            if (applyToBothDirections) {
+                database.withTransaction {
+                    upsertMerchantRuleInternal(clean, categoryId, isExpense = true)
+                    upsertMerchantRuleInternal(clean, categoryId, isExpense = false)
+                }
+            } else {
+                upsertMerchantRuleInternal(clean, categoryId, isExpense)
+            }
+        }
+    }
+
+    suspend fun recheckPendingDuplicates(
+        batchId: Long?,
+        loadLedgerCandidates: suspend (accountId: Long, minTimestamp: Long, maxTimestamp: Long) -> List<ExistingLedgerCandidate>
+    ): Int = withContext(ioDispatcher) {
+        val pending = if (batchId != null) {
+            database.stagedImportDao().getPendingByBatch(batchId)
+        } else {
+            database.stagedImportDao().getAllPending()
+        }
+        if (pending.isEmpty()) return@withContext 0
+
+        val now = System.currentTimeMillis()
+        var duplicateCount = 0
+        val byAccount = pending.groupBy { it.targetAccountId }
+        for ((accId, accRows) in byAccount) {
+            val minTs = accRows.minOf { it.timestamp }
+            val maxTs = accRows.maxOf { it.timestamp }
+            val ledgerCandidates = loadLedgerCandidates(accId, minTs, maxTs).map { c ->
+                CalendarCandidate(
+                    journalId = c.journalId,
+                    stagedId = null,
+                    timestamp = c.timestamp,
+                    amount = c.amount,
+                    isDebit = c.isDebit,
+                    description = c.description,
+                    fingerprint = c.fingerprint,
+                    referenceNo = c.referenceNo
+                )
+            }
+            val peerSandbox = database.stagedImportDao().getPendingByAccount(accId).map { s ->
+                val isDebit = s.debitAmount > 0.0 || s.creditAmount == 0.0
+                CalendarCandidate(
+                    journalId = null,
+                    stagedId = s.id,
+                    timestamp = s.timestamp,
+                    amount = if (isDebit) s.debitAmount else s.creditAmount,
+                    isDebit = isDebit,
+                    description = s.description,
+                    fingerprint = s.fingerprint
+                )
+            }
+            val dedupIndex = CalendarDayDeduplicator.DedupIndex(
+                ledgerCandidates = ledgerCandidates,
+                pendingSandboxCandidates = peerSandbox
+            )
+            database.withTransaction {
+                for (row in accRows) {
+                    val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
+                    val amount = if (isDebit) row.debitAmount else row.creditAmount
+                    val match = dedupIndex.matchRow(
+                        timestamp = row.timestamp,
+                        amount = amount,
+                        isDebit = isDebit,
+                        description = row.description,
+                        fingerprint = row.fingerprint,
+                        excludeStagedId = row.id
+                    )
+                    val shouldSelect =
+                        match.status != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
+                    if (match.status != StagedDuplicateStatus.NONE) {
+                        duplicateCount++
+                    }
+                    if (match.status != row.duplicateStatus ||
+                        match.matchedJournalId != row.matchedJournalId ||
+                        match.matchedDescription != row.matchedDescription
+                    ) {
+                        database.stagedImportDao().updateRowDuplicateStatus(
+                            id = row.id,
+                            duplicateStatus = match.status,
+                            matchedJournalId = match.matchedJournalId,
+                            matchedDescription = match.matchedDescription,
+                            isSelectedForMove = shouldSelect,
+                            updatedAt = now
+                        )
+                    }
+                }
+            }
+        }
+        duplicateCount
+    }
+
+    suspend fun rerunAutoMatch(
+        batchId: Long?,
+        expenseCategories: List<AccountEntity>,
+        incomeCategories: List<AccountEntity>,
+        formalLoans: List<AccountEntity> = emptyList(),
+        brokerageAccounts: List<AccountEntity> = emptyList(),
+        primaryBankAccount: AccountEntity? = null,
+        primaryCashAccount: AccountEntity? = null,
+        allTransferAccounts: List<AccountEntity> = emptyList(),
+        overrideWithLearnedRules: Boolean = false
+    ): Int = withContext(ioDispatcher) {
+        val allPending = if (batchId != null) {
+            database.stagedImportDao().getPendingByBatch(batchId)
+        } else {
+            database.stagedImportDao().getAllPending()
+        }
+        val pending = if (overrideWithLearnedRules) {
+            allPending
+        } else {
+            allPending.filter { it.suggestedCategoryId == null || it.suggestedCategoryId <= 0L }
+        }
+        if (pending.isEmpty()) return@withContext 0
+
+        val rules = database.stagedImportDao().getAllMerchantRules()
+        val categoryDefaultAssetMap = expenseCategories.mapNotNull { cat ->
+            cat.defaultAssetId?.let { cat.id to it }
+        }.toMap()
+        var matchedCount = 0
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            for (row in pending) {
+                val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
+                val hasLearnedRule = StatementCategoryMatcher.hasLearnedRuleMatch(
+                    description = row.description,
+                    isCredit = !isExp,
+                    learnedRules = rules
+                )
+                if (overrideWithLearnedRules && !hasLearnedRule && (row.suggestedCategoryId
+                        ?: 0L) > 0L
+                ) {
+                    continue
+                }
+                val (suggestedId, suggestedName) = StatementCategoryMatcher.matchCategory(
+                    description = row.description,
+                    isCredit = !isExp,
+                    expenseCategories = expenseCategories,
+                    incomeCategories = incomeCategories,
+                    fallbackExpenseId = 0L,
+                    fallbackIncomeId = 0L,
+                    learnedRules = rules,
+                    allowUnrecognizedNull = true,
+                    formalLoans = formalLoans,
+                    brokerageAccounts = brokerageAccounts,
+                    primaryCashAccount = primaryCashAccount,
+                    primaryBankAccount = primaryBankAccount,
+                    allTransferAccounts = allTransferAccounts
+                )
+                if (suggestedId != null && suggestedId > 0L) {
+                    val targetBucket =
+                        if (hasLearnedRule) StagedTriageBucket.SANDBOX_GENERAL else row.triageBucket
+                    val effectiveAssetId = row.linkedAssetId
+                        ?: if (isExp) categoryDefaultAssetMap[suggestedId] else null
+                    database.stagedImportDao().updateBatchClassificationWithTriage(
+                        ids = listOf(row.id),
+                        categoryId = suggestedId,
+                        categoryName = suggestedName,
+                        linkedAssetId = effectiveAssetId,
+                        triageBucket = targetBucket,
+                        splitLoanPrincipal = row.splitLoanPrincipal,
+                        status = StagedRowStatus.PENDING,
+                        updatedAt = now
+                    )
+                    matchedCount++
+                }
+            }
+        }
+        matchedCount
+    }
+}

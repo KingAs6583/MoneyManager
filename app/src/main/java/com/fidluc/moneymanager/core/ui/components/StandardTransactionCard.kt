@@ -28,11 +28,123 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+
+internal enum class TransferColorRole {
+    INCOME,
+    EXPENSE,
+    NEUTRAL
+}
+
+internal data class TransferPresentation(
+    val prefix: String,
+    val colorRole: TransferColorRole,
+    val routingString: String
+)
+
+internal fun resolveTransferPresentation(
+    isIncome: Boolean,
+    isExpense: Boolean,
+    isTransfer: Boolean,
+    viewingAccountId: Long?,
+    debitAccountId: Long?,
+    creditAccountId: Long?,
+    sourceAcc: String,
+    destAcc: String,
+    viewingSubType: AccountSubType?,
+    sourceSubType: AccountSubType?,
+    destSubType: AccountSubType?
+): TransferPresentation {
+    val isP2pReceivableView = isTransfer && viewingSubType == AccountSubType.RECEIVABLE
+    val isP2pPayableView = isTransfer && viewingSubType == AccountSubType.PAYABLE
+    val isLoanView = isTransfer && viewingSubType == AccountSubType.LOAN
+    val isCreditCardView = isTransfer && viewingSubType == AccountSubType.CREDIT_CARD
+
+    val prefix = when {
+        isP2pReceivableView && viewingAccountId == debitAccountId -> "-"
+        isP2pReceivableView && viewingAccountId == creditAccountId -> "+"
+        isP2pPayableView && viewingAccountId == creditAccountId -> "+"
+        isP2pPayableView && viewingAccountId == debitAccountId -> "-"
+        isLoanView && viewingAccountId == debitAccountId -> "-"
+        isLoanView && viewingAccountId == creditAccountId -> "+"
+        isTransfer && viewingAccountId == creditAccountId -> "-"
+        isTransfer && viewingAccountId == debitAccountId -> "+"
+        isIncome -> "+"
+        isExpense -> "-"
+        else -> ""
+    }
+    val colorRole = when {
+        isP2pReceivableView && viewingAccountId == debitAccountId -> TransferColorRole.EXPENSE
+        isP2pReceivableView && viewingAccountId == creditAccountId -> TransferColorRole.INCOME
+        isP2pPayableView && viewingAccountId == creditAccountId -> TransferColorRole.INCOME
+        isP2pPayableView && viewingAccountId == debitAccountId -> TransferColorRole.EXPENSE
+        isLoanView && viewingAccountId == debitAccountId -> TransferColorRole.EXPENSE
+        isLoanView && viewingAccountId == creditAccountId -> TransferColorRole.INCOME
+        isTransfer && viewingAccountId == creditAccountId -> TransferColorRole.EXPENSE
+        isTransfer && viewingAccountId == debitAccountId -> TransferColorRole.INCOME
+        isIncome -> TransferColorRole.INCOME
+        isExpense -> TransferColorRole.EXPENSE
+        else -> TransferColorRole.NEUTRAL
+    }
+
+    val routingString = if (isTransfer && viewingAccountId != null) {
+        when {
+            isP2pReceivableView && viewingAccountId == debitAccountId ->
+                "Lent via $sourceAcc"
+
+            isP2pReceivableView && viewingAccountId == creditAccountId ->
+                "Repaid into $destAcc"
+
+            isP2pPayableView && viewingAccountId == creditAccountId ->
+                "Borrowed into $destAcc"
+
+            isP2pPayableView && viewingAccountId == debitAccountId ->
+                "Paid back via $sourceAcc"
+
+            isLoanView && viewingAccountId == debitAccountId ->
+                "Paid via $sourceAcc"
+
+            isLoanView && viewingAccountId == creditAccountId ->
+                "Disbursed into $destAcc"
+
+            isCreditCardView && viewingAccountId == debitAccountId ->
+                "Bill paid from $sourceAcc"
+
+            viewingAccountId == creditAccountId && destSubType == AccountSubType.RECEIVABLE ->
+                "Lent to $destAcc"
+
+            viewingAccountId == debitAccountId && sourceSubType == AccountSubType.RECEIVABLE ->
+                "Repaid by $sourceAcc"
+
+            viewingAccountId == debitAccountId && sourceSubType == AccountSubType.PAYABLE ->
+                "Borrowed from $sourceAcc"
+
+            viewingAccountId == creditAccountId && destSubType == AccountSubType.PAYABLE ->
+                "Paid back to $destAcc"
+
+            viewingAccountId == debitAccountId ->
+                "Received from $sourceAcc"
+
+            viewingAccountId == creditAccountId ->
+                "Transferred to $destAcc"
+
+            else -> "$sourceAcc -> $destAcc"
+        }
+    } else {
+        "$sourceAcc -> $destAcc"
+    }
+
+    return TransferPresentation(
+        prefix = prefix,
+        colorRole = colorRole,
+        routingString = routingString
+    )
+}
 
 private data class TransactionCardData(
     val totalDebit: Double,
@@ -105,38 +217,26 @@ fun StandardTransactionCard(
         val hasStealthIncome =
             isIncome && incomeAccount != null && incomeAccount.displayPercentage < 100.0 && formatter.isStealthModeEnabled
 
-        val effectivePrefix = when {
-            isTransfer && viewingAccountId == creditLeg?.accountId -> "-"
-            isTransfer && viewingAccountId == debitLeg?.accountId -> "+"
-            isIncome -> "+"
-            isExpense -> "-"
-            else -> ""
+        val presentation = resolveTransferPresentation(
+            isIncome = isIncome,
+            isExpense = isExpense,
+            isTransfer = isTransfer,
+            viewingAccountId = viewingAccountId,
+            debitAccountId = debitLeg?.accountId,
+            creditAccountId = creditLeg?.accountId,
+            sourceAcc = sourceAcc,
+            destAcc = destAcc,
+            viewingSubType = viewingAccountId?.let { accountMap[it]?.subType },
+            sourceSubType = creditLeg?.accountId?.let { accountMap[it]?.subType },
+            destSubType = debitLeg?.accountId?.let { accountMap[it]?.subType }
+        )
+        val effectivePrefix = presentation.prefix
+        val amountColor = when (presentation.colorRole) {
+            TransferColorRole.INCOME -> finColors.income
+            TransferColorRole.EXPENSE -> finColors.expense
+            TransferColorRole.NEUTRAL -> finColors.walletBlue
         }
-        val amountColor = when {
-            isTransfer && viewingAccountId == creditLeg?.accountId -> finColors.expense
-            isTransfer && viewingAccountId == debitLeg?.accountId -> finColors.income
-            isIncome -> finColors.income
-            isExpense -> finColors.expense
-            else -> finColors.walletBlue
-        }
-
-        val routingString = if (isTransfer && viewingAccountId != null) {
-            when (viewingAccountId) {
-                debitLeg?.accountId -> {
-                    "Received from $sourceAcc"
-                }
-
-                creditLeg?.accountId -> {
-                    "Transferred to $destAcc"
-                }
-
-                else -> {
-                    "$sourceAcc -> $destAcc"
-                }
-            }
-        } else {
-            "$sourceAcc -> $destAcc"
-        }
+        val routingString = presentation.routingString
 
         TransactionCardData(
             totalDebit = totalDebit,

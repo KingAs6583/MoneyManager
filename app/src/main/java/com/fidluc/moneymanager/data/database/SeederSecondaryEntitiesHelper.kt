@@ -307,20 +307,24 @@ internal object SeederSecondaryEntitiesHelper {
         t: DatabaseSeeder.SeederTimeline
     ) {
         db.execSQL(
-            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
-                    "VALUES (1, 1, 10, ${t.twoDaysAgo}, 'Starbucks Coffee Reserve', 350.0, 0.0, 248500.0, 'stg_fp_01', 'NONE', NULL, NULL, 35, 'Coffee & Snacks', 1, 'PENDING', ${t.twoDaysAgo}, ${t.twoDaysAgo})"
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (1, 1, 10, ${t.twoDaysAgo}, 'Starbucks Coffee Reserve', 350.0, 0.0, 248500.0, 'stg_fp_01', 'NONE', NULL, NULL, 35, 'Coffee & Snacks', NULL, 1, 'PENDING', ${t.twoDaysAgo}, ${t.twoDaysAgo})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
-                    "VALUES (2, 1, 10, ${t.threeDaysAgo}, 'Swiggy Gourmet Order', 890.0, 0.0, 248850.0, 'stg_fp_02', 'NONE', NULL, NULL, 34, 'Dining Out', 1, 'UNCATEGORIZED', ${t.threeDaysAgo}, ${t.threeDaysAgo})"
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (2, 1, 10, ${t.threeDaysAgo}, 'Swiggy Gourmet Order', 890.0, 0.0, 248850.0, 'stg_fp_02', 'NONE', NULL, NULL, 34, 'Dining Out', NULL, 1, 'UNCATEGORIZED', ${t.threeDaysAgo}, ${t.threeDaysAgo})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
-                    "VALUES (3, 1, 10, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 420.0, 0.0, 250000.0, 'stg_fp_03', 'EXACT_DUPLICATE', 11, 'Artisan Coffee House', 35, 'Coffee & Snacks', 0, 'CONFIRMED_MOVED', ${t.fifteenDaysAgo}, ${t.fifteenDaysAgo})"
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (3, 1, 10, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 420.0, 0.0, 250000.0, 'stg_fp_03', 'EXACT_DUPLICATE', 11, 'Artisan Coffee House', 35, 'Coffee & Snacks', NULL, 0, 'CONFIRMED_MOVED', ${t.fifteenDaysAgo}, ${t.fifteenDaysAgo})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, is_selected_for_move, status, created_at, updated_at) " +
-                    "VALUES (4, 1, 10, ${t.fiveDaysAgo}, 'Duplicate Grocery Purchase', 1200.0, 0.0, 249000.0, 'stg_fp_04', 'POSSIBLE_DUPLICATE', 4, 'Nature Basket Supermarket', 33, 'Groceries', 0, 'DISCARDED', ${t.fiveDaysAgo}, ${t.fiveDaysAgo})"
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (4, 1, 10, ${t.fiveDaysAgo}, 'Duplicate Grocery Purchase', 1200.0, 0.0, 249000.0, 'stg_fp_04', 'POSSIBLE_DUPLICATE', 4, 'Nature Basket Supermarket', 33, 'Groceries', NULL, 0, 'DISCARDED', ${t.fiveDaysAgo}, ${t.fiveDaysAgo})"
+        )
+        db.execSQL(
+            "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
+                    "VALUES (5, 1, 10, ${t.yesterday}, 'Shell Highway Petrol Station', 2450.0, 0.0, 246050.0, 'stg_fp_05', 'NONE', NULL, NULL, 38, 'Fuel & Gas', 3, 1, 'PENDING', ${t.yesterday}, ${t.yesterday})"
         )
     }
 }

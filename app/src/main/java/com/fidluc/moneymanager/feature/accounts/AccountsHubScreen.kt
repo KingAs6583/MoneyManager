@@ -22,10 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -58,6 +56,8 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FilterList
+import com.fidluc.moneymanager.core.ui.icons.Handshake
+import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
@@ -207,7 +207,7 @@ fun AccountCategoryHubScreen(
                                 )
                                 TopBarOverflowMenuItem(
                                     text = "Transfer Funds",
-                                    icon = Icons.Default.DateRange,
+                                    icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false
                                         onNavigateToTransfer()
@@ -215,7 +215,7 @@ fun AccountCategoryHubScreen(
                                 )
                                 TopBarOverflowMenuItem(
                                     text = "Personal Lending & Debts",
-                                    icon = Icons.Default.ThumbUp,
+                                    icon = Icons.Outlined.Handshake,
                                     onClick = {
                                         showOverflowMenu = false
                                         onNavigateToDebtLoans()
@@ -412,7 +412,14 @@ fun AccountCategoryHubScreen(
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
                                 onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
                                 onEditGoal = { onNavigateToEditGoal(it.id) },
-                                onDeleteGoal = { pendingDeleteGoal = it }
+                                onDeleteGoal = { pendingDeleteGoal = it },
+                                onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) },
+                                onContributeGoal = { goal, amt ->
+                                    viewModel.contributeToGoal(
+                                        goal,
+                                        amt
+                                    )
+                                }
                             )
                         }
                     }

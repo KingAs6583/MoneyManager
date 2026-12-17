@@ -227,6 +227,20 @@ class TaxRegimesViewModel(
             initialValue = TaxPolicyConfig()
         )
 
+    val taxRemindersEnabled: StateFlow<Boolean> =
+        appSettingsDataStore.taxRemindersEnabledFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = false
+        )
+
+    val taxReminderLeadDays: StateFlow<Int> =
+        appSettingsDataStore.taxReminderLeadDaysFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 7
+        )
+
     private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime)
     }
@@ -273,9 +287,15 @@ class TaxRegimesViewModel(
 
     val sharedCapitalGainsSummaryFlow: StateFlow<CapitalGainsSummary> = combine(
         activeFyTradesFlow,
-        activeTaxProfile
-    ) { trades, profile ->
-        UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
+        activeTaxProfile,
+        _userDeductions
+    ) { trades, profile, userDeductions ->
+        UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = profile,
+            priorYearStcl = userDeductions?.priorYearStcl ?: 0.0,
+            priorYearLtcl = userDeductions?.priorYearLtcl ?: 0.0
+        )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
@@ -434,20 +454,23 @@ class TaxRegimesViewModel(
             projectedGrossIncomeFlow,
             activeFyIncomeCategoriesFlow,
             activeFySpendingCategoriesFlow,
-            ::Triple
+            ::AssessmentIncomeSnapshot
         ),
-        combine(capitalGainsUiState, sharedPrepaidTaxesFlow, ::Pair),
+        combine(capitalGainsUiState, sharedPrepaidTaxesFlow, ::TaxCreditAndGainsSnapshot),
         activeTaxProfile,
         _userDeductions
-    ) { (grossOperating, incomeCats, spendingCats), (cgState, prepaid), profile, userDeductions ->
-        val baseDeductions = userDeductions ?: extractAutoDeductions(spendingCats, incomeCats)
+    ) { incomeSnap, cgAndPrepaid, profile, userDeductions ->
+        val baseDeductions = userDeductions ?: extractAutoDeductions(
+            incomeSnap.spendingCats,
+            incomeSnap.incomeCats
+        )
         val allowableDeductions =
             if (profile.allowItemizedDeductions) baseDeductions.totalAllowable else 0.0
-        val totalPrepaid = prepaid.tdsWithheld + prepaid.advanceTaxPaid
+        val totalPrepaid = cgAndPrepaid.prepaid.tdsWithheld + cgAndPrepaid.prepaid.advanceTaxPaid
         UniversalTaxEngine.calculateTax(
-            grossIncome = grossOperating,
+            grossIncome = incomeSnap.grossOperating,
             allowableDeductions = allowableDeductions,
-            capitalGainsTax = cgState.summary.totalCapitalGainsTax,
+            capitalGainsTax = cgAndPrepaid.cgState.summary.totalCapitalGainsTax,
             prepaidCredits = totalPrepaid,
             profile = profile
         )
@@ -500,12 +523,21 @@ class TaxRegimesViewModel(
     )
 
     val advanceTaxUiState: StateFlow<AdvanceTaxUiState> = combine(
-        combine(fyBoundaryFlow, sharedPrepaidTaxesFlow, recentTaxPaymentsFlow, ::Triple),
+        combine(
+            fyBoundaryFlow,
+            sharedPrepaidTaxesFlow,
+            recentTaxPaymentsFlow
+        ) { boundary, prepaid, recentPayments ->
+            AdvanceTaxScheduleInputs(boundary, prepaid, recentPayments)
+        },
         regimeComparisonUiState,
         activeTaxProfile,
         taxPolicyConfig,
         _taxpayerType
-    ) { (boundary, prepaid, recentPayments), regimeState, profile, config, taxpayerType ->
+    ) { scheduleInputs, regimeState, profile, config, taxpayerType ->
+        val boundary = scheduleInputs.boundary
+        val prepaid = scheduleInputs.prepaid
+        val recentPayments = scheduleInputs.recentPayments
         val chosenAssessment = if (profile.id.startsWith("in_")) {
             when (regimeState.selectedRegime) {
                 TaxRegime.NEW -> regimeState.comparison?.newRegime
@@ -647,6 +679,23 @@ class TaxRegimesViewModel(
         }
     }
 
+    fun setTaxRemindersEnabled(enabled: Boolean, context: android.content.Context) {
+        viewModelScope.launch {
+            appSettingsDataStore.setTaxRemindersEnabled(enabled)
+            if (enabled) {
+                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.schedule(context)
+            } else {
+                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.cancel(context)
+            }
+        }
+    }
+
+    fun setTaxReminderLeadDays(days: Int) {
+        viewModelScope.launch {
+            appSettingsDataStore.setTaxReminderLeadDays(days)
+        }
+    }
+
     private fun extractAutoDeductions(
         spendingCats: List<CategorySpendingTuple>,
         incomeCats: List<CategorySpendingTuple>
@@ -741,6 +790,23 @@ class TaxRegimesViewModel(
             defaultWithholdingRate = 0.0,
             withholdingTaxName = "Withholding"
         )
+
+    private data class AssessmentIncomeSnapshot(
+        val grossOperating: Double,
+        val incomeCats: List<CategorySpendingTuple>,
+        val spendingCats: List<CategorySpendingTuple>
+    )
+
+    private data class TaxCreditAndGainsSnapshot(
+        val cgState: CapitalGainsUiState,
+        val prepaid: PrepaidTaxTotalsTuple
+    )
+
+    private data class AdvanceTaxScheduleInputs<B>(
+        val boundary: B,
+        val prepaid: PrepaidTaxTotalsTuple,
+        val recentPayments: List<com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple>
+    )
 
     companion object {
         fun Factory(

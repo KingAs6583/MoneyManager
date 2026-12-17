@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -67,12 +69,28 @@ fun GoalItemCard(
                         fontWeight = FontWeight.Medium
                     )
                 }
+                if (goal.targetDate != null) {
+                    Text(
+                        text = "Target Date: ${DateUtils.formatDate(goal.targetDate)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (goal.isCompleted) {
                     Text(
                         text = "Completed",
                         style = MaterialTheme.typography.labelSmall,
                         color = finColors.income,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (onEdit != null) {
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Goal Actions",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }

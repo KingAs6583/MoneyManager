@@ -130,7 +130,7 @@ fun TemplateItemCard(
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (template.amount > 0.0) badgeColor else MaterialTheme.colorScheme.outline
+                    color = if (template.amount > 0.0) badgeColor else MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -173,7 +173,7 @@ fun TemplateItemCard(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.outline,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -222,11 +222,17 @@ class StatementCategoryMatcherTest {
         )
         assertEquals(null, stockId)
 
-        // ATM withdrawal -> Cash Wallet transfer
+        // ATM withdrawal -> Cash Wallet transfer (even if an expense category named "Cash" exists)
+        val expensesWithCashWord = customExpenses + AccountEntity(
+            id = 99L,
+            name = "Cash Expenses",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
         val (atmId, atmName) = StatementCategoryMatcher.matchCategory(
             description = "ATW-AXIS BANK ATM-MUMBAI",
             isCredit = false,
-            expenseCategories = customExpenses,
+            expenseCategories = expensesWithCashWord,
             incomeCategories = incomeCategories,
             fallbackExpenseId = 12L,
             fallbackIncomeId = 21L,
@@ -235,5 +241,18 @@ class StatementCategoryMatcherTest {
         )
         assertEquals(50L, atmId)
         assertEquals("Transfer: Cash Wallet", atmName)
+
+        // ATM Fee should NOT be treated as a Cash Wallet transfer
+        val (atmFeeId, _) = StatementCategoryMatcher.matchCategory(
+            description = "ATM FEE OTHER BANK",
+            isCredit = false,
+            expenseCategories = expensesWithCashWord,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            primaryCashAccount = cashAcc
+        )
+        assertEquals(null, atmFeeId)
     }
 }

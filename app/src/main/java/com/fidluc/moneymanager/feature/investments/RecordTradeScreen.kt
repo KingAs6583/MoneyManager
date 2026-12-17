@@ -20,11 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -144,7 +141,6 @@ fun RecordTradeScreen(
             initialBrokerId ?: brokerAccounts.firstOrNull()?.id ?: 0L
         )
     }
-    var brokerDropdownExpanded by remember { mutableStateOf(false) }
 
     var symbol by remember(initialSymbol, selectedHolding, isNewScripMode) {
         mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.symbol else initialSymbol)
@@ -506,47 +502,17 @@ fun RecordTradeScreen(
             // 4. Broker / Demat Cash Account Picker
             val selectedAccount = brokerAccounts.find { it.id == selectedBrokerId }
             val selectedBrokerBalance = brokerBalances[selectedBrokerId] ?: 0.0
-            ExposedDropdownMenuBox(
-                expanded = brokerDropdownExpanded,
-                onExpandedChange = { brokerDropdownExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = selectedAccount?.let {
-                        "${it.name} (${
-                            formatter.format(
-                                selectedBrokerBalance
-                            )
-                        })"
-                    }
-                        ?: "Select Demat Account",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Demat Cash Wallet") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = brokerDropdownExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        ),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                ExposedDropdownMenu(
-                    expanded = brokerDropdownExpanded,
-                    onDismissRequest = { brokerDropdownExpanded = false }
-                ) {
-                    brokerAccounts.forEach { acc ->
-                        val bal = brokerBalances[acc.id] ?: 0.0
-                        DropdownMenuItem(
-                            text = { Text("${acc.name} (${formatter.format(bal)})") },
-                            onClick = {
-                                selectedBrokerId = acc.id
-                                brokerDropdownExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            SearchableBottomSheetSelector(
+                label = "Demat Cash Wallet",
+                items = brokerAccounts,
+                selectedItem = selectedAccount,
+                onSelect = { selectedBrokerId = it.id },
+                itemLabel = { it.name },
+                itemSecondaryLabel = { acc -> formatter.format(brokerBalances[acc.id] ?: 0.0) },
+                itemKey = { it.id },
+                searchPlaceholder = "Search demat account...",
+                placeholder = "Select Demat Account"
+            )
             val requiredBuyOutflow =
                 if (mode == TradeEntryMode.BUY_HOLDING || mode == TradeEntryMode.OPEN_SWING) {
                     (qty * entryPrice) + finalTotalCharges

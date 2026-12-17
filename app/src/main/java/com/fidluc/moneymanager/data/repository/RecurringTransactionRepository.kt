@@ -34,7 +34,7 @@ class RecurringTransactionRepository(
     }
 
     suspend fun updateRecurring(entry: RecurringTransactionEntity) = withContext(ioDispatcher) {
-        recurringTransactionDao.updateRecurring(entry)
+        recurringTransactionDao.updateRecurring(entry.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteRecurring(entry: RecurringTransactionEntity) = withContext(ioDispatcher) {

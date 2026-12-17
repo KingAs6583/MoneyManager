@@ -3,12 +3,17 @@ package com.fidluc.moneymanager.feature.ledger
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.feature.ledger.components.SplitMode
+import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
+import com.fidluc.moneymanager.feature.ledger.components.computeSplitShares
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -24,6 +29,7 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
     private lateinit var envelopeRepository: EnvelopeRepository
     private lateinit var assetRepository: AssetRepository
     private lateinit var bookmarkRepository: TransactionBookmarkRepository
+    private lateinit var debtLoanRepository: DebtLoanRepository
     private lateinit var viewModel: AddTransactionViewModel
 
     @Before
@@ -34,13 +40,15 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
         envelopeRepository = EnvelopeRepository(envelopeDao)
         assetRepository = AssetRepository(assetDao)
         bookmarkRepository = TransactionBookmarkRepository(db.transactionBookmarkDao(), ledgerDao)
+        debtLoanRepository = DebtLoanRepository(db.debtLoanDao(), accountDao, ledgerDao)
 
         viewModel = AddTransactionViewModel(
             transactionRepository = transactionRepository,
             accountRepository = accountRepository,
             envelopeRepository = envelopeRepository,
             assetRepository = assetRepository,
-            bookmarkRepository = bookmarkRepository
+            bookmarkRepository = bookmarkRepository,
+            debtLoanRepository = debtLoanRepository
         )
     }
 
@@ -226,5 +234,96 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
         assertTrue(accountIds.contains(bankLoan))
         // Verify personal lending (PAYABLE) is strictly excluded from transfer accounts
         assertTrue(!accountIds.contains(personalLoanFromFriend))
+    }
+
+    @Test
+    fun computeSplitShares_equalAndExact_balancesAndHandlesRounding() {
+        val participants = listOf(
+            SplitParticipantUi(name = "Rahul"),
+            SplitParticipantUi(name = "Priya")
+        )
+        val equalResult = computeSplitShares(1000.0, SplitMode.EQUAL, participants)
+        assertTrue(equalResult.isValid)
+        assertEquals(333.34, equalResult.myShare, 0.001)
+        assertEquals(333.33, equalResult.friendShares[0].second, 0.001)
+        assertEquals(333.33, equalResult.friendShares[1].second, 0.001)
+
+        val exactParticipants = listOf(
+            SplitParticipantUi(name = "Rahul", exactShareText = "600"),
+            SplitParticipantUi(name = "Priya", exactShareText = "200")
+        )
+        val exactResult = computeSplitShares(1000.0, SplitMode.EXACT, exactParticipants)
+        assertTrue(exactResult.isValid)
+        assertEquals(200.0, exactResult.myShare, 0.001)
+    }
+
+    @Test
+    fun saveSplitExpense_postsUserShareToExpenseAndAutoNetsCreditorPayable() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val foodCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food & Dining",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        // Pre-existing Payable to Rahul of 400.0
+        debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Rahul",
+            debtType = DebtType.BORROWED_FROM_OTHER,
+            amount = 400.0,
+            bankAccountId = bankId
+        )
+
+        viewModel.saveSplitExpense(
+            myShare = 1000.0,
+            friendShares = listOf("Rahul" to 1000.0, "Priya" to 1000.0),
+            fromAccountId = bankId,
+            categoryAccountId = foodCatId,
+            envelopeId = null,
+            description = "Goa Dinner",
+            notes = ""
+        )
+        viewModel.saveSuccessEvent.first()
+
+        val foodLegs = ledgerDao.observeTransactionsForAccount(foodCatId).first()
+            .flatMap { it.legs }
+            .filter { it.accountId == foodCatId }
+        val foodBalance = foodLegs.sumOf { it.amount }
+        assertEquals(1000.0, foodBalance, 0.001)
+
+        val summaries = debtLoanRepository.observeDebtLoanSummaries().first()
+        val rahulPayable = summaries.firstOrNull {
+            it.counterpartyName.equals(
+                "Rahul",
+                ignoreCase = true
+            ) && it.debtType == DebtType.BORROWED_FROM_OTHER
+        }
+        val rahulReceivable = summaries.firstOrNull {
+            it.counterpartyName.equals(
+                "Rahul",
+                ignoreCase = true
+            ) && it.debtType == DebtType.LENT_TO_OTHER
+        }
+        val priyaReceivable = summaries.firstOrNull {
+            it.counterpartyName.equals(
+                "Priya",
+                ignoreCase = true
+            ) && it.debtType == DebtType.LENT_TO_OTHER
+        }
+
+        assertNotNull(rahulPayable)
+        assertEquals(0.0, rahulPayable!!.currentBalance, 0.001)
+        assertNotNull(rahulReceivable)
+        assertEquals(600.0, rahulReceivable!!.currentBalance, 0.001)
+        assertNotNull(priyaReceivable)
+        assertEquals(1000.0, priyaReceivable!!.currentBalance, 0.001)
     }
 }

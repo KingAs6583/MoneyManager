@@ -179,13 +179,15 @@ internal class InvestmentsPortfolioStateHolder(
 
     val capitalAssetsTabUiState: StateFlow<CapitalAssetsTabUiState> = combine(
         assetRepository.observeAssetBookValues(),
+        assetRepository.observeDisposedAssets(),
         accountRepository.observeHierarchicalTree(AccountType.ASSET),
         debouncedSearchQuery
-    ) { assets, assetNodes, query ->
+    ) { assets, disposedAssets, assetNodes, query ->
         InvestmentsMappers.buildCapitalAssetsTabUiState(
             assets = assets,
             assetNodes = assetNodes,
-            query = query
+            query = query,
+            disposedAssets = disposedAssets
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = scope,

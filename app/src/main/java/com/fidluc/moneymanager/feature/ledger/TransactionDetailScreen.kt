@@ -76,7 +76,7 @@ fun TransactionDetailScreen(
     onEditClick: (Long) -> Unit = {},
     onNavigateToEditAccount: (Long) -> Unit = {},
     onNavigateToEditAsset: (Long) -> Unit = {},
-    onNavigateToEditLoanByAccount: (Long, Boolean) -> Unit = { _, _ -> },
+    onNavigateToEditLoanByAccount: (Long, Boolean, Long) -> Unit = { _, _, _ -> },
     onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -165,12 +165,19 @@ fun TransactionDetailScreen(
                                         assetId != null && transaction.legs.any {
                                             uiState.accountMap[it.accountId]?.subType == AccountSubType.PHYSICAL_ASSET
                                         }
-                                    val debtOrLoanAccountId = transaction.legs.firstOrNull {
-                                        val sub = uiState.accountMap[it.accountId]?.subType
-                                        sub == AccountSubType.LOAN ||
-                                                sub == AccountSubType.RECEIVABLE ||
-                                                sub == AccountSubType.PAYABLE
-                                    }?.accountId
+                                    val hasExpenseLeg = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE
+                                    }
+                                    val debtOrLoanAccountId = if (!hasExpenseLeg) {
+                                        transaction.legs.firstOrNull {
+                                            val sub = uiState.accountMap[it.accountId]?.subType
+                                            sub == AccountSubType.LOAN ||
+                                                    sub == AccountSubType.RECEIVABLE ||
+                                                    sub == AccountSubType.PAYABLE
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
                                     val openingNonEquityAccountId = if (isOpeningBalance) {
                                         transaction.legs.firstOrNull {
                                             uiState.accountMap[it.accountId]?.type != AccountType.EQUITY
@@ -201,7 +208,8 @@ fun TransactionDetailScreen(
                                                 isPhysicalAssetTx -> onNavigateToEditAsset(assetId)
                                                 debtOrLoanAccountId != null -> onNavigateToEditLoanByAccount(
                                                     debtOrLoanAccountId,
-                                                    isOpeningBalance
+                                                    isOpeningBalance,
+                                                    transaction.journal.id
                                                 )
 
                                                 openingNonEquityAccountId != null -> onNavigateToEditAccount(

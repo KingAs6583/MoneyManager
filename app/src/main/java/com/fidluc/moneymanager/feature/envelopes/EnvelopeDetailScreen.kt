@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -50,6 +49,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.feature.accounts.components.FundEnvelopeBottomSheet
@@ -153,7 +153,7 @@ fun EnvelopeDetailScreen(
                                 )
                                 TopBarOverflowMenuItem(
                                     text = "Transfer to Another Envelope",
-                                    icon = Icons.Default.DateRange,
+                                    icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false
                                         showTransferDialog = true
@@ -162,7 +162,7 @@ fun EnvelopeDetailScreen(
                                 if (env.currentBalance > 0.0) {
                                     TopBarOverflowMenuItem(
                                         text = "Release to Unallocated Pool",
-                                        icon = Icons.Default.DateRange,
+                                        icon = Icons.Filled.SwapHoriz,
                                         onClick = {
                                             showOverflowMenu = false
                                             showReleaseSheet = true

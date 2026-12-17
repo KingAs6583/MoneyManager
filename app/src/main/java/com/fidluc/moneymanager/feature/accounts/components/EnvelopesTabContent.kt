@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.accounts.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.DistributeFreeCashSheet
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -42,6 +45,7 @@ import com.fidluc.moneymanager.feature.accounts.EnvelopesTabUiState
 import com.fidluc.moneymanager.feature.envelopes.components.GoalItemCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnvelopesTabContent(
     uiState: EnvelopesTabUiState,
@@ -54,7 +58,9 @@ fun EnvelopesTabContent(
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
     onEditGoal: (GoalEntity) -> Unit = {},
-    onDeleteGoal: (GoalEntity) -> Unit = {}
+    onDeleteGoal: (GoalEntity) -> Unit = {},
+    onToggleGoalCompleted: (GoalEntity) -> Unit = {},
+    onContributeGoal: (GoalEntity, Double) -> Unit = { _, _ -> }
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -67,6 +73,7 @@ fun EnvelopesTabContent(
     var showDistributeSheet by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
     var showEnvelopesInfoSheet by remember { mutableStateOf(false) }
+    var selectedGoalForAction by remember { mutableStateOf<GoalEntity?>(null) }
 
     if (showEnvelopesInfoSheet) {
         FeatureInfoBottomSheet(
@@ -278,13 +285,125 @@ fun EnvelopesTabContent(
                         envelopeName = linkedEnvName,
                         formatter = formatter,
                         onDelete = { onDeleteGoal(goal) },
-                        onEdit = { onEditGoal(goal) }
+                        onEdit = { selectedGoalForAction = goal }
                     )
                 }
             }
         }
 
         item { Spacer(modifier = Modifier.height(32.dp)) }
+    }
+
+    // Modal Sheet: Goal Action & Quick Contribute
+    selectedGoalForAction?.let { goal ->
+        var addAmountText by remember(goal.id) { mutableStateOf("") }
+        val progress = if (goal.targetAmount > 0.0) {
+            (goal.savedAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
+        } else 0f
+        MoneyManagerModalBottomSheet(
+            onDismissRequest = { selectedGoalForAction = null }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = goal.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${formatter.formatOverview(goal.savedAmount)} / ${
+                        formatter.formatOverview(
+                            goal.targetAmount
+                        )
+                    } (${(progress * 100).toInt()}%)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                goal.targetDate?.let { td ->
+                    Text(
+                        text = "Target Date: ${
+                            com.fidluc.moneymanager.core.utils.DateUtils.formatDate(
+                                td
+                            )
+                        }",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (goal.notes.isNotBlank()) {
+                    Text(
+                        text = goal.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField(
+                        value = addAmountText,
+                        onValueChange = { addAmountText = it },
+                        label = "Add Savings (${formatter.currencySymbol})",
+                        placeholder = "e.g. 5000",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            val amt = addAmountText.toDoubleOrNull() ?: 0.0
+                            if (amt > 0.0) {
+                                onContributeGoal(goal, amt)
+                                selectedGoalForAction = null
+                            }
+                        }
+                    ) {
+                        Text("Add")
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            selectedGoalForAction = null
+                            onEditGoal(goal)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Edit Goal")
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            onToggleGoalCompleted(goal)
+                            selectedGoalForAction = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (goal.isCompleted) "Reopen" else "Mark Complete")
+                    }
+                }
+
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        selectedGoalForAction = null
+                        onDeleteGoal(goal)
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Delete Goal", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
     }
 
     // Modal Sheet: Inter-Envelope Transfer

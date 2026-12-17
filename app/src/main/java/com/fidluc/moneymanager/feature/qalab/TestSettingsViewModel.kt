@@ -234,11 +234,23 @@ class TestSettingsViewModel(
     }
 
     fun runEnvelopePoolAudit() {
+        runAudit { QaIntegrityAuditor.runEnvelopePoolAudit(database) }
+    }
+
+    fun runUpdatedAtAudit() {
+        runAudit { QaIntegrityAuditor.runUpdatedAtAudit(database) }
+    }
+
+    fun runSandboxAndCategoryAudit() {
+        runAudit { QaIntegrityAuditor.runSandboxAndCategoryAudit(database) }
+    }
+
+    private fun runAudit(block: suspend () -> QaAuditResult) {
         if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
             try {
-                val result = QaIntegrityAuditor.runEnvelopePoolAudit(database)
+                val result = block()
                 _auditResult.value = result
                 _statusMessage.value = result.summary
             } finally {

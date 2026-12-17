@@ -55,11 +55,36 @@ interface LedgerDao {
     @Query("DELETE FROM journal_entries WHERE id = :journalId")
     suspend fun deleteJournalEntryById(journalId: Long)
 
-    @Query("UPDATE journal_entries SET is_voided = 1 WHERE id = :journalId")
-    suspend fun markJournalVoided(journalId: Long)
+    @Query("UPDATE journal_entries SET is_voided = 1, updated_at = :updatedAt WHERE id = :journalId")
+    suspend fun markJournalVoided(
+        journalId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Query("SELECT * FROM journal_entries WHERE id = :journalId LIMIT 1")
     suspend fun getJournalEntryById(journalId: Long): JournalEntryEntity?
+
+    @Transaction
+    @Query("SELECT * FROM journal_entries WHERE id = :journalId LIMIT 1")
+    suspend fun getJournalWithLegsById(journalId: Long): JournalWithLegs?
+
+    @Transaction
+    @Query(
+        """
+        SELECT DISTINCT j.* FROM journal_entries j
+        INNER JOIN ledger_entries le ON le.journal_id = j.id
+        WHERE j.linked_asset_id = :assetId
+          AND le.account_id = :assetAccountId
+          AND le.entry_type = 'DEBIT'
+          AND j.is_voided = 0
+        ORDER BY j.id ASC
+        LIMIT 1
+    """
+    )
+    suspend fun getCapitalizationJournalForAccount(
+        assetAccountId: Long,
+        assetId: Long
+    ): JournalWithLegs?
 
     @Query("SELECT * FROM ledger_entries WHERE journal_id = :journalId")
     suspend fun getLedgerEntriesByJournalId(journalId: Long): List<LedgerEntryEntity>
@@ -182,9 +207,15 @@ interface LedgerDao {
 
     @Transaction
     @Query("""
-        SELECT * FROM journal_entries 
-        WHERE linked_asset_id = :assetId AND is_voided = 0 
-        ORDER BY timestamp DESC
+        SELECT DISTINCT j.* FROM journal_entries j
+        INNER JOIN ledger_entries le ON le.journal_id = j.id
+        INNER JOIN accounts a ON le.account_id = a.id
+        WHERE j.linked_asset_id = :assetId
+          AND j.is_voided = 0
+          AND a.type = 'EXPENSE'
+          AND le.entry_type = 'DEBIT'
+          AND j.source_type != 'DEPRECIATION'
+        ORDER BY j.timestamp DESC
     """)
     fun observeTransactionsForAsset(assetId: Long): Flow<List<JournalWithLegs>>
 
@@ -272,7 +303,7 @@ interface LedgerDao {
             "Accounting equation violated: Total Debits ($totalDebits) != Total Credits ($totalCredits)"
         }
 
-        updateJournalEntry(journal.copy(id = journalId))
+        updateJournalEntry(journal.copy(id = journalId, updatedAt = System.currentTimeMillis()))
 
         deleteLedgerEntriesByJournalId(journalId)
         deleteEnvelopeTransactionsByJournalId(journalId)
@@ -444,6 +475,51 @@ interface LedgerDao {
         expectedType: AccountType
     ): Int
 
+    @Query(
+        """
+        SELECT COUNT(DISTINCT j.id)
+        FROM ledger_entries l
+        JOIN journal_entries j ON l.journal_id = j.id
+        WHERE l.account_id = :accountId
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+    """
+    )
+    suspend fun countDirectTransactionsForAccount(accountId: Long): Int
+
+    @Query(
+        """
+        UPDATE journal_entries
+        SET updated_at = :updatedAt
+        WHERE is_voided = 0
+          AND reversal_of_id IS NULL
+          AND id IN (SELECT journal_id FROM ledger_entries WHERE account_id = :accountId)
+    """
+    )
+    suspend fun touchJournalsForAccount(accountId: Long, updatedAt: Long)
+
+    @Query(
+        """
+        UPDATE ledger_entries
+        SET account_id = :toCategoryId
+        WHERE account_id = :fromCategoryId
+          AND journal_id IN (
+              SELECT id FROM journal_entries WHERE is_voided = 0 AND reversal_of_id IS NULL
+          )
+    """
+    )
+    suspend fun reassignLedgerAccount(fromCategoryId: Long, toCategoryId: Long): Int
+
+    @Transaction
+    suspend fun reassignCategoryTransactions(
+        fromCategoryId: Long,
+        toCategoryId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int {
+        touchJournalsForAccount(fromCategoryId, updatedAt)
+        return reassignLedgerAccount(fromCategoryId, toCategoryId)
+    }
+
     @Transaction
     suspend fun voidTransactionsBulk(journalIds: List<Long>): BulkActionResult {
         if (journalIds.isEmpty()) return BulkActionResult(0, 0)
@@ -540,7 +616,7 @@ interface LedgerDao {
     @Query("DELETE FROM accounts WHERE sub_type IN ('RECEIVABLE', 'PAYABLE', 'LOAN', 'PHYSICAL_ASSET', 'GOLD')")
     suspend fun deleteOrphanedLinkedAccounts()
 
-    @Query("UPDATE recurring_transactions SET last_executed_date = :now, next_due_date = :nextDue WHERE is_active = 1 AND next_due_date <= :now")
+    @Query("UPDATE recurring_transactions SET last_executed_date = :now, next_due_date = :nextDue, updated_at = :now WHERE is_active = 1 AND next_due_date <= :now")
     suspend fun advanceRecurringDueDatesPast(now: Long, nextDue: Long)
 
     @Query("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")

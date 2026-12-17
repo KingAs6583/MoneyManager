@@ -184,7 +184,11 @@ internal fun DatabaseMetricsCard(
                         Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Spacer(modifier = Modifier.weight(1f))
+                    MetricChip(
+                        "Categories",
+                        stats.categoriesCount.toString(),
+                        Modifier.weight(1f)
+                    )
                 }
             }
         }

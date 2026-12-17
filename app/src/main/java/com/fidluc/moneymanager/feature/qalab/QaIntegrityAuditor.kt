@@ -122,4 +122,114 @@ internal object QaIntegrityAuditor {
                 }
             )
         }
+
+    suspend fun runUpdatedAtAudit(database: MoneyManagerDatabase): QaAuditResult =
+        withContext(Dispatchers.IO) {
+            val db = database.openHelper.readableDatabase
+            val tables = listOf(
+                "accounts",
+                "asset_holdings",
+                "debt_loans",
+                "envelope_rules",
+                "envelopes",
+                "financial_goals",
+                "investment_positions",
+                "journal_entries",
+                "merchant_rules",
+                "recurring_transactions",
+                "staged_transactions",
+                "tax_templates",
+                "transaction_bookmarks"
+            )
+            val failingTables = mutableListOf<String>()
+            var totalBadRows = 0
+            for (table in tables) {
+                runCatching {
+                    db.query("SELECT COUNT(*) FROM $table WHERE updated_at IS NULL OR updated_at <= 0")
+                        .use { c ->
+                            if (c.moveToFirst()) {
+                                val count = c.getInt(0)
+                                if (count > 0) {
+                                    totalBadRows += count
+                                    failingTables += "$table($count)"
+                                }
+                            }
+                        }
+                }
+            }
+            if (totalBadRows == 0) {
+                QaAuditResult(
+                    title = "updated_at Timestamp Audit",
+                    passed = true,
+                    summary = "PASS: All ${tables.size} audited tables have valid non-zero updated_at timestamps."
+                )
+            } else {
+                QaAuditResult(
+                    title = "updated_at Timestamp Audit",
+                    passed = false,
+                    summary = "FAIL: $totalBadRows rows missing updated_at in: ${
+                        failingTables.joinToString(
+                            ", "
+                        )
+                    }"
+                )
+            }
+        }
+
+    suspend fun runSandboxAndCategoryAudit(database: MoneyManagerDatabase): QaAuditResult =
+        withContext(Dispatchers.IO) {
+            val db = database.openHelper.readableDatabase
+            var orphanStagedBatches = 0
+            db.query(
+                """
+                SELECT COUNT(*) FROM staged_transactions s
+                LEFT JOIN import_batches b ON s.batch_id = b.id
+                WHERE b.id IS NULL
+                """.trimIndent()
+            ).use { if (it.moveToFirst()) orphanStagedBatches = it.getInt(0) }
+
+            var orphanStagedAccounts = 0
+            db.query(
+                """
+                SELECT COUNT(*) FROM staged_transactions s
+                LEFT JOIN accounts a ON s.target_account_id = a.id
+                WHERE a.id IS NULL
+                """.trimIndent()
+            ).use { if (it.moveToFirst()) orphanStagedAccounts = it.getInt(0) }
+
+            var brokenParents = 0
+            db.query(
+                """
+                SELECT COUNT(*) FROM accounts c
+                LEFT JOIN accounts p ON c.parent_id = p.id
+                WHERE c.parent_id IS NOT NULL AND (c.parent_id = c.id OR p.id IS NULL)
+                """.trimIndent()
+            ).use { if (it.moveToFirst()) brokenParents = it.getInt(0) }
+
+            var parentsWithDirectTx = 0
+            db.query(
+                """
+                SELECT COUNT(DISTINCT p.id)
+                FROM accounts p
+                WHERE p.parent_id IS NULL
+                  AND EXISTS (SELECT 1 FROM accounts c WHERE c.parent_id = p.id AND c.is_active = 1)
+                  AND EXISTS (
+                      SELECT 1 FROM ledger_entries l
+                      JOIN journal_entries j ON l.journal_id = j.id
+                      WHERE l.account_id = p.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  )
+                """.trimIndent()
+            ).use { if (it.moveToFirst()) parentsWithDirectTx = it.getInt(0) }
+
+            val passed = orphanStagedBatches == 0 && orphanStagedAccounts == 0 && brokenParents == 0
+            QaAuditResult(
+                title = "Sandbox & Category Hierarchy Audit",
+                passed = passed,
+                summary = if (passed) {
+                    "PASS: 0 orphan staged rows, 0 broken category parents ($parentsWithDirectTx parent categories also hold direct txns)."
+                } else {
+                    "FAIL: $orphanStagedBatches orphan-batch staged, $orphanStagedAccounts missing-account staged, $brokenParents broken category parents."
+                }
+            )
+        }
 }

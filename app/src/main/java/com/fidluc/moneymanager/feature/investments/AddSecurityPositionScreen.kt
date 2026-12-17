@@ -229,6 +229,9 @@ fun AddSecurityPositionScreen(
                 brokerBalances = brokerBalances,
                 selectedBrokerAccountId = selectedBrokerAccountId,
                 onSelectBrokerAccount = { selectedBrokerAccountId = it },
+                bankAccounts = bankAccounts,
+                selectedBankAccountId = selectedPayoutBankAccountId,
+                onSelectBankAccount = { selectedPayoutBankAccountId = it },
                 customBrokerName = customBrokerName,
                 onCustomBrokerNameChange = { customBrokerName = it },
                 onCreateBrokerageAccount = { accountName ->
@@ -260,6 +263,8 @@ fun AddSecurityPositionScreen(
                     when {
                         isFixedDeposit -> {
                             val principal = buyPriceText.toDoubleOrNull() ?: 0.0
+                            val fdFundingAccountId =
+                                if (isOpeningBalance) null else selectedPayoutBankAccountId
                             if (symbol.isNotBlank() && principal > 0.0) {
                                 onConfirm(
                                     symbol,
@@ -269,7 +274,7 @@ fun AddSecurityPositionScreen(
                                     1.0,
                                     principal,
                                     principal,
-                                    selectedBrokerAccountId,
+                                    fdFundingAccountId,
                                     0.0,
                                     0.0,
                                     isOpeningBalance,

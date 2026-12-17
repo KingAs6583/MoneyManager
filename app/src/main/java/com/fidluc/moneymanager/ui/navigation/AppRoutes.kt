@@ -19,7 +19,10 @@ sealed interface AppRoutes {
     data object EnvelopesRoute : AppRoutes
 
     @Serializable
-    data class InvestmentsRoute(val initialBrokerId: Long? = null) : AppRoutes
+    data class InvestmentsRoute(
+        val initialBrokerId: Long? = null,
+        val initialTab: Int = 0
+    ) : AppRoutes
 
     @Serializable
     data object SettingsRoute : AppRoutes
@@ -106,7 +109,8 @@ sealed interface AppRoutes {
     @Serializable
     data class PersonalDebtTransactionRoute(
         val initialMode: String = "LENT_TO_OTHER",
-        val debtLoanId: Long? = null
+        val debtLoanId: Long? = null,
+        val editingJournalId: Long? = null
     ) : AppRoutes
 
     @Serializable

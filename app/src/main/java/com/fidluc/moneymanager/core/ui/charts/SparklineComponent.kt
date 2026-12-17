@@ -69,6 +69,24 @@ fun SparklineComponent(
             Color.Transparent
         )
     }
+    val verticalFillBrushCache = remember(gradientColors) {
+        object {
+            var endY: Float = Float.NaN
+            var brush: Brush? = null
+            fun get(height: Float): Brush {
+                val existing = brush
+                if (existing != null && endY == height) return existing
+                return Brush.verticalGradient(
+                    colors = gradientColors,
+                    startY = 0f,
+                    endY = height
+                ).also {
+                    endY = height
+                    brush = it
+                }
+            }
+        }
+    }
     LaunchedEffect(data) {
         animationProgress.snapTo(0f)
         animationProgress.animateTo(1f, animationSpec = tween(durationMillis = 600))
@@ -164,11 +182,7 @@ fun SparklineComponent(
             fillPath.close()
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = gradientColors,
-                    startY = 0f,
-                    endY = height
-                )
+                brush = verticalFillBrushCache.get(height)
             )
         }
 

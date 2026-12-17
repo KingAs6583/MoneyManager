@@ -31,9 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
-import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
-import com.fidluc.moneymanager.core.ui.icons.ListAlt
+import com.fidluc.moneymanager.core.ui.icons.Handshake
+import com.fidluc.moneymanager.core.ui.icons.MoneyHome
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -49,8 +48,7 @@ fun LoanDebtAssetHubScreen(
     activeLoans: List<DebtLoanEntity>,
     onNavigateBack: () -> Unit,
     onPayLoanClick: () -> Unit,
-    onLendClick: () -> Unit,
-    onBorrowClick: () -> Unit,
+    onPersonalIouClick: () -> Unit,
     onBuyAssetClick: () -> Unit,
     onRecordTradeClick: () -> Unit
 ) {
@@ -82,7 +80,7 @@ fun LoanDebtAssetHubScreen(
             )
 
             HubActionCard(
-                title = "Pay Loan EMI / Prepay",
+                title = "Bank Loan (EMI / New / Prepay)",
                 subtitle = when (activeLoans.size) {
                     0 -> "Record EMI, prepayment, or create a new bank loan"
                     1 -> "Pay EMI, prepay, or top up ${activeLoans.first().counterpartyName}"
@@ -94,19 +92,11 @@ fun LoanDebtAssetHubScreen(
             )
 
             HubActionCard(
-                title = "Lend Money",
-                subtitle = "Record money given to a friend or contact (Receivable)",
-                icon = Icons.Filled.ArrowDropUp,
+                title = "Friend / Personal IOU",
+                subtitle = "Lend, borrow, receive, or pay back a contact",
+                icon = Icons.Outlined.Handshake,
                 accentColor = finColors.income,
-                onClick = onLendClick
-            )
-
-            HubActionCard(
-                title = "Borrow / Take Loan",
-                subtitle = "Record money borrowed from a friend or a new bank loan",
-                icon = Icons.Filled.ArrowDropDown,
-                accentColor = finColors.rose,
-                onClick = onBorrowClick
+                onClick = onPersonalIouClick
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -121,7 +111,7 @@ fun LoanDebtAssetHubScreen(
             HubActionCard(
                 title = "Buy Capitalized Asset",
                 subtitle = "Track physical assets (watch, laptop, vehicle, gold) with depreciation",
-                icon = Icons.AutoMirrored.Filled.ListAlt,
+                icon = Icons.Filled.MoneyHome,
                 accentColor = MaterialTheme.colorScheme.tertiary,
                 onClick = onBuyAssetClick
             )

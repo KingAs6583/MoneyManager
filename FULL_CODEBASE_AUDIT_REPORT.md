@@ -15,10 +15,11 @@ to re-run this exact audit on the full codebase or any single feature/file.
 ### A. Navigation Stack Cache & Granular `StateFlow` Architecture
 
 - **5-Tab Saved-State
-  Retention ([AppBottomNavBar.kt:L85-L91](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt#L85-L91))**:
-    - Bottom navigation uses `popUpTo(startDestination) { saveState = true }` +
-      `restoreState = true` across all 5 top-level tabs (`Ledger`, `Accounts`, `Wealth`, `Stats`,
-      `Settings`) to preserve scroll position and filter state across tab switches.
+  Retention ([AppBottomNavBar.kt:L82-L94](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt#L82-L94))**:
+    - Bottom navigation uses `popUpTo<AppRoutes.LedgerRoute> { saveState = !isLedgerTarget }` +
+      `restoreState = !isLedgerTarget` across all 5 top-level tabs (`Ledger`, `Accounts`, `Wealth`,
+      `Stats`, `Settings`) to preserve scroll position and filter state while ensuring tapping
+      `Ledger` always pops cleanly back to `LedgerRoute`.
 - **Granular `stateIn(..., WhileSubscribed(5000L), ...)` Design (Intentional - Do NOT Merge via
   `combine`)**:
     - ViewModels (`TaxAndPnlViewModel`, `AddTransactionViewModel`, `EnvelopeDetailViewModel`, etc.)
@@ -223,10 +224,28 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `softWrap = false`; Chapter VI-A `Adjust` row is gated to India profiles;
       `RecordAdvanceTaxBottomSheet` and all Investment bottom sheets use scrollable body + pinned
       sticky action footer.
-- **Remaining Open Watchlist**:
-    - `LedgerScreen.kt` (858 lines) is the only Kotlin file > 850 lines (34 files in 600–831 range).
-    - Remaining `combine(..., ::Pair)` / `::Triple` wrappers in `AccountsHubViewModel.kt:L124`,
-      `BrokerDetailViewModel.kt:L63`, and `TaxRegimesViewModel.kt:L405,L407,L471` (`GC-C1`).
-    - Remaining raw `AlertDialog` calls in `OnboardingRestoreCard.kt`, `TaxPolicyConfigDialog.kt`,
-      `PortabilityProgressDialog.kt`, `BackupPasswordDialog.kt`, and `RestoreConfirmationDialog.kt`
-      (`UX-D2`).
+- **Remaining Open Watchlist (Updated):**
+    - **Files > 850 lines**: **0** files across the entire codebase (`app/src/main` and
+      `baselineprofile/src`).
+      49 files remain in the `601–848` line watchlist (topped by `DebtLoanRepository.kt` at `848`,
+      `LedgerScreen.kt` at `845`, `TransactionRepository.kt` at `827`, `TaxRegimesViewModel.kt` at
+      `826`,
+      and `DatabaseMergeEngine.kt` at `824`).
+    - **Draw-Pass Gradient Allocations (`GC-A2`, P2)**: **RESOLVED** —
+      [OceanWaveChartCard.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/OceanWaveChartCard.kt)
+      and [SparklineComponent.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/SparklineComponent.kt)
+      now cache `Brush.verticalGradient` / `Brush.horizontalGradient` via `remember(...)` outside
+      `Canvas` draw passes.
+    - **Targeted P3 Polish (`GC-A3`, `PERF-S3`, `PERF-I3`, `GC-P1`)**: **RESOLVED** —
+      `StatsHealthCalculator.kt` uses `ThreadLocal` `dayKeyFormat`,
+      `StatementPreviewCommitStep.kt:L584`
+      memoizes `.toDoubleOrNull()`, `InvestmentRepository.kt:L234` already applies
+      `.distinctUntilChanged()`,
+      and `BackupProgressUiState` carries `@Immutable`.
+    - **Remaining Low-Priority Watchlist (P3)**:
+      60 `List<T>` properties across 9 `*UiState.kt` files (`GC-U1`) and 19 ViewModels using
+      `MutableStateFlow<String?>(null)` for `_userMessage` instead of `Channel<String>` (`UX-L2`).
+    - **Verified Zero Occurrences**: `collectAsState()` without lifecycle (`0`),
+      `SharingStarted.Eagerly` (`0`), `::Pair` / `::Triple` `combine` wrappers (`0`), raw
+      `AlertDialog(` outside `MoneyManagerDialog.kt` (`0`), `LazyColumn`/`LazyRow` `items(...)`
+      without `key =` (`0`), files > 850 lines (`0`).

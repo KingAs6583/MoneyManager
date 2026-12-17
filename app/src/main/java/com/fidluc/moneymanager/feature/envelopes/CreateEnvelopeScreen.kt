@@ -20,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -42,6 +43,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
@@ -79,7 +82,6 @@ fun CreateEnvelopeScreen(
     var isProtected by remember { mutableStateOf(false) }
 
     var envelopeTypeExpanded by remember { mutableStateOf(false) }
-    var rolloverExpanded by remember { mutableStateOf(false) }
 
     val isEditMode = envelopeId != null && envelopeId > 0L
 
@@ -151,6 +153,20 @@ fun CreateEnvelopeScreen(
             )
 
             // Envelope Type Dropdown
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Purpose & Classification",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                InfoIconButton(
+                    topic = HelpTopic.ENVELOPE_PURPOSE_AND_ROLLOVER,
+                    compact = true
+                )
+            }
             ExposedDropdownMenuBox(
                 expanded = envelopeTypeExpanded,
                 onExpandedChange = { envelopeTypeExpanded = it },
@@ -268,60 +284,40 @@ fun CreateEnvelopeScreen(
             }
 
             // Month-End Rollover Mode Dropdown
-            ExposedDropdownMenuBox(
-                expanded = rolloverExpanded,
-                onExpandedChange = { rolloverExpanded = it },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                MoneyManagerTextField(
-                    value = when (selectedRolloverMode) {
-                        RolloverMode.ACCUMULATE -> "Accumulate / Retain Balance"
-                        RolloverMode.SWEEP_TO_POOL -> "Sweep Unspent to Unallocated Pool"
-                    },
-                    onValueChange = {},
-                    readOnly = true,
-                    label = "Month-End Rollover Policy",
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = rolloverExpanded) },
-                    modifier = Modifier
-                        .menuAnchor(
-                            type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                            enabled = true
-                        )
-                        .fillMaxWidth()
+                Text(
+                    text = "Month-End Handling",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ExposedDropdownMenu(
-                    expanded = rolloverExpanded,
-                    onDismissRequest = { rolloverExpanded = false }
-                ) {
-                    RolloverMode.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = when (mode) {
-                                            RolloverMode.ACCUMULATE -> "Accumulate / Retain Balance"
-                                            RolloverMode.SWEEP_TO_POOL -> "Sweep Unspent to Unallocated Pool"
-                                        },
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = when (mode) {
-                                            RolloverMode.ACCUMULATE -> "Carries surplus unspent funds into the next calendar month"
-                                            RolloverMode.SWEEP_TO_POOL -> "Zeroes out envelope at month-end and returns surplus to unallocated cash pool"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            onClick = {
-                                selectedRolloverMode = mode
-                                rolloverExpanded = false
-                            }
-                        )
-                    }
-                }
+                InfoIconButton(
+                    topic = HelpTopic.ENVELOPE_PURPOSE_AND_ROLLOVER,
+                    compact = true
+                )
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedRolloverMode == RolloverMode.ACCUMULATE,
+                    onClick = { selectedRolloverMode = RolloverMode.ACCUMULATE },
+                    label = { Text("Accumulate / Retain") }
+                )
+                FilterChip(
+                    selected = selectedRolloverMode == RolloverMode.SWEEP_TO_POOL,
+                    onClick = { selectedRolloverMode = RolloverMode.SWEEP_TO_POOL },
+                    label = { Text("Sweep to Pool") }
+                )
+            }
+            Text(
+                text = when (selectedRolloverMode) {
+                    RolloverMode.ACCUMULATE -> "Carries surplus unspent funds into the next calendar month"
+                    RolloverMode.SWEEP_TO_POOL -> "Zeroes out envelope at month-end and returns surplus to unallocated cash pool"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Anti-Stealing Protection Switch
             Surface(

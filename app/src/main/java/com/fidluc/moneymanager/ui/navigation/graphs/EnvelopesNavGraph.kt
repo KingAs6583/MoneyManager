@@ -129,23 +129,31 @@ fun NavGraphBuilder.envelopesNavGraph(
         var initialGoal by remember(route.goalId) {
             mutableStateOf<GoalEntity?>(null)
         }
+        var isGoalLoaded by remember(route.goalId) {
+            mutableStateOf(route.goalId == null)
+        }
         LaunchedEffect(route.goalId) {
             if (route.goalId != null) {
                 initialGoal = app.goalRepository.getGoalById(route.goalId)
+                isGoalLoaded = true
             }
         }
-        CreateGoalScreen(
-            initialGoal = initialGoal,
-            envelopes = envelopes,
-            onConfirmGoal = { goal ->
-                if (goal.id > 0L) {
-                    app.goalRepository.updateGoal(goal)
-                } else {
-                    app.goalRepository.createGoal(goal)
-                }
-            },
-            onNavigateBack = { navController.popBackStack() }
-        )
+        if (!isGoalLoaded) {
+            com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator()
+        } else {
+            CreateGoalScreen(
+                initialGoal = initialGoal,
+                envelopes = envelopes,
+                onConfirmGoal = { goal ->
+                    if (goal.id > 0L) {
+                        app.goalRepository.updateGoal(goal)
+                    } else {
+                        app.goalRepository.createGoal(goal)
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
     }
 }
 

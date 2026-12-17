@@ -62,7 +62,16 @@ internal fun AddTransactionPagerSection(
     onNavigateToAssetCreation: ((String) -> Unit)?,
     onNavigateToDebtHub: (() -> Unit)?,
     onNavigateToInvestments: (() -> Unit)?,
-    formatter: FinancialPrivacyFormatter
+    formatter: FinancialPrivacyFormatter,
+    showSplitSection: Boolean = false,
+    isSplitEnabled: Boolean = false,
+    onToggleSplit: (Boolean) -> Unit = {},
+    splitMode: SplitMode = SplitMode.EQUAL,
+    onSplitModeChange: (SplitMode) -> Unit = {},
+    splitParticipants: List<SplitParticipantUi> = emptyList(),
+    onParticipantExactShareChange: (String, String) -> Unit = { _, _ -> },
+    onRemoveSplitParticipant: (String) -> Unit = {},
+    onOpenSplitFriendPicker: () -> Unit = {}
 ) {
     Spacer(modifier = Modifier.height(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -133,6 +142,22 @@ internal fun AddTransactionPagerSection(
                         onAssetSelected = onSelectLinkedAsset,
                         formatter = formatter
                     )
+
+                    if (showSplitSection) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SplitExpenseCard(
+                            isSplitEnabled = isSplitEnabled,
+                            onToggleSplit = onToggleSplit,
+                            splitMode = splitMode,
+                            onSplitModeChange = onSplitModeChange,
+                            totalBillAmount = amountText.toDoubleOrNull() ?: 0.0,
+                            participants = splitParticipants,
+                            onParticipantExactShareChange = onParticipantExactShareChange,
+                            onRemoveParticipant = onRemoveSplitParticipant,
+                            onOpenFriendPicker = onOpenSplitFriendPicker,
+                            formatter = formatter
+                        )
+                    }
                 }
 
                 1 -> {
@@ -196,6 +221,22 @@ internal fun AddTransactionPagerSection(
                         onAssetSelected = onSelectLinkedAsset,
                         formatter = formatter
                     )
+
+                    if (showSplitSection) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SplitExpenseCard(
+                            isSplitEnabled = isSplitEnabled,
+                            onToggleSplit = onToggleSplit,
+                            splitMode = splitMode,
+                            onSplitModeChange = onSplitModeChange,
+                            totalBillAmount = amountText.toDoubleOrNull() ?: 0.0,
+                            participants = splitParticipants,
+                            onParticipantExactShareChange = onParticipantExactShareChange,
+                            onRemoveParticipant = onRemoveSplitParticipant,
+                            onOpenFriendPicker = onOpenSplitFriendPicker,
+                            formatter = formatter
+                        )
+                    }
                 }
 
                 2 -> {

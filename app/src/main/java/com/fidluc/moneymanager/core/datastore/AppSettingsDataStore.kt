@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -78,6 +79,12 @@ class AppSettingsDataStore(context: Context) {
             booleanPreferencesKey("local_auto_backup_enabled")
         private val LOCAL_AUTO_BACKUP_ENCRYPTED_KEY =
             booleanPreferencesKey("local_auto_backup_encrypted")
+        private val TAX_REMINDERS_ENABLED_KEY =
+            booleanPreferencesKey("tax_reminders_enabled")
+        private val TAX_REMINDER_LEAD_DAYS_KEY =
+            intPreferencesKey("tax_reminder_lead_days")
+        private val LAST_NOTIFIED_TAX_MILESTONE_KEY =
+            stringPreferencesKey("last_notified_tax_milestone_key")
         private val LAST_LOCAL_AUTO_BACKUP_TS_KEY =
             longPreferencesKey("last_local_auto_backup_ts")
 
@@ -399,6 +406,18 @@ class AppSettingsDataStore(context: Context) {
         prefs[LAST_LOCAL_AUTO_BACKUP_TS_KEY] ?: 0L
     }
 
+    val taxRemindersEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[TAX_REMINDERS_ENABLED_KEY] ?: false
+    }
+
+    val taxReminderLeadDaysFlow: Flow<Int> = dataStore.data.map { prefs ->
+        prefs[TAX_REMINDER_LEAD_DAYS_KEY] ?: 7
+    }
+
+    val lastNotifiedTaxMilestoneKeyFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[LAST_NOTIFIED_TAX_MILESTONE_KEY]
+    }
+
     suspend fun setUserWorkspaceFolder(treeUri: String?, displayPath: String?) {
         dataStore.edit { prefs ->
             if (treeUri != null) prefs[USER_WORKSPACE_TREE_URI_KEY] = treeUri
@@ -423,6 +442,24 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setLastLocalAutoBackupTs(timestamp: Long) {
         dataStore.edit { prefs ->
             prefs[LAST_LOCAL_AUTO_BACKUP_TS_KEY] = timestamp
+        }
+    }
+
+    suspend fun setTaxRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[TAX_REMINDERS_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setTaxReminderLeadDays(days: Int) {
+        dataStore.edit { prefs ->
+            prefs[TAX_REMINDER_LEAD_DAYS_KEY] = days
+        }
+    }
+
+    suspend fun setLastNotifiedTaxMilestoneKey(key: String) {
+        dataStore.edit { prefs ->
+            prefs[LAST_NOTIFIED_TAX_MILESTONE_KEY] = key
         }
     }
 

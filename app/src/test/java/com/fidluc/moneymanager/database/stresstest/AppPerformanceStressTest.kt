@@ -111,6 +111,11 @@ class AppPerformanceStressTest : BaseDatabaseTest() {
             analyticsElapsedMs < 1000
         )
         assertTrue("Query heap delta should stay under 64 MB", heapDeltaMb < 64.0)
+
+        val parityAudit = withContext(Dispatchers.IO) {
+            QaIntegrityAuditor.runLedgerParityAudit(db)
+        }
+        assertTrue("QA Ledger Parity Audit must pass after 10k stress seed", parityAudit.passed)
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.data.repository
 
+import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
@@ -15,6 +17,7 @@ import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,8 +35,24 @@ class DebtLoanRepository(
     private val debtLoanDao: DebtLoanDao,
     private val accountDao: AccountDao,
     private val ledgerDao: LedgerDao,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val database: MoneyManagerDatabase? = null
 ) {
+
+    suspend fun runInTransaction(block: suspend () -> Unit) = withContext(ioDispatcher) {
+        if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+    }
+
+    private val personalDelegate = PersonalDebtLedgerDelegate(
+        debtLoanDao = debtLoanDao,
+        accountDao = accountDao,
+        ledgerDao = ledgerDao,
+        ioDispatcher = ioDispatcher
+    )
 
     fun observeActiveDebts(): Flow<List<DebtLoanEntity>> =
         debtLoanDao.observeDebtsByStatus(DebtStatus.ACTIVE).distinctUntilChanged()
@@ -69,7 +88,8 @@ class DebtLoanRepository(
         paymentDueDay: Int? = null,
         assetId: Long? = null,
         isOpeningBalance: Boolean = false,
-        openingRemainingAmount: Double? = null
+        openingRemainingAmount: Double? = null,
+        interestType: InterestCalculationType = InterestCalculationType.REDUCING
     ): Long = withContext(ioDispatcher) {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount >= 0.0) { "Loan amount cannot be negative: $amount" }
@@ -121,7 +141,8 @@ class DebtLoanRepository(
                 paymentDueDay = paymentDueDay ?: existingDebt.paymentDueDay,
                 emiAmount = emiAmount ?: existingDebt.emiAmount,
                 assetId = assetId ?: existingDebt.assetId,
-                notes = if (notes.isNotBlank()) notes.trim() else existingDebt.notes
+                notes = if (notes.isNotBlank()) notes.trim() else existingDebt.notes,
+                updatedAt = System.currentTimeMillis()
             )
             debtLoanDao.updateDebtLoan(updated)
             existingDebt.id
@@ -134,6 +155,7 @@ class DebtLoanRepository(
                     debtType = debtType,
                     principalAmount = roundedAmount,
                     interestRate = interestRate,
+                    interestType = interestType,
                     tenureMonths = tenureMonths,
                     paymentDueDay = paymentDueDay,
                     startDate = startDate,
@@ -271,6 +293,16 @@ class DebtLoanRepository(
         debtId
     }
 
+    suspend fun extendDueDate(debtId: Long, newDueDate: Long) = withContext(ioDispatcher) {
+        val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext
+        debtLoanDao.updateDebtLoan(
+            existing.copy(
+                dueDate = newDueDate,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     /**
      * Record a partial or full loan repayment with double-entry precision.
      * Transitions status to SETTLED if remaining balance reaches zero.
@@ -365,15 +397,23 @@ class DebtLoanRepository(
         interestExpenseAccountId: Long?,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        foreclosureCharges: Double = 0.0,
+        foreclosureExpenseAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
         val roundedPrincipal = FinancialMathUtils.roundFiat(principalAmount)
         val roundedInterest = FinancialMathUtils.roundFiat(interestAmount)
-        val totalPayment = FinancialMathUtils.roundFiat(roundedPrincipal + roundedInterest)
+        val roundedCharges = FinancialMathUtils.roundFiat(foreclosureCharges)
+        val totalPayment =
+            FinancialMathUtils.roundFiat(roundedPrincipal + roundedInterest + roundedCharges)
         require(totalPayment > 0.0) { "Total payment must be positive: $totalPayment" }
 
         val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext 0L
-        val description = "EMI Payment to ${debt.counterpartyName}"
+        val description = if (roundedCharges > 0.0) {
+            "Prepayment / Foreclosure to ${debt.counterpartyName}"
+        } else {
+            "EMI Payment to ${debt.counterpartyName}"
+        }
 
         val journal = JournalEntryEntity(
             timestamp = timestamp,
@@ -415,13 +455,15 @@ class DebtLoanRepository(
                     "Interest",
                     ignoreCase = true
                 ) || it.name.contains("Finance", ignoreCase = true))
-            } ?: allAccounts.firstOrNull { it.type == AccountType.EXPENSE }
-            val resolvedExpenseId = autoExpenseCategory?.id ?: accountDao.insertAccount(
-                AccountEntity(
-                    name = "Interest Expense",
+            }
+            val resolvedExpenseId =
+                autoExpenseCategory?.id ?: SystemCategoryProvisioner.ensureSystemCategory(
+                    accountDao = accountDao,
+                    parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                    childName = "Interest Expense",
                     type = AccountType.EXPENSE,
-                    subType = AccountSubType.EXPENSE_CATEGORY
-                )
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    existingAccounts = allAccounts
             )
             legs.add(
                 LedgerEntryEntity(
@@ -430,6 +472,41 @@ class DebtLoanRepository(
                     amount = roundedInterest,
                     entryType = EntryType.DEBIT,
                     notes = if (notes.isNotBlank()) "$notes (Interest)" else "Loan Interest Expense"
+                )
+            )
+        }
+
+        // 2b. Foreclosure / Prepayment Charges Expense leg (P&L expense)
+        if (roundedCharges > 0.0) {
+            val resolvedChargeExpenseId =
+                if (foreclosureExpenseAccountId != null && foreclosureExpenseAccountId > 0L) {
+                    foreclosureExpenseAccountId
+                } else {
+                    val allAccounts = accountDao.getAllAccounts()
+                    val autoChargeCategory = allAccounts.firstOrNull {
+                        it.type == AccountType.EXPENSE && (
+                                it.name.contains("Foreclosure", ignoreCase = true) ||
+                                        it.name.contains("Prepayment", ignoreCase = true) ||
+                                        it.name.contains("Bank Charges", ignoreCase = true) ||
+                                        it.name.contains("Finance", ignoreCase = true)
+                                )
+                    }
+                    autoChargeCategory?.id ?: SystemCategoryProvisioner.ensureSystemCategory(
+                        accountDao = accountDao,
+                        parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                        childName = "Loan Foreclosure Charges",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY,
+                        existingAccounts = allAccounts
+                    )
+                }
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = resolvedChargeExpenseId,
+                    amount = roundedCharges,
+                    entryType = EntryType.DEBIT,
+                    notes = if (notes.isNotBlank()) "$notes (Foreclosure Charges)" else "Loan Foreclosure / Prepayment Charges"
                 )
             )
         }
@@ -471,6 +548,115 @@ class DebtLoanRepository(
             debtLoanDao.getDebtLoanByAccountId(accountId)
         }
 
+    suspend fun getJournalWithLegsById(journalId: Long): JournalWithLegs? =
+        withContext(ioDispatcher) {
+            ledgerDao.getJournalWithLegsById(journalId)
+        }
+
+    suspend fun updatePersonalIouTransaction(
+        journalId: Long,
+        counterpartyName: String,
+        action: PersonalIouAction,
+        amount: Double,
+        bankAccountId: Long,
+        notes: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
+        val normalizedName = counterpartyName.toStandardizedName()
+        require(normalizedName.isNotBlank()) { "Person name is required." }
+
+        val existing = ledgerDao.getJournalWithLegsById(journalId)
+            ?: throw IllegalArgumentException("Transaction not found: $journalId")
+
+        val targetDebtType = when (action) {
+            PersonalIouAction.LEND, PersonalIouAction.RECEIVE -> DebtType.LENT_TO_OTHER
+            PersonalIouAction.BORROW, PersonalIouAction.PAY_BACK -> DebtType.BORROWED_FROM_OTHER
+        }
+
+        val allPersonal = debtLoanDao.getAllDebts().filter {
+            it.debtType != DebtType.FORMAL_LOAN &&
+                    it.counterpartyName.trim().equals(normalizedName, ignoreCase = true)
+        }
+        val targetDebt = allPersonal.firstOrNull { it.debtType == targetDebtType }
+            ?: run {
+                val isLent = targetDebtType == DebtType.LENT_TO_OTHER
+                val newAccId = accountDao.insertAccount(
+                    AccountEntity(
+                        name = if (isLent) "Receivable: $normalizedName" else "Payable: $normalizedName",
+                        type = if (isLent) AccountType.ASSET else AccountType.LIABILITY,
+                        subType = if (isLent) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
+                    )
+                )
+                val newDebtId = debtLoanDao.insertDebtLoan(
+                    DebtLoanEntity(
+                        accountId = newAccId,
+                        counterpartyName = normalizedName,
+                        debtType = targetDebtType,
+                        principalAmount = roundedAmount,
+                        startDate = timestamp,
+                        notes = notes.trim()
+                    )
+                )
+                debtLoanDao.getDebtLoanById(newDebtId)!!
+            }
+
+        val description = when (action) {
+            PersonalIouAction.LEND -> "Lent to $normalizedName"
+            PersonalIouAction.RECEIVE -> "Received from $normalizedName"
+            PersonalIouAction.BORROW -> "Borrowed from $normalizedName"
+            PersonalIouAction.PAY_BACK -> "Paid back to $normalizedName"
+        }
+        val cleanNotes = notes.trim().ifBlank { description }
+
+        val (debitAccountId, creditAccountId) = when (action) {
+            PersonalIouAction.LEND -> targetDebt.accountId to bankAccountId
+            PersonalIouAction.RECEIVE -> bankAccountId to targetDebt.accountId
+            PersonalIouAction.BORROW -> bankAccountId to targetDebt.accountId
+            PersonalIouAction.PAY_BACK -> targetDebt.accountId to bankAccountId
+        }
+
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = debitAccountId,
+                amount = roundedAmount,
+                entryType = EntryType.DEBIT,
+                notes = cleanNotes
+            ),
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = creditAccountId,
+                amount = roundedAmount,
+                entryType = EntryType.CREDIT,
+                notes = cleanNotes
+            )
+        )
+
+        ledgerDao.updateBalancedTransaction(
+            journalId = journalId,
+            journal = existing.journal.copy(
+                timestamp = timestamp,
+                description = description
+            ),
+            legs = legs
+        )
+
+        // Sync status for target debt and any previously-linked debt account
+        val affectedAccountIds =
+            (existing.legs.map { it.accountId } + targetDebt.accountId).distinct()
+        for (accId in affectedAccountIds) {
+            val debt = debtLoanDao.getDebtLoanByAccountId(accId) ?: continue
+            val bal = debtLoanDao.getOutstandingBalance(accId)
+            debtLoanDao.updateDebtStatus(
+                debt.id,
+                if (bal <= 0.001) DebtStatus.SETTLED else DebtStatus.ACTIVE
+            )
+        }
+        journalId
+    }
+
     suspend fun updateDebtLoanDetails(
         debtId: Long,
         counterpartyName: String,
@@ -480,7 +666,8 @@ class DebtLoanRepository(
         tenureMonths: Int? = null,
         paymentDueDay: Int? = null,
         emiAmount: Double? = null,
-        assetId: Long? = null
+        assetId: Long? = null,
+        interestType: InterestCalculationType? = null
     ) = withContext(ioDispatcher) {
         val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext
         val nameTrimmed = counterpartyName.toStandardizedName()
@@ -490,11 +677,13 @@ class DebtLoanRepository(
             counterpartyName = nameTrimmed,
             dueDate = dueDate,
             interestRate = interestRate,
+            interestType = interestType ?: existing.interestType,
             notes = notes.trim(),
             tenureMonths = tenureMonths ?: existing.tenureMonths,
             paymentDueDay = paymentDueDay ?: existing.paymentDueDay,
             emiAmount = emiAmount ?: existing.emiAmount,
-            assetId = assetId ?: existing.assetId
+            assetId = assetId ?: existing.assetId,
+            updatedAt = System.currentTimeMillis()
         )
         debtLoanDao.updateDebtLoan(updatedDebt)
 
@@ -509,7 +698,8 @@ class DebtLoanRepository(
             accountDao.updateAccount(
                 account.copy(
                     name = "$prefix$nameTrimmed",
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         }
@@ -523,56 +713,7 @@ class DebtLoanRepository(
         debtId: Long,
         amount: Double,
         notes: String = ""
-    ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Write-off amount must be greater than zero" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
-        require(debt.debtType == DebtType.LENT_TO_OTHER) { "Only lent receivables can be written off as bad debt" }
-
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        val allAccounts = accountDao.getAllAccounts()
-        val badDebtExpenseId = allAccounts.firstOrNull {
-            it.type == AccountType.EXPENSE && it.name.equals(
-                "Bad Debt / Write-Off",
-                ignoreCase = true
-            )
-        }?.id ?: accountDao.insertAccount(
-            AccountEntity(
-                name = "Bad Debt / Write-Off",
-                type = AccountType.EXPENSE,
-                subType = AccountSubType.EXPENSE_CATEGORY
-            )
-        )
-
-        val now = System.currentTimeMillis()
-        val cleanNotes =
-            notes.trim().ifBlank { "Written off as bad debt (${debt.counterpartyName})" }
-        val journal = JournalEntryEntity(
-            timestamp = now,
-            description = "Bad Debt Write-Off: ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = badDebtExpenseId,
-                amount = roundedAmount,
-                entryType = EntryType.DEBIT,
-                notes = cleanNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = debt.accountId,
-                amount = roundedAmount,
-                entryType = EntryType.CREDIT,
-                notes = cleanNotes
-            )
-        )
-
-        val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-        debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
-        journalId
-    }
+    ): Long = personalDelegate.writeOffBadDebt(debtId, amount, notes)
 
     /**
      * Records recovery of a previously written-off bad debt as Income into the chosen Bank/Cash account.
@@ -582,49 +723,7 @@ class DebtLoanRepository(
         amount: Double,
         depositAccountId: Long,
         notes: String = ""
-    ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Recovery amount must be greater than zero" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
-
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        val allAccounts = accountDao.getAllAccounts()
-        val recoveryIncomeId = allAccounts.firstOrNull {
-            it.type == AccountType.INCOME && it.name.equals("Bad Debt Recovery", ignoreCase = true)
-        }?.id ?: accountDao.insertAccount(
-            AccountEntity(
-                name = "Bad Debt Recovery",
-                type = AccountType.INCOME,
-                subType = AccountSubType.INCOME_CATEGORY
-            )
-        )
-
-        val now = System.currentTimeMillis()
-        val cleanNotes = notes.trim().ifBlank { "Bad debt recovered from ${debt.counterpartyName}" }
-        val journal = JournalEntryEntity(
-            timestamp = now,
-            description = "Bad Debt Recovery: ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = depositAccountId,
-                amount = roundedAmount,
-                entryType = EntryType.DEBIT,
-                notes = cleanNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = recoveryIncomeId,
-                amount = roundedAmount,
-                entryType = EntryType.CREDIT,
-                notes = cleanNotes
-            )
-        )
-
-        ledgerDao.insertBalancedTransaction(journal, legs)
-    }
+    ): Long = personalDelegate.recoverBadDebt(debtId, amount, depositAccountId, notes)
 
     /**
      * Records a loan top-up or additional disbursal into the selected Bank/Cash account.
@@ -669,7 +768,8 @@ class DebtLoanRepository(
         debtLoanDao.updateDebtLoan(
             debt.copy(
                 principalAmount = FinancialMathUtils.roundFiat(debt.principalAmount + roundedAmount),
-                status = DebtStatus.ACTIVE
+                status = DebtStatus.ACTIVE,
+                updatedAt = System.currentTimeMillis()
             )
         )
         journalId
@@ -686,68 +786,66 @@ class DebtLoanRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
         dueDate: Long? = null
-    ): Long = withContext(ioDispatcher) {
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        require(roundedAmount > 0.0) { "Amount must be positive: $roundedAmount" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
+    ): Long = personalDelegate.recordAdditionalPersonalPrincipal(
+        debtId = debtId,
+        amount = amount,
+        bankAccountId = bankAccountId,
+        notes = notes,
+        timestamp = timestamp,
+        dueDate = dueDate
+    )
 
-        val isLent = debt.debtType == DebtType.LENT_TO_OTHER
-        val cleanNotes = notes.trim().ifBlank {
-            if (isLent) "Additional lending to ${debt.counterpartyName}" else "Additional borrowing from ${debt.counterpartyName}"
-        }
-        val journal = JournalEntryEntity(
-            timestamp = timestamp,
-            description = if (isLent) "Lent to ${debt.counterpartyName}" else "Borrowed from ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = if (isLent) {
-            listOf(
-                LedgerEntryEntity(
-                    0,
-                    0,
-                    debt.accountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.DEBIT,
-                    notes = cleanNotes
-                ),
-                LedgerEntryEntity(
-                    0,
-                    0,
-                    bankAccountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.CREDIT,
-                    notes = cleanNotes
-                )
-            )
-        } else {
-            listOf(
-                LedgerEntryEntity(
-                    0,
-                    0,
-                    bankAccountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.DEBIT,
-                    notes = cleanNotes
-                ),
-                LedgerEntryEntity(
-                    0,
-                    0,
-                    debt.accountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.CREDIT,
-                    notes = cleanNotes
-                )
-            )
-        }
-        val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-        debtLoanDao.updateDebtLoan(
-            debt.copy(
-                principalAmount = FinancialMathUtils.roundFiat(debt.principalAmount + roundedAmount),
-                dueDate = dueDate ?: debt.dueDate,
-                status = DebtStatus.ACTIVE
-            )
-        )
-        journalId
+    enum class PersonalIouAction {
+        LEND,
+        RECEIVE,
+        BORROW,
+        PAY_BACK
     }
+
+    /**
+     * Records a personal IOU transaction for a single counterparty with automatic Dr/Cr net offsetting:
+     * - Lending to someone you currently owe (Cr) settles/reduces your Payable first, then adds any excess to Receivable (Dr).
+     * - Borrowing from someone who currently owes you (Dr) settles/reduces their Receivable first, then adds any excess to Payable (Cr).
+     * - Receive / Pay Back records repayment against the corresponding Dr / Cr balance.
+     */
+    suspend fun recordPersonalIouWithNetting(
+        counterpartyName: String,
+        action: PersonalIouAction,
+        amount: Double,
+        bankAccountId: Long,
+        notes: String = "",
+        timestamp: Long = System.currentTimeMillis(),
+        dueDate: Long? = null
+    ): Long = personalDelegate.recordPersonalIouWithNetting(
+        counterpartyName = counterpartyName,
+        action = action,
+        amount = amount,
+        bankAccountId = bankAccountId,
+        notes = notes,
+        timestamp = timestamp,
+        dueDate = dueDate,
+        onRecordRepayment = { debtId, accountId, debtType, repaymentAmount, bankId, txNotes, ts ->
+            recordRepayment(
+                debtId = debtId,
+                accountId = accountId,
+                debtType = debtType,
+                repaymentAmount = repaymentAmount,
+                bankAccountId = bankId,
+                notes = txNotes,
+                timestamp = ts
+            )
+        },
+        onCreateNewPersonalDebt = { debtType, name, amt, bankId, startTs, dueTs, txNotes ->
+            createLoanWithLedgerEntry(
+                debtType = debtType,
+                counterpartyName = name,
+                amount = amt,
+                bankAccountId = bankId,
+                startDate = startTs,
+                dueDate = dueTs,
+                notes = txNotes,
+                isOpeningBalance = false
+            )
+        }
+    )
 }

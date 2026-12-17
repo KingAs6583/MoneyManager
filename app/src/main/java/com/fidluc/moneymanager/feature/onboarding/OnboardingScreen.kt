@@ -26,11 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -62,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.icons.Envelope
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.core.utils.safeNavigationBarsPadding
 import com.fidluc.moneymanager.core.utils.safeStatusBarPadding
@@ -102,7 +102,7 @@ fun OnboardingScreen(
             description = "Log daily expenses, salary, and account transfers in seconds-and see exactly where your money goes with clear monthly charts.",
             badge = "Daily Tracking",
             takeaway = "Tip: Moving money between your own bank and cash is a Transfer-not an expense.",
-            icon = Icons.Default.Star,
+            icon = Icons.Outlined.ReceiptLong,
             accentColor = finColors.income
         ),
         OnboardingStep(
@@ -111,7 +111,7 @@ fun OnboardingScreen(
             description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
             badge = "Budgeting",
             takeaway = "Example: Split one bank balance into Essentials, Emergency, and Free Cash.",
-            icon = Icons.AutoMirrored.Filled.List,
+            icon = Icons.Filled.Envelope,
             accentColor = finColors.transfer
         ),
         OnboardingStep(
@@ -234,7 +234,7 @@ fun OnboardingScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Icon(
-                                imageVector = if (isLastPage) Icons.Default.PlayArrow else Icons.Default.PlayArrow,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

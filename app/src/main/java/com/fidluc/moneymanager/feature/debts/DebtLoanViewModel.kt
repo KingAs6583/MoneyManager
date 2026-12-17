@@ -9,6 +9,7 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
@@ -154,6 +155,7 @@ class DebtLoanViewModel(
         assetId: Long? = null,
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
+        interestType: InterestCalculationType = InterestCalculationType.REDUCING,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -173,7 +175,8 @@ class DebtLoanViewModel(
                     paymentDueDay = paymentDueDay,
                     assetId = assetId,
                     isOpeningBalance = isOpeningBalance,
-                    openingRemainingAmount = openingRemainingAmount
+                    openingRemainingAmount = openingRemainingAmount,
+                    interestType = interestType
                 )
                 _userMessage.value = when (debtType) {
                     DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
@@ -202,6 +205,7 @@ class DebtLoanViewModel(
         paymentDueDay: Int? = null,
         emiAmount: Double? = null,
         assetId: Long? = null,
+        interestType: InterestCalculationType? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -215,7 +219,8 @@ class DebtLoanViewModel(
                     tenureMonths = tenureMonths,
                     paymentDueDay = paymentDueDay,
                     emiAmount = emiAmount,
-                    assetId = assetId
+                    assetId = assetId,
+                    interestType = interestType
                 )
                 _userMessage.value = "Loan for $counterpartyName updated successfully."
                 onSuccess?.invoke()

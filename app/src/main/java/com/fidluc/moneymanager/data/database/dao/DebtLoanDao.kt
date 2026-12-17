@@ -44,8 +44,12 @@ interface DebtLoanDao {
     @Query("SELECT * FROM debt_loans WHERE debt_type = :debtType AND status = :status ORDER BY start_date DESC")
     fun observeDebtsByType(debtType: DebtType, status: DebtStatus = DebtStatus.ACTIVE): Flow<List<DebtLoanEntity>>
 
-    @Query("UPDATE debt_loans SET status = :status WHERE id = :id")
-    suspend fun updateDebtStatus(id: Long, status: DebtStatus)
+    @Query("UPDATE debt_loans SET status = :status, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateDebtStatus(
+        id: Long,
+        status: DebtStatus,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     /**
      * Native calculation of current outstanding principal for a counterparty account

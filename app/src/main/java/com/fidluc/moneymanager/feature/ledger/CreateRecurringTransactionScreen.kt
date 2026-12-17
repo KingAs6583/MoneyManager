@@ -20,6 +20,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -28,10 +30,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,11 +51,15 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Dedicated full-screen creation view for recurring task rules (Salary, Rent, SIPs, Subscriptions).
@@ -66,26 +75,26 @@ fun CreateRecurringTransactionScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
+    val dateFormatPattern = LocalDateFormat.current
+    val dateFormat = remember(dateFormatPattern) {
+        SimpleDateFormat(dateFormatPattern, Locale.getDefault())
+    }
     val finColors = MaterialTheme.financialColors
 
+    var selectedTypeIndex by remember { mutableIntStateOf(0) } // 0: Expense, 1: Income, 2: Transfer
     var title by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var selectedFromAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedToAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedFrequencyIndex by remember { mutableIntStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly, 3: Yearly
+    var nextDueDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var autoPost by remember { mutableStateOf(true) }
 
     var showFromAccountSheet by remember { mutableStateOf(false) }
     var showToAccountSheet by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
-
-    // Auto-select first bank/cash account when accounts load if not yet selected
-    LaunchedEffect(uiState.assetAccounts) {
-        if (selectedFromAccount == null && uiState.assetAccounts.isNotEmpty()) {
-            selectedFromAccount = uiState.assetAccounts.firstOrNull()
-        }
-    }
+    var showDueDatePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
@@ -93,10 +102,9 @@ fun CreateRecurringTransactionScreen(
         }
     }
 
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.errorMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearError()
         }
     }
 
@@ -146,6 +154,23 @@ fun CreateRecurringTransactionScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Expense", "Income", "Transfer").forEachIndexed { idx, label ->
+                    FilterChip(
+                        selected = selectedTypeIndex == idx,
+                        onClick = {
+                            if (selectedTypeIndex != idx) {
+                                selectedTypeIndex = idx
+                                selectedFromAccount = null
+                                selectedToAccount = null
+                                if (idx != 0) selectedEnvelope = null
+                            }
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
             MoneyManagerTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -165,28 +190,49 @@ fun CreateRecurringTransactionScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Source Account Selector (Bank/Cash)
+            val fromLabel = when (selectedTypeIndex) {
+                1 -> "Income Category"
+                2 -> "Transfer From (Account)"
+                else -> "Pay From (Bank / Cash)"
+            }
+            val toLabel = when (selectedTypeIndex) {
+                1 -> "Deposit To (Bank / Cash)"
+                2 -> "Transfer To (Account)"
+                else -> "Expense Category"
+            }
+
+            // Source Account / Income Category Selector
             RecurringPickerField(
-                label = "Pay From (Source Account)",
-                value = selectedFromAccount?.name ?: "Select Source Account",
+                label = fromLabel,
+                value = selectedFromAccount?.name ?: "Select $fromLabel",
                 isSelected = selectedFromAccount != null,
                 onClick = { showFromAccountSheet = true }
             )
 
             // Destination Account / Category Selector
             RecurringPickerField(
-                label = "Category / Destination Account",
-                value = selectedToAccount?.name ?: "Select Category or Account",
+                label = toLabel,
+                value = selectedToAccount?.name ?: "Select $toLabel",
                 isSelected = selectedToAccount != null,
                 onClick = { showToAccountSheet = true }
             )
 
-            // Optional Budget Envelope Selector
+            if (selectedTypeIndex == 0) {
+                // Optional Budget Envelope Selector (Expenses only)
+                RecurringPickerField(
+                    label = "Budget Envelope (Optional)",
+                    value = selectedEnvelope?.name ?: "None (Unassigned)",
+                    isSelected = selectedEnvelope != null,
+                    onClick = { showEnvelopeSheet = true }
+                )
+            }
+
+            // Start / Next Due Date Selector
             RecurringPickerField(
-                label = "Budget Envelope (Optional)",
-                value = selectedEnvelope?.name ?: "None (Unassigned)",
-                isSelected = selectedEnvelope != null,
-                onClick = { showEnvelopeSheet = true }
+                label = "Start / Next Due Date",
+                value = dateFormat.format(Date(nextDueDateMillis)),
+                isSelected = true,
+                onClick = { showDueDatePicker = true }
             )
 
             Column {
@@ -264,7 +310,8 @@ fun CreateRecurringTransactionScreen(
                         toAccountId = toId,
                         envelopeId = envId,
                         frequency = freq,
-                        autoPost = autoPost
+                        autoPost = autoPost,
+                        nextDueDate = nextDueDateMillis
                     )
                 },
                 enabled = !uiState.isSaving,
@@ -288,9 +335,11 @@ fun CreateRecurringTransactionScreen(
     }
 
     if (showFromAccountSheet) {
+        val fromItems =
+            if (selectedTypeIndex == 1) uiState.incomeAccounts else uiState.assetAccounts
         SelectionSheet(
-            title = "Select Source Account",
-            items = uiState.assetAccounts,
+            title = if (selectedTypeIndex == 1) "Select Income Category" else "Select Source Account",
+            items = fromItems,
             onItemSelected = {
                 selectedFromAccount = it
                 showFromAccountSheet = false
@@ -303,9 +352,14 @@ fun CreateRecurringTransactionScreen(
     }
 
     if (showToAccountSheet) {
+        val toItems = when (selectedTypeIndex) {
+            1 -> uiState.assetAccounts
+            2 -> uiState.assetAccounts.filter { it.id != selectedFromAccount?.id }
+            else -> uiState.expenseAccounts
+        }
         SelectionSheet(
-            title = "Select Category / Account",
-            items = uiState.categoryAccounts,
+            title = if (selectedTypeIndex == 0) "Select Expense Category" else "Select Destination Account",
+            items = toItems,
             onItemSelected = {
                 selectedToAccount = it
                 showToAccountSheet = false
@@ -315,6 +369,26 @@ fun CreateRecurringTransactionScreen(
             itemKey = { it.id },
             searchPlaceholder = "Search category or account..."
         )
+    }
+
+    if (showDueDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = nextDueDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDueDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { nextDueDateMillis = it }
+                        showDueDatePicker = false
+                    }
+                ) { Text("Select") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDueDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
     }
 
     if (showEnvelopeSheet) {

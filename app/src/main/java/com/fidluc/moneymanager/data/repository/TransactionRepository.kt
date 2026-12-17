@@ -821,6 +821,18 @@ class TransactionRepository(
         ledgerDao.recategorizeTransactionsBulk(journalIds, newCategoryId, expectedType)
     }
 
+    suspend fun getDirectTransactionCountForCategory(categoryId: Long): Int =
+        withContext(ioDispatcher) {
+            ledgerDao.countDirectTransactionsForAccount(categoryId)
+        }
+
+    suspend fun reassignCategoryTransactions(
+        fromCategoryId: Long,
+        toCategoryId: Long
+    ): Int = withContext(ioDispatcher) {
+        ledgerDao.reassignCategoryTransactions(fromCategoryId, toCategoryId)
+    }
+
     fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double> =
         analyticsDao.observeAccountSignedBalanceBefore(accountId, beforeTimestamp)
             .distinctUntilChanged()

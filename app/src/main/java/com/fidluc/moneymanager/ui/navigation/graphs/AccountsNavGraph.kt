@@ -197,7 +197,12 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
             },
             onNavigateToDebtLoans = {
-                navController.navigate(AppRoutes.InvestmentsRoute())
+                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2)) {
+                    popUpTo<AppRoutes.LedgerRoute> {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                }
             },
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))
@@ -214,7 +219,8 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                assetRepository = app.assetRepository
             )
         )
         CreateAccountScreen(
@@ -249,7 +255,8 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                assetRepository = app.assetRepository
             )
         )
         CreateCategoryScreen(

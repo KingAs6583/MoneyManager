@@ -78,6 +78,7 @@ object StatementCategoryMatcher {
     )
 
     private val atmKeywords = listOf("atm", "atw", "cash wdl", "cash withdrawal", "atm wdl")
+    private val atmFeeGuardKeywords = listOf("atm fee", "atm chg", "atm charge", "surcharge")
 
     private val creditCardPaymentKeywords = listOf(
         "payment received",
@@ -211,13 +212,26 @@ object StatementCategoryMatcher {
         )
         val learnedExpenseByPattern = HashMap<String, MerchantRuleEntity>()
         val learnedIncomeByPattern = HashMap<String, MerchantRuleEntity>()
+        val learnedExpenseSorted: List<MerchantRuleEntity>
+        val learnedIncomeSorted: List<MerchantRuleEntity>
 
         init {
+            val expList = ArrayList<MerchantRuleEntity>()
+            val incList = ArrayList<MerchantRuleEntity>()
             for (rule in learnedRules) {
                 if (rule.normalizedPattern.isBlank()) continue
-                val target = if (rule.isExpense) learnedExpenseByPattern else learnedIncomeByPattern
-                target[rule.normalizedPattern] = rule
+                val normPat = rule.normalizedPattern.trim().lowercase(Locale.ROOT)
+                if (rule.isExpense) {
+                    learnedExpenseByPattern[normPat] = rule
+                    expList.add(rule)
+                } else {
+                    learnedIncomeByPattern[normPat] = rule
+                    incList.add(rule)
+                }
             }
+            // Longest pattern first so explicit user patterns override shorter tokens
+            learnedExpenseSorted = expList.sortedByDescending { it.normalizedPattern.length }
+            learnedIncomeSorted = incList.sortedByDescending { it.normalizedPattern.length }
         }
     }
 
@@ -249,7 +263,8 @@ object StatementCategoryMatcher {
         primaryBankAccount: AccountEntity? = null,
         formalLoans: List<AccountEntity> = emptyList(),
         brokerageAccounts: List<AccountEntity> = emptyList(),
-        primaryCashAccount: AccountEntity? = null
+        primaryCashAccount: AccountEntity? = null,
+        allTransferAccounts: List<AccountEntity> = emptyList()
     ): Pair<Long?, String> = matchCategoryInternal(
         description = description,
         isCredit = isCredit,
@@ -264,6 +279,7 @@ object StatementCategoryMatcher {
         formalLoans = formalLoans,
         brokerageAccounts = brokerageAccounts,
         primaryCashAccount = primaryCashAccount,
+        allTransferAccounts = allTransferAccounts,
         batchIndex = null
     )
 
@@ -281,6 +297,7 @@ object StatementCategoryMatcher {
         formalLoans: List<AccountEntity>,
         brokerageAccounts: List<AccountEntity>,
         primaryCashAccount: AccountEntity?,
+        allTransferAccounts: List<AccountEntity>,
         batchIndex: CategoryMatcherIndex?
     ): Pair<Long?, String> {
         val pool = if (isCredit) incomeCategories else expenseCategories
@@ -293,28 +310,38 @@ object StatementCategoryMatcher {
                 "Uncategorized"
             }
 
-        val normalized = normalizeSpaces(description)
+        val normalizedDesc = normalizeSpaces(description)
         val rawLower = description.lowercase(Locale.ROOT)
         val merchantPattern = extractMerchantPattern(description)
 
-        // Tier 1: Learned user rules take highest priority (O(1) map lookup first)
-        val learnedMap = if (batchIndex != null) {
-            if (isCredit) batchIndex.learnedIncomeByPattern else batchIndex.learnedExpenseByPattern
-        } else null
-        val learnedMatch = learnedMap?.get(merchantPattern) ?: learnedRules.firstOrNull { rule ->
-            rule.isExpense == !isCredit &&
-                    rule.normalizedPattern.isNotBlank() &&
-                    (rule.normalizedPattern == merchantPattern || rawLower.contains(rule.normalizedPattern))
-        }
+        // Tier 1: Learned user rules take highest priority (O(1) map lookup first, then longest-pattern containment)
+        val learnedMatch = findLearnedRuleMatch(
+            merchantPattern = merchantPattern,
+            normalizedDesc = normalizedDesc,
+            rawLower = rawLower,
+            isCredit = isCredit,
+            learnedRules = learnedRules,
+            batchIndex = batchIndex
+        )
         if (learnedMatch != null) {
             val matchedCat = pool.firstOrNull { it.id == learnedMatch.categoryId }
             if (matchedCat != null) return matchedCat.id to matchedCat.name
-            val matchedTransfer = formalLoans.firstOrNull { it.id == learnedMatch.categoryId }
+            val matchedTransfer =
+                allTransferAccounts.firstOrNull { it.id == learnedMatch.categoryId }
+                    ?: formalLoans.firstOrNull { it.id == learnedMatch.categoryId }
                 ?: brokerageAccounts.firstOrNull { it.id == learnedMatch.categoryId }
                 ?: primaryCashAccount?.takeIf { it.id == learnedMatch.categoryId }
                 ?: primaryBankAccount?.takeIf { it.id == learnedMatch.categoryId }
             if (matchedTransfer != null) {
-                return matchedTransfer.id to "Transfer: ${matchedTransfer.name}"
+                val prefix = if (
+                    matchedTransfer.subType == AccountSubType.RECEIVABLE ||
+                    matchedTransfer.subType == AccountSubType.PAYABLE
+                ) {
+                    "P2P"
+                } else {
+                    "Transfer"
+                }
+                return matchedTransfer.id to "$prefix: ${matchedTransfer.name}"
             }
         }
 
@@ -326,6 +353,15 @@ object StatementCategoryMatcher {
             return validFallbackId to fallbackName
         }
 
+        // Tier 1b: ATM cash withdrawal -> suggest transfer to Cash Wallet before generic expense matching
+        if (!isCredit &&
+            primaryCashAccount != null &&
+            atmKeywords.any { rawLower.contains(it) } &&
+            atmFeeGuardKeywords.none { rawLower.contains(it) }
+        ) {
+            return primaryCashAccount.id to "Transfer: ${primaryCashAccount.name}"
+        }
+
         // Tier 2: Batch-indexed User Category, Formal Loan, & Brokerage/SIP Token HashMap
         val index = batchIndex ?: CategoryMatcherIndex(
             expenseCategories = expenseCategories,
@@ -335,19 +371,14 @@ object StatementCategoryMatcher {
             learnedRules = learnedRules
         )
         val primaryPoolIndex = if (isCredit) index.incomeIndex else index.expenseIndex
-        primaryPoolIndex.findMatch(normalized, description)?.let { return it.id to it.name }
+        primaryPoolIndex.findMatch(normalizedDesc, description)?.let { return it.id to it.name }
         if (!isCredit) {
-            index.formalLoanIndex.findMatch(normalized, description)?.let {
+            index.formalLoanIndex.findMatch(normalizedDesc, description)?.let {
                 return it.id to "Transfer: ${it.name}"
             }
-            index.brokerageIndex.findMatch(normalized, description)?.let {
+            index.brokerageIndex.findMatch(normalizedDesc, description)?.let {
                 return it.id to "Transfer: ${it.name}"
             }
-        }
-
-        // Tier 3b: ATM cash withdrawal -> suggest transfer to Cash account
-        if (!isCredit && primaryCashAccount != null && atmKeywords.any { rawLower.contains(it) }) {
-            return primaryCashAccount.id to "Transfer: ${primaryCashAccount.name}"
         }
 
         if (pool.isEmpty()) return validFallbackId to fallbackName
@@ -355,6 +386,7 @@ object StatementCategoryMatcher {
         // Tier 3c: High-confidence banking abbreviation & keyword rules
         val rules = if (isCredit) incomeRules else expenseRules
         for (rule in rules) {
+            if ("atm" in rule.categoryHints && atmFeeGuardKeywords.any { rawLower.contains(it) }) continue
             if (rule.keywords.any { rawLower.contains(it) }) {
                 val matched = pool.firstOrNull { cat ->
                     val catLower = cat.name.lowercase(Locale.ROOT)
@@ -365,6 +397,51 @@ object StatementCategoryMatcher {
         }
 
         return validFallbackId to fallbackName
+    }
+
+    internal fun findLearnedRuleMatch(
+        merchantPattern: String,
+        normalizedDesc: String,
+        rawLower: String,
+        isCredit: Boolean,
+        learnedRules: List<MerchantRuleEntity>,
+        batchIndex: CategoryMatcherIndex? = null
+    ): MerchantRuleEntity? {
+        val learnedMap = if (batchIndex != null) {
+            if (isCredit) batchIndex.learnedIncomeByPattern else batchIndex.learnedExpenseByPattern
+        } else null
+        val exact = learnedMap?.get(merchantPattern)
+        if (exact != null) return exact
+
+        val candidates = if (batchIndex != null) {
+            if (isCredit) batchIndex.learnedIncomeSorted else batchIndex.learnedExpenseSorted
+        } else {
+            learnedRules
+                .filter { it.isExpense == !isCredit && it.normalizedPattern.isNotBlank() }
+                .sortedByDescending { it.normalizedPattern.length }
+        }
+        return candidates.firstOrNull { rule ->
+            val pat = rule.normalizedPattern.trim().lowercase(Locale.ROOT)
+            pat == merchantPattern || normalizedDesc.contains(pat) || rawLower.contains(pat)
+        }
+    }
+
+    fun hasLearnedRuleMatch(
+        description: String,
+        isCredit: Boolean,
+        learnedRules: List<MerchantRuleEntity>
+    ): Boolean {
+        if (learnedRules.isEmpty()) return false
+        val merchantPattern = extractMerchantPattern(description)
+        val normalizedDesc = normalizeSpaces(description)
+        val rawLower = description.lowercase(Locale.ROOT)
+        return findLearnedRuleMatch(
+            merchantPattern = merchantPattern,
+            normalizedDesc = normalizedDesc,
+            rawLower = rawLower,
+            isCredit = isCredit,
+            learnedRules = learnedRules
+        ) != null
     }
 
     fun applyAutoCategorization(
@@ -379,7 +456,8 @@ object StatementCategoryMatcher {
         primaryBankAccount: AccountEntity? = null,
         formalLoans: List<AccountEntity> = emptyList(),
         brokerageAccounts: List<AccountEntity> = emptyList(),
-        primaryCashAccount: AccountEntity? = null
+        primaryCashAccount: AccountEntity? = null,
+        allTransferAccounts: List<AccountEntity> = emptyList()
     ): StatementImportPreview {
         val batchIndex = CategoryMatcherIndex(
             expenseCategories = expenseCategories,
@@ -404,6 +482,7 @@ object StatementCategoryMatcher {
                 formalLoans = formalLoans,
                 brokerageAccounts = brokerageAccounts,
                 primaryCashAccount = primaryCashAccount,
+                allTransferAccounts = allTransferAccounts,
                 batchIndex = batchIndex
             )
             row.copy(

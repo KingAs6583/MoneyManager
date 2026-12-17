@@ -579,15 +579,23 @@ private fun PersonalDebtObligationCard(
                                 )
                             }
                             if (debt.dueDate != null && !isSettled) {
+                                val now = System.currentTimeMillis()
+                                val isOverdue = debt.dueDate < now
+                                val overdueDays = if (isOverdue) {
+                                    java.util.concurrent.TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
+                                        .coerceAtLeast(1L)
+                                } else 0L
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Text(
-                                        text = DateUtils.formatDisplayDate(debt.dueDate),
+                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDisplayDate(
+                                            debt.dueDate
+                                        ),
                                         fontSize = 9.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(
                                             horizontal = 5.dp,
                                             vertical = 2.dp

@@ -203,6 +203,82 @@ fun CapitalGainsCard(
                     )
                 }
             }
+
+            if (cg.stclSetOffAgainstLtcg > 0.0 ||
+                cg.priorYearStclUsed > 0.0 ||
+                cg.priorYearLtclUsed > 0.0 ||
+                cg.carryForwardStcl > 0.0 ||
+                cg.carryForwardLtcgLoss > 0.0
+            ) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "LOSS SET-OFF & CARRY-FORWARD",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                if (cg.stclSetOffAgainstLtcg > 0.0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "STCL Set-Off vs LTCG",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            formatter.format(cg.stclSetOffAgainstLtcg),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.income
+                        )
+                    }
+                }
+                if (cg.priorYearStclUsed > 0.0 || cg.priorYearLtclUsed > 0.0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Prior-Year Loss Absorbed",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            formatter.format(cg.priorYearStclUsed + cg.priorYearLtclUsed),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.income
+                        )
+                    }
+                }
+                if (cg.carryForwardStcl > 0.0 || cg.carryForwardLtcgLoss > 0.0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Unabsorbed Loss to Carry Forward",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "STCL ${formatter.format(cg.carryForwardStcl)} • LTCL ${
+                                formatter.format(
+                                    cg.carryForwardLtcgLoss
+                                )
+                            }",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.walletBlue
+                        )
+                    }
+                }
+            }
         }
     }
 }

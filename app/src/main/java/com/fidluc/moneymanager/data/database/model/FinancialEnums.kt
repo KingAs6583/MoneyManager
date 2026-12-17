@@ -58,6 +58,14 @@ enum class DebtType {
 }
 
 /**
+ * Interest calculation method for institutional loans.
+ */
+enum class InterestCalculationType {
+    REDUCING,            // Reducing Balance (interest on remaining principal)
+    FLAT                 // Flat Rate (interest on original principal for full tenure)
+}
+
+/**
  * Filter mode for debt & liability views (Active vs Historical Settled).
  */
 enum class DebtArchiveFilter {

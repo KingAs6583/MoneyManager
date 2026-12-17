@@ -65,7 +65,8 @@ data class DatabaseStats(
     val goalsCount: Int = 0,
     val recurringCount: Int = 0,
     val stagedTransactionsCount: Int = 0,
-    val merchantRulesCount: Int = 0
+    val merchantRulesCount: Int = 0,
+    val categoriesCount: Int = 0
 )
 
 /**
@@ -173,7 +174,14 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             goalsCount = count("financial_goals"),
             recurringCount = count("recurring_transactions"),
             stagedTransactionsCount = count("staged_transactions"),
-            merchantRulesCount = count("merchant_rules")
+            merchantRulesCount = count("merchant_rules"),
+            categoriesCount = runCatching {
+                db.query(
+                    "SELECT COUNT(*) FROM accounts WHERE type IN ('INCOME', 'EXPENSE') AND is_active = 1"
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getInt(0) else 0
+                }
+            }.getOrDefault(0)
         )
     }
 

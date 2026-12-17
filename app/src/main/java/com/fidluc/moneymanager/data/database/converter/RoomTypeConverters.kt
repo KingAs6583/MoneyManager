@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.data.database.converter
 
 import androidx.room.TypeConverter
+import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
@@ -13,6 +14,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.ImportStatus
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.data.database.model.RuleType
@@ -88,6 +90,14 @@ class RoomTypeConverters {
     @TypeConverter
     fun toDebtType(value: String?): DebtType? = value?.let {
         runCatching { DebtType.valueOf(it) }.getOrDefault(DebtType.LENT_TO_OTHER)
+    }
+
+    @TypeConverter
+    fun fromInterestCalculationType(value: InterestCalculationType?): String? = value?.name
+
+    @TypeConverter
+    fun toInterestCalculationType(value: String?): InterestCalculationType? = value?.let {
+        runCatching { InterestCalculationType.valueOf(it) }.getOrDefault(InterestCalculationType.REDUCING)
     }
 
     @TypeConverter
@@ -168,5 +178,13 @@ class RoomTypeConverters {
     @TypeConverter
     fun toTradeStatus(value: String?): TradeStatus? = value?.let {
         runCatching { TradeStatus.valueOf(it) }.getOrDefault(TradeStatus.CLOSED)
+    }
+
+    @TypeConverter
+    fun fromStagedTriageBucket(value: StagedTriageBucket?): String? = value?.name
+
+    @TypeConverter
+    fun toStagedTriageBucket(value: String?): StagedTriageBucket? = value?.let {
+        runCatching { StagedTriageBucket.valueOf(it) }.getOrDefault(StagedTriageBucket.SANDBOX_GENERAL)
     }
 }

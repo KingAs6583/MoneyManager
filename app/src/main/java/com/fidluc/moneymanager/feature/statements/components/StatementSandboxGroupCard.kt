@@ -1,8 +1,8 @@
 package com.fidluc.moneymanager.feature.statements.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -47,26 +44,31 @@ internal data class SandboxMerchantGroup(
     val totalAmount: Double,
     val categoryName: String,
     val categoryId: Long?,
-    val dupCount: Int
+    val dupCount: Int,
+    val linkedAssetId: Long? = null,
+    val linkedAssetName: String = ""
 )
 
 @Composable
 internal fun SandboxMerchantGroupCard(
     group: SandboxMerchantGroup,
     useRawDescriptions: Boolean = false,
-    categories: List<AccountEntity>,
-    assetAccounts: List<AccountEntity>,
-    liabilityAccounts: List<AccountEntity>,
-    onGroupCategorySelected: (Long?, String) -> Unit,
+    isMultiSelectMode: Boolean = false,
+    selectedStagedIds: Set<Long> = emptySet(),
+    onToggleBulkGroupSelect: (List<Long>) -> Unit = {},
+    onToggleBulkRowSelect: (Long) -> Unit = {},
+    onOpenGroupClassifier: () -> Unit,
     onToggleRowIncluded: (Int) -> Unit,
-    onOverrideRowCategory: (Int, Long?, String) -> Unit,
-    onCreateCategoryClick: () -> Unit = {},
-    onCreateAccountClick: (prefillName: String, onAssigned: (Long, String) -> Unit) -> Unit = { _, _ -> }
+    onOpenRowClassifier: (IndexedStatementRow) -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
     var expanded by remember { mutableStateOf(false) }
-    var menuExpanded by remember { mutableStateOf(false) }
+    val groupStagedIds =
+        remember(group.rows) { group.rows.map { it.row.stagedId }.filter { it > 0L } }
+    val isGroupBulkChecked = remember(groupStagedIds, selectedStagedIds) {
+        groupStagedIds.isNotEmpty() && groupStagedIds.all { it in selectedStagedIds }
+    }
 
     Column(
         modifier = Modifier
@@ -77,13 +79,32 @@ internal fun SandboxMerchantGroupCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded },
+                .combinedClickable(
+                    onClick = {
+                        if (isMultiSelectMode) {
+                            onToggleBulkGroupSelect(groupStagedIds)
+                        } else {
+                            expanded = !expanded
+                        }
+                    },
+                    onLongClick = { onToggleBulkGroupSelect(groupStagedIds) }
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)) {
+            if (isMultiSelectMode) {
+                Checkbox(
+                    checked = isGroupBulkChecked,
+                    onCheckedChange = { onToggleBulkGroupSelect(groupStagedIds) },
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
                 Text(
                     text = "${group.pattern.uppercase()} (${group.rows.size} txns)",
                     style = MaterialTheme.typography.bodySmall,
@@ -95,43 +116,36 @@ internal fun SandboxMerchantGroupCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (group.categoryId == null) finColors.gold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.clickable { onOpenGroupClassifier() }
+                    ) {
+                        Text(
+                            text = "${group.categoryName} ▾",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (group.categoryId == null) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (group.linkedAssetName.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (group.categoryId == null) finColors.gold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { menuExpanded = true }
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                         ) {
                             Text(
-                                text = group.categoryName,
+                                text = "Service: ${group.linkedAssetName}",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (group.categoryId == null) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        SandboxCategoryDropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            categories = categories,
-                            assetAccounts = assetAccounts,
-                            liabilityAccounts = liabilityAccounts,
-                            onSelect = { catId, catName ->
-                                onGroupCategorySelected(catId, catName)
-                                menuExpanded = false
-                            },
-                            onCreateCategoryClick = {
-                                menuExpanded = false
-                                onCreateCategoryClick()
-                            },
-                            onCreateAccountClick = {
-                                menuExpanded = false
-                                onCreateAccountClick(group.pattern) { accId, accName ->
-                                    onGroupCategorySelected(accId, accName)
-                                }
-                            }
-                        )
                     }
                     if (group.dupCount > 0) {
                         Text(
@@ -164,15 +178,11 @@ internal fun SandboxMerchantGroupCard(
                 StatementPreviewRowItem(
                     row = item.row,
                     useRawDescriptions = useRawDescriptions,
-                    categories = categories,
-                    assetAccounts = assetAccounts,
-                    liabilityAccounts = liabilityAccounts,
+                    isMultiSelectMode = isMultiSelectMode,
+                    isBulkSelected = item.row.stagedId in selectedStagedIds,
+                    onToggleBulkSelect = { onToggleBulkRowSelect(item.row.stagedId) },
                     onToggleIncluded = { onToggleRowIncluded(item.index) },
-                    onCategorySelected = { catId, catName ->
-                        onOverrideRowCategory(item.index, catId, catName)
-                    },
-                    onCreateCategoryClick = onCreateCategoryClick,
-                    onCreateAccountClick = onCreateAccountClick
+                    onOpenClassifier = { onOpenRowClassifier(item) }
                 )
             }
         }
@@ -181,120 +191,44 @@ internal fun SandboxMerchantGroupCard(
 }
 
 @Composable
-internal fun SandboxCategoryDropdownMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    categories: List<AccountEntity>,
-    assetAccounts: List<AccountEntity>,
-    liabilityAccounts: List<AccountEntity>,
-    onSelect: (Long?, String) -> Unit,
-    onCreateCategoryClick: () -> Unit = {},
-    onCreateAccountClick: () -> Unit = {}
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
-        DropdownMenuItem(
-            text = { Text("Uncategorized", fontWeight = FontWeight.SemiBold) },
-            onClick = { onSelect(null, "Uncategorized") }
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    "+ New Category",
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            },
-            onClick = onCreateCategoryClick
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    "+ New Account (Pre-filled)",
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            },
-            onClick = onCreateAccountClick
-        )
-        if (categories.isNotEmpty()) {
-            HorizontalDivider()
-            categories.forEach { cat ->
-                DropdownMenuItem(
-                    text = { Text(cat.name) },
-                    onClick = { onSelect(cat.id, cat.name) }
-                )
-            }
-        }
-        if (assetAccounts.isNotEmpty()) {
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        "ASSETS & TRANSFERS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                },
-                onClick = {},
-                enabled = false
-            )
-            assetAccounts.forEach { acc ->
-                DropdownMenuItem(
-                    text = { Text("Asset: ${acc.name}") },
-                    onClick = { onSelect(acc.id, acc.name) }
-                )
-            }
-        }
-        if (liabilityAccounts.isNotEmpty()) {
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        "LIABILITIES & LOANS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                },
-                onClick = {},
-                enabled = false
-            )
-            liabilityAccounts.forEach { acc ->
-                DropdownMenuItem(
-                    text = { Text("Liability: ${acc.name}") },
-                    onClick = { onSelect(acc.id, acc.name) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun StatementPreviewRowItem(
     row: ParsedStatementRow,
     useRawDescriptions: Boolean = false,
-    categories: List<AccountEntity>,
-    assetAccounts: List<AccountEntity>,
-    liabilityAccounts: List<AccountEntity>,
+    isMultiSelectMode: Boolean = false,
+    isBulkSelected: Boolean = false,
+    onToggleBulkSelect: () -> Unit = {},
     onToggleIncluded: () -> Unit,
-    onCategorySelected: (Long?, String) -> Unit,
-    onCreateCategoryClick: () -> Unit = {},
-    onCreateAccountClick: (prefillName: String, onAssigned: (Long, String) -> Unit) -> Unit = { _, _ -> }
+    onOpenClassifier: () -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .combinedClickable(
+                onClick = {
+                    if (isMultiSelectMode) onToggleBulkSelect()
+                    else onOpenClassifier()
+                },
+                onLongClick = onToggleBulkSelect
+            )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(
-            checked = row.isIncluded,
-            onCheckedChange = { onToggleIncluded() },
-            modifier = Modifier.size(32.dp)
-        )
+        if (isMultiSelectMode) {
+            Checkbox(
+                checked = isBulkSelected,
+                onCheckedChange = { onToggleBulkSelect() },
+                modifier = Modifier.size(32.dp)
+            )
+        } else {
+            Checkbox(
+                checked = row.isIncluded,
+                onCheckedChange = { onToggleIncluded() },
+                modifier = Modifier.size(32.dp)
+            )
+        }
         Spacer(modifier = Modifier.width(6.dp))
 
         Column(
@@ -317,60 +251,57 @@ internal fun StatementPreviewRowItem(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (row.suggestedCategoryName.isNotBlank()) {
-                    Box {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (row.suggestedCategoryId == null) finColors.gold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { menuExpanded = true }
-                        ) {
-                            Text(
-                                text = row.suggestedCategoryName,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (row.suggestedCategoryId == null) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        SandboxCategoryDropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            categories = categories,
-                            assetAccounts = assetAccounts,
-                            liabilityAccounts = liabilityAccounts,
-                            onSelect = { catId, catName ->
-                                onCategorySelected(catId, catName)
-                                menuExpanded = false
-                            },
-                            onCreateCategoryClick = {
-                                menuExpanded = false
-                                onCreateCategoryClick()
-                            },
-                            onCreateAccountClick = {
-                                menuExpanded = false
-                                val cleaned = row.description.take(40)
-                                onCreateAccountClick(cleaned) { accId, accName ->
-                                    onCategorySelected(accId, accName)
-                                }
-                            }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (row.suggestedCategoryId == null) finColors.gold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.clickable { onOpenClassifier() }
+                ) {
+                    Text(
+                        text = "${row.suggestedCategoryName.ifBlank { "Uncategorized" }} ▾",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (row.suggestedCategoryId == null) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                if (row.duplicateStatus != StagedDuplicateStatus.NONE) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = finColors.gold.copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = if (row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE) "EXACT DUP" else "SAME DATE+AMT",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.gold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (row.linkedAssetName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    ) {
+                        Text(
+                            text = "Service: ${row.linkedAssetName}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
         }
 
-        if (row.duplicateStatus != StagedDuplicateStatus.NONE) {
-            Text(
-                text = if (row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE) "EXACT DUP" else "POSSIBLE DUP",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = finColors.gold,
-                maxLines = 1,
-                softWrap = false
-            )
-        } else if (row.creditAmount > 0.0) {
+        if (row.creditAmount > 0.0) {
             Text(
                 text = "+${privacyFormatter.formatExact(row.creditAmount)}",
                 style = MaterialTheme.typography.bodySmall,

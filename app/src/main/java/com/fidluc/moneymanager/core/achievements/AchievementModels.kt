@@ -6,18 +6,16 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
-import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.BarChart
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.icons.Envelope
+import com.fidluc.moneymanager.core.ui.icons.Handshake
 import com.fidluc.moneymanager.core.ui.icons.Policy
-import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 
 /**
@@ -276,14 +274,14 @@ enum class AchievementBadge(
             STREAK_365 -> Icons.Default.Star
             VAULT_GUARDIAN -> Icons.Default.Lock
             SAFETY_NET -> Icons.Outlined.Policy
-            RAINY_DAY_FORTRESS -> Icons.Filled.Storage
+            RAINY_DAY_FORTRESS -> Icons.Outlined.AccountBalance
             ENVELOPE_MASTER -> Icons.Filled.Envelope
-            DEBT_SLASHER -> Icons.Default.ThumbUp
-            ZERO_DEBT_NIRVANA -> Icons.Outlined.AccountBalance
+            DEBT_SLASHER -> Icons.Outlined.Handshake
+            ZERO_DEBT_NIRVANA -> Icons.Default.CheckCircle
             WALL_STREET_PIONEER -> Icons.Outlined.BarChart
             COMPOUNDER -> AccountBalanceWallet
             LONG_TERM_BELIEVER -> Icons.Filled.Timeline
-            MULTI_ASSET_ALLOCATOR -> Icons.Filled.Backup
+            MULTI_ASSET_ALLOCATOR -> Icons.Filled.Timeline
         }
 }
 

@@ -1,0 +1,214 @@
+package com.fidluc.moneymanager.core.data.portability
+
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import java.util.ArrayDeque
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+data class CalendarCandidate(
+    val journalId: Long?,
+    val stagedId: Long?,
+    val timestamp: Long,
+    val amount: Double,
+    val isDebit: Boolean,
+    val description: String,
+    val fingerprint: String,
+    val referenceNo: String = ""
+)
+
+/**
+ * Deduplicator checking calendar date (ignoring time-of-day), exact signed amount (in cents),
+ * and target account across both committed Ledger entries and pending Sandbox rows.
+ * Uses 1-to-1 candidate consumption so multiple legitimate same-day purchases of equal amount
+ * are not over-flagged when fewer entries exist in the Ledger/Sandbox.
+ */
+object CalendarDayDeduplicator {
+
+    private data class DaySignedKey(
+        val epochDay: Long,
+        val signedCents: Long
+    )
+
+    private data class MutableCandidateEntry(
+        val candidate: CalendarCandidate,
+        var consumed: Boolean = false
+    )
+
+    class DedupIndex(
+        ledgerCandidates: List<CalendarCandidate>,
+        pendingSandboxCandidates: List<CalendarCandidate>,
+        private val timeZone: TimeZone = TimeZone.getDefault()
+    ) {
+        private val byFingerprint =
+            HashMap<String, CalendarCandidate>(ledgerCandidates.size + pendingSandboxCandidates.size)
+        private val byReference = HashMap<String, CalendarCandidate>(ledgerCandidates.size)
+        private val byDaySignedKey = HashMap<DaySignedKey, ArrayDeque<MutableCandidateEntry>>()
+        private val ledgerFuzzyWindow = ArrayList<ExistingLedgerCandidate>(ledgerCandidates.size)
+
+        init {
+            val combined =
+                ArrayList<CalendarCandidate>(ledgerCandidates.size + pendingSandboxCandidates.size)
+            combined.addAll(ledgerCandidates)
+            combined.addAll(pendingSandboxCandidates)
+
+            for (cand in combined) {
+                if (cand.fingerprint.isNotBlank()) {
+                    byFingerprint.putIfAbsent(cand.fingerprint, cand)
+                }
+                if (cand.referenceNo.startsWith("REF-")) {
+                    byReference.putIfAbsent(cand.referenceNo, cand)
+                }
+                val cents = toSignedCents(cand.amount, cand.isDebit)
+                if (cents != 0L) {
+                    val key = DaySignedKey(toEpochDay(cand.timestamp, timeZone), cents)
+                    byDaySignedKey.getOrPut(key) { ArrayDeque(2) }
+                        .addLast(MutableCandidateEntry(cand))
+                }
+                if (cand.journalId != null) {
+                    ledgerFuzzyWindow.add(
+                        ExistingLedgerCandidate(
+                            journalId = cand.journalId,
+                            timestamp = cand.timestamp,
+                            amount = cand.amount,
+                            description = cand.description,
+                            fingerprint = cand.fingerprint
+                        )
+                    )
+                }
+            }
+        }
+
+        fun matchRow(
+            timestamp: Long,
+            amount: Double,
+            isDebit: Boolean,
+            description: String,
+            fingerprint: String,
+            referenceNo: String? = null,
+            excludeStagedId: Long? = null
+        ): DuplicateMatchResult {
+            val refExact = referenceNo?.takeIf { it.startsWith("REF-") }?.let { byReference[it] }
+            if (refExact != null && (excludeStagedId == null || refExact.stagedId != excludeStagedId)) {
+                markConsumed(refExact, timeZone)
+                return DuplicateMatchResult(
+                    status = StagedDuplicateStatus.EXACT_DUPLICATE,
+                    matchedJournalId = refExact.journalId,
+                    matchedDescription = refExact.description
+                )
+            }
+
+            val fpExact = byFingerprint[fingerprint]
+            if (fpExact != null && (excludeStagedId == null || fpExact.stagedId != excludeStagedId)) {
+                markConsumed(fpExact, timeZone)
+                return DuplicateMatchResult(
+                    status = StagedDuplicateStatus.EXACT_DUPLICATE,
+                    matchedJournalId = fpExact.journalId,
+                    matchedDescription = fpExact.description
+                )
+            }
+
+            val signedCents = toSignedCents(amount, isDebit)
+            if (signedCents != 0L) {
+                val epochDay = toEpochDay(timestamp, timeZone)
+                val queue = byDaySignedKey[DaySignedKey(epochDay, signedCents)]
+                if (queue != null) {
+                    val candNorm = FuzzyDuplicateMatcher.normalizeText(description)
+                    val candTokens = FuzzyDuplicateMatcher.tokenize(description)
+
+                    // First prioritize any unconsumed Ledger entry on the exact same calendar day + amount
+                    // (account + date + amount -> EXACT_DUPLICATE even if manual app description differs).
+                    // For Sandbox-vs-Sandbox rows, require description similarity (>= 0.65 EXACT, >= 0.45 POSSIBLE).
+                    var ledgerSameDayMatch: MutableCandidateEntry? = null
+                    var strongMatch: MutableCandidateEntry? = null
+                    var fuzzySandboxMatch: MutableCandidateEntry? = null
+                    for (entry in queue) {
+                        val isSameExcludedRow =
+                            excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
+                        if (entry.consumed || isSameExcludedRow) continue
+                        if (entry.candidate.journalId != null) {
+                            ledgerSameDayMatch = entry
+                            break
+                        }
+                        val existingNorm =
+                            FuzzyDuplicateMatcher.normalizeText(entry.candidate.description)
+                        val sim = FuzzyDuplicateMatcher.computeDescriptionSimilarity(
+                            candidateNorm = candNorm,
+                            candidateTokens = candTokens,
+                            existingDescription = entry.candidate.description
+                        )
+                        if (candNorm.isNotEmpty() && (candNorm == existingNorm || sim >= 0.65)) {
+                            strongMatch = entry
+                            break
+                        }
+                        if (candNorm.isNotEmpty() && sim >= 0.45 && fuzzySandboxMatch == null) {
+                            fuzzySandboxMatch = entry
+                        }
+                    }
+
+                    val exactMatch = ledgerSameDayMatch ?: strongMatch
+                    if (exactMatch != null) {
+                        exactMatch.consumed = true
+                        return DuplicateMatchResult(
+                            status = StagedDuplicateStatus.EXACT_DUPLICATE,
+                            matchedJournalId = exactMatch.candidate.journalId,
+                            matchedDescription = exactMatch.candidate.description
+                        )
+                    }
+
+                    if (fuzzySandboxMatch != null) {
+                        fuzzySandboxMatch.consumed = true
+                        return DuplicateMatchResult(
+                            status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
+                            matchedJournalId = fuzzySandboxMatch.candidate.journalId,
+                            matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}"
+                        )
+                    }
+                }
+            }
+
+            // Secondary ±2 day settlement-lag fuzzy match against committed Ledger entries
+            if (ledgerFuzzyWindow.isNotEmpty()) {
+                val fuzzy = FuzzyDuplicateMatcher.matchCandidate(
+                    timestamp = timestamp,
+                    amount = amount,
+                    description = description,
+                    fingerprint = "",
+                    existingByFingerprint = emptyMap(),
+                    existingWindow = ledgerFuzzyWindow
+                )
+                if (fuzzy.status != StagedDuplicateStatus.NONE) {
+                    return fuzzy
+                }
+            }
+
+            return DuplicateMatchResult(StagedDuplicateStatus.NONE)
+        }
+
+        private fun markConsumed(candidate: CalendarCandidate, timeZone: TimeZone) {
+            val signedCents = toSignedCents(candidate.amount, candidate.isDebit)
+            val key = DaySignedKey(toEpochDay(candidate.timestamp, timeZone), signedCents)
+            val queue = byDaySignedKey[key] ?: return
+            for (entry in queue) {
+                if (!entry.consumed &&
+                    entry.candidate.journalId == candidate.journalId &&
+                    entry.candidate.stagedId == candidate.stagedId &&
+                    entry.candidate.fingerprint == candidate.fingerprint
+                ) {
+                    entry.consumed = true
+                    break
+                }
+            }
+        }
+    }
+
+    fun toEpochDay(timestampMs: Long, timeZone: TimeZone = TimeZone.getDefault()): Long {
+        return Math.floorDiv(timestampMs + timeZone.getOffset(timestampMs), 86_400_000L)
+    }
+
+    fun toSignedCents(amount: Double, isDebit: Boolean): Long {
+        val cents = (FinancialMathUtils.roundFiat(abs(amount)) * 100.0).roundToLong()
+        return if (isDebit) -cents else cents
+    }
+}

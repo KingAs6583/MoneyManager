@@ -207,8 +207,11 @@ class PersonDebtDetailViewModel(
             viewMode = mode,
             selectedDateLabel = label,
             selectedDateMillis = dateMillis,
-            periodInflow = kpis.first,
-            periodOutflow = kpis.second,
+            // Cash-perspective Inflow/Outflow:
+            // CREDIT on Receivable (repaid to you) or Payable (borrowed by you) = cash IN
+            // DEBIT on Receivable (lent by you) or Payable (paid back by you) = cash OUT
+            periodInflow = kpis.second,
+            periodOutflow = kpis.first,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -356,6 +359,18 @@ class PersonDebtDetailViewModel(
 
     fun clearUserMessage() {
         _userMessage.value = null
+    }
+
+    fun extendDueDate(newDueDate: Long) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.extendDueDate(summary.id, newDueDate)
+                _userMessage.value = "Due date updated"
+            } catch (e: Exception) {
+                _userMessage.value = e.message ?: "Failed to extend due date"
+            }
+        }
     }
 
     fun writeOffBadDebt(amount: Double, notes: String) {

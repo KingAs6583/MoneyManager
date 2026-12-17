@@ -122,6 +122,8 @@ fun PersonDebtDetailScreen(
     val currentBalance = summary?.currentBalance ?: 0.0
     val isSettled =
         (summary != null && summary.status == DebtStatus.SETTLED) || currentBalance <= 0.001
+    val nowMillis = remember { System.currentTimeMillis() }
+    var showExtendDueDateSheet by remember { mutableStateOf(false) }
 
     AppScreenContainer(
         topBar = {
@@ -275,15 +277,31 @@ fun PersonDebtDetailScreen(
                             )
 
                             if (summary?.dueDate != null) {
+                                val isOverdue = !isSettled && summary.dueDate < nowMillis
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (isSettled) finColors.income.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                                    color = when {
+                                        isSettled -> finColors.income.copy(alpha = 0.12f)
+                                        isOverdue -> finColors.rose.copy(alpha = 0.14f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    }
                                 ) {
                                     Text(
-                                        text = formatDueDate(summary.dueDate),
+                                        text = if (isOverdue) {
+                                            val days = java.util.concurrent.TimeUnit.MILLISECONDS
+                                                .toDays(nowMillis - summary.dueDate)
+                                                .coerceAtLeast(1L)
+                                            "Overdue by ${days}d"
+                                        } else {
+                                            formatDueDate(summary.dueDate)
+                                        },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isSettled) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = when {
+                                            isSettled -> finColors.income
+                                            isOverdue -> finColors.rose
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.padding(
                                             horizontal = 8.dp,
                                             vertical = 3.dp
@@ -357,6 +375,42 @@ fun PersonDebtDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
+                            }
+                            val isOverdue = summary?.dueDate != null && summary.dueDate < nowMillis
+                            if (isOverdue) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showExtendDueDateSheet = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Extend Date",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (isLent) {
+                                        OutlinedButton(
+                                            onClick = { showWriteOffSheet = true },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = "Write Off Bad Debt",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = finColors.rose,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         } else {
                             OutlinedButton(
@@ -491,6 +545,71 @@ fun PersonDebtDetailScreen(
                 showAdditionalPrincipalSheet = false
             }
         )
+    }
+
+    if (showExtendDueDateSheet && summary != null) {
+        val baseDue =
+            maxOf(summary.dueDate ?: System.currentTimeMillis(), System.currentTimeMillis())
+        var showCustomDatePicker by remember { mutableStateOf(false) }
+        if (showCustomDatePicker) {
+            val pickerState = rememberDatePickerState(initialSelectedDateMillis = baseDue)
+            MoneyManagerDatePickerDialog(
+                state = pickerState,
+                onDismissRequest = { showCustomDatePicker = false },
+                onConfirm = { picked ->
+                    picked?.let { viewModel.extendDueDate(it) }
+                    showCustomDatePicker = false
+                    showExtendDueDateSheet = false
+                }
+            )
+        }
+        MoneyManagerModalBottomSheet(
+            onDismissRequest = { showExtendDueDateSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Extend Due Date",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Choose a new due date for ${summary.counterpartyName}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(7, 15, 30).forEach { days ->
+                        OutlinedButton(
+                            onClick = {
+                                val newDate =
+                                    baseDue + java.util.concurrent.TimeUnit.DAYS.toMillis(days.toLong())
+                                viewModel.extendDueDate(newDate)
+                                showExtendDueDateSheet = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("+$days Days", maxLines = 1)
+                        }
+                    }
+                }
+                Button(
+                    onClick = { showCustomDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Pick Custom Date")
+                }
+            }
+        }
     }
 
     if (showWriteOffSheet && summary != null) {

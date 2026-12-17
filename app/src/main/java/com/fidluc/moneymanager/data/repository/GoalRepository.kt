@@ -32,7 +32,12 @@ class GoalRepository(
     }
 
     suspend fun updateGoal(goal: GoalEntity) = withContext(ioDispatcher) {
-        goalDao.updateGoal(goal.copy(name = goal.name.toStandardizedName()))
+        goalDao.updateGoal(
+            goal.copy(
+                name = goal.name.toStandardizedName(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun deleteGoal(goal: GoalEntity) = withContext(ioDispatcher) {

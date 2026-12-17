@@ -105,7 +105,8 @@ class EnvelopeRepository(
         try {
             envelopeDao.updateEnvelope(
                 envelope.copy(
-                    name = envelope.name.toStandardizedName()
+                    name = envelope.name.toStandardizedName(),
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         } catch (_: SQLiteConstraintException) {
@@ -114,11 +115,21 @@ class EnvelopeRepository(
     }
 
     suspend fun archiveEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelope(envelope.copy(isArchived = true))
+        envelopeDao.updateEnvelope(
+            envelope.copy(
+                isArchived = true,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun restoreEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelope(envelope.copy(isArchived = false))
+        envelopeDao.updateEnvelope(
+            envelope.copy(
+                isArchived = false,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     /**
@@ -198,7 +209,7 @@ class EnvelopeRepository(
     }
 
     suspend fun updateRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelopeRule(rule)
+        envelopeDao.updateEnvelopeRule(rule.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {

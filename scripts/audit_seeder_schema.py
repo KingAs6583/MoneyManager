@@ -11,7 +11,8 @@ ENTITY_DIR = os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fi
 SEEDER_FILES = [
     os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "DatabaseSeeder.kt"),
     os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "DefaultDataSeeder.kt"),
-    os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "SeederSecondaryEntitiesHelper.kt")
+    os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "SeederSecondaryEntitiesHelper.kt"),
+    os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "stresstest", "StressDataSeeder.kt")
 ]
 
 def audit_schema():
@@ -50,10 +51,35 @@ def audit_schema():
                     missing_count += 1
                     print(f"  [!] Missing 'updated_at' in table '{tbl}' query in {rel_path}")
 
+    # Verify SeederSecondaryEntitiesHelper.kt includes linked_asset_id in staged_transactions
+    helper_path = SEEDER_FILES[2]
+    helper_content = open(helper_path, 'r', encoding='utf-8').read()
+    staged_inserts = re.findall(r'INTO\s+staged_transactions\s*\(([^)]+)\)', helper_content)
+    for cols_str in staged_inserts:
+        if 'linked_asset_id' not in cols_str:
+            missing_count += 1
+            print("  [!] Missing 'linked_asset_id' in staged_transactions query in SeederSecondaryEntitiesHelper.kt")
+
+    # Verify generate_stress_db.py uses Room's exported 1.json schema
+    schema_json = os.path.join(
+        PROJECT_ROOT, "app", "schemas",
+        "com.fidluc.moneymanager.data.database.MoneyManagerDatabase", "1.json"
+    )
+    stress_py = os.path.join(PROJECT_ROOT, "scripts", "generate_stress_db.py")
+    if not os.path.exists(schema_json):
+        missing_count += 1
+        print("  [!] Missing Room schema export: 1.json")
+    elif os.path.exists(stress_py):
+        stress_content = open(stress_py, 'r', encoding='utf-8').read()
+        if '1.json' not in stress_content or 'apply_room_schema' not in stress_content:
+            missing_count += 1
+            print("  [!] scripts/generate_stress_db.py is not synced with Room 1.json")
+
     if missing_count == 0:
-        print("\n[SUCCESS] All Room entity tables with updated_at are fully covered in seeders!")
+        print("\n[SUCCESS] All Room entity tables with updated_at and stress DB schema are fully covered!")
     else:
-        print(f"\n[FAILURE] Found {missing_count} seeder queries missing required columns.")
+        print(f"\n[FAILURE] Found {missing_count} schema/seeder audit issues.")
+        raise SystemExit(1)
 
 if __name__ == '__main__':
     audit_schema()

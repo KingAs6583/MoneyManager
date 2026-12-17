@@ -97,7 +97,7 @@ class TaxTemplateRepository(
     }
 
     suspend fun insertOrUpdateTemplate(template: TaxTemplateEntity) = withContext(ioDispatcher) {
-        taxTemplateDao.insertOrUpdateTemplate(template)
+        taxTemplateDao.insertOrUpdateTemplate(template.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteCustomTemplate(id: String) = withContext(ioDispatcher) {

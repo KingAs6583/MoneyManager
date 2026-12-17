@@ -29,7 +29,10 @@ internal fun submitAddTransaction(
     prefillJournalId: Long?,
     viewModel: AddTransactionViewModel,
     coroutineScope: CoroutineScope,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    isSplitEnabled: Boolean = false,
+    splitMode: SplitMode = SplitMode.EQUAL,
+    splitParticipants: List<SplitParticipantUi> = emptyList()
 ) {
     if (isSubmitting) return
 
@@ -97,8 +100,8 @@ internal fun submitAddTransaction(
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select an expense category") }
                 return
             }
-            onSetSubmitting(true)
             if (prefillJournalId != null) {
+                onSetSubmitting(true)
                 viewModel.updateExpense(
                     journalId = prefillJournalId,
                     amount = finalAmount,
@@ -113,7 +116,37 @@ internal fun submitAddTransaction(
                     taxAccountId = selectedTaxAccountId,
                     timestamp = selectedTimestamp
                 )
+            } else if (isSplitEnabled && splitParticipants.isNotEmpty()) {
+                val splitCalc = computeSplitShares(finalAmount, splitMode, splitParticipants)
+                if (!splitCalc.isValid) {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Check split amounts: your share and each friend's share must be > 0 and sum to total")
+                    }
+                    return
+                }
+                onSetSubmitting(true)
+                viewModel.saveSplitExpense(
+                    myShare = splitCalc.myShare,
+                    friendShares = splitCalc.friendShares,
+                    fromAccountId = selectedAssetAccountId,
+                    categoryAccountId = selectedExpenseCategoryId,
+                    envelopeId = selectedEnvelopeId,
+                    description = resolvedDescription,
+                    notes = resolvedNotes,
+                    linkedAssetId = selectedLinkedAssetId,
+                    taxAmount = taxAmount,
+                    frictionalCost = frictionalCost,
+                    taxAccountId = selectedTaxAccountId,
+                    timestamp = selectedTimestamp
+                )
             } else {
+                if (isSplitEnabled && splitParticipants.isEmpty()) {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Add at least one friend to split, or turn off Split")
+                    }
+                    return
+                }
+                onSetSubmitting(true)
                 viewModel.saveExpense(
                     amount = finalAmount,
                     fromAccountId = selectedAssetAccountId,

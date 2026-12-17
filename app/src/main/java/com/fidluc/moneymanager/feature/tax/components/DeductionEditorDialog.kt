@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,6 +48,8 @@ fun DeductionEditorDialog(
     var sec80CCD by remember { mutableStateOf(if (initialDeductions.section80CCD1B > 0) initialDeductions.section80CCD1B.toString() else "") }
     var sec24b by remember { mutableStateOf(if (initialDeductions.section24b > 0) initialDeductions.section24b.toString() else "") }
     var sec80TTA by remember { mutableStateOf(if (initialDeductions.section80TTA > 0) initialDeductions.section80TTA.toString() else "") }
+    var priorStcl by remember { mutableStateOf(if (initialDeductions.priorYearStcl > 0) initialDeductions.priorYearStcl.toString() else "") }
+    var priorLtcl by remember { mutableStateOf(if (initialDeductions.priorYearLtcl > 0) initialDeductions.priorYearLtcl.toString() else "") }
 
     MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
@@ -150,6 +153,32 @@ fun DeductionEditorDialog(
                     statutoryCap = taxPolicyConfig.cap80TTA,
                     formatter = formatter
                 )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    text = "Prior-Year Carried-Forward Capital Losses",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                OutlinedTextField(
+                    value = priorStcl,
+                    onValueChange = { priorStcl = it },
+                    label = { Text("Carried-Forward STCL ($symbol)") },
+                    placeholder = { Text("0.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = priorLtcl,
+                    onValueChange = { priorLtcl = it },
+                    label = { Text("Carried-Forward LTCL ($symbol)") },
+                    placeholder = { Text("0.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
@@ -160,7 +189,9 @@ fun DeductionEditorDialog(
                         section80D = sec80D.toDoubleOrNull() ?: 0.0,
                         section80CCD1B = sec80CCD.toDoubleOrNull() ?: 0.0,
                         section24b = sec24b.toDoubleOrNull() ?: 0.0,
-                        section80TTA = sec80TTA.toDoubleOrNull() ?: 0.0
+                        section80TTA = sec80TTA.toDoubleOrNull() ?: 0.0,
+                        priorYearStcl = priorStcl.toDoubleOrNull() ?: 0.0,
+                        priorYearLtcl = priorLtcl.toDoubleOrNull() ?: 0.0
                     )
                     onConfirm(updated)
                 },

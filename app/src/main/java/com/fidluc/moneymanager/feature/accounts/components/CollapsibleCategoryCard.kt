@@ -73,9 +73,17 @@ fun CollapsibleCategoryCard(
         }
     }
 
-    LaunchedEffect(hasMatchingChild) {
-        if (hasMatchingChild) {
-            isExpanded = true
+    LaunchedEffect(searchQuery, hasMatchingChild, node.name) {
+        if (searchQuery.isNotBlank()) {
+            if (hasMatchingChild || (node.name.contains(
+                    searchQuery,
+                    ignoreCase = true
+                ) && node.children.isNotEmpty())
+            ) {
+                isExpanded = true
+            }
+        } else {
+            isExpanded = false
         }
     }
 

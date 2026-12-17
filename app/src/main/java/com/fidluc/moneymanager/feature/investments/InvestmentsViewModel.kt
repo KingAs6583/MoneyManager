@@ -221,10 +221,14 @@ class InvestmentsViewModel(
 
     suspend fun getAssetByAccountId(accountId: Long) = assetDelegate.getAssetByAccountId(accountId)
 
+    suspend fun canEditPurchaseCost(assetId: Long): Boolean =
+        assetDelegate.canEditPurchaseCost(assetId)
+
     fun updateCapitalizedAsset(
         assetId: Long,
         name: String,
         category: AssetCategory,
+        purchaseCost: Double? = null,
         salvageValue: Double,
         usefulLifeMonths: Int,
         depreciationMethod: DepreciationMethod,
@@ -236,7 +240,7 @@ class InvestmentsViewModel(
         notes: String,
         onSuccess: (() -> Unit)? = null
     ) = assetDelegate.updateCapitalizedAsset(
-        assetId, name, category, salvageValue, usefulLifeMonths, depreciationMethod,
+        assetId, name, category, purchaseCost, salvageValue, usefulLifeMonths, depreciationMethod,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, notes, onSuccess
     )
 

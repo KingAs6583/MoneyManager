@@ -18,6 +18,14 @@ enum class StagedRowStatus {
     DISCARDED
 }
 
+enum class StagedTriageBucket {
+    BANK_CHARGES,
+    EMI_LOAN,
+    INCOME,
+    UTILITIES,
+    SANDBOX_GENERAL
+}
+
 /**
  * Sandbox staging table for imported bank statement rows prior to user review and bulk move
  * into the main double-entry ledger.
@@ -26,7 +34,15 @@ enum class StagedRowStatus {
     tableName = "staged_transactions",
     indices = [
         Index(value = ["batch_id", "status"], name = "index_staged_batch_status"),
+        Index(
+            value = ["batch_id", "triage_bucket", "status"],
+            name = "index_staged_batch_bucket_status"
+        ),
         Index(value = ["target_account_id", "timestamp"], name = "index_staged_account_ts"),
+        Index(
+            value = ["status", "target_account_id", "suggested_category_id"],
+            name = "index_staged_status_acc_cat"
+        ),
         Index(value = ["fingerprint"], name = "index_staged_fingerprint")
     ]
 )
@@ -73,6 +89,27 @@ data class StagedTransactionEntity(
 
     @ColumnInfo(name = "suggested_category_name", defaultValue = "")
     val suggestedCategoryName: String = "",
+
+    @ColumnInfo(name = "linked_asset_id")
+    val linkedAssetId: Long? = null,
+
+    @ColumnInfo(name = "capitalize_asset_name")
+    val capitalizeAssetName: String? = null,
+
+    @ColumnInfo(name = "capitalize_asset_date")
+    val capitalizeAssetDate: Long? = null,
+
+    @ColumnInfo(name = "triage_bucket", defaultValue = "'SANDBOX_GENERAL'")
+    val triageBucket: StagedTriageBucket = StagedTriageBucket.SANDBOX_GENERAL,
+
+    @ColumnInfo(name = "split_loan_principal", defaultValue = "0")
+    val splitLoanPrincipal: Boolean = false,
+
+    @ColumnInfo(name = "custom_title")
+    val customTitle: String? = null,
+
+    @ColumnInfo(name = "include_raw_in_notes", defaultValue = "1")
+    val includeRawInNotes: Boolean = true,
 
     @ColumnInfo(name = "is_selected_for_move", defaultValue = "1")
     val isSelectedForMove: Boolean = true,

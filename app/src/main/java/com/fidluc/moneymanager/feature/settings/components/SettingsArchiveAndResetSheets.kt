@@ -14,7 +14,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -33,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.feature.settings.FyCloseProgressUiState
 import java.util.Calendar
@@ -88,7 +88,7 @@ fun ResetTransactionsKeepAccountsSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+    MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,7 +152,7 @@ fun CloseFiscalYearSheet(
     var pruneAfterExport by remember { mutableStateOf(true) }
     var password by remember { mutableStateOf("") }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+    MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -250,7 +250,7 @@ fun FyOperationProgressSheet(
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = {},
         sheetState = sheetState,
         modifier = modifier

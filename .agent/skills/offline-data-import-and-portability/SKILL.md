@@ -64,3 +64,18 @@ Money Manager supports complete data portability via two export modes:
       uri?.let { viewModel.startCsvImportPreview(it) }
   }
   ```
+
+---
+
+## 5. Schema Migration Parity for `.db` Restore & Hot-Merge
+
+- Whenever `MoneyManagerDatabase` `version` increases or a Room migration is added:
+    - **`DatabaseBackupEngine.kt` (`.db` / `.db.enc` Restore):** Pre-reopen validation must remain
+      compatible with older exported `.db` files so Room can execute `Migration(old, new)` cleanly
+      upon reopening.
+    - **`DatabaseMergeEngine.kt` (`ATTACH` Hot-Merge):** Always update merge preview and commit SQL
+      for new tables/columns, and guard against missing columns when merging an older-version backup
+      `.db` (e.g., via `PRAGMA table_info` / explicit column lists with defaults).
+    - **Tests:** Add/update `DatabaseBackupEngineTest`, `DatabaseMergeEngineTest`, and
+      `DataPortabilityRepositoryTest` to verify restoring and merging an older-version `.db` into
+      the migrated schema. See `.agent/rules/DATABASE_MIGRATION_AND_BACKUP_PARITY.md`.

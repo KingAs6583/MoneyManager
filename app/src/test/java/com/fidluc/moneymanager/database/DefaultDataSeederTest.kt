@@ -59,6 +59,24 @@ class DefaultDataSeederTest : BaseDatabaseTest() {
         assertNotNull(incomeTaxExpense)
         assertEquals(AccountType.EXPENSE, incomeTaxExpense!!.type)
         assertEquals(AccountSubType.EXPENSE_CATEGORY, incomeTaxExpense.subType)
+        assertEquals(55L, incomeTaxExpense.parentId)
+
+        val loanInterest = accountDao.getAccountById(12L)
+        assertNotNull(loanInterest)
+        assertEquals(AccountType.EXPENSE, loanInterest!!.type)
+        assertEquals(AccountSubType.EXPENSE_CATEGORY, loanInterest.subType)
+        assertEquals(56L, loanInterest.parentId)
+
+        // 4b. Verify grouped parent & starter subcategories (Utilities + Passive Income)
+        assertEquals("Tax & Statutory", accountDao.getAccountById(55L)?.name)
+        assertEquals("Finance & Debt", accountDao.getAccountById(56L)?.name)
+        assertEquals("Investment & Passive Income", accountDao.getAccountById(57L)?.name)
+        assertEquals(57L, accountDao.getAccountById(58L)?.parentId)
+        assertEquals(57L, accountDao.getAccountById(59L)?.parentId)
+        assertEquals(57L, accountDao.getAccountById(60L)?.parentId)
+        assertEquals(5L, accountDao.getAccountById(61L)?.parentId)
+        assertEquals(5L, accountDao.getAccountById(62L)?.parentId)
+        assertEquals(5L, accountDao.getAccountById(63L)?.parentId)
 
         // 5. Verify Autoincrement Sequence is clean, contiguous, and zero-gap
         val newAccount = AccountEntity(
@@ -69,8 +87,8 @@ class DefaultDataSeederTest : BaseDatabaseTest() {
         )
         val insertedId = accountDao.insertAccount(newAccount)
         assertEquals(
-            "Next autoincrement ID should be 12 for contiguous packing (no gaps), but was $insertedId",
-            12L,
+            "Next autoincrement ID should be 64 for contiguous packing (no gaps), but was $insertedId",
+            64L,
             insertedId
         )
 

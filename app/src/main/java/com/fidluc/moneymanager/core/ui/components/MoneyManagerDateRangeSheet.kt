@@ -100,10 +100,9 @@ fun MoneyManagerDateRangeSheet(
     val dateFmt = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
     val canConfirm = startDayMillis != null && endDayMillis != null
 
-    ModalBottomSheet(
+    MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier

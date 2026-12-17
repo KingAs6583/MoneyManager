@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import com.fidluc.moneymanager.data.repository.SystemCategoryProvisioner
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
@@ -91,7 +92,12 @@ class MoneyManagerApplication : Application(), AppContainer {
     }
 
     override val debtLoanRepository: DebtLoanRepository by lazy {
-        DebtLoanRepository(database.debtLoanDao(), database.accountDao(), database.ledgerDao())
+        DebtLoanRepository(
+            debtLoanDao = database.debtLoanDao(),
+            accountDao = database.accountDao(),
+            ledgerDao = database.ledgerDao(),
+            database = database
+        )
     }
 
     override val investmentRepository: InvestmentRepository by lazy {
@@ -184,6 +190,7 @@ class MoneyManagerApplication : Application(), AppContainer {
             StrictModeConfig.enableStrictMode(BuildConfig.DEBUG)
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
+                    SystemCategoryProvisioner.normalizeExistingSystemCategories(database.accountDao())
                     startupCatchUpEngine.catchUpIfNecessary()
                     kotlinx.coroutines.delay(1200L.milliseconds)
                     achievementEngine.emitEvent(AchievementEvent.DailyAppCheck)

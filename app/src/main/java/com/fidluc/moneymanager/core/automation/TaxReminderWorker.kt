@@ -1,0 +1,108 @@
+package com.fidluc.moneymanager.core.automation
+
+import android.content.Context
+import android.content.Intent
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.fidluc.moneymanager.MainActivity
+import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NotificationUtils
+import com.fidluc.moneymanager.feature.tax.TaxFyBoundaryHelper
+import com.fidluc.moneymanager.feature.tax.engine.UniversalAdvanceTaxEngine
+import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+/**
+ * Periodic offline WorkManager worker that notifies the user ahead of an upcoming
+ * unfulfilled Advance / Estimated Tax milestone based on their active Tax Profile.
+ */
+class TaxReminderWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    companion object {
+        const val TAG = "TaxReminderWorker"
+        const val WORK_NAME = "tax_deadline_reminder_daily"
+        private const val NOTIFICATION_ID = 4081
+    }
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val app = applicationContext as? MoneyManagerApplication
+            ?: return@withContext Result.failure()
+
+        val settings = app.appSettingsDataStore
+        if (!settings.taxRemindersEnabledFlow.first()) {
+            return@withContext Result.success()
+        }
+
+        return@withContext try {
+            val profile = app.taxTemplateRepository.activeProfileFlow.first()
+            val boundary = TaxFyBoundaryHelper.compute(0, profile.fiscalYearStartMonth)
+            val incomeCats = app.transactionRepository
+                .observeCategoryIncomeBetween(boundary.startTime, boundary.endTime)
+                .first()
+            val ytdIncome = incomeCats.sumOf { it.totalAmount }
+            val prepaid = app.transactionRepository
+                .observePrepaidTaxTotalsBetween(boundary.startTime, boundary.endTime)
+                .first()
+
+            val assessment = UniversalTaxEngine.calculateTax(
+                grossIncome = ytdIncome,
+                profile = profile
+            )
+            val netEstimatedLiability = (assessment.totalTaxLiability - prepaid.tdsWithheld)
+                .coerceAtLeast(0.0)
+
+            val milestones = UniversalAdvanceTaxEngine.computeMilestones(
+                netEstimatedTaxLiability = netEstimatedLiability,
+                cumulativeAdvanceTaxPaidSoFar = prepaid.advanceTaxPaid,
+                fiscalYearStartMillis = boundary.startTime,
+                profile = profile
+            )
+
+            val leadDays = settings.taxReminderLeadDaysFlow.first().coerceIn(1, 30)
+            val leadMillis = TimeUnit.DAYS.toMillis(leadDays.toLong())
+            val now = System.currentTimeMillis()
+            val lastKey = settings.lastNotifiedTaxMilestoneKeyFlow.first()
+
+            val upcoming = milestones.firstOrNull { m ->
+                !m.isFulfilled &&
+                        m.shortfallAmount > 0.0 &&
+                        m.dueDateTimestamp >= now &&
+                        (m.dueDateTimestamp - now) <= leadMillis
+            }
+
+            if (upcoming != null) {
+                val key = "${boundary.label}_${upcoming.quarterName}"
+                if (key != lastKey) {
+                    val currencySymbol = settings.currencySymbolFlow.first()
+                    val formattedShortfall = "$currencySymbol${
+                        FinancialMathUtils.roundFiat(upcoming.shortfallAmount)
+                    }"
+                    val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    NotificationUtils.showNotification(
+                        context = applicationContext,
+                        notificationId = NOTIFICATION_ID,
+                        title = "Estimated Tax Due (${upcoming.dueDateLabel})",
+                        message = "${upcoming.quarterName} (${upcoming.cumulativePercentage.toInt()}%) shortfall: $formattedShortfall",
+                        intent = intent
+                    )
+                    settings.setLastNotifiedTaxMilestoneKey(key)
+                    AppLogger.i(TAG, "Sent tax reminder for $key")
+                }
+            }
+            Result.success()
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Tax reminder check failed", e)
+            Result.retry()
+        }
+    }
+}

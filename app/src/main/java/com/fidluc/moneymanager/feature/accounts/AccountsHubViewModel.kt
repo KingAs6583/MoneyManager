@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -18,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
@@ -96,7 +98,8 @@ class AccountCategoryHubViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val envelopeRepository: EnvelopeRepository,
-    private val goalRepository: GoalRepository? = null
+    private val goalRepository: GoalRepository? = null,
+    private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
     private val _userMessage = MutableStateFlow<String?>(null)
@@ -112,6 +115,14 @@ class AccountCategoryHubViewModel(
     val userMessage: StateFlow<String?> = _userMessage
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    val activePhysicalAssets: StateFlow<List<AssetHoldingEntity>> =
+        (assetRepository?.observeActiveAssets() ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+
     // 1. Decoupled Accounts State Flow (Changes to categorize/envelopes NEVER trigger this flow)
     val accountsUiState: StateFlow<AccountsTabUiState> = combine(
         accountRepository.observeHierarchicalTree(AccountType.ASSET),
@@ -121,17 +132,17 @@ class AccountCategoryHubViewModel(
             accountRepository.observeNetWorth(),
             accountRepository.observeTotalLiquidCash(),
             accountRepository.observeCreditCardUtilization(),
-            ::Triple
+            ::AccountsLiquiditySnapshot
         ),
         debouncedSearchQuery
-    ) { assets, liabilities, accountBalances, (netWorth, totalLiquidCash, creditUtils), query ->
+    ) { assets, liabilities, accountBalances, liquidity, query ->
         AccountHubMappers.buildAccountsTabUiState(
             assets = assets,
             liabilities = liabilities,
             accountBalances = accountBalances,
-            creditUtilizations = creditUtils,
-            netWorth = netWorth,
-            totalLiquidCash = totalLiquidCash,
+            creditUtilizations = liquidity.creditUtils,
+            netWorth = liquidity.netWorth,
+            totalLiquidCash = liquidity.totalLiquidCash,
             query = query
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -335,12 +346,19 @@ class AccountCategoryHubViewModel(
                     }?.id
                         ?: accounts.firstOrNull()?.id ?: 1L
 
+                    val openingTimestamp = java.util.Calendar.getInstance().apply {
+                        set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        set(java.util.Calendar.MINUTE, 0)
+                        set(java.util.Calendar.SECOND, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis - 1L
                     transactionRepository.recordOpeningBalance(
                         amount = initialBalance,
                         accountId = newAccountId,
                         openingEquityAccountId = equityId,
                         accountName = name,
-                        accountType = type
+                        accountType = type,
+                        timestamp = openingTimestamp
                     )
                 }
 
@@ -431,11 +449,16 @@ class AccountCategoryHubViewModel(
 
     suspend fun getAccountById(id: Long): AccountEntity? = accountRepository.getAccountById(id)
 
+    suspend fun getDirectTransactionCount(categoryId: Long): Int =
+        transactionRepository.getDirectTransactionCountForCategory(categoryId)
+
     fun createCategory(
         name: String,
         type: AccountType,
         parentId: Long? = null,
         displayPercentage: Double = 100.0,
+        defaultAssetId: Long? = null,
+        migrateParentTransactions: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -443,14 +466,27 @@ class AccountCategoryHubViewModel(
                 val standardizedName = name.toStandardizedName()
                 val subType =
                     if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
-                accountRepository.createAccount(
+                val newCategoryId = accountRepository.createAccount(
                     name = standardizedName,
                     type = type,
                     subType = subType,
                     parentId = parentId,
-                    displayPercentage = displayPercentage
+                    displayPercentage = displayPercentage,
+                    defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
                 )
-                _userMessage.value = "Category \"$standardizedName\" created successfully"
+                val movedCount = if (parentId != null && migrateParentTransactions) {
+                    transactionRepository.reassignCategoryTransactions(
+                        fromCategoryId = parentId,
+                        toCategoryId = newCategoryId
+                    )
+                } else {
+                    0
+                }
+                _userMessage.value = if (movedCount > 0) {
+                    "Category \"$standardizedName\" created ($movedCount transactions moved)"
+                } else {
+                    "Category \"$standardizedName\" created successfully"
+                }
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.value = e.message ?: "Failed to create category"
@@ -464,6 +500,7 @@ class AccountCategoryHubViewModel(
         type: AccountType,
         parentId: Long? = null,
         displayPercentage: Double = 100.0,
+        defaultAssetId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -479,7 +516,8 @@ class AccountCategoryHubViewModel(
                             type = type,
                             subType = subType,
                             parentId = parentId,
-                            displayPercentage = displayPercentage
+                            displayPercentage = displayPercentage,
+                            defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
                         )
                     )
                     _userMessage.value = "Category \"$standardizedName\" updated successfully"
@@ -596,19 +634,41 @@ class AccountCategoryHubViewModel(
         }
     }
 
+    fun contributeToGoal(goal: GoalEntity, addedAmount: Double) {
+        if (addedAmount <= 0.0) return
+        viewModelScope.launch {
+            val newSaved = (goal.savedAmount + addedAmount).coerceAtLeast(0.0)
+            goalRepository?.updateGoal(
+                goal.copy(
+                    savedAmount = newSaved,
+                    isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && newSaved >= goal.targetAmount)
+                )
+            )
+            _userMessage.value = "Updated progress for \"${goal.name}\""
+        }
+    }
+
+    private data class AccountsLiquiditySnapshot(
+        val netWorth: Double,
+        val totalLiquidCash: Double,
+        val creditUtils: List<CreditCardUtilizationTuple>
+    )
+
     companion object {
         fun Factory(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
             envelopeRepository: EnvelopeRepository,
-            goalRepository: GoalRepository? = null
+            goalRepository: GoalRepository? = null,
+            assetRepository: AssetRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AccountCategoryHubViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
                     envelopeRepository = envelopeRepository,
-                    goalRepository = goalRepository
+                    goalRepository = goalRepository,
+                    assetRepository = assetRepository
                 )
             }
         }

@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 
 /**
  * Tracks friend loans, IOUs, personal loans, and formal obligations.
@@ -62,6 +63,9 @@ data class DebtLoanEntity(
 
     @ColumnInfo(name = "interest_rate", defaultValue = "0.0")
     val interestRate: Double = 0.0,
+
+    @ColumnInfo(name = "interest_type", defaultValue = "'REDUCING'")
+    val interestType: InterestCalculationType = InterestCalculationType.REDUCING,
 
     @ColumnInfo(name = "tenure_months")
     val tenureMonths: Int? = null,
