@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+version: 2
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  review_status: true
+  path_filters:
+    # Markdown, agent skills, and docs
+    - "!**/*.md"
+    - "!.agent/**"
+    - "!docs/**"
+
+    # Icons, images, and Android XML resources
+    - "!**/res/**"
+    - "!**/icons/**"
+    - "!**/*Icon*.kt"
+    - "!**/*Icons*.kt"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/*.jpeg"
+    - "!**/*.webp"
+    - "!**/*.svg"
+    - "!**/*.gif"
+    - "!**/*.ico"
+
+    # Charts (Vico & chart wrappers)
+    - "!**/charts/**"
+    - "!**/*Chart*.kt"
+    - "!**/*Vico*.kt"
+
+    # Test files
+    - "!**/src/test/**"
+    - "!**/src/androidTest/**"
+    - "!**/*Test.kt"
+    - "!**/*Tests.kt"
+
+    # Binary/data exports and lockfiles
+    - "!**/*.xlsx"
+    - "!**/*.pdf"
+    - "!**/*.lock"
