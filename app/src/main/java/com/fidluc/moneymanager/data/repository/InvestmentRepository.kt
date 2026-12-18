@@ -67,7 +67,6 @@ class InvestmentRepository(
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =
         transactionRunner?.run(block) ?: block()
-
     private val positionMutationMutex = Mutex()
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
