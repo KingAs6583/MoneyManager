@@ -1,68 +1,82 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class TransactionDetailUiState(
     val transaction: JournalWithLegs? = null,
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
-    val isLoading: Boolean = true,
-    val userMessage: String? = null
+    val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
+    val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
+    val isLoading: Boolean = true
 )
 
 class TransactionDetailViewModel(
     private val journalId: Long,
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository
+    accountRepository: AccountRepository,
+    envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TransactionDetailUiState())
-    val uiState: StateFlow<TransactionDetailUiState> = _uiState
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
-    private val _actionSuccessEvent = MutableSharedFlow<Unit>()
+    val uiState: StateFlow<TransactionDetailUiState> = combine(
+        transactionRepository.observeTransactionById(journalId),
+        accountRepository.observeAllActiveAccounts(),
+        envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
+        envelopeRepository.observeActiveEnvelopes()
+    ) { tx, accounts, envTxs, envelopes ->
+        TransactionDetailUiState(
+            transaction = tx,
+            accountMap = accounts.associateBy { it.id },
+            envelopeTransactions = envTxs,
+            envelopeMap = envelopes.associateBy { it.id },
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = TransactionDetailUiState()
+    )
+
+    private val _actionSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val actionSuccessEvent: SharedFlow<Unit> = _actionSuccessEvent.asSharedFlow()
-
-    init {
-        loadTransactionDetails()
-    }
-
-    private fun loadTransactionDetails() {
-        viewModelScope.launch {
-            combine(
-                transactionRepository.observeTransactionById(journalId),
-                accountRepository.observeAllActiveAccounts()
-            ) { tx, accounts ->
-                _uiState.value = _uiState.value.copy(
-                    transaction = tx,
-                    accountMap = accounts.associateBy { it.id },
-                    isLoading = false
-                )
-            }.collect()
-        }
-    }
 
     fun voidTransaction(reason: String = "Voided by user") {
         viewModelScope.launch {
             runCatching {
                 transactionRepository.voidTransaction(journalId, reason)
             }.onSuccess {
-                _uiState.value = _uiState.value.copy(userMessage = "Transaction successfully voided")
+                _userMessage.trySend("Transaction successfully voided")
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(userMessage = err.message ?: "Failed to void transaction")
+                _userMessage.trySend(err.message ?: "Failed to void transaction")
             }
         }
     }
@@ -72,26 +86,29 @@ class TransactionDetailViewModel(
             runCatching {
                 transactionRepository.deleteTransaction(journalId)
             }.onSuccess {
-                _uiState.value = _uiState.value.copy(userMessage = "Transaction deleted")
+                _userMessage.trySend("Transaction deleted")
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(userMessage = err.message ?: "Failed to delete transaction")
+                _userMessage.trySend(err.message ?: "Failed to delete transaction")
             }
         }
     }
 
-    fun clearUserMessage() {
-        _uiState.value = _uiState.value.copy(userMessage = null)
-    }
-
-    class Factory(
-        private val journalId: Long,
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TransactionDetailViewModel(journalId, transactionRepository, accountRepository) as T
+    companion object {
+        fun Factory(
+            journalId: Long,
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            envelopeRepository: EnvelopeRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                TransactionDetailViewModel(
+                    journalId,
+                    transactionRepository,
+                    accountRepository,
+                    envelopeRepository
+                )
+            }
         }
     }
 }

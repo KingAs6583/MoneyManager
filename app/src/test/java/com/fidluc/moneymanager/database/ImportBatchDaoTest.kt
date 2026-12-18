@@ -1,14 +1,14 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.ImportBatchEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.ImportStatus
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.ImportStatus
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -25,10 +25,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
     @Test
     fun importBatch_atomicRollbackWipesAllImportedEntriesAndUpdatesStatus() = runTest {
         val bankId = accountDao.insertAccount(
-            AccountEntity(name = "Import Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+            AccountEntity(
+                name = "Import Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
         )
         val expenseId = accountDao.insertAccount(
-            AccountEntity(name = "Import Expense", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+            AccountEntity(
+                name = "Import Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
         )
 
         // 1. Record an import batch
@@ -53,8 +61,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
                 importBatchId = batchId
             ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 350.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankId, amount = 350.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 350.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 350.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -66,8 +84,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
                 importBatchId = batchId
             ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 1200.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankId, amount = 1200.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 1200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1200.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 

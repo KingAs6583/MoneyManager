@@ -1,21 +1,27 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.AccountDao
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.AccountBalanceTuple
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.CreditCardUtilizationTuple
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
  * Data tree node representing a parent account or category and its nested child sub-categories.
  */
+@Immutable
 data class AccountTreeNode(
     val accountId: Long,
     val name: String,
@@ -24,6 +30,8 @@ data class AccountTreeNode(
     val parentId: Long?,
     val directBalance: Double,
     val groupTotalBalance: Double,
+    val includeInNetWorth: Boolean = true,
+    val displayPercentage: Double = 100.0,
     val children: List<AccountTreeNode> = emptyList()
 )
 
@@ -37,80 +45,138 @@ class AccountRepository(
 ) {
 
     fun observeAllActiveAccounts(): Flow<List<AccountEntity>> =
-        accountDao.observeAllActiveAccounts()
+        try {
+            accountDao.observeAllActiveAccounts()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
+    fun observeArchivedAccounts(): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeArchivedAccounts()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccount(id: Long): Flow<AccountEntity?> =
-        accountDao.observeAccountById(id)
+        try {
+            accountDao.observeAccountById(id)
+                .distinctUntilChanged()
+                .catch { emit(null) }
+        } catch (_: Exception) {
+            flowOf(null)
+        }
 
     fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>> =
-        accountDao.observeAccountsByType(type)
+        try {
+            accountDao.observeAccountsByType(type)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>> =
-        accountDao.observeSubAccounts(parentId)
+        try {
+            accountDao.observeSubAccounts(parentId)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccountBalances(): Flow<List<AccountBalanceTuple>> =
-        accountDao.observeAllAccountBalances()
+        try {
+            accountDao.observeAllAccountBalances()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
 
     fun observeAccountBalance(accountId: Long): Flow<AccountBalanceTuple?> =
-        accountDao.observeAccountBalanceById(accountId)
+        try {
+            accountDao.observeAccountBalanceById(accountId)
+                .distinctUntilChanged()
+                .catch { emit(null) }
+        } catch (_: Exception) {
+            flowOf(null)
+        }
 
     /**
      * Reactive stream providing a nested parent-child account/category tree.
      * Calculates the group total balance (parent balance + sum of all child sub-category balances).
      */
-    fun observeHierarchicalTree(targetType: AccountType? = null): Flow<List<AccountTreeNode>> = combine(
-        accountDao.observeAllActiveAccounts(),
-        accountDao.observeAllAccountBalances()
-    ) { entities, balances ->
-        val balanceMap = balances.associateBy { it.accountId }
+    fun observeHierarchicalTree(targetType: AccountType? = null): Flow<List<AccountTreeNode>> =
+        combine(
+            accountDao.observeAllActiveAccounts(),
+            accountDao.observeAllAccountBalances()
+        ) { entities, balances ->
+            val balanceMap = balances.associateBy { it.accountId }
 
-        val filteredEntities = if (targetType != null) {
-            entities.filter { it.type == targetType }
-        } else {
-            entities
-        }
-
-        val parents = filteredEntities.filter { it.parentId == null }
-        val childrenByParent = filteredEntities.filter { it.parentId != null }.groupBy { it.parentId }
-
-        parents.map { parent ->
-            val directBal = balanceMap[parent.id]?.currentBalance ?: 0.0
-            val childEntities = childrenByParent[parent.id] ?: emptyList()
-
-            val childNodes = childEntities.map { child ->
-                val childBal = balanceMap[child.id]?.currentBalance ?: 0.0
-                AccountTreeNode(
-                    accountId = child.id,
-                    name = child.name,
-                    type = child.type,
-                    subType = child.subType,
-                    parentId = child.parentId,
-                    directBalance = childBal,
-                    groupTotalBalance = childBal,
-                    children = emptyList()
-                )
+            val filteredEntities = if (targetType != null) {
+                entities.filter { it.type == targetType }
+            } else {
+                entities
             }
 
-            val totalGroupBal = directBal + childNodes.sumOf { it.directBalance }
+            val parents = filteredEntities.filter { it.parentId == null }
+            val childrenByParent =
+                filteredEntities.filter { it.parentId != null }.groupBy { it.parentId }
 
-            AccountTreeNode(
-                accountId = parent.id,
-                name = parent.name,
-                type = parent.type,
-                subType = parent.subType,
-                parentId = null,
-                directBalance = directBal,
-                groupTotalBalance = totalGroupBal,
-                children = childNodes
-            )
-        }
-    }.flowOn(ioDispatcher)
+            parents.map { parent ->
+                val directBal = balanceMap[parent.id]?.currentBalance ?: 0.0
+                val childEntities = childrenByParent[parent.id] ?: emptyList()
+
+                val childNodes = childEntities.map { child ->
+                    val childBal = balanceMap[child.id]?.currentBalance ?: 0.0
+                    AccountTreeNode(
+                        accountId = child.id,
+                        name = child.name,
+                        type = child.type,
+                        subType = child.subType,
+                        parentId = child.parentId,
+                        directBalance = childBal,
+                        groupTotalBalance = childBal,
+                        includeInNetWorth = child.includeInNetWorth,
+                        displayPercentage = child.displayPercentage,
+                        children = emptyList()
+                    )
+                }
+
+                val totalGroupBal = directBal + childNodes.sumOf { it.directBalance }
+
+                AccountTreeNode(
+                    accountId = parent.id,
+                    name = parent.name,
+                    type = parent.type,
+                    subType = parent.subType,
+                    parentId = null,
+                    directBalance = directBal,
+                    groupTotalBalance = totalGroupBal,
+                    includeInNetWorth = parent.includeInNetWorth,
+                    displayPercentage = parent.displayPercentage,
+                    children = childNodes
+                )
+            }
+        }.distinctUntilChanged().flowOn(ioDispatcher)
 
     fun observeNetWorth(): Flow<Double> =
-        accountDao.observeNetWorth()
+        accountDao.observeNetWorth().distinctUntilChanged()
+
+    fun observeTotalLiquidCash(): Flow<Double> =
+        accountDao.observeTotalLiquidCash().distinctUntilChanged().flowOn(ioDispatcher)
 
     suspend fun getAccountById(id: Long): AccountEntity? = withContext(ioDispatcher) {
         accountDao.getAccountById(id)
+    }
+
+    suspend fun getAccountByName(name: String): AccountEntity? = withContext(ioDispatcher) {
+        accountDao.getAccountByName(name)
     }
 
     suspend fun createAccount(
@@ -118,29 +184,107 @@ class AccountRepository(
         type: AccountType,
         subType: AccountSubType,
         parentId: Long? = null,
-        currency: String = "INR"
+        currency: String = "INR",
+        includeInNetWorth: Boolean = true,
+        displayPercentage: Double = 100.0,
+        defaultEnvelopeId: Long? = null,
+        defaultAssetId: Long? = null
     ): Long = withContext(ioDispatcher) {
-        accountDao.insertAccount(
-            AccountEntity(
-                name = name.trim(),
-                type = type,
-                subType = subType,
-                parentId = parentId,
-                currency = currency
+        try {
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = name.toStandardizedName(),
+                    type = type,
+                    subType = subType,
+                    parentId = parentId,
+                    currency = currency,
+                    includeInNetWorth = includeInNetWorth,
+                    displayPercentage = displayPercentage,
+                    defaultEnvelopeId = defaultEnvelopeId,
+                    defaultAssetId = defaultAssetId
+                )
+            )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An account/category with this name already exists.")
+        }
+    }
+
+    suspend fun updateAccount(account: AccountEntity) = withContext(ioDispatcher) {
+        try {
+            accountDao.updateAccount(
+                account.copy(
+                    name = account.name.toStandardizedName(),
+                    notes = account.notes.trim(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalArgumentException("An account/category with this name already exists.")
+        }
+    }
+
+    suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
+        val now = System.currentTimeMillis()
+        accountDao.updateAccount(account.copy(isActive = false, updatedAt = now))
+        // Cascade archive any active child subcategories so they are not orphaned
+        val children =
+            accountDao.getAllAccounts().filter { it.parentId == account.id && it.isActive }
+        children.forEach { child ->
+            accountDao.updateAccount(child.copy(isActive = false, updatedAt = now))
+        }
+    }
+
+    suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {
+        accountDao.updateAccount(
+            account.copy(
+                isActive = true,
+                updatedAt = System.currentTimeMillis()
             )
         )
     }
 
-    suspend fun updateAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(account)
-    }
-
-    suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(account.copy(isActive = false))
-    }
-
-    fun observeActiveAccountCount(): Flow<Int> = accountDao.observeActiveAccountCount()
-
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
-        accountDao.observeCreditCardUtilization()
+        accountDao.observeCreditCardUtilization().distinctUntilChanged()
+
+    fun observeCategorySpendingForPeriod(
+        categoryId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double> =
+        accountDao.observeCategorySpendingForPeriod(categoryId, startTime, endTime)
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
+
+    fun observeTotalExpenseForPeriod(startTime: Long, endTime: Long): Flow<Double> =
+        accountDao.observeTotalExpenseForPeriod(startTime, endTime)
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
+
+    fun observeSubcategorySpendingForPeriod(
+        parentId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>> =
+        accountDao.observeSubcategorySpendingForPeriod(parentId, startTime, endTime)
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
+
+    suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
+        withContext(ioDispatcher) {
+            val existing = accountDao.getAccountById(8L)
+                ?: accountDao.getAccountByName("Advance / Estimated Tax")
+                ?: accountDao.getAccountByName("Advance Tax Paid")
+            if (existing != null) return@withContext existing
+            val newId = createAccount(
+                name = "Advance / Estimated Tax",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE,
+                currency = currency,
+                includeInNetWorth = true
+            )
+            accountDao.getAccountById(newId)
+                ?: error("Failed to retrieve created Advance / Estimated Tax account")
+        }
+
 }
+

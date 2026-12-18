@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.Petrol500
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
@@ -38,7 +39,7 @@ fun VisoAreaLineChart(
     modelProducer: CartesianChartModelProducer,
     modifier: Modifier = Modifier,
     chartHeight: Dp = 220.dp,
-    lineColor: Color = Color(0xFFA485E0),
+    lineColor: Color = Petrol500,
     valueSuffix: String = "%",
     showPointDots: Boolean = true,
     rangeProvider: CartesianLayerRangeProvider = CartesianLayerRangeProvider.auto(),

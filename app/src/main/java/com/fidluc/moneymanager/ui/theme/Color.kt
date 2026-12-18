@@ -9,28 +9,55 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // ==============================================================================
-// APP ICON & COLOR THEORY HARMONIZED SURFACES
+// BRAND FOUNDATION: DEEP PETROL / PEACOCK TEAL (Color Theory Harmonized)
 // ==============================================================================
-// App Icon Background Reference: #06423B (Deep Emerald Forest)
-val IconForestBackground = Color(0xFF06423B)
+val Petrol400 = Color(0xFF26C6DA)
+val Petrol500 = Color(0xFF00BCD4)                  // Dark Mode Primary
+val Petrol600 = Color(0xFF00838F)                  // Light Mode Primary (WCAG AA 4.85:1)
+val Petrol700 = Color(0xFF006064)
+val PetrolDarkContainer = Color(0xFF004D54)
+val PetrolLightContainer = Color(0xFFE0F7FA)
+val PetrolOnContainerDark = Color(0xFFB2EBF2)
+val PetrolOnContainerLight = Color(0xFF004D54)
 
-// Obsidian & Gold Dark Surfaces (Dark Theme)
-val ForestDarkBackground = Color(0xFF0A0D0C)        // Deep Obsidian Forest
-val ForestDarkSurface = Color(0xFF121B19)           // Rich Dark Emerald Surface
-val ForestDarkSurfaceVariant = Color(0xFF1A2623)    // Obsidian Card Container
-val ForestDarkSurfaceContainer = Color(0xFF15211E)  // Dark Container
-val ForestDarkOutline = Color(0xFF273D37)           // Muted Subtle Outline
-val ForestDarkOnSurface = Color(0xFFF2FAF7)         // Bright Mint White
-val ForestDarkOnSurfaceVariant = Color(0xFFA1B8B1)   // Soft Muted Mint Text
+val PetrolGradientDark = Brush.horizontalGradient(listOf(Color(0xFF00BCD4), Color(0xFF00838F)))
+val PetrolGradientLight = Brush.horizontalGradient(listOf(Color(0xFF00838F), Color(0xFF006064)))
 
-// Crisp Pure White & Snow Surfaces (Light Theme - 100% Bright White)
-val ForestLightBackground = Color(0xFFFFFFFF)       // Crisp Pure White
-val ForestLightSurface = Color(0xFFF8FAFC)          // Clean Snow White Card
-val ForestLightSurfaceVariant = Color(0xFFF1F5F9)   // Soft Slate Container
-val ForestLightSurfaceContainer = Color(0xFFE2E8F0) // Subtle Container
-val ForestLightOutline = Color(0xFFCBD5E1)          // Slate Border Outline
-val ForestLightOnSurface = Color(0xFF0F172A)        // Deep Midnight Charcoal Text
-val ForestLightOnSurfaceVariant = Color(0xFF475569) // Muted Dark Slate Text
+// Deep Petrol Abyssal Dark Surfaces (Dark Theme)
+val PetrolDarkBackground = Color(0xFF060E11)        // Deep Petrol Void
+val PetrolDarkSurface = Color(0xFF0B171B)           // Peacock Abyss Card Surface
+val PetrolDarkSurfaceVariant = Color(0xFF13252B)    // Petrol Container / Selected State
+val PetrolDarkSurfaceContainer = Color(0xFF0F1E24)  // Card Elevated Container
+val PetrolDarkOutline = Color(0xFF1E3B44)           // Petrol Slate Subtle Outline
+val PetrolDarkOnSurface = Color(0xFFE8F8FA)         // High-contrast Ice White
+val PetrolDarkOnSurfaceVariant = Color(0xFF8EA9B1)   // Muted Aqua Fog Text
+
+// Crisp Pure White & Glacial Mist Surfaces (Light Theme)
+val PetrolLightBackground = Color(0xFFFFFFFF)       // Crisp Pure White
+val PetrolLightSurface = Color(0xFFF5FBFC)          // Glacial Mist Card Surface
+val PetrolLightSurfaceVariant = Color(0xFFE8F4F5)   // Light Petrol Container
+val PetrolLightSurfaceContainer = Color(0xFFDCECED) // Subtle Muted Container
+val PetrolLightOutline = Color(0xFFB9D7D9)          // Soft Teal Border Outline
+val PetrolLightOnSurface = Color(0xFF07161A)        // Deep Midnight Abyssal Text
+val PetrolLightOnSurfaceVariant = Color(0xFF41575C) // Muted Petroleum Slate Text
+
+// Backward compatibility aliases
+val ForestDarkBackground = PetrolDarkBackground
+val ForestDarkSurface = PetrolDarkSurface
+val ForestDarkSurfaceVariant = PetrolDarkSurfaceVariant
+val ForestDarkSurfaceContainer = PetrolDarkSurfaceContainer
+val ForestDarkOutline = PetrolDarkOutline
+val ForestDarkOnSurface = PetrolDarkOnSurface
+val ForestDarkOnSurfaceVariant = PetrolDarkOnSurfaceVariant
+
+val ForestLightBackground = PetrolLightBackground
+val ForestLightSurface = PetrolLightSurface
+val ForestLightSurfaceVariant = PetrolLightSurfaceVariant
+val ForestLightSurfaceContainer = PetrolLightSurfaceContainer
+val ForestLightOutline = PetrolLightOutline
+val ForestLightOnSurface = PetrolLightOnSurface
+val ForestLightOnSurfaceVariant = PetrolLightOnSurfaceVariant
+val IconForestBackground = PetrolDarkContainer
 
 // ==============================================================================
 // SEMANTIC COLOR PALETTE (Split-Complementary Color Theory)
@@ -243,8 +270,8 @@ val DarkFinancialColors = FinancialColorScheme(
     chartLine = ChartNeonMint,
     chartGlow = ChartNeonGlow,
 
-    cardBorder = ForestDarkOutline,
-    cardBackground = ForestDarkSurface
+    cardBorder = PetrolDarkOutline,
+    cardBackground = PetrolDarkSurface
 )
 
 val LightFinancialColors = FinancialColorScheme(
@@ -297,8 +324,8 @@ val LightFinancialColors = FinancialColorScheme(
     chartLine = Emerald600,
     chartGlow = Emerald500,
 
-    cardBorder = ForestLightOutline,
-    cardBackground = ForestLightSurface
+    cardBorder = PetrolLightOutline,
+    cardBackground = PetrolLightSurface
 )
 
 val LocalFinancialColors = staticCompositionLocalOf {

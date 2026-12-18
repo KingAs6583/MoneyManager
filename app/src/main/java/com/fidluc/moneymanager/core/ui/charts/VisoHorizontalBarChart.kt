@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -89,7 +90,6 @@ fun VisoHorizontalBarChart(
             ),
         ),
     ),
-    isStacked: Boolean = true,
     barHeight: Dp = 22.dp,
     rowSpacing: Dp = 16.dp,
     showValues: Boolean = true,
@@ -102,6 +102,7 @@ fun VisoHorizontalBarChart(
 
     // Animated progress load-in (0f -> 1f)
     val animProgress = remember { Animatable(0f) }
+    val segmentPath = remember { Path() }
     LaunchedEffect(rows) {
         animProgress.snapTo(0f)
         animProgress.animateTo(
@@ -114,7 +115,7 @@ fun VisoHorizontalBarChart(
         MaterialTheme.colorScheme.primary,
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.tertiary,
-        Color(0xFFF59E0B),
+        MaterialTheme.colorScheme.error,
     )
 
     Surface(
@@ -157,7 +158,8 @@ fun VisoHorizontalBarChart(
                                     color = if (activeSeg.color != Color.Unspecified) activeSeg.color else MaterialTheme.colorScheme.primary,
                                 )
                             } else {
-                                val totalVal = rowData.segments.sumOf { it.value.toDouble() }.toFloat()
+                                val totalVal =
+                                    rowData.segments.sumOf { it.value.toDouble() }.toFloat()
                                 Text(
                                     text = "Total: ${totalVal.toInt()}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -170,7 +172,8 @@ fun VisoHorizontalBarChart(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Horizontal Row Bar Canvas
-                    val totalRowValue = rowData.segments.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f)
+                    val totalRowValue =
+                        rowData.segments.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f)
 
                     Box(
                         modifier = Modifier
@@ -194,7 +197,11 @@ fun VisoHorizontalBarChart(
                                     }
 
                                     selectedSegment = Pair(rowIdx, clickedSegIdx)
-                                    onSegmentClick?.invoke(rowIdx, clickedSegIdx, rowData.segments[clickedSegIdx])
+                                    onSegmentClick?.invoke(
+                                        rowIdx,
+                                        clickedSegIdx,
+                                        rowData.segments[clickedSegIdx]
+                                    )
                                 }
                             },
                     ) {
@@ -218,30 +225,39 @@ fun VisoHorizontalBarChart(
                                     defaultPalette.getOrElse(segIdx) { Color.Gray }
                                 }
 
-                                val isSelected = (selectedSegment?.first == rowIdx && selectedSegment?.second == segIdx)
-                                val drawColor = if (selectedSegment?.first == rowIdx && !isSelected) {
-                                    segColor.copy(alpha = 0.45f)
-                                } else {
-                                    segColor
-                                }
+                                val isSelected =
+                                    (selectedSegment?.first == rowIdx && selectedSegment?.second == segIdx)
+                                val drawColor =
+                                    if (selectedSegment?.first == rowIdx && !isSelected) {
+                                        segColor.copy(alpha = 0.45f)
+                                    } else {
+                                        segColor
+                                    }
 
                                 val isFirst = (segIdx == 0)
                                 val isLast = (segIdx == rowData.segments.lastIndex)
 
-                                val segmentPath = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            left = currentLeft,
-                                            top = 0f,
-                                            right = currentLeft + segWidth,
-                                            bottom = height,
-                                            topLeftCornerRadius = if (isFirst) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            bottomLeftCornerRadius = if (isFirst) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            topRightCornerRadius = if (isLast) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                            bottomRightCornerRadius = if (isLast) CornerRadius(cornerRadiusPx) else CornerRadius.Zero,
-                                        )
+                                segmentPath.reset()
+                                segmentPath.addRoundRect(
+                                    RoundRect(
+                                        left = currentLeft,
+                                        top = 0f,
+                                        right = currentLeft + segWidth,
+                                        bottom = height,
+                                        topLeftCornerRadius = if (isFirst) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        bottomLeftCornerRadius = if (isFirst) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        topRightCornerRadius = if (isLast) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
+                                        bottomRightCornerRadius = if (isLast) CornerRadius(
+                                            cornerRadiusPx
+                                        ) else CornerRadius.Zero,
                                     )
-                                }
+                                )
 
                                 drawPath(path = segmentPath, color = drawColor)
 
@@ -250,7 +266,7 @@ fun VisoHorizontalBarChart(
                                     drawPath(
                                         path = segmentPath,
                                         color = Color.White.copy(alpha = 0.85f),
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                                        style = Stroke(width = 2.dp.toPx()),
                                     )
                                 }
 
@@ -270,7 +286,10 @@ fun VisoHorizontalBarChart(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     allSegmentLabels.forEachIndexed { index, seg ->
-                        val color = if (seg.color != Color.Unspecified) seg.color else defaultPalette.getOrElse(index) { Color.Gray }
+                        val color =
+                            if (seg.color != Color.Unspecified) seg.color else defaultPalette.getOrElse(
+                                index
+                            ) { Color.Gray }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,

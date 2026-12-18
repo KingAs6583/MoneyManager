@@ -1,0 +1,407 @@
+package com.fidluc.moneymanager.feature.reports
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.data.portability.DatePreset
+import com.fidluc.moneymanager.core.data.portability.ReportType
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
+import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.ui.util.LastExportedFile
+import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
+import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.TimeZone
+
+/**
+ * Dedicated ViewModel for Financial Reports & CSV Export.
+ * Manages report type selection, date boundaries, live 3-metric preview, and SAF CSV export.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FinancialReportsViewModel(
+    application: Application,
+    private val dataPortabilityRepository: DataPortabilityRepository,
+    appSettingsDataStore: AppSettingsDataStore
+) : AndroidViewModel(application) {
+
+    private val appContext: Context get() = getApplication<Application>().applicationContext
+
+    private data class ReportsConfig(
+        val selectedReportType: ReportType = ReportType.PNL,
+        val selectedDatePreset: DatePreset = DatePreset.CURRENT_FY,
+        val customStartDate: Long = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000),
+        val customEndDate: Long = System.currentTimeMillis()
+    )
+
+    private data class PreviewQueryKey(
+        val reportType: ReportType,
+        val startTime: Long,
+        val endTime: Long
+    )
+
+    private data class PreviewLoadState(
+        val summary: ReportPreviewSummary = ReportPreviewSummary(),
+        val isLoading: Boolean = true
+    )
+
+    private val _reportsConfig = MutableStateFlow(ReportsConfig())
+    private val _isExporting = MutableStateFlow(false)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
+
+    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+
+    fun clearLastExportedFile() {
+        _lastExportedFile.value = null
+    }
+
+    val reportsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
+        .map { raw ->
+            UserWorkspaceFolders.resolveSubfolderUri(
+                context = appContext,
+                treeUri = raw?.let(Uri::parse),
+                subfolder = WorkspaceSubfolder.REPORTS
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    private val resolvedRangeFlow = combine(
+        _reportsConfig,
+        appSettingsDataStore.fiscalYearStartMonthFlow
+    ) { config, fyMonth ->
+        val (start, end) = calculateDateRange(
+            preset = config.selectedDatePreset,
+            customStart = config.customStartDate,
+            customEnd = config.customEndDate,
+            fiscalYearStartMonth = fyMonth
+        )
+        Triple(config, fyMonth, start to end)
+    }.flowOn(Dispatchers.Default)
+
+    private val previewFlow = resolvedRangeFlow
+        .map { (config, _, range) ->
+            PreviewQueryKey(
+                config.selectedReportType,
+                range.first,
+                range.second
+            )
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { key ->
+            flow {
+                emit(PreviewLoadState(isLoading = true))
+                val summary = dataPortabilityRepository.computeReportPreview(
+                    reportType = key.reportType,
+                    startTime = key.startTime,
+                    endTime = key.endTime
+                )
+                emit(PreviewLoadState(summary = summary, isLoading = false))
+            }
+        }
+
+    val uiState: StateFlow<FinancialReportsUiState> = combine(
+        resolvedRangeFlow,
+        appSettingsDataStore.currencySymbolFlow,
+        previewFlow,
+        _isExporting
+    ) { (config, fyMonth, range), currency, previewState, exporting ->
+        FinancialReportsUiState(
+            selectedReportType = config.selectedReportType,
+            selectedDatePreset = config.selectedDatePreset,
+            customStartDate = config.customStartDate,
+            customEndDate = config.customEndDate,
+            computedStartDate = range.first,
+            computedEndDate = range.second,
+            fiscalYearStartMonth = fyMonth,
+            currencySymbol = currency,
+            preview = previewState.summary,
+            isLoadingPreview = previewState.isLoading,
+            isExporting = exporting
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = FinancialReportsUiState(isLoadingPreview = true)
+    )
+
+    fun setReportType(type: ReportType) {
+        _reportsConfig.update { it.copy(selectedReportType = type) }
+    }
+
+    fun setDatePreset(preset: DatePreset) {
+        _reportsConfig.update { it.copy(selectedDatePreset = preset) }
+    }
+
+    fun setCustomDateRange(startMillis: Long, endMillis: Long) {
+        val (orderedStart, orderedEnd) = if (startMillis <= endMillis) {
+            startMillis to endMillis
+        } else {
+            endMillis to startMillis
+        }
+        val normalizedStart = normalizeStartOfDay(orderedStart)
+        val normalizedEnd = normalizeEndOfDay(orderedEnd)
+        _reportsConfig.update {
+            it.copy(
+                selectedDatePreset = DatePreset.CUSTOM,
+                customStartDate = normalizedStart,
+                customEndDate = normalizedEnd
+            )
+        }
+    }
+
+    fun exportReportToUri(uri: Uri) {
+        if (_isExporting.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isExporting.value = true
+            try {
+                val state = uiState.value
+                val startTime = state.computedStartDate
+                val endTime = state.computedEndDate
+                val currency = state.currencySymbol
+
+                if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                    var exportedCount = 0
+                    (appContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                        exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
+                            startTime = startTime,
+                            endTime = endTime,
+                            outputStream = out
+                        )
+                    } ?: throw IllegalStateException("Unable to open destination file.")
+                    val fileName = resolveExportDisplayName(
+                        context = appContext,
+                        uri = uri,
+                        fallback = "FiscalYear_Workbook.xlsx"
+                    )
+                    _lastExportedFile.value = LastExportedFile(
+                        fileName = fileName,
+                        uri = uri,
+                        mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        canOpenDirectly = true
+                    )
+                    _userMessage.trySend(
+                        "Fiscal-Year Workbook (.xlsx) exported ($exportedCount transactions)."
+                    )
+                } else {
+                    val csvContent = when (state.selectedReportType) {
+                        ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.BALANCE_SHEET -> dataPortabilityRepository.generateBalanceSheetReport(
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.LEDGER_LOG -> dataPortabilityRepository.generateLedgerLogReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(
+                            startTime,
+                            endTime,
+                            currency
+                        )
+
+                        ReportType.FISCAL_YEAR_WORKBOOK -> ""
+                    }
+
+                    (appContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                        out.bufferedWriter().use { it.write(csvContent) }
+                    } ?: throw IllegalStateException("Unable to open destination file.")
+                    val fileName = resolveExportDisplayName(
+                        context = appContext,
+                        uri = uri,
+                        fallback = "${state.selectedReportType.name.lowercase()}.csv"
+                    )
+                    _lastExportedFile.value = LastExportedFile(
+                        fileName = fileName,
+                        uri = uri,
+                        mimeType = "text/csv",
+                        canOpenDirectly = true
+                    )
+                    _userMessage.trySend(
+                        "${state.selectedReportType.displayName} exported successfully."
+                    )
+                }
+            } catch (e: Exception) {
+                _userMessage.trySend("Export failed: ${e.localizedMessage ?: "Unknown error"}")
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    companion object {
+        private fun normalizeStartOfDay(utcMillis: Long): Long {
+            val utcCal =
+                Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+            return Calendar.getInstance().apply {
+                clear()
+                set(
+                    utcCal.get(Calendar.YEAR),
+                    utcCal.get(Calendar.MONTH),
+                    utcCal.get(Calendar.DAY_OF_MONTH),
+                    0,
+                    0,
+                    0
+                )
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        private fun normalizeEndOfDay(utcMillis: Long): Long {
+            val utcCal =
+                Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+            return Calendar.getInstance().apply {
+                clear()
+                set(
+                    utcCal.get(Calendar.YEAR),
+                    utcCal.get(Calendar.MONTH),
+                    utcCal.get(Calendar.DAY_OF_MONTH),
+                    23,
+                    59,
+                    59
+                )
+                set(Calendar.MILLISECOND, 999)
+            }.timeInMillis
+        }
+
+        private fun resolveFiscalStartMonth(fiscalYearStartMonth: String): Int =
+            when (fiscalYearStartMonth.uppercase()) {
+                "APRIL" -> Calendar.APRIL
+                "JULY" -> Calendar.JULY
+                "OCTOBER" -> Calendar.OCTOBER
+                else -> Calendar.JANUARY
+            }
+
+        fun calculateDateRange(
+            preset: DatePreset,
+            customStart: Long,
+            customEnd: Long,
+            fiscalYearStartMonth: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Pair<Long, Long> {
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            return when (preset) {
+                DatePreset.CURRENT_FY, DatePreset.LAST_FY -> {
+                    val currentYear = cal.get(Calendar.YEAR)
+                    val currentMonth = cal.get(Calendar.MONTH)
+                    val startMonthCal = resolveFiscalStartMonth(fiscalYearStartMonth)
+                    var fyStartYear =
+                        if (currentMonth >= startMonthCal) currentYear else currentYear - 1
+                    if (preset == DatePreset.LAST_FY) fyStartYear -= 1
+                    cal.set(fyStartYear, startMonthCal, 1, 0, 0, 0)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    val start = cal.timeInMillis
+                    cal.add(Calendar.YEAR, 1)
+                    cal.add(Calendar.MILLISECOND, -1)
+                    start to cal.timeInMillis
+                }
+
+                DatePreset.CURRENT_CY -> {
+                    val currentYear = cal.get(Calendar.YEAR)
+                    cal.set(currentYear, Calendar.JANUARY, 1, 0, 0, 0)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    val start = cal.timeInMillis
+                    cal.set(currentYear, Calendar.DECEMBER, 31, 23, 59, 59)
+                    cal.set(Calendar.MILLISECOND, 999)
+                    start to cal.timeInMillis
+                }
+
+                DatePreset.LAST_3_MONTHS -> {
+                    cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    cal.set(Calendar.HOUR_OF_DAY, 23)
+                    cal.set(Calendar.MINUTE, 59)
+                    cal.set(Calendar.SECOND, 59)
+                    cal.set(Calendar.MILLISECOND, 999)
+                    val end = cal.timeInMillis
+
+                    val startCal = Calendar.getInstance().apply {
+                        timeInMillis = nowMillis
+                        add(Calendar.MONTH, -2)
+                        set(Calendar.DAY_OF_MONTH, 1)
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    startCal.timeInMillis to end
+                }
+
+                DatePreset.THIS_MONTH -> {
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
+                    cal.set(Calendar.HOUR_OF_DAY, 0)
+                    cal.set(Calendar.MINUTE, 0)
+                    cal.set(Calendar.SECOND, 0)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    val start = cal.timeInMillis
+                    cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    cal.set(Calendar.HOUR_OF_DAY, 23)
+                    cal.set(Calendar.MINUTE, 59)
+                    cal.set(Calendar.SECOND, 59)
+                    cal.set(Calendar.MILLISECOND, 999)
+                    start to cal.timeInMillis
+                }
+
+                DatePreset.LAST_MONTH -> {
+                    cal.add(Calendar.MONTH, -1)
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
+                    cal.set(Calendar.HOUR_OF_DAY, 0)
+                    cal.set(Calendar.MINUTE, 0)
+                    cal.set(Calendar.SECOND, 0)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    val start = cal.timeInMillis
+                    cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    cal.set(Calendar.HOUR_OF_DAY, 23)
+                    cal.set(Calendar.MINUTE, 59)
+                    cal.set(Calendar.SECOND, 59)
+                    cal.set(Calendar.MILLISECOND, 999)
+                    start to cal.timeInMillis
+                }
+
+                DatePreset.CUSTOM -> customStart to customEnd
+            }
+        }
+    }
+}

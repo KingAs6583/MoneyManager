@@ -3,47 +3,167 @@ package com.fidluc.moneymanager.core.data.portability
 import java.io.InputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
+class StatementRowLimitExceededException(val limit: Int) :
+    Exception("Statement exceeds the $limit-row import limit. Please split the file into smaller date ranges.")
+
 /**
- * High-performance, streaming on-device CSV parser for bank and card statements.
- * Features automatic header column auto-detection, multi-format date resolution,
- * and SHA-256 duplicate transaction fingerprinting.
+ * High-performance, streaming on-device CSV/TSV parser for bank and card statements.
+ * Supports multi-line bank metadata preambles, auto-delimiter detection (comma, semicolon, tab),
+ * split debit/credit, single signed amount, and amount + Dr/Cr type column modes.
  */
 object BankStatementParser {
 
     private val supportedDateFormats = listOf(
         "dd/MM/yyyy",
         "dd-MM-yyyy",
+        "dd.MM.yyyy",
         "yyyy-MM-dd",
         "MM/dd/yyyy",
         "dd/MM/yy",
+        "dd.MM.yy",
         "dd-MMM-yyyy",
+        "dd MMM yyyy",
         "yyyy/MM/dd"
     )
 
-    /**
-     * Inspects the first 15 lines of a CSV stream to identify candidate column headers.
-     */
-    fun detectHeaderMapping(inputStream: InputStream): Pair<StatementColumnMapping, List<List<String>>> {
-        val sampleRows = mutableListOf<List<String>>()
+    private val candidateDelimiters = charArrayOf(',', ';', '\t')
 
-        inputStream.bufferedReader().useLines { lines ->
-            for (line in lines.take(15)) {
-                val tokens = parseCsvLine(line)
-                if (tokens.isNotEmpty()) {
-                    sampleRows.add(tokens)
-                }
+    private const val EXCEL_SERIAL_MIN = 20000.0
+    private const val EXCEL_SERIAL_MAX = 80000.0
+    const val MAX_STATEMENT_ROWS = 5_000
+
+    private val typeColumnExclusions = setOf("dr/cr", "cr/dr", "dr / cr", "cr / dr", "d/c")
+    private val pageOfRegex = Regex("""^page\s+\d+\s+of\s+\d+$""", RegexOption.IGNORE_CASE)
+    private val inlineCrRegex = Regex("""(?:^|\b|\d)cr\b""", RegexOption.IGNORE_CASE)
+    private val inlineDrRegex = Regex("""(?:^|\b|\d)dr\b""", RegexOption.IGNORE_CASE)
+    private val creditCardMarkers = listOf(
+        "credit limit",
+        "minimum amount due",
+        "min amount due",
+        "total amount due",
+        "available credit",
+        "credit card statement",
+        "card no",
+        "card number"
+    )
+
+    private data class ScoredSheetHeader(
+        val sheetIndex: Int,
+        val score: Int,
+        val mapping: StatementColumnMapping,
+        val sampleRows: List<List<String>>
+    )
+
+    private data class PendingStatementRow(
+        val timestamp: Long,
+        val formattedDate: String,
+        var description: String,
+        val debitAmount: Double,
+        val creditAmount: Double,
+        val balance: Double?
+    )
+
+    fun detectHeaderMapping(inputStream: InputStream): Pair<StatementColumnMapping, List<List<String>>> {
+        val inspection = StatementFileSource.inspectFile(openStream = { inputStream })
+        return detectHeaderMappingFromInspection(inspection, preferredSheetIndex = null)
+    }
+
+    fun detectHeaderMapping(
+        openStream: () -> InputStream,
+        preferredSheetIndex: Int? = null,
+        password: String? = null
+    ): Pair<StatementColumnMapping, List<List<String>>> {
+        val inspection = StatementFileSource.inspectFile(openStream, password = password)
+        return detectHeaderMappingFromInspection(inspection, preferredSheetIndex)
+    }
+
+    private fun detectHeaderMappingFromInspection(
+        inspection: FileInspectionResult,
+        preferredSheetIndex: Int?
+    ): Pair<StatementColumnMapping, List<List<String>>> {
+        if (inspection.sheetSamples.isEmpty()) {
+            return Pair(
+                StatementColumnMapping(
+                    delimiter = inspection.delimiter,
+                    sheetNames = inspection.sheetNames
+                ),
+                emptyList()
+            )
+        }
+
+        val scoredSheets = inspection.sheetSamples.map { sample ->
+            scoreSheetSample(
+                sheetIndex = sample.sheetIndex,
+                sampleRows = sample.sampleRows,
+                delimiter = inspection.delimiter,
+                sheetNames = inspection.sheetNames
+            )
+        }
+
+        val chosen = if (preferredSheetIndex != null) {
+            scoredSheets.firstOrNull { it.sheetIndex == preferredSheetIndex }
+                ?: scoredSheets.first()
+        } else {
+            scoredSheets.maxByOrNull { it.score } ?: scoredSheets.first()
+        }
+
+        return Pair(chosen.mapping, chosen.sampleRows)
+    }
+
+    /**
+     * Returns true when [headers] contains at least one Date column and at least one
+     * Description or Amount/Debit/Credit column, filtering out summary/reward tables.
+     */
+    fun isStatementTableHeader(headers: List<String>): Boolean {
+        if (headers.isEmpty()) return false
+        var hasDate = false
+        var hasDescOrAmount = false
+        for (raw in headers) {
+            val h = raw.trim().lowercase(Locale.ROOT)
+            if (h.isEmpty()) continue
+            if (h.contains("date") || h == "txn date" || h == "tran date" ||
+                h == "value date" || h == "post date" || h == "posting date"
+            ) {
+                hasDate = true
+            }
+            if (h.contains("description") || h.contains("particular") ||
+                h.contains("narration") || h.contains("detail") ||
+                h.contains("remark") || h.contains("merchant") ||
+                h.contains("debit") || h.contains("withdrawal") || h == "dr" ||
+                h.contains("credit") || h.contains("deposit") || h == "cr" ||
+                (!h.contains("bal") && (h.contains("amount") || h == "amt"))
+            ) {
+                hasDescOrAmount = true
             }
         }
+        return hasDate && hasDescOrAmount
+    }
 
+    private fun scoreSheetSample(
+        sheetIndex: Int,
+        sampleRows: List<List<String>>,
+        delimiter: Char,
+        sheetNames: List<String>
+    ): ScoredSheetHeader {
         if (sampleRows.isEmpty()) {
-            return Pair(StatementColumnMapping(), emptyList())
+            return ScoredSheetHeader(
+                sheetIndex = sheetIndex,
+                score = -1,
+                mapping = StatementColumnMapping(
+                    delimiter = delimiter,
+                    sheetNames = sheetNames,
+                    selectedSheetIndex = sheetIndex
+                ),
+                sampleRows = emptyList()
+            )
         }
 
-        // Find the row that best matches header names
         var bestHeaderIndex = 0
         var bestScore = -1
         var detectedDateCol = 0
@@ -51,39 +171,73 @@ object BankStatementParser {
         var detectedDebitCol = 2
         var detectedCreditCol = 3
         var detectedBalanceCol: Int? = null
+        var detectedTypeCol: Int? = null
+        var detectedAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT
 
         for ((rowIndex, row) in sampleRows.withIndex()) {
             var score = 0
             var dateCol = -1
             var descCol = -1
+            var fallbackRefCol = -1
             var debitCol = -1
             var creditCol = -1
+            var amountCol = -1
+            var typeCol: Int? = null
             var balCol: Int? = null
 
             for ((colIndex, rawHeader) in row.withIndex()) {
                 val header = rawHeader.trim().lowercase(Locale.ROOT)
+                val isTypeMarker = typeColumnExclusions.any { header == it || header.contains(it) }
                 when {
-                    header.contains("date") || header.contains("txn date") || header.contains("value date") -> {
-                        dateCol = colIndex
+                    header.contains("date") || header == "txn date" ||
+                            header == "tran date" || header == "value date" -> {
+                        if (dateCol == -1) dateCol = colIndex
                         score += 3
                     }
-                    header.contains("description") || header.contains("particulars") || header.contains("narration") || header.contains("details") || header.contains("remark") -> {
-                        descCol = colIndex
+
+                    header.contains("description") || header.contains("particular") ||
+                            header.contains("narration") || header.contains("detail") ||
+                            header.contains("remark") || header.contains("merchant") -> {
+                        if (descCol == -1) descCol = colIndex
                         score += 3
                     }
-                    header.contains("debit") || header.contains("withdrawal") || header.contains("dr") || header.contains("spent") -> {
+
+                    header.contains("chq./ref") || header == "utr" || header.contains("ref.no") -> {
+                        if (fallbackRefCol == -1) fallbackRefCol = colIndex
+                        score += 1
+                    }
+
+                    !isTypeMarker && (header.contains("debit") || header.contains("withdrawal") ||
+                            header == "dr" || header.contains("spent")) -> {
                         debitCol = colIndex
                         score += 3
                     }
-                    header.contains("credit") || header.contains("deposit") || header.contains("cr") || header.contains("received") -> {
+
+                    !isTypeMarker && (header.contains("credit") || header.contains("deposit") ||
+                            header == "cr" || header.contains("received")) -> {
                         creditCol = colIndex
                         score += 3
                     }
-                    header.contains("balance") || header.contains("bal") -> {
+
+                    !header.contains("bal") && (header.contains("amount") || header == "amt") -> {
+                        if (amountCol == -1) amountCol = colIndex
+                        score += 2
+                    }
+
+                    isTypeMarker || header.contains("type") -> {
+                        typeCol = colIndex
+                        score += 2
+                    }
+
+                    header.contains("balance") || header == "bal" -> {
                         balCol = colIndex
                         score += 1
                     }
                 }
+            }
+
+            if (descCol == -1 && fallbackRefCol != -1) {
+                descCol = fallbackRefCol
             }
 
             if (score > bestScore) {
@@ -91,18 +245,53 @@ object BankStatementParser {
                 bestHeaderIndex = rowIndex
                 if (dateCol != -1) detectedDateCol = dateCol
                 if (descCol != -1) detectedDescCol = descCol
-                if (debitCol != -1) detectedDebitCol = debitCol
-                if (creditCol != -1) detectedCreditCol = creditCol
                 detectedBalanceCol = balCol
+                detectedTypeCol = typeCol
+
+                when {
+                    debitCol != -1 && creditCol != -1 -> {
+                        detectedAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT
+                        detectedDebitCol = debitCol
+                        detectedCreditCol = creditCol
+                    }
+
+                    amountCol != -1 && typeCol != null -> {
+                        detectedAmountMode = StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN
+                        detectedDebitCol = amountCol
+                        detectedCreditCol = amountCol
+                    }
+
+                    amountCol != -1 -> {
+                        detectedAmountMode = StatementAmountMode.SINGLE_SIGNED_AMOUNT
+                        detectedDebitCol = amountCol
+                        detectedCreditCol = amountCol
+                    }
+
+                    else -> {
+                        detectedAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT
+                        if (debitCol != -1) detectedDebitCol = debitCol
+                        if (creditCol != -1) detectedCreditCol = creditCol
+                    }
+                }
             }
         }
 
-        // Auto-detect date format from subsequent row sample
+        val detectedStatementKind = if (
+            sampleRows.any { row ->
+                val joined = row.joinToString(" ").lowercase(Locale.ROOT)
+                creditCardMarkers.any { marker -> joined.contains(marker) }
+            }
+        ) {
+            StatementKind.CREDIT_CARD
+        } else {
+            StatementKind.BANK
+        }
+
         var detectedDateFormat = "dd/MM/yyyy"
         if (sampleRows.size > bestHeaderIndex + 1) {
-            val sampleDataRow = sampleRows[bestHeaderIndex + 1]
-            if (sampleDataRow.size > detectedDateCol) {
-                val dateString = sampleDataRow[detectedDateCol].trim()
+            val dateString =
+                sampleRows[bestHeaderIndex + 1].getOrNull(detectedDateCol)?.trim().orEmpty()
+            if (dateString.isNotBlank()) {
                 detectedDateFormat = detectDateFormat(dateString)
             }
         }
@@ -113,92 +302,153 @@ object BankStatementParser {
             debitIndex = detectedDebitCol,
             creditIndex = detectedCreditCol,
             balanceIndex = detectedBalanceCol,
-            dateFormat = detectedDateFormat
+            amountTypeIndex = detectedTypeCol,
+            amountMode = detectedAmountMode,
+            headerRowIndex = bestHeaderIndex,
+            delimiter = delimiter,
+            dateFormat = detectedDateFormat,
+            sheetNames = sheetNames,
+            selectedSheetIndex = sheetIndex,
+            statementKind = detectedStatementKind
         )
-
-        return Pair(mapping, sampleRows)
+        return ScoredSheetHeader(
+            sheetIndex = sheetIndex,
+            score = if (bestScore >= 5) bestScore else -1,
+            mapping = mapping,
+            sampleRows = sampleRows
+        )
     }
 
-    /**
-     * Parses the entire CSV stream into validated statement rows, computing
-     * duplicate flags against the set of known existing fingerprints.
-     */
     fun parseStatementStream(
         inputStream: InputStream,
         mapping: StatementColumnMapping,
         targetAccountId: Long,
         existingFingerprints: Set<String>
     ): StatementImportPreview {
+        return parseStatementSource(
+            openStream = { inputStream },
+            mapping = mapping,
+            targetAccountId = targetAccountId,
+            existingFingerprints = existingFingerprints
+        )
+    }
+
+    fun parseStatementSource(
+        openStream: () -> InputStream,
+        mapping: StatementColumnMapping,
+        targetAccountId: Long,
+        existingFingerprints: Set<String>,
+        password: String? = null
+    ): StatementImportPreview {
         val validRows = mutableListOf<ParsedStatementRow>()
         var totalRows = 0
         var totalInflow = 0.0
         var totalOutflow = 0.0
         var duplicateCount = 0
+        var invalidDateCount = 0
 
-        val dateFormat = SimpleDateFormat(mapping.dateFormat, Locale.getDefault())
-
-        inputStream.bufferedReader().useLines { lines ->
-            var isFirstLine = true
-            for (line in lines) {
-                val tokens = parseCsvLine(line)
-                if (tokens.isEmpty()) continue
-
-                // Skip header line if tokens look like text
-                if (isFirstLine) {
-                    isFirstLine = false
-                    val firstCol = tokens.getOrNull(mapping.dateIndex)?.lowercase(Locale.ROOT) ?: ""
-                    if (firstCol.contains("date") || firstCol.contains("particular") || firstCol.contains("desc")) {
-                        continue
-                    }
-                }
-
-                totalRows++
-
-                // Extract fields
-                val rawDate = tokens.getOrNull(mapping.dateIndex)?.trim() ?: ""
-                val rawDesc = tokens.getOrNull(mapping.descIndex)?.trim() ?: "Imported Transaction"
-                val rawDebit = tokens.getOrNull(mapping.debitIndex)?.trim() ?: ""
-                val rawCredit = tokens.getOrNull(mapping.creditIndex)?.trim() ?: ""
-                val rawBalance = mapping.balanceIndex?.let { tokens.getOrNull(it)?.trim() }
-
-                val debitAmount = parseNumericAmount(rawDebit)
-                val creditAmount = parseNumericAmount(rawCredit)
-                val balanceAmount = rawBalance?.let { parseNumericAmount(it) }
-
-                // Must have at least one non-zero amount
-                if (debitAmount <= 0.0 && creditAmount <= 0.0) {
-                    continue
-                }
-
-                // Parse timestamp
-                val timestamp = parseDateTimestamp(rawDate, dateFormat)
-
-                // Compute fingerprint
-                val amountForHash = if (debitAmount > 0) debitAmount else creditAmount
-                val fingerprint = computeFingerprint(targetAccountId, timestamp, amountForHash, rawDesc)
-                val isDuplicate = existingFingerprints.contains(fingerprint)
-
-                if (isDuplicate) {
-                    duplicateCount++
-                } else {
-                    if (creditAmount > 0) totalInflow += creditAmount
-                    if (debitAmount > 0) totalOutflow += debitAmount
-                }
-
-                validRows.add(
-                    ParsedStatementRow(
-                        timestamp = timestamp,
-                        formattedDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestamp)),
-                        description = rawDesc,
-                        debitAmount = debitAmount,
-                        creditAmount = creditAmount,
-                        balance = balanceAmount,
-                        isDuplicate = isDuplicate,
-                        fingerprint = fingerprint
-                    )
-                )
-            }
+        val primaryFormat =
+            SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
+        val fallbackFormats = supportedDateFormats.map {
+            SimpleDateFormat(it, Locale.US).apply { isLenient = false }
         }
+        val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
+
+        var pending: PendingStatementRow? = null
+
+        fun flushPending() {
+            val row = pending ?: return
+            pending = null
+            val rawDesc = row.description.trim()
+            val cleanDesc = sanitizeDescription(rawDesc)
+            val extractedRef = extractReferenceTokens(rawDesc)
+            val amountForHash = if (row.debitAmount > 0.0) row.debitAmount else row.creditAmount
+            val fingerprint =
+                computeFingerprint(
+                    targetAccountId,
+                    row.timestamp,
+                    amountForHash,
+                    cleanDesc,
+                    extractedRef
+                )
+            val isDuplicate = existingFingerprints.contains(fingerprint)
+
+            if (isDuplicate) {
+                duplicateCount++
+            } else {
+                if (row.creditAmount > 0.0) totalInflow += row.creditAmount
+                if (row.debitAmount > 0.0) totalOutflow += row.debitAmount
+            }
+
+            validRows.add(
+                ParsedStatementRow(
+                    timestamp = row.timestamp,
+                    formattedDate = row.formattedDate,
+                    description = cleanDesc,
+                    debitAmount = row.debitAmount,
+                    creditAmount = row.creditAmount,
+                    balance = row.balance,
+                    isDuplicate = isDuplicate,
+                    fingerprint = fingerprint,
+                    rawDescription = rawDesc,
+                    extractedReference = extractedRef
+                )
+            )
+        }
+
+        var rowIndex = -1
+        StatementFileSource.forEachRow(
+            openStream = openStream,
+            sheetIndex = mapping.selectedSheetIndex,
+            delimiterHint = mapping.delimiter,
+            password = password
+        ) { tokens ->
+            rowIndex++
+            if (rowIndex < mapping.headerRowIndex) return@forEachRow
+            if (tokens.isEmpty()) return@forEachRow
+            if (isLikelyHeaderRow(tokens, mapping)) return@forEachRow
+            if (isFooterOrSummaryRow(tokens)) return@forEachRow
+
+            val rawDate = tokens.getOrNull(mapping.dateIndex)?.trim().orEmpty()
+            val rawDescText = tokens.getOrNull(mapping.descIndex)?.trim().orEmpty()
+            val rawBalance = mapping.balanceIndex?.let { tokens.getOrNull(it)?.trim() }
+            val balanceAmount = rawBalance?.let { parseSignedAmount(it)?.let(::abs) }
+
+            val (debitAmount, creditAmount) = resolveDebitCredit(tokens, mapping)
+
+            // Wrapped continuation row: blank date + zero debit/credit + non-blank description
+            if (rawDate.isBlank() && debitAmount <= 0.0 && creditAmount <= 0.0) {
+                val currentPending = pending
+                if (rawDescText.isNotBlank() && currentPending != null) {
+                    currentPending.description = "${currentPending.description} $rawDescText".trim()
+                }
+                return@forEachRow
+            }
+
+            if (debitAmount <= 0.0 && creditAmount <= 0.0) return@forEachRow
+
+            flushPending()
+            if (totalRows >= MAX_STATEMENT_ROWS) {
+                throw StatementRowLimitExceededException(MAX_STATEMENT_ROWS)
+            }
+            totalRows++
+
+            val timestamp = parseDateTimestampFast(rawDate, primaryFormat, fallbackFormats)
+            if (timestamp == null) {
+                invalidDateCount++
+                return@forEachRow
+            }
+            pending = PendingStatementRow(
+                timestamp = timestamp,
+                formattedDate = displayFormat.format(Date(timestamp)),
+                description = rawDescText,
+                debitAmount = debitAmount,
+                creditAmount = creditAmount,
+                balance = balanceAmount
+            )
+        }
+
+        flushPending()
 
         return StatementImportPreview(
             totalRows = totalRows,
@@ -206,54 +456,216 @@ object BankStatementParser {
             totalInflow = totalInflow,
             totalOutflow = totalOutflow,
             duplicateCount = duplicateCount,
-            newRowsCount = validRows.size - duplicateCount
+            newRowsCount = validRows.size - duplicateCount,
+            invalidDateCount = invalidDateCount
         )
     }
 
-    fun parseCsvLine(line: String): List<String> {
+    private fun resolveDebitCredit(
+        tokens: List<String>,
+        mapping: StatementColumnMapping
+    ): Pair<Double, Double> {
+        val rawPair = when (mapping.amountMode) {
+            StatementAmountMode.SPLIT_DEBIT_CREDIT -> {
+                val rawDebit = tokens.getOrNull(mapping.debitIndex)?.trim().orEmpty()
+                val rawCredit = tokens.getOrNull(mapping.creditIndex)?.trim().orEmpty()
+                val debit = parseSignedAmount(rawDebit)?.let(::abs) ?: 0.0
+                val credit = parseSignedAmount(rawCredit)?.let(::abs) ?: 0.0
+                debit to credit
+            }
+
+            StatementAmountMode.SINGLE_SIGNED_AMOUNT -> {
+                val rawAmt = tokens.getOrNull(mapping.debitIndex)?.trim().orEmpty()
+                val signed = parseSignedAmount(rawAmt) ?: return 0.0 to 0.0
+                val isExplicitCr = inlineCrRegex.containsMatchIn(rawAmt)
+                val isExplicitDr = inlineDrRegex.containsMatchIn(rawAmt)
+                when {
+                    isExplicitCr -> 0.0 to abs(signed)
+                    isExplicitDr -> abs(signed) to 0.0
+                    mapping.statementKind == StatementKind.CREDIT_CARD -> {
+                        if (signed < 0.0) 0.0 to abs(signed) else signed to 0.0
+                    }
+
+                    else -> {
+                        if (signed < 0.0) abs(signed) to 0.0 else 0.0 to signed
+                    }
+                }
+            }
+
+            StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN -> {
+                val rawAmt = tokens.getOrNull(mapping.debitIndex)?.trim().orEmpty()
+                val amount = parseSignedAmount(rawAmt)?.let(::abs) ?: return 0.0 to 0.0
+                val typeToken =
+                    mapping.amountTypeIndex?.let { tokens.getOrNull(it)?.trim().orEmpty() }
+                        .orEmpty()
+                val isCredit = typeToken.equals("CR", ignoreCase = true) ||
+                        typeToken.contains("credit", ignoreCase = true) ||
+                        typeToken.contains("deposit", ignoreCase = true) ||
+                        typeToken == "+"
+                if (isCredit) 0.0 to amount else amount to 0.0
+            }
+        }
+        return if (mapping.flipSigns) rawPair.second to rawPair.first else rawPair
+    }
+
+    private fun isLikelyHeaderRow(tokens: List<String>, mapping: StatementColumnMapping): Boolean {
+        val dateCol = tokens.getOrNull(mapping.dateIndex)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (dateCol == "date" || dateCol.contains("txn date") || dateCol.contains("tran date") ||
+            dateCol.contains("value date") || dateCol.contains("post date") || dateCol.contains("posting date")
+        ) {
+            return true
+        }
+        val (debit, credit) = resolveDebitCredit(tokens, mapping)
+        if (debit > 0.0 || credit > 0.0) return false
+        val descCol = tokens.getOrNull(mapping.descIndex)?.lowercase(Locale.ROOT).orEmpty()
+        return dateCol.contains("date") || descCol.contains("particular") ||
+                descCol.contains("desc") || descCol.contains("narration") ||
+                descCol.contains("detail") || descCol.contains("remark")
+    }
+
+    private fun isFooterOrSummaryRow(tokens: List<String>): Boolean {
+        val joined = tokens.joinToString(" ") { it.trim() }.trim().lowercase(Locale.ROOT)
+        if (joined.isEmpty()) return true
+        if (pageOfRegex.matches(joined)) return true
+        val firstNonBlank =
+            tokens.firstOrNull { it.isNotBlank() }?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return firstNonBlank == "total" ||
+                firstNonBlank.startsWith("total ") ||
+                firstNonBlank.startsWith("opening balance") ||
+                firstNonBlank.startsWith("closing balance") ||
+                firstNonBlank.startsWith("statement summary") ||
+                firstNonBlank.startsWith("total amount due") ||
+                firstNonBlank.startsWith("minimum amount due") ||
+                firstNonBlank.startsWith("min amount due") ||
+                firstNonBlank.startsWith("credit limit") ||
+                firstNonBlank.startsWith("available credit") ||
+                firstNonBlank.startsWith("available cash limit") ||
+                firstNonBlank.startsWith("reward points summary") ||
+                joined.startsWith("opening balance") ||
+                joined.startsWith("closing balance") ||
+                joined.startsWith("statement summary")
+    }
+
+    private fun detectDelimiter(lines: List<String>): Char {
+        var bestDelimiter = ','
+        var bestScore = lines.size
+        for (delim in candidateDelimiters) {
+            val totalCols = lines.sumOf { parseCsvLine(it, delim).size }
+            if (totalCols > bestScore) {
+                bestScore = totalCols
+                bestDelimiter = delim
+            }
+        }
+        return bestDelimiter
+    }
+
+    fun parseCsvLine(line: String, delimiter: Char = ','): List<String> {
         val result = mutableListOf<String>()
         val sb = StringBuilder()
         var inQuotes = false
-
         for (ch in line) {
-            when {
-                ch == '\"' -> {
-                    inQuotes = !inQuotes
-                }
-                ch == ',' && !inQuotes -> {
+            when (ch) {
+                '"' -> inQuotes = !inQuotes
+                delimiter if !inQuotes -> {
                     result.add(sb.toString().trim())
                     sb.clear()
                 }
-                else -> {
-                    sb.append(ch)
-                }
+
+                else -> sb.append(ch)
             }
         }
         result.add(sb.toString().trim())
         return result
     }
 
-    private fun parseNumericAmount(raw: String): Double {
-        if (raw.isBlank()) return 0.0
-        // Clean out commas, spaces, currency symbols
-        val cleaned = raw.replace(",", "")
-            .replace("₹", "")
-            .replace("$", "")
-            .replace("€", "")
-            .replace("£", "")
-            .replace("Cr", "", ignoreCase = true)
-            .replace("Dr", "", ignoreCase = true)
-            .trim()
+    private val NEWLINE_REGEX = Regex("\\r?\\n")
+    private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
+    private val DELIMITER_SPLIT_REGEX = Regex("[/|;]+")
 
-        return cleaned.toDoubleOrNull()?.let { abs(it) } ?: 0.0
+    /**
+     * Normalizes banking descriptions by collapsing wrapped newlines, splitting on common
+     * delimiters (`/`, `|`, `;`), stripping purely numeric reference tokens, and joining
+     * remaining alphanumeric segments with `-`. Guards against CSV formula injection.
+     */
+    fun sanitizeDescription(raw: String): String {
+        val flattened = raw.replace(NEWLINE_REGEX, "")
+            .replace("\t", " ")
+            .replace("\r", " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        if (flattened.isEmpty()) return "Imported Transaction"
+
+        val result = if (DELIMITER_SPLIT_REGEX.containsMatchIn(flattened)) {
+            val parts = flattened.split(DELIMITER_SPLIT_REGEX)
+                .map { it.trim() }
+                .filter { token -> token.isNotEmpty() && !token.all { it.isDigit() } }
+            if (parts.isNotEmpty()) parts.joinToString("-") else flattened
+        } else {
+            flattened
+        }
+
+        val firstChar = result[0]
+        return if (firstChar == '=' || firstChar == '+' || firstChar == '-' || firstChar == '@') {
+            "'$result"
+        } else {
+            result
+        }
+    }
+
+    /**
+     * Extracts long numeric reference tokens (length >= 6, e.g. UTR or NACH refs) from
+     * delimited bank descriptions for exact duplicate matching and audit notes.
+     */
+    fun extractReferenceTokens(raw: String): String? {
+        val flattened = raw.replace(NEWLINE_REGEX, "").trim()
+        if (!DELIMITER_SPLIT_REGEX.containsMatchIn(flattened)) return null
+        val refs = flattened.split(DELIMITER_SPLIT_REGEX)
+            .map { it.trim() }
+            .filter { token -> token.length >= 6 && token.all { it.isDigit() } }
+            .distinct()
+        return if (refs.isEmpty()) null else refs.joinToString(", ")
+    }
+
+    private val whitespaceOrNbspRegex = Regex("""[\s\u00A0\u2007\u202F]+""")
+    private val currencyPrefixSuffixRegex = Regex("""(?i)(?:inr|rs\.?|usd|eur|gbp|[₹$€£])""")
+    private val crDrMarkerRegex = Regex("""(?i)\(?\b(?:cr|dr)\.?\)?""")
+
+    private fun parseSignedAmount(raw: String): Double? {
+        if (raw.isBlank()) return null
+        var text =
+            raw.trim { it.isWhitespace() || it == '\u00A0' || it == '\u2007' || it == '\u202F' }
+        if (text.isEmpty()) return null
+
+        val isParenNegative = text.startsWith("(") && text.endsWith(")")
+        if (isParenNegative) {
+            text = text.substring(1, text.length - 1)
+        }
+
+        var cleaned = text.replace(",", "")
+            .replace(currencyPrefixSuffixRegex, "")
+            .replace(crDrMarkerRegex, "")
+            .replace(whitespaceOrNbspRegex, "")
+            .trim()
+        if (cleaned.isEmpty()) return null
+
+        if (cleaned.endsWith("-") && cleaned.length > 1) {
+            cleaned = "-" + cleaned.dropLast(1)
+        } else if (cleaned.endsWith("+") && cleaned.length > 1) {
+            cleaned = cleaned.dropLast(1)
+        }
+
+        val parsed = cleaned.toDoubleOrNull() ?: return null
+        return if (isParenNegative) -abs(parsed) else parsed
     }
 
     private fun detectDateFormat(sample: String): String {
+        val serial = sample.toDoubleOrNull()
+        if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
+            return "dd/MM/yyyy"
+        }
         for (pattern in supportedDateFormats) {
             try {
-                val sdf = SimpleDateFormat(pattern, Locale.getDefault())
-                sdf.isLenient = false
-                sdf.parse(sample)
+                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(sample)
                 return pattern
             } catch (_: Exception) {
             }
@@ -261,29 +673,59 @@ object BankStatementParser {
         return "dd/MM/yyyy"
     }
 
-    private fun parseDateTimestamp(rawDate: String, primaryFormat: SimpleDateFormat): Long {
-        if (rawDate.isBlank()) return System.currentTimeMillis()
+    private fun parseDateTimestampFast(
+        rawDate: String,
+        primaryFormat: SimpleDateFormat,
+        fallbackFormats: List<SimpleDateFormat>
+    ): Long? {
+        if (rawDate.isBlank()) return null
+        val serial = rawDate.toDoubleOrNull()
+        if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
+            val cal = Calendar.getInstance(TimeZone.getDefault(), Locale.US).apply {
+                clear()
+                set(1899, Calendar.DECEMBER, 30, 0, 0, 0)
+                add(Calendar.DAY_OF_YEAR, serial.toInt())
+            }
+            return cal.timeInMillis
+        }
         try {
-            primaryFormat.isLenient = true
-            val date = primaryFormat.parse(rawDate)
-            if (date != null) return date.time
+            primaryFormat.parse(rawDate)?.let { return it.time }
         } catch (_: Exception) {
         }
-
-        for (pattern in supportedDateFormats) {
+        for (sdf in fallbackFormats) {
             try {
-                val sdf = SimpleDateFormat(pattern, Locale.getDefault())
-                val d = sdf.parse(rawDate)
-                if (d != null) return d.time
+                sdf.parse(rawDate)?.let { return it.time }
             } catch (_: Exception) {
             }
         }
-
-        return System.currentTimeMillis()
+        return null
     }
 
-    fun computeFingerprint(accountId: Long, timestamp: Long, amount: Double, description: String): String {
-        val normalized = "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${String.format(Locale.US, "%.2f", amount)}|${description.trim().lowercase(Locale.ROOT)}"
+    fun computeFingerprint(
+        accountId: Long,
+        timestamp: Long,
+        amount: Double,
+        description: String,
+        reference: String? = null
+    ): String {
+        val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+        val normalized = if (refPart != null) {
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}|$refPart"
+        } else {
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}"
+        }
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }

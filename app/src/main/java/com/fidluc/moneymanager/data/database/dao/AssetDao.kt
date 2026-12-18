@@ -1,0 +1,194 @@
+package com.fidluc.moneymanager.data.database.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Data Access Object for capitalized physical assets, amortization schedules,
+ * and net book value aggregations.
+ */
+@Dao
+interface AssetDao {
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAsset(asset: AssetHoldingEntity): Long
+
+    @Update
+    suspend fun updateAsset(asset: AssetHoldingEntity)
+
+    @Delete
+    suspend fun deleteAsset(asset: AssetHoldingEntity)
+
+    @Query("SELECT * FROM asset_holdings WHERE id = :id LIMIT 1")
+    suspend fun getAssetById(id: Long): AssetHoldingEntity?
+
+    @Query("SELECT * FROM asset_holdings WHERE account_id = :accountId LIMIT 1")
+    suspend fun getAssetByAccountId(accountId: Long): AssetHoldingEntity?
+
+    @Query("SELECT * FROM asset_holdings WHERE account_id = :accountId LIMIT 1")
+    fun observeAssetByAccountId(accountId: Long): Flow<AssetHoldingEntity?>
+
+    @Query("SELECT * FROM asset_holdings WHERE status = :status ORDER BY purchase_date DESC")
+    fun observeAssetsByStatus(status: AssetStatus = AssetStatus.ACTIVE): Flow<List<AssetHoldingEntity>>
+
+    @Query("SELECT * FROM asset_holdings WHERE status != 'ACTIVE' ORDER BY purchase_date DESC")
+    fun observeDisposedAssets(): Flow<List<AssetHoldingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSchedules(schedules: List<DepreciationScheduleEntity>): List<Long>
+
+    @Update
+    suspend fun updateSchedule(schedule: DepreciationScheduleEntity)
+
+    @Transaction
+    @Query("SELECT * FROM asset_holdings WHERE id = :assetId LIMIT 1")
+    fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?>
+
+    @Query("SELECT * FROM asset_holdings WHERE reserve_envelope_id = :envelopeId AND status = 'ACTIVE' LIMIT 1")
+    fun observeAssetByReserveEnvelopeId(envelopeId: Long): Flow<AssetHoldingEntity?>
+
+    @Transaction
+    @Query("SELECT * FROM asset_holdings WHERE reserve_envelope_id = :envelopeId AND status = 'ACTIVE' LIMIT 1")
+    fun observeAssetWithSchedulesByReserveEnvelopeId(envelopeId: Long): Flow<AssetWithSchedules?>
+
+    /**
+     * Query pending depreciation schedule periods due on or before a given timestamp
+     * that haven't been posted to the double-entry journal yet.
+     */
+    @Query(
+        """
+        SELECT * FROM depreciation_schedules 
+        WHERE is_executed = 0 AND period_timestamp <= :upToTimestamp 
+        ORDER BY period_timestamp ASC
+    """
+    )
+    fun observePendingSchedules(upToTimestamp: Long): Flow<List<DepreciationScheduleEntity>>
+
+    @Query(
+        """
+        UPDATE depreciation_schedules 
+        SET is_executed = 1, executed_journal_id = :journalId 
+        WHERE id = :scheduleId
+    """
+    )
+    suspend fun markScheduleExecuted(scheduleId: Long, journalId: Long)
+
+    @Query("UPDATE depreciation_schedules SET period_timestamp = period_timestamp - :shiftMs WHERE is_executed = 0")
+    suspend fun shiftPendingDepreciationDatesBack(shiftMs: Long): Int
+
+    @Query("SELECT COALESCE(SUM(depreciation_amount), 0.0) FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 1")
+    suspend fun getAccumulatedDepreciation(assetId: Long): Double
+
+    @Query("SELECT COUNT(*) FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 1")
+    suspend fun getExecutedScheduleCount(assetId: Long): Int
+
+    @Query("DELETE FROM depreciation_schedules WHERE asset_id = :assetId AND is_executed = 0")
+    suspend fun deletePendingSchedulesByAssetId(assetId: Long)
+
+    /**
+     * Native calculation of current net book value (Purchase Cost - Accumulated Depreciation)
+     * for all active capitalized assets directly in SQLite.
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT 
+            a.id AS asset_id,
+            a.asset_name AS name,
+            a.category AS category,
+            a.quantity AS quantity,
+            a.unit AS unit,
+            a.purity AS purity,
+            a.purchase_cost AS purchase_cost,
+            a.include_in_net_worth AS include_in_net_worth,
+            COALESCE(SUM(CASE WHEN ds.is_executed = 1 THEN ds.depreciation_amount ELSE 0.0 END), 0.0) AS accumulated_depreciation,
+            (a.purchase_cost - COALESCE(SUM(CASE WHEN ds.is_executed = 1 THEN ds.depreciation_amount ELSE 0.0 END), 0.0)) AS net_book_value,
+            (
+                SELECT COALESCE(SUM(le.amount), 0.0)
+                FROM ledger_entries le
+                JOIN journal_entries je ON le.journal_id = je.id
+                JOIN accounts acc ON le.account_id = acc.id
+                WHERE je.linked_asset_id = a.id 
+                  AND acc.type = 'EXPENSE' 
+                  AND je.is_voided = 0
+                  AND le.entry_type = 'DEBIT'
+            ) AS lifetime_maintenance_cost
+        FROM asset_holdings a
+        LEFT JOIN depreciation_schedules ds ON a.id = ds.asset_id
+        WHERE a.status = 'ACTIVE'
+        GROUP BY a.id
+        ORDER BY a.purchase_date DESC
+    """
+    )
+    fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>>
+
+    /**
+     * Query lifetime maintenance & repair cost for a specific asset directly from SQLite.
+     * Computes Total Cost of Ownership (TCO) maintenance component.
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT COALESCE(SUM(le.amount), 0.0)
+        FROM ledger_entries le
+        JOIN journal_entries je ON le.journal_id = je.id
+        JOIN accounts a ON le.account_id = a.id
+        WHERE je.linked_asset_id = :assetId 
+          AND a.type = 'EXPENSE' 
+          AND je.is_voided = 0
+          AND le.entry_type = 'DEBIT'
+    """
+    )
+    fun observeAssetLifetimeMaintenanceCost(assetId: Long): Flow<Double>
+
+    /**
+     * Observe the earmarked Sinking Fund investment basket summary for a given physical asset.
+     */
+    @Query(
+        """
+        SELECT 
+            COALESCE(SUM(quantity * current_price), 0.0) AS total_current_value,
+            COALESCE(SUM(quantity * average_buy_price), 0.0) AS total_invested_amount,
+            COALESCE(SUM(unrealized_pnl), 0.0) AS total_unrealized_pnl,
+            COUNT(*) AS holding_count
+        FROM investment_positions
+        WHERE sinking_fund_asset_id = :assetId AND quantity > 0
+    """
+    )
+    fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple>
+
+    /**
+     * Observe the list of investment positions earmarked for a given physical asset.
+     */
+    @Query("SELECT * FROM investment_positions WHERE sinking_fund_asset_id = :assetId AND quantity > 0")
+    fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>>
+
+    @Query("SELECT * FROM asset_holdings ORDER BY id ASC")
+    suspend fun getAllAssets(): List<AssetHoldingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAssets(assets: List<AssetHoldingEntity>): List<Long>
+
+    @Query("SELECT * FROM depreciation_schedules ORDER BY period_timestamp ASC")
+    suspend fun getAllDepreciationSchedules(): List<DepreciationScheduleEntity>
+
+    @Query("DELETE FROM depreciation_schedules")
+    suspend fun deleteAllDepreciationSchedules()
+
+    @Query("DELETE FROM asset_holdings")
+    suspend fun deleteAllAssets()
+}
+

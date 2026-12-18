@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
@@ -28,24 +27,30 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
-import com.fidluc.moneymanager.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.emptyStateCentered
+import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -58,62 +63,67 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduledRulesScreen(
+    modifier: Modifier = Modifier,
     viewModel: ScheduledRulesViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToCreateRule: () -> Unit,
-    modifier: Modifier = Modifier
+    onNavigateToCreateRule: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
+    val dateFormat =
+        remember(dateFormatPattern) { SimpleDateFormat(dateFormatPattern, Locale.getDefault()) }
+    var rulePendingDelete by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
 
-    Scaffold(
+    rulePendingDelete?.let { rule ->
+        ConfirmationDialog(
+            title = "Delete Scheduled Rule",
+            message = "Are you sure you want to delete this scheduled recurring transaction rule?",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteRule(rule)
+                rulePendingDelete = null
+            },
+            onDismiss = { rulePendingDelete = null }
+        )
+    }
+
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Scheduled Rules",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+            DrilldownTopBar(
+                title = "Scheduled Rules",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.RECURRING_RULES,
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToCreateRule,
-                containerColor = finColors.walletBlue,
-                contentColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = CircleShape
             ) {
                 Icon(Icons.Default.Add, contentDescription = "New Rule")
             }
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         if (uiState.rules.isEmpty()) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+                    .emptyStateCentered(hasTopHeader = false, hasFab = true)
             ) {
                 EmptyStateView(
                     title = "No Scheduled Rules",
-                    subtitle = "Automate recurring salaries, rents, and utility bills without any cloud server.",
+                    subtitle = "Automate recurring salaries, rents, and utility bills seamlessly on-device.",
                     ctaLabel = "+ Create Rule",
                     onCtaClick = onNavigateToCreateRule
                 )
@@ -124,20 +134,111 @@ fun ScheduledRulesScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 80.dp
+                    bottom = innerPadding.calculateBottomPadding() + 88.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (uiState.dueReminders.isNotEmpty()) {
+                    item(key = "due_reminders_header") {
+                        Text(
+                            text = "Due for Confirmation (${uiState.dueReminders.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(uiState.dueReminders, key = { "due_${it.id}" }) { reminder ->
+                        val fromAcc = uiState.accountNameMap[reminder.fromAccountId]
+                            ?: "Account #${reminder.fromAccountId}"
+                        val toAcc = uiState.accountNameMap[reminder.toAccountId]
+                            ?: "Account #${reminder.toAccountId}"
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = 0.35f
+                                )
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = reminder.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val dueFormatted =
+                                            remember(reminder.nextDueDate, dateFormatPattern) {
+                                                dateFormat.format(Date(reminder.nextDueDate))
+                                            }
+                                        Text(
+                                            text = "$fromAcc -> $toAcc • Due $dueFormatted",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = LocalFinancialPrivacyFormatter.current.formatOverview(
+                                            reminder.amount
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.Button(
+                                        onClick = { viewModel.confirmDueReminder(reminder) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Confirm & Post")
+                                    }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { viewModel.skipDueReminder(reminder) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Skip Cycle")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "all_rules_header") {
+                        Text(
+                            text = "All Scheduled Rules",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                }
                 items(uiState.rules, key = { it.id }) { rule ->
                     ScheduledRuleCard(
                         rule = rule,
-                        fromAccount = uiState.accountNameMap[rule.fromAccountId] ?: "Account #${rule.fromAccountId}",
-                        toAccount = uiState.accountNameMap[rule.toAccountId] ?: "Account #${rule.toAccountId}",
-                        currency = uiState.globalCurrency,
+                        fromAccount = uiState.accountNameMap[rule.fromAccountId]
+                            ?: "Account #${rule.fromAccountId}",
+                        toAccount = uiState.accountNameMap[rule.toAccountId]
+                            ?: "Account #${rule.toAccountId}",
                         dateFormatted = dateFormat.format(Date(rule.nextDueDate)),
                         onToggleActive = { viewModel.toggleActive(rule) },
-                        onDelete = { viewModel.deleteRule(rule) }
+                        onDelete = { rulePendingDelete = rule }
                     )
                 }
             }
@@ -147,15 +248,15 @@ fun ScheduledRulesScreen(
 
 @Composable
 fun ScheduledRuleCard(
+    modifier: Modifier = Modifier,
     rule: RecurringTransactionEntity,
     fromAccount: String,
     toAccount: String,
-    currency: String,
     dateFormatted: String,
     onToggleActive: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    onDelete: () -> Unit
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     Card(
@@ -175,19 +276,32 @@ fun ScheduledRuleCard(
                         text = rule.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    val frequencyTitle = remember(rule.frequency) {
+                        rule.frequency.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
                     Text(
-                        text = "${rule.frequency.name} • Next: $dateFormatted",
+                        text = "$frequencyTitle • Next: $dateFormatted • ${if (rule.autoPost) "Auto-Post" else "Manual Confirm"}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    text = "$currency${String.format(Locale.US, "%,.2f", rule.amount)}",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = formatter.formatOverview(rule.amount),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -195,9 +309,11 @@ fun ScheduledRuleCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "$fromAccount  ➔  $toAccount",
+                text = "$fromAccount  ->  $toAccount",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -213,28 +329,27 @@ fun ScheduledRuleCard(
                         onCheckedChange = { onToggleActive() },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.surface,
-                            checkedTrackColor = finColors.income
-                        ),
-                        modifier = Modifier.size(36.dp)
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = if (rule.isActive) "Active" else "Paused",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (rule.isActive) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (rule.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete Rule",
                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

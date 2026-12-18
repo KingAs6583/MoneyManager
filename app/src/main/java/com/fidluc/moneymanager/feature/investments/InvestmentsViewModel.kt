@@ -3,127 +3,142 @@ package com.fidluc.moneymanager.feature.investments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
+import com.fidluc.moneymanager.core.data.portability.HoldingImportMode
+import com.fidluc.moneymanager.core.data.portability.ParsedHoldingRow
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.AggregatedHolding
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.database.entity.InvestmentPositionEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.AssetBookValueTuple
-import com.fidluc.moneymanager.database.model.AssetCategory
-import com.fidluc.moneymanager.database.model.DepreciationMethod
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.IntentTag
-import com.fidluc.moneymanager.database.model.JournalWithLegs
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * ViewModel managing dual-intent investment portfolio holdings (LONG_TERM vs TRADING),
  * valuations, corporate actions, and capitalized asset depreciation amortization runs.
  */
+@OptIn(FlowPreview::class)
 class InvestmentsViewModel(
     private val investmentRepository: InvestmentRepository,
     private val assetRepository: AssetRepository,
     private val accountRepository: AccountRepository,
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    private val envelopeRepository: EnvelopeRepository? = null,
+    private val debtLoanRepository: DebtLoanRepository? = null,
+    private val achievementEngine: AchievementEngine? = null
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-
-    private data class InvestmentFlowData(
-        val longTerm: List<InvestmentPositionEntity>,
-        val trading: List<InvestmentPositionEntity>,
-        val totalVal: Double,
-        val pnl: Double
-    )
-
-    private data class AssetFlowData(
-        val assets: List<AssetBookValueTuple>,
-        val pending: List<DepreciationScheduleEntity>,
-        val msg: String?
-    )
-
-    private val investmentFlow = combine(
-        investmentRepository.observePositionsByIntent(IntentTag.LONG_TERM),
-        investmentRepository.observePositionsByIntent(IntentTag.TRADING),
-        investmentRepository.observeTotalPortfolioValue(),
-        investmentRepository.observeTotalUnrealizedPnl()
-    ) { lt, tr, totalVal, pnl ->
-        InvestmentFlowData(lt, tr, totalVal, pnl)
+    private fun triggerAchievementCheck(assetType: String = "") {
+        val engine = achievementEngine ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(400L.milliseconds)
+            engine.emitEvent(AchievementEvent.TradeRecorded(assetType))
+        }
     }
 
-    private val assetFlow = combine(
-        assetRepository.observeAssetBookValues(),
-        assetRepository.observePendingDepreciation(),
-        _userMessage
-    ) { assets, pending, msg ->
-        AssetFlowData(assets, pending, msg)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val debouncedSearchQuery = _searchQuery
+        .debounce(250L.milliseconds)
+        .distinctUntilChanged()
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
     }
 
-    private data class NetWorthFlowData(
-        val netWorth: Double,
-        val totalAssets: Double,
-        val totalLiabilities: Double,
-        val creditCards: List<com.fidluc.moneymanager.database.model.CreditCardUtilizationTuple>,
-        val liabilityNodes: List<com.fidluc.moneymanager.data.repository.AccountTreeNode>,
-        val assetNodes: List<com.fidluc.moneymanager.data.repository.AccountTreeNode>
+    val portfolioTradingDelegate = PortfolioTradingDelegate(
+        investmentRepository = investmentRepository,
+        coroutineScope = viewModelScope,
+        onMessage = { _userMessage.trySend(it) }
     )
 
-    private val netWorthFlow = combine(
-        accountRepository.observeNetWorth(),
-        accountRepository.observeHierarchicalTree(AccountType.ASSET),
-        accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
-        accountRepository.observeCreditCardUtilization()
-    ) { nw, assets, liabilities, cards ->
-        val assetSum = assets.sumOf { it.directBalance }
-        val liabilitySum = liabilities.sumOf { it.directBalance }
-        NetWorthFlowData(
-            netWorth = nw,
-            totalAssets = assetSum,
-            totalLiabilities = liabilitySum,
-            creditCards = cards,
-            liabilityNodes = liabilities,
-            assetNodes = assets
-        )
-    }
-
-    val uiState: StateFlow<InvestmentsUiState> = combine(
-        investmentFlow,
-        assetFlow,
-        netWorthFlow
-    ) { inv, ast, nwData ->
-        InvestmentsUiState(
-            netWorth = nwData.netWorth,
-            totalAssets = nwData.totalAssets + ast.assets.sumOf { it.netBookValue } + inv.totalVal,
-            totalLiabilities = nwData.totalLiabilities,
-            creditCards = nwData.creditCards,
-            liabilityAccounts = nwData.liabilityNodes,
-            assetAccounts = nwData.assetNodes,
-            longTermPositions = inv.longTerm,
-            tradingPositions = inv.trading,
-            totalPortfolioValue = inv.totalVal,
-            totalUnrealizedPnl = inv.pnl,
-            capitalizedAssets = ast.assets,
-            pendingDepreciationReviews = ast.pending,
-            isLoading = false,
-            userMessage = ast.msg
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = InvestmentsUiState()
+    private val stateHolder = InvestmentsPortfolioStateHolder(
+        investmentRepository = investmentRepository,
+        assetRepository = assetRepository,
+        accountRepository = accountRepository,
+        envelopeRepository = envelopeRepository,
+        debtLoanRepository = debtLoanRepository,
+        portfolioTradingDelegate = portfolioTradingDelegate,
+        debouncedSearchQuery = debouncedSearchQuery,
+        scope = viewModelScope
     )
+
+    private val assetDelegate = InvestmentsAssetDelegate(
+        assetRepository = assetRepository,
+        accountRepository = accountRepository,
+        transactionRepository = transactionRepository,
+        envelopeRepository = envelopeRepository,
+        coroutineScope = viewModelScope,
+        onMessage = { _userMessage.trySend(it) }
+    )
+
+    private val tradeDelegate = InvestmentsTradeDelegate(
+        investmentRepository = investmentRepository,
+        accountRepository = accountRepository,
+        portfolioTradingDelegate = portfolioTradingDelegate,
+        coroutineScope = viewModelScope,
+        onMessage = { _userMessage.trySend(it) },
+        onTradeRecorded = { triggerAchievementCheck(it) }
+    )
+
+    val overviewTabUiState: StateFlow<InvestmentsOverviewTabUiState> =
+        stateHolder.overviewTabUiState
+    val capitalAssetsTabUiState: StateFlow<CapitalAssetsTabUiState> =
+        stateHolder.capitalAssetsTabUiState
+    val debtsTabUiState: StateFlow<DebtsTabUiState> = stateHolder.debtsTabUiState
+    val selectedBrokerId: StateFlow<Long?> = portfolioTradingDelegate.selectedBrokerId
+    val selectedPortfolioChip: StateFlow<PortfolioChip> =
+        portfolioTradingDelegate.selectedPortfolioChip
+    val portfolioMetricsState: StateFlow<PortfolioMetricsUiState> =
+        portfolioTradingDelegate.portfolioMetrics
+    val equityHoldingsState: StateFlow<List<AggregatedHolding>> = stateHolder.equityHoldingsState
+    val fixedIncomeHoldingsState: StateFlow<List<AggregatedHolding>> =
+        stateHolder.fixedIncomeHoldingsState
+    val mutualFundsState: StateFlow<List<AggregatedHolding>> = stateHolder.mutualFundsState
+    val swingTradesState: StateFlow<List<InvestmentTradeEntity>> = stateHolder.swingTradesState
+    val orderBookState: StateFlow<List<InvestmentTradeEntity>> = stateHolder.orderBookState
+    val brokerAccountsState: StateFlow<List<AccountEntity>> = stateHolder.brokerAccountsState
+    val brokerBalancesState: StateFlow<Map<Long, Double>> = stateHolder.brokerBalancesState
+    val bankAccountsState: StateFlow<List<AccountEntity>> = stateHolder.bankAccountsState
+    val auxiliaryUiState: StateFlow<InvestmentsAuxiliaryUiState> = stateHolder.auxiliaryUiState
+
+    fun selectBrokerFilter(brokerId: Long?) = portfolioTradingDelegate.selectBrokerFilter(brokerId)
+
+    fun selectPortfolioChip(chip: PortfolioChip) =
+        portfolioTradingDelegate.selectPortfolioChip(chip)
+
+    fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") =
+        tradeDelegate.createDefaultBrokerageAccount(name)
 
     fun addSecurityPosition(
         symbol: String,
@@ -132,49 +147,47 @@ class InvestmentsViewModel(
         intentTag: IntentTag,
         quantity: Double,
         buyPrice: Double,
-        currentPrice: Double
-    ) {
-        viewModelScope.launch {
-            try {
-                // Ensure brokerage asset account exists
-                var accounts = accountRepository.observeAccountsByType(AccountType.ASSET)
-                val brokerageAccount = accountRepository.createAccount(
-                    name = "Brokerage ($symbol)",
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.BROKERAGE
-                )
+        currentPrice: Double,
+        brokerageAccountId: Long? = null,
+        brokerageFee: Double = 0.0,
+        taxes: Double = 0.0,
+        isOpeningBalance: Boolean = false,
+        interestRate: Double = 0.0,
+        maturityDate: Long? = null,
+        startDate: Long = System.currentTimeMillis(),
+        compoundingFrequency: String = "QUARTERLY",
+        isCumulative: Boolean = true,
+        faceValue: Double = 0.0,
+        payoutBankAccountId: Long? = null
+    ) = tradeDelegate.addSecurityPosition(
+        symbol, name, assetType, intentTag, quantity, buyPrice, currentPrice,
+        brokerageAccountId, brokerageFee, taxes, isOpeningBalance, interestRate,
+        maturityDate, startDate, compoundingFrequency, isCumulative, faceValue, payoutBankAccountId
+    )
 
-                investmentRepository.addPosition(
-                    accountId = brokerageAccount,
-                    symbol = symbol,
-                    name = name,
-                    assetType = assetType,
-                    intentTag = intentTag,
-                    quantity = quantity,
-                    averageBuyPrice = buyPrice,
-                    currentPrice = currentPrice
-                )
-                _userMessage.value = "Security $symbol added to portfolio."
-            } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to add security"
-            }
-        }
-    }
+    fun importPortfolioHoldings(
+        brokerageAccountId: Long,
+        rows: List<ParsedHoldingRow>,
+        mode: HoldingImportMode,
+        intentTag: IntentTag = IntentTag.LONG_TERM,
+        isOpeningBalance: Boolean = true,
+        onComplete: () -> Unit = {}
+    ) = tradeDelegate.importPortfolioHoldings(
+        brokerageAccountId, rows, mode, intentTag, isOpeningBalance, onComplete
+    )
 
-    fun updateSecurityPrice(positionId: Long, newPrice: Double) {
-        viewModelScope.launch {
-            try {
-                investmentRepository.updatePrice(positionId, newPrice)
-                _userMessage.value = "Market price updated."
-            } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update price"
-            }
-        }
-    }
+    fun liquidateFixedIncomePosition(
+        positionId: Long,
+        destinationBankAccountId: Long,
+        finalSettlementAmount: Double,
+        settlementDate: Long = System.currentTimeMillis()
+    ) = tradeDelegate.liquidateFixedIncomePosition(
+        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate
+    )
 
-    /**
-     * Capitalize a physical asset with The Gold Rule separation of base cost vs frictional costs.
-     */
+    fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
+        tradeDelegate.updateSecurityPriceForSymbol(symbol, newPrice)
+
     fun registerCapitalizedAsset(
         name: String,
         category: AssetCategory,
@@ -184,104 +197,176 @@ class InvestmentsViewModel(
         salvageValue: Double,
         quantity: Double = 1.0,
         unit: String = "UNITS",
-        purity: String = ""
-    ) {
-        viewModelScope.launch {
-            try {
-                val assetAccount = accountRepository.createAccount(
-                    name = name.trim(),
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.PHYSICAL_ASSET
-                )
+        purity: String = "",
+        includeInNetWorth: Boolean = true,
+        reserveEnvelopeId: Long? = null,
+        isOpeningBalance: Boolean = false,
+        downPaymentAmount: Double = 0.0,
+        downPaymentAccountId: Long? = null,
+        financedAmount: Double = 0.0,
+        loanAccountId: Long? = null,
+        loanCounterpartyName: String = "",
+        depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+        expectedReturnRate: Double = 0.0,
+        opportunityCostRate: Double = 0.0,
+        notes: String = "",
+        purchaseDate: Long = System.currentTimeMillis()
+    ) = assetDelegate.registerCapitalizedAsset(
+        name, category, baseCost, frictionalCost, usefulLifeMonths, salvageValue,
+        quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance,
+        downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
+        loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
+        notes, purchaseDate
+    )
 
-                val method = if (category == AssetCategory.GOLD) DepreciationMethod.NONE else DepreciationMethod.STRAIGHT_LINE
-                val effectiveLife = if (category == AssetCategory.GOLD) 0 else usefulLifeMonths
+    suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)
 
-                assetRepository.registerAssetWithSchedules(
-                    accountId = assetAccount,
-                    assetName = name.trim(),
-                    category = category,
-                    purchaseDate = System.currentTimeMillis(),
-                    purchaseCost = baseCost,
-                    frictionalCost = frictionalCost,
-                    salvageValue = salvageValue,
-                    usefulLifeMonths = effectiveLife,
-                    depreciationMethod = method,
-                    quantity = quantity,
-                    unit = unit,
-                    purity = purity
-                )
-                _userMessage.value = if (category == AssetCategory.GOLD) "Bullion asset \"$name\" registered." else "Asset \"$name\" capitalized with depreciation schedule."
-            } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to register asset"
-            }
-        }
-    }
+    suspend fun getAssetByAccountId(accountId: Long) = assetDelegate.getAssetByAccountId(accountId)
 
-    /**
-     * User reviews and approves monthly scheduled depreciation per the grill-me decision:
-     * Posts the double-entry journal entry (Depreciation Expense Dr, Asset Cr) and marks schedule executed.
-     */
-    fun approveDepreciation(schedule: DepreciationScheduleEntity) {
-        viewModelScope.launch {
-            try {
-                val expenseAccount = accountRepository.createAccount(
-                    name = "Depreciation Expense",
-                    type = AccountType.EXPENSE,
-                    subType = AccountSubType.EXPENSE_CATEGORY
-                )
+    suspend fun canEditPurchaseCost(assetId: Long): Boolean =
+        assetDelegate.canEditPurchaseCost(assetId)
 
-                val asset = assetRepository.getAssetById(schedule.assetId)
-                    ?: throw IllegalArgumentException("Asset not found")
+    fun updateCapitalizedAsset(
+        assetId: Long,
+        name: String,
+        category: AssetCategory,
+        purchaseCost: Double? = null,
+        salvageValue: Double,
+        usefulLifeMonths: Int,
+        depreciationMethod: DepreciationMethod,
+        quantity: Double,
+        unit: String,
+        purity: String,
+        includeInNetWorth: Boolean,
+        reserveEnvelopeId: Long?,
+        notes: String,
+        onSuccess: (() -> Unit)? = null
+    ) = assetDelegate.updateCapitalizedAsset(
+        assetId, name, category, purchaseCost, salvageValue, usefulLifeMonths, depreciationMethod,
+        quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, notes, onSuccess
+    )
 
-                val journal = JournalEntryEntity(
-                    timestamp = schedule.periodTimestamp,
-                    description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})",
-                    sourceType = SourceType.DEPRECIATION
-                )
+    fun updateAssetMarketRate(assetId: Long, newRate: Double) =
+        assetDelegate.updateAssetMarketRate(assetId, newRate)
 
-                val legs = listOf(
-                    LedgerEntryEntity(journalId = 0, accountId = expenseAccount, amount = schedule.depreciationAmount, entryType = EntryType.DEBIT),
-                    LedgerEntryEntity(journalId = 0, accountId = asset.accountId, amount = schedule.depreciationAmount, entryType = EntryType.CREDIT)
-                )
+    fun disposeAsset(
+        assetId: Long,
+        disposalType: String = "SOLD",
+        grossSalePrice: Double = 0.0,
+        sellingFees: Double = 0.0,
+        destinationAccountId: Long? = null,
+        notes: String = ""
+    ) = assetDelegate.disposeAsset(
+        assetId, disposalType, grossSalePrice, sellingFees, destinationAccountId, notes
+    )
 
-                val journalId = transactionRepository.recordExpense(
-                    amount = schedule.depreciationAmount,
-                    fromAccountId = asset.accountId,
-                    categoryAccountId = expenseAccount,
-                    description = journal.description,
-                    timestamp = schedule.periodTimestamp
-                )
+    fun approveDepreciation(schedule: DepreciationScheduleEntity) =
+        assetDelegate.approveDepreciation(schedule)
 
-                assetRepository.markScheduleExecuted(schedule.id, journalId)
-                _userMessage.value = "Depreciation posted for ${asset.assetName}."
-            } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to post depreciation"
-            }
-        }
-    }
+    fun approveAllPendingDepreciation(schedules: List<DepreciationScheduleEntity>) =
+        assetDelegate.approveAllPendingDepreciation(schedules)
+
+    fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
+        investmentRepository.observeTradeById(tradeId)
+
+    fun closeSwingTrade(
+        tradeId: Long,
+        exitPrice: Double,
+        exitBrokerage: Double = 0.0,
+        exitStt: Double = 0.0,
+        exitOtherCharges: Double = 0.0,
+        destinationAccountId: Long? = null,
+        exitTimestamp: Long = System.currentTimeMillis(),
+        exitQuantity: Double? = null,
+        exitExchangeCharges: Double = 0.0,
+        exitGst: Double = 0.0,
+        exitDpCharges: Double = 0.0
+    ) = portfolioTradingDelegate.closeSwingTrade(
+        tradeId, exitPrice, exitBrokerage, exitStt, exitOtherCharges, exitTimestamp,
+        destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges
+    )
+
+    fun recordTradeFromMode(
+        brokerId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String,
+        mode: TradeEntryMode,
+        quantity: Double,
+        price: Double,
+        exitPrice: Double = 0.0,
+        brokerage: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        notes: String = "",
+        sinkingFundAssetId: Long? = null
+    ) = tradeDelegate.recordTradeFromMode(
+        brokerId, symbol, companyName, assetType, mode, quantity, price, exitPrice,
+        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId
+    )
+
+    suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =
+        tradeDelegate.getTradeById(tradeId)
+
+    fun editTradeFromMode(
+        editTradeId: Long,
+        brokerId: Long,
+        symbol: String,
+        companyName: String,
+        assetType: String,
+        mode: TradeEntryMode,
+        quantity: Double,
+        price: Double,
+        brokerage: Double = 0.0,
+        stt: Double = 0.0,
+        stampDuty: Double = 0.0,
+        exchangeCharges: Double = 0.0,
+        gst: Double = 0.0,
+        dpCharges: Double = 0.0,
+        notes: String = "",
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
+    ) = tradeDelegate.editTradeFromMode(
+        editTradeId, brokerId, symbol, companyName, assetType, mode, quantity, price,
+        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId,
+        onSuccess
+    )
+
+    fun voidTrade(tradeId: Long, onSuccess: () -> Unit = {}) =
+        tradeDelegate.voidTrade(tradeId, onSuccess)
 
     fun observeAssetMaintenanceHistory(assetId: Long): Flow<List<JournalWithLegs>> =
-        transactionRepository.observeTransactionsForAsset(assetId)
+        assetDelegate.observeAssetMaintenanceHistory(assetId)
 
-    fun clearMessage() {
-        _userMessage.value = null
-    }
+    fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
+        assetDelegate.observeAssetWithSchedules(assetId)
 
-    class Factory(
-        private val investmentRepository: InvestmentRepository,
-        private val assetRepository: AssetRepository,
-        private val accountRepository: AccountRepository,
-        private val transactionRepository: TransactionRepository
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return InvestmentsViewModel(
-                investmentRepository,
-                assetRepository,
-                accountRepository,
-                transactionRepository
-            ) as T
+    fun observeSinkingFundBasket(assetId: Long) = assetDelegate.observeSinkingFundBasket(assetId)
+
+    companion object {
+        fun Factory(
+            investmentRepository: InvestmentRepository,
+            assetRepository: AssetRepository,
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            envelopeRepository: EnvelopeRepository? = null,
+            debtLoanRepository: DebtLoanRepository? = null,
+            achievementEngine: AchievementEngine? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                InvestmentsViewModel(
+                    investmentRepository,
+                    assetRepository,
+                    accountRepository,
+                    transactionRepository,
+                    envelopeRepository,
+                    debtLoanRepository,
+                    achievementEngine
+                )
+            }
         }
     }
 }

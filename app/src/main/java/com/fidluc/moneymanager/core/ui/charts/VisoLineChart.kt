@@ -16,6 +16,8 @@ import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.decoration.Decoration
 import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
@@ -40,6 +42,11 @@ fun VisoLineChart(
     lineLayer: LineCartesianLayer? = null,
     marker: CartesianMarker = rememberVisoMarker(),
     markerController: CartesianMarkerController = rememberVisoMarkerController(),
+    horizontalAxisValueFormatter: CartesianValueFormatter? = null,
+    verticalAxisValueFormatter: CartesianValueFormatter? = null,
+    bottomAxisItemPlacer: HorizontalAxis.ItemPlacer? = null,
+    decorations: List<Decoration> = emptyList(),
+    containerColor: Color = Color.Transparent,
 ) {
     val pointComponent = rememberShapeComponent(fill = Fill(lineColor), shape = CircleShape)
     val pointProvider = if (showPointDots) {
@@ -60,15 +67,31 @@ fun VisoLineChart(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = containerColor,
     ) {
         CartesianChartHost(
             chart = rememberCartesianChart(
                 effectiveLineLayer,
-                startAxis = VerticalAxis.rememberStart(),
-                bottomAxis = HorizontalAxis.rememberBottom(),
+                startAxis = if (verticalAxisValueFormatter != null) {
+                    VerticalAxis.rememberStart(valueFormatter = verticalAxisValueFormatter)
+                } else {
+                    VerticalAxis.rememberStart()
+                },
+                bottomAxis = if (horizontalAxisValueFormatter != null) {
+                    HorizontalAxis.rememberBottom(
+                        valueFormatter = horizontalAxisValueFormatter,
+                        itemPlacer = bottomAxisItemPlacer
+                            ?: remember { HorizontalAxis.ItemPlacer.aligned() },
+                    )
+                } else {
+                    HorizontalAxis.rememberBottom(
+                        itemPlacer = bottomAxisItemPlacer
+                            ?: remember { HorizontalAxis.ItemPlacer.aligned() },
+                    )
+                },
                 marker = marker,
                 markerController = markerController,
+                decorations = decorations,
             ),
             modelProducer = modelProducer,
             modifier = Modifier

@@ -13,23 +13,9 @@ object PermissionManager {
      * Note: POST_NOTIFICATIONS is required for Android 13+ (API 33+).
      */
     fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true // Below API 33, notification permission is granted by default
-        }
-    }
-
-    /**
-     * Checks if camera permission is granted.
-     */
-    fun hasCameraPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ContextCompat.checkSelfPermission(
             context,
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED // Below API 33, notification permission is granted by default
     }
 }

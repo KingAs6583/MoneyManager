@@ -23,8 +23,8 @@ import com.patrykandpatrick.vico.compose.pie.rememberPieChart
  */
 @Composable
 fun VisoPieChart(
-    modelProducer: PieChartModelProducer,
     modifier: Modifier = Modifier,
+    modelProducer: PieChartModelProducer,
     chartHeight: Dp = 240.dp,
     spacing: Dp = 2.dp,
     sliceProvider: PieChart.SliceProvider? = null,

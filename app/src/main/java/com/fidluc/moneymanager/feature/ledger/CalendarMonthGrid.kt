@@ -34,12 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.text.SimpleDateFormat
@@ -56,7 +58,7 @@ private data class CalendarDay(
 )
 
 /**
- * 7-column calendar month grid (Mon → Sun) with month cash flow aggregates,
+ * 7-column calendar month grid (Mon - Sun) with month cash flow aggregates,
  * today indicator, compact daily income/expense amounts, and selected day outline.
  */
 @Composable
@@ -72,24 +74,32 @@ fun CalendarMonthGrid(
     onCurrentMonth: () -> Unit,
     onSelectDate: (dateKey: String) -> Unit,
     onSelectDateAndNavigate: (year: Int, monthIndex: Int, day: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
+    selectedDateMillis: Long = 0L
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    val todayKey = SimpleDateFormat("yyyy-MM-dd", LocalLocale.current.platformLocale).format(Date())
 
-    // Parse month label to reconstruct Calendar
-    val cal = remember(selectedMonthLabel) {
+    // Reconstruct Calendar from selected timestamp (or fallback parse of label)
+    val cal = remember(selectedDateMillis, selectedMonthLabel) {
         val c = Calendar.getInstance()
-        try {
-            val sdf = SimpleDateFormat("MMM yyyy", Locale.getDefault())
-            sdf.parse(selectedMonthLabel)?.let { c.time = it }
-        } catch (_: Exception) {}
+        if (selectedDateMillis > 0L) {
+            c.timeInMillis = selectedDateMillis
+        } else {
+            val parsed = runCatching {
+                SimpleDateFormat("MMMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
+            }.getOrNull() ?: runCatching {
+                SimpleDateFormat("MMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
+            }.getOrNull()
+            parsed?.let { c.time = it }
+        }
         c
     }
 
-    val daysGrid = remember(selectedMonthLabel) {
-        buildCalendarGrid(cal)
+    val daysGrid = remember(selectedMonthLabel, firstDayOfWeek) {
+        buildCalendarGrid(cal, firstDayOfWeek)
     }
 
     Card(
@@ -97,7 +107,11 @@ fun CalendarMonthGrid(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                RoundedCornerShape(16.dp)
+            )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             // Month Navigation Header
@@ -161,7 +175,11 @@ fun CalendarMonthGrid(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Income", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Income",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "+" + formatter.format(monthTotalIncome),
                             style = MaterialTheme.financialTypography.caption,
@@ -171,7 +189,11 @@ fun CalendarMonthGrid(
                     }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Expense", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Expense",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "-" + formatter.format(monthTotalExpense),
                             style = MaterialTheme.financialTypography.caption,
@@ -181,9 +203,15 @@ fun CalendarMonthGrid(
                     }
 
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Net Flow", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = (if (monthNetFlow >= 0) "+" else "") + formatter.format(monthNetFlow),
+                            "Net Flow",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = (if (monthNetFlow >= 0) "+" else "") + formatter.format(
+                                monthNetFlow
+                            ),
                             style = MaterialTheme.financialTypography.caption,
                             fontWeight = FontWeight.Bold,
                             color = if (monthNetFlow >= 0) finColors.income else finColors.rose
@@ -194,9 +222,16 @@ fun CalendarMonthGrid(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Weekday Headers (Mon - Sun)
+            // Weekday Headers
+            val weekdayHeaders = remember(firstDayOfWeek) {
+                if (firstDayOfWeek == FirstDayOfWeek.SUNDAY) {
+                    listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+                } else {
+                    listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { dayName ->
+                weekdayHeaders.forEach { dayName ->
                     Text(
                         text = dayName,
                         style = MaterialTheme.typography.labelSmall,
@@ -226,7 +261,11 @@ fun CalendarMonthGrid(
                                 if (day.isCurrentMonth) {
                                     onSelectDate(day.dateKey)
                                 } else {
-                                    onSelectDateAndNavigate(day.year, day.monthIndex, day.dayOfMonth)
+                                    onSelectDateAndNavigate(
+                                        day.year,
+                                        day.monthIndex,
+                                        day.dayOfMonth
+                                    )
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -262,7 +301,10 @@ private fun DayCell(
                 if (isSelected) {
                     Modifier.border(1.5.dp, finColors.income, RoundedCornerShape(8.dp))
                 } else if (isToday) {
-                    Modifier.background(finColors.income.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                    Modifier.background(
+                        finColors.income.copy(alpha = 0.1f),
+                        RoundedCornerShape(8.dp)
+                    )
                 } else {
                     Modifier
                 }
@@ -332,15 +374,22 @@ private fun formatCompact(amount: Double): String {
     }
 }
 
-private fun buildCalendarGrid(cal: Calendar): List<CalendarDay> {
+private fun buildCalendarGrid(
+    cal: Calendar,
+    startDay: FirstDayOfWeek = FirstDayOfWeek.MONDAY
+): List<CalendarDay> {
     val year = cal.get(Calendar.YEAR)
     val month = cal.get(Calendar.MONTH)
 
     val firstDayCal = (cal.clone() as Calendar).apply {
         set(Calendar.DAY_OF_MONTH, 1)
     }
-    // Monday = 0, Tuesday = 1, ..., Sunday = 6
-    val firstDayOfWeek = (firstDayCal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    val dayOfWeekVal = firstDayCal.get(Calendar.DAY_OF_WEEK)
+    val leadingDaysCount = if (startDay == FirstDayOfWeek.SUNDAY) {
+        (dayOfWeekVal + 6) % 7
+    } else {
+        (dayOfWeekVal + 5) % 7
+    }
     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
 
     val prevMonthCal = (cal.clone() as Calendar).apply {
@@ -359,23 +408,47 @@ private fun buildCalendarGrid(cal: Calendar): List<CalendarDay> {
     val list = mutableListOf<CalendarDay>()
 
     // Leading padding days from previous month
-    for (i in (firstDayOfWeek - 1) downTo 0) {
+    for (i in (leadingDaysCount - 1) downTo 0) {
         val d = daysInPrevMonth - i
         val key = String.format(Locale.US, "%04d-%02d-%02d", prevYear, prevMonthIndex + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = prevYear, monthIndex = prevMonthIndex))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = false,
+                year = prevYear,
+                monthIndex = prevMonthIndex
+            )
+        )
     }
 
     // Days in current month
     for (d in 1..daysInMonth) {
         val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = true, year = year, monthIndex = month))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = true,
+                year = year,
+                monthIndex = month
+            )
+        )
     }
 
     // Trailing padding days to fill 7 columns
     val trailingCount = (7 - (list.size % 7)) % 7
     for (d in 1..trailingCount) {
         val key = String.format(Locale.US, "%04d-%02d-%02d", nextYear, nextMonthIndex + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = nextYear, monthIndex = nextMonthIndex))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = false,
+                year = nextYear,
+                monthIndex = nextMonthIndex
+            )
+        )
     }
 
     return list

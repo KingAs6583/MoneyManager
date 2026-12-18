@@ -1,18 +1,17 @@
 package com.fidluc.moneymanager.feature.debts
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.DebtLoanSummaryTuple
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /**
- * Immutable UI state for Personal Lending & Borrowing hub.
+ * Sliced UI State for Bank Accounts (Used by Create Loan & Record Repayment sheets)
  */
-data class DebtLoanUiState(
-    val lentDebts: List<DebtLoanSummaryTuple> = emptyList(),
-    val borrowedDebts: List<DebtLoanSummaryTuple> = emptyList(),
-    val bankAccounts: List<AccountEntity> = emptyList(),
-    val totalLentAmount: Double = 0.0,
-    val totalBorrowedAmount: Double = 0.0,
-    val netLentBalance: Double = 0.0,
-    val isLoading: Boolean = false,
-    val userMessage: String? = null
+@Immutable
+data class DebtLoanBankAccountsUiState(
+    val bankAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val isLoading: Boolean = false
 )
+
+

@@ -1,10 +1,12 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.GoalDao
-import com.fidluc.moneymanager.database.entity.GoalEntity
+import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.dao.GoalDao
+import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 /**
@@ -16,21 +18,26 @@ class GoalRepository(
 ) {
 
     fun observeActiveGoals(): Flow<List<GoalEntity>> =
-        goalDao.observeActiveGoals()
+        goalDao.observeActiveGoals().distinctUntilChanged()
 
     fun observeAllGoals(): Flow<List<GoalEntity>> =
-        goalDao.observeAllGoals()
+        goalDao.observeAllGoals().distinctUntilChanged()
 
     suspend fun getGoalById(id: Long): GoalEntity? = withContext(ioDispatcher) {
         goalDao.getGoalById(id)
     }
 
     suspend fun createGoal(goal: GoalEntity): Long = withContext(ioDispatcher) {
-        goalDao.insertGoal(goal)
+        goalDao.insertGoal(goal.copy(name = goal.name.toStandardizedName()))
     }
 
     suspend fun updateGoal(goal: GoalEntity) = withContext(ioDispatcher) {
-        goalDao.updateGoal(goal)
+        goalDao.updateGoal(
+            goal.copy(
+                name = goal.name.toStandardizedName(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun deleteGoal(goal: GoalEntity) = withContext(ioDispatcher) {

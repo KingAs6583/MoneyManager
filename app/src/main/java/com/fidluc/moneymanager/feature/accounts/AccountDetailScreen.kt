@@ -1,0 +1,394 @@
+package com.fidluc.moneymanager.feature.accounts
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
+import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.feature.accounts.components.AccountCategorySlicesTab
+import com.fidluc.moneymanager.feature.accounts.components.AccountDetailHeaderCard
+import com.fidluc.moneymanager.feature.accounts.components.AccountTransactionsTab
+import com.fidluc.moneymanager.feature.accounts.components.MoveToEnvelopeSheet
+import com.fidluc.moneymanager.feature.accounts.components.TransferToAccountSheet
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountDetailScreen(
+    viewModel: AccountDetailViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToTransactionDetail: (journalId: Long) -> Unit,
+    modifier: Modifier = Modifier,
+    onNavigateToEditAccount: (accountId: Long) -> Unit = {},
+    onNavigateToCreateAsset: (name: String, cost: Double?, notes: String, includeInNetWorth: Boolean) -> Unit = { _, _, _, _ -> },
+    onNavigateToImportStatement: (accountId: Long) -> Unit = {}
+) {
+    val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val formatter = LocalFinancialPrivacyFormatter.current
+
+    var showEnvelopeTransferSheet by remember { mutableStateOf(false) }
+    var showAccountTransferSheet by remember { mutableStateOf(false) }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
+
+    val tabs = listOf("Transactions", "Category Slices")
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    AppScreenContainer(
+        topBar = {
+            val context = LocalContext.current
+            DrilldownTopBar(
+                title = headerState.account?.name ?: "Account Details",
+                subtitle = headerState.account?.type?.name?.replace("_", " "),
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ACCOUNT_RECONCILIATION,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                    headerState.account?.let { account ->
+                        var showOverflowMenu by remember { mutableStateOf(false) }
+
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Account",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditAccount(account.id)
+                                    }
+                                )
+                                if (headerState.isPersonAccount) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Share Statement",
+                                        icon = Icons.Default.Share,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val shareText =
+                                                viewModel.buildShareableStatementText(formatter.currencySymbol)
+                                            val sendIntent = Intent().apply {
+                                                action = Intent.ACTION_SEND
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                                type = "text/plain"
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(sendIntent, "Share Statement")
+                                            )
+                                        }
+                                    )
+                                }
+                                TopBarOverflowMenuItem(
+                                    text = "Transfer to Account",
+                                    icon = Icons.Filled.SwapHoriz,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showAccountTransferSheet = true
+                                    }
+                                )
+                                if (account.type == AccountType.ASSET && account.subType != AccountSubType.PHYSICAL_ASSET) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Capitalize as Asset",
+                                        icon = Icons.Default.Add,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onNavigateToCreateAsset(
+                                                account.name,
+                                                headerState.balance,
+                                                account.notes,
+                                                account.includeInNetWorth
+                                            )
+                                        }
+                                    )
+                                }
+                                if (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CREDIT_CARD || account.subType == AccountSubType.CASH) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Import Statement",
+                                        icon = Icons.Filled.FileUpload,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onNavigateToImportStatement(account.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        },
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        if (headerState.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                AccountDetailHeaderCard(
+                    headerState = headerState,
+                    onOpenEnvelopeTransfer = { showEnvelopeTransferSheet = true },
+                    onOpenAccountTransfer = { showAccountTransferSheet = true }
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                PeriodSummaryHeader(
+                    dateLabel = headerState.selectedDateLabel,
+                    onPreviousClick = { viewModel.onPreviousPeriod() },
+                    onNextClick = { viewModel.onNextPeriod() },
+                    onDateClick = {
+                        if (headerState.viewMode != AccountDetailViewMode.ALL_TIME) {
+                            showDatePickerDialog = true
+                        }
+                    },
+                    actionsSlot = {
+                        if (headerState.isPersonAccount) {
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                                label = {
+                                    Text(
+                                        "Month",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.ALL_TIME,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
+                                label = {
+                                    Text(
+                                        "All Time",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                        } else {
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.DAY,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
+                                label = {
+                                    Text(
+                                        "Day",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                            FilterChip(
+                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                                label = {
+                                    Text(
+                                        "Month",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 32.dp)
+                            )
+                        }
+                    },
+                    summarySlot = {
+                        CashFlowSummaryStrip(
+                            inflow = headerState.periodInflow,
+                            outflow = headerState.periodOutflow,
+                            showNet = false,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (headerState.isPersonAccount) {
+                    val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
+                    AccountTransactionsTab(
+                        transactions = txState.transactions,
+                        viewingAccountId = headerState.account?.id ?: 0L,
+                        accountEntity = headerState.account,
+                        accountMap = txState.accountMap,
+                        runningBalances = txState.runningBalances,
+                        onNavigateToTransactionDetail = onNavigateToTransactionDetail,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    // Sub-Tabs Header: Transactions vs Category Slices
+                    SecondaryTabRow(
+                        selectedTabIndex = pagerState.currentPage,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        tabs.forEachIndexed { index, title ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            index
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                text = { Text(title, fontWeight = FontWeight.SemiBold) }
+                            )
+                        }
+                    }
+
+                    // Sub-Tabs Content
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (page) {
+                            0 -> {
+                                val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
+                                AccountTransactionsTab(
+                                    transactions = txState.transactions,
+                                    viewingAccountId = headerState.account?.id ?: 0L,
+                                    accountEntity = headerState.account,
+                                    accountMap = txState.accountMap,
+                                    runningBalances = txState.runningBalances,
+                                    onNavigateToTransactionDetail = onNavigateToTransactionDetail
+                                )
+                            }
+
+                            1 -> {
+                                val slicesState by viewModel.categorySlicesTabUiState.collectAsStateWithLifecycle()
+                                AccountCategorySlicesTab(
+                                    slices = slicesState.categorySlices
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal: Date Picker Dialog
+    if (showDatePickerDialog) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = headerState.selectedDateMillis
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showDatePickerDialog = false },
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { viewModel.onSelectDate(it) }
+                showDatePickerDialog = false
+            }
+        )
+    }
+
+    // Modal: Move to Envelope
+    if (showEnvelopeTransferSheet) {
+        val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        MoveToEnvelopeSheet(
+            envelopes = pickersState.activeEnvelopes,
+            categories = pickersState.expenseCategories,
+            onDismiss = { showEnvelopeTransferSheet = false },
+            onConfirm = { envelopeId, categoryId, amount, notes ->
+                viewModel.transferToEnvelope(envelopeId, categoryId, amount, notes)
+                showEnvelopeTransferSheet = false
+            }
+        )
+    }
+
+    // Modal: Transfer to Another Account
+    if (showAccountTransferSheet) {
+        val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        TransferToAccountSheet(
+            otherAccounts = pickersState.otherAccounts,
+            onDismiss = { showAccountTransferSheet = false },
+            onConfirm = { targetId, amount, notes ->
+                viewModel.transferToAccount(targetId, amount, notes)
+                showAccountTransferSheet = false
+            }
+        )
+    }
+}

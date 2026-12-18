@@ -110,3 +110,14 @@ This skill defines the mandatory performance, normalization, financial precision
   }
   ```
 - **Testing Migrations:** Validate migrations using `MigrationTestHelper` in unit tests.
+- **`.db` Import, Restore & Merge Parity (Mandatory):** Because Money Manager supports
+  importing/restoring/merging `.db` and `.db.enc` files (`DatabaseBackupEngine.kt`,
+  `DatabaseMergeEngine.kt`), every schema migration **MUST** also:
+    1. Ensure restoring an older `.db` backup runs Room `Migration(old, new)` cleanly without
+       failing pre-reopen checks on newly added tables/columns.
+    2. Update `DatabaseMergeEngine` `ATTACH` SQL queries for new tables/columns and handle older
+       `backup_db` schemas safely (explicit column lists + defaults or schema checks).
+    3. Update seeders (`DefaultDataSeeder`, `DatabaseSeeder`, `StressDataSeeder`),
+       `scripts/generate_stress_db.py`, `scripts/audit_seeder_schema.py`, and add `.db`
+       restore/merge tests for the older version. See
+       `.agent/rules/DATABASE_MIGRATION_AND_BACKUP_PARITY.md`.

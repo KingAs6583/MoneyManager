@@ -1,59 +1,41 @@
 package com.fidluc.moneymanager.data.repository
 
 import android.content.Context
-import com.fidluc.moneymanager.core.data.portability.AccountBackupDto
-import com.fidluc.moneymanager.core.data.portability.AssetHoldingBackupDto
+import android.content.Intent
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.CsvReportGenerator
-import com.fidluc.moneymanager.core.data.portability.DatabaseBackupSnapshot
-import com.fidluc.moneymanager.core.data.portability.DebtLoanBackupDto
-import com.fidluc.moneymanager.core.data.portability.EnvelopeBackupDto
-import com.fidluc.moneymanager.core.data.portability.EnvelopeRuleBackupDto
-import com.fidluc.moneymanager.core.data.portability.EnvelopeTransactionBackupDto
-import com.fidluc.moneymanager.core.data.portability.JournalEntryBackupDto
-import com.fidluc.moneymanager.core.data.portability.LedgerEntryBackupDto
-import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
-import com.fidluc.moneymanager.core.data.portability.RestoreMode
-import com.fidluc.moneymanager.core.data.portability.TransactionBookmarkBackupDto
-import com.fidluc.moneymanager.database.MoneyManagerDatabase
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.AssetHoldingEntity
-import com.fidluc.moneymanager.database.entity.DebtLoanEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeRuleEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DepreciationMethod
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeEngine
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeResult
+import com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult
+import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
+import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
+import com.fidluc.moneymanager.core.data.portability.ReportType
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
+import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.io.File
-import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.math.abs
 
 /**
  * Enterprise repository managing offline data portability, financial statement CSV generation,
- * bank statement ingestion with double-entry allocation, and loss-free database backup/restore.
+ * bank statement ingestion with double-entry allocation, and AES-256 SQLite database snapshots.
  */
 class DataPortabilityRepository(
     private val database: MoneyManagerDatabase,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
-
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
 
     /**
      * Generates a formal Profit & Loss CSV report.
@@ -66,7 +48,6 @@ class DataPortabilityRepository(
         val txs = database.ledgerDao().getTransactionsForDateRangeSync(startTime, endTime)
         val accounts = database.accountDao().getAllAccounts().associateBy { it.id }
 
-        // Compute income category amounts
         val incomeMap = mutableMapOf<String, Double>()
         for (tx in txs) {
             for (leg in tx.legs) {
@@ -79,9 +60,8 @@ class DataPortabilityRepository(
             }
         }
         val incomeList = incomeMap.toList().sortedByDescending { it.second }
-
-        // Compute expense category spending
-        val expenseList = database.ledgerDao().observeCategorySpendingBetween(startTime, endTime).first()
+        val expenseList =
+            database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime).first()
 
         CsvReportGenerator.generatePnlCsv(
             startTime = startTime,
@@ -129,478 +109,363 @@ class DataPortabilityRepository(
     }
 
     /**
+     * Generates a ranked Category Spend Summary CSV.
+     */
+    suspend fun generateCategorySpendReport(
+        startTime: Long,
+        endTime: Long,
+        currencySymbol: String
+    ): String = withContext(ioDispatcher) {
+        val expenseList =
+            database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime).first()
+        CsvReportGenerator.generateCategorySpendCsv(
+            startTime = startTime,
+            endTime = endTime,
+            currencySymbol = currencySymbol,
+            expenseCategories = expenseList
+        )
+    }
+
+    /**
+     * Generates a Capital Gains & Prepaid Tax Summary CSV.
+     */
+    suspend fun generateTaxCapitalGainsReport(
+        startTime: Long,
+        endTime: Long,
+        currencySymbol: String
+    ): String = withContext(ioDispatcher) {
+        val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
+        val prepaid =
+            database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
+        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades)
+        CsvReportGenerator.generateTaxCapitalGainsCsv(
+            startTime = startTime,
+            endTime = endTime,
+            currencySymbol = currencySymbol,
+            summary = cgSummary,
+            advanceTaxPaid = prepaid.advanceTaxPaid,
+            tdsWithheld = prepaid.tdsWithheld
+        )
+    }
+
+    /**
+     * Streams a multi-sheet Fiscal-Year `.xlsx` workbook directly into [outputStream].
+     */
+    suspend fun exportFiscalYearWorkbookXlsx(
+        startTime: Long,
+        endTime: Long,
+        outputStream: OutputStream,
+        taxContext: ExcelWorkbookGenerator.TaxWorkbookExportContext? = null
+    ): Int = withContext(ioDispatcher) {
+        ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+            database = database,
+            startTime = startTime,
+            endTime = endTime,
+            outputStream = outputStream,
+            taxContext = taxContext
+        )
+    }
+
+    /**
+     * Computes live 3-metric summary totals for the selected report & date range.
+     */
+    suspend fun computeReportPreview(
+        reportType: ReportType,
+        startTime: Long,
+        endTime: Long
+    ): ReportPreviewSummary = withContext(ioDispatcher) {
+        when (reportType) {
+            ReportType.PNL -> {
+                val income =
+                    database.ledgerAnalyticsDao().observeCategoryIncomeBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                val expenses =
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                ReportPreviewSummary(
+                    title = "Income & Expense Statement",
+                    metric1Label = "Total Revenues",
+                    metric1Value = income,
+                    metric2Label = "Total Expenses",
+                    metric2Value = expenses,
+                    netLabel = "Net Operating Surplus",
+                    netValue = income - expenses,
+                    isNetFavorable = (income - expenses) >= 0.0
+                )
+            }
+
+            ReportType.BALANCE_SHEET -> {
+                val balances = database.accountDao().observeAllAccountBalances().first()
+                val totalAssets = balances.filter { it.accountType == AccountType.ASSET }
+                    .sumOf { it.currentBalance }
+                val totalLiabilities = balances.filter { it.accountType == AccountType.LIABILITY }
+                    .sumOf { it.currentBalance }
+                ReportPreviewSummary(
+                    title = "Statement of Financial Position",
+                    metric1Label = "Total Assets",
+                    metric1Value = totalAssets,
+                    metric2Label = "Total Liabilities",
+                    metric2Value = totalLiabilities,
+                    netLabel = "Net Equity / Worth",
+                    netValue = totalAssets - totalLiabilities,
+                    isNetFavorable = (totalAssets - totalLiabilities) >= 0.0
+                )
+            }
+
+            ReportType.LEDGER_LOG -> {
+                val txs = database.ledgerDao().getTransactionsForDateRangeSync(startTime, endTime)
+                val journalCount = txs.size
+                val legCount = txs.sumOf { it.legs.size }
+                val totalVolume = txs.sumOf { tx ->
+                    tx.legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+                }
+                ReportPreviewSummary(
+                    title = "Double-Entry Audit Journal",
+                    metric1Label = "Journals",
+                    metric1Override = "$journalCount entries",
+                    metric2Label = "Ledger Legs",
+                    metric2Override = "$legCount legs",
+                    netLabel = "Gross Volume",
+                    netValue = totalVolume,
+                    isNetFavorable = true
+                )
+            }
+
+            ReportType.TAX_CAPITAL_GAINS -> {
+                val trades =
+                    database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
+                val prepaid =
+                    database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime)
+                        .first()
+                val cg = CapitalGainsTaxEngine.computeCapitalGains(trades)
+                val totalGains = cg.totalRealizedGains
+                val netDue =
+                    cg.totalCapitalGainsTax - (prepaid.advanceTaxPaid + prepaid.tdsWithheld)
+                ReportPreviewSummary(
+                    title = "Capital Gains & Tax Summary",
+                    metric1Label = "Realized Gains",
+                    metric1Value = totalGains,
+                    metric2Label = "Est. Tax Liability",
+                    metric2Value = cg.totalCapitalGainsTax,
+                    netLabel = if (netDue < 0.0) "Refund Due" else "Net Tax Payable",
+                    netValue = abs(netDue),
+                    isNetFavorable = netDue <= 0.0
+                )
+            }
+
+            ReportType.CATEGORY_SPEND -> {
+                val categories =
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
+                        .sortedByDescending { it.totalAmount }
+                val totalSpend = categories.sumOf { it.totalAmount }
+                val topCategory = categories.firstOrNull()?.categoryName ?: "None"
+                ReportPreviewSummary(
+                    title = "Category Spend Summary",
+                    metric1Label = "Top Category",
+                    metric1Override = topCategory,
+                    metric2Label = "Active Categories",
+                    metric2Override = "${categories.size} categories",
+                    netLabel = "Total Spent",
+                    netValue = totalSpend,
+                    isNetFavorable = totalSpend <= 0.0
+                )
+            }
+
+            ReportType.FISCAL_YEAR_WORKBOOK -> {
+                val income =
+                    database.ledgerAnalyticsDao().observeCategoryIncomeBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                val expenses =
+                    database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime)
+                        .first()
+                        .sumOf { it.totalAmount }
+                val txCount =
+                    database.ledgerDao().countNonVoidedTransactionsBetween(startTime, endTime)
+                ReportPreviewSummary(
+                    title = "Fiscal-Year Excel Package (.xlsx)",
+                    metric1Label = "Active Transactions",
+                    metric1Override = "$txCount entries",
+                    metric2Label = "Total Revenues",
+                    metric2Value = income,
+                    netLabel = "Net Surplus / (Deficit)",
+                    netValue = income - expenses,
+                    isNetFavorable = (income - expenses) >= 0.0
+                )
+            }
+        }
+    }
+
+    /**
      * Gathers all existing fingerprints for an account to prevent duplicate imports.
      */
     suspend fun getExistingFingerprints(accountId: Long): Set<String> = withContext(ioDispatcher) {
-        val txs = database.ledgerDao().observeTransactionsForAccount(accountId, limit = 10000, offset = 0).first()
         val set = mutableSetOf<String>()
-        for (tx in txs) {
-            val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
-            val fp = BankStatementParser.computeFingerprint(accountId, tx.journal.timestamp, amount, tx.journal.description)
-            set.add(fp)
+        val pageSize = 2000
+        var offset = 0
+        while (true) {
+            val page = database.ledgerDao()
+                .observeTransactionsForAccount(accountId, limit = pageSize, offset = offset)
+                .first()
+            for (tx in page) {
+                val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
+                val ledgerRef = tx.journal.referenceNo
+                    .takeIf { it.startsWith("REF-") }
+                    ?.removePrefix("REF-")
+                val fp = BankStatementParser.computeFingerprint(
+                    accountId,
+                    tx.journal.timestamp,
+                    amount,
+                    tx.journal.description,
+                    ledgerRef
+                )
+                set.add(fp)
+            }
+            if (page.size < pageSize) break
+            offset += pageSize
         }
         set
     }
 
-    /**
-     * Atomically commits parsed statement transactions into the double-entry ledger.
-     */
-    suspend fun importStatementTransactions(
-        targetAccountId: Long,
-        fallbackCategoryId: Long,
-        rows: List<ParsedStatementRow>
-    ): Int = withContext(ioDispatcher) {
-        var count = 0
-        for (row in rows) {
-            if (row.isDuplicate) continue
+    private val backupMutex = Mutex()
 
-            if (row.debitAmount > 0.0) {
-                // Outflow (Expense): Debit Expense Category, Credit Target Account
-                val journal = JournalEntryEntity(
-                    timestamp = row.timestamp,
-                    description = row.description,
-                    referenceNo = "IMPORT-${row.timestamp}",
-                    sourceType = SourceType.CSV_IMPORT
-                )
-                val legs = listOf(
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = fallbackCategoryId,
-                        amount = row.debitAmount,
-                        entryType = EntryType.DEBIT,
-                        notes = "Imported statement debit"
-                    ),
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = targetAccountId,
-                        amount = row.debitAmount,
-                        entryType = EntryType.CREDIT,
-                        notes = "Imported statement debit"
-                    )
-                )
-                database.ledgerDao().insertBalancedTransaction(journal, legs)
-                count++
-            } else if (row.creditAmount > 0.0) {
-                // Inflow (Income): Debit Target Account, Credit Income Category
-                val journal = JournalEntryEntity(
-                    timestamp = row.timestamp,
-                    description = row.description,
-                    referenceNo = "IMPORT-${row.timestamp}",
-                    sourceType = SourceType.CSV_IMPORT
-                )
-                val legs = listOf(
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = targetAccountId,
-                        amount = row.creditAmount,
-                        entryType = EntryType.DEBIT,
-                        notes = "Imported statement credit"
-                    ),
-                    com.fidluc.moneymanager.database.entity.LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = fallbackCategoryId,
-                        amount = row.creditAmount,
-                        entryType = EntryType.CREDIT,
-                        notes = "Imported statement credit"
-                    )
-                )
-                database.ledgerDao().insertBalancedTransaction(journal, legs)
-                count++
-            }
+    /**
+     * Creates an ultra-fast 1-tap local quick backup inside the sandboxed app storage.
+     */
+    suspend fun createQuickDatabaseBackup(
+        context: Context,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): LocalBackupItem = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseBackupEngine.createQuickBackup(
+                context = context,
+                database = database,
+                password = password,
+                onProgress = onProgress
+            )
         }
-        count
     }
 
     /**
-     * Exports a full loss-free JSON database backup snapshot.
+     * Streams the live SQLite database to an output stream (SAF) with optional AES-256-GCM encryption.
      */
-    suspend fun exportDatabaseBackupJson(outputStream: OutputStream) = withContext(ioDispatcher) {
-        val accounts = database.accountDao().getAllAccounts().map {
-            AccountBackupDto(
-                id = it.id,
-                parentId = it.parentId,
-                name = it.name,
-                type = it.type.name,
-                subType = it.subType.name,
-                currency = it.currency,
-                isActive = it.isActive,
-                notes = it.notes,
-                creditLimit = it.creditLimit,
-                billingCycleDay = it.billingCycleDay
+    suspend fun exportDatabaseToStream(
+        context: Context,
+        outputStream: OutputStream,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ) = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseBackupEngine.exportDatabaseToStream(
+                context = context,
+                database = database,
+                outputStream = outputStream,
+                password = password,
+                onProgress = onProgress
             )
         }
-
-        val journals = database.ledgerDao().getAllJournalEntries().map {
-            JournalEntryBackupDto(
-                id = it.id,
-                timestamp = it.timestamp,
-                description = it.description,
-                referenceNo = it.referenceNo,
-                sourceType = it.sourceType.name,
-                isVoided = it.isVoided,
-                reversalOfId = it.reversalOfId,
-                linkedAssetId = it.linkedAssetId,
-                taxAmount = it.taxAmount,
-                frictionalCost = it.frictionalCost
-            )
-        }
-
-        val legs = database.ledgerDao().getAllLedgerEntries().map {
-            LedgerEntryBackupDto(
-                id = it.id,
-                journalId = it.journalId,
-                accountId = it.accountId,
-                amount = it.amount,
-                entryType = it.entryType.name,
-                notes = it.notes
-            )
-        }
-
-        val envelopes = database.envelopeDao().observeAllActiveEnvelopes().first().map {
-            EnvelopeBackupDto(
-                id = it.id,
-                name = it.name,
-                colorHex = it.colorHex,
-                iconName = it.iconName,
-                targetMonthlyBudget = it.targetMonthlyBudget,
-                capAmount = it.capAmount,
-                orderIndex = it.orderIndex,
-                isArchived = it.isArchived,
-                createdAt = it.createdAt
-            )
-        }
-
-        val rules = database.envelopeDao().observeAllActiveRules().first().map {
-            EnvelopeRuleBackupDto(
-                id = it.id,
-                envelopeId = it.envelopeId,
-                ruleType = it.ruleType.name,
-                allocationValue = it.allocationValue,
-                priority = it.priority,
-                spilloverEnvelopeId = it.spilloverEnvelopeId,
-                isActive = it.isActive
-            )
-        }
-
-        val envelopeTxs = database.ledgerDao().getAllEnvelopeTransactions().map {
-            EnvelopeTransactionBackupDto(
-                id = it.id,
-                envelopeId = it.envelopeId,
-                journalEntryId = it.journalEntryId,
-                amount = it.amount,
-                timestamp = it.timestamp,
-                notes = it.notes
-            )
-        }
-
-        val assets = database.assetDao().observeAssetsByStatus().first().map {
-            AssetHoldingBackupDto(
-                id = it.id,
-                accountId = it.accountId,
-                assetName = it.assetName,
-                category = it.category.name,
-                purchaseDate = it.purchaseDate,
-                purchaseCost = it.purchaseCost,
-                frictionalCost = it.frictionalCost,
-                salvageValue = it.salvageValue,
-                usefulLifeMonths = it.usefulLifeMonths,
-                depreciationMethod = it.depreciationMethod.name,
-                quantity = it.quantity,
-                unit = it.unit,
-                unitPrice = it.unitPrice,
-                currentMarketRate = it.currentMarketRate,
-                purity = it.purity,
-                status = it.status.name,
-                reserveEnvelopeId = it.reserveEnvelopeId,
-                notes = it.notes
-            )
-        }
-
-        val debts = database.debtLoanDao().observeAllDebts().first().map {
-            DebtLoanBackupDto(
-                id = it.id,
-                accountId = it.accountId,
-                counterpartyName = it.counterpartyName,
-                debtType = it.debtType.name,
-                principalAmount = it.principalAmount,
-                interestRate = it.interestRate,
-                startDate = it.startDate,
-                dueDate = it.dueDate,
-                status = it.status.name,
-                notes = it.notes
-            )
-        }
-
-        val bookmarks = database.transactionBookmarkDao().observeAllBookmarks().first().map {
-            TransactionBookmarkBackupDto(
-                id = it.id,
-                title = it.title,
-                amount = it.amount,
-                transactionType = it.transactionType,
-                fromAccountId = it.fromAccountId,
-                toAccountId = it.toAccountId,
-                envelopeId = it.envelopeId,
-                notes = it.notes,
-                orderIndex = it.orderIndex
-            )
-        }
-
-        val snapshot = DatabaseBackupSnapshot(
-            accounts = accounts,
-            journalEntries = journals,
-            ledgerEntries = legs,
-            envelopes = envelopes,
-            envelopeRules = rules,
-            envelopeTransactions = envelopeTxs,
-            assetHoldings = assets,
-            debtLoans = debts,
-            transactionBookmarks = bookmarks
-        )
-
-        val jsonString = json.encodeToString(DatabaseBackupSnapshot.serializer(), snapshot)
-        outputStream.bufferedWriter().use { it.write(jsonString) }
     }
 
     /**
-     * Restores database from a JSON backup snapshot with safety auto-rollback snapshot.
+     * Restores the database from an input stream with pre-flight check, safety rollback snapshot,
+     * and automatic atomic replacement.
      */
-    suspend fun restoreDatabaseFromJson(
+    suspend fun restoreDatabaseFromStream(
         context: Context,
         inputStream: InputStream,
-        mode: RestoreMode
-    ): Pair<Int, Int> = withContext(ioDispatcher) {
-        val content = inputStream.bufferedReader().use { it.readText() }
-        val snapshot = json.decodeFromString(DatabaseBackupSnapshot.serializer(), content)
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseRestoreResult = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseBackupEngine.restoreDatabaseFromStream(
+                context = context,
+                database = database,
+                inputStream = inputStream,
+                password = password,
+                onProgress = onProgress
+            )
+        }
+    }
 
-        if (mode == RestoreMode.FULL_RESTORE) {
-            // Save automatic rollback backup before wipe
-            val rollbackFile = File(context.filesDir, "auto_rollback_backup.json")
-            rollbackFile.outputStream().use { exportDatabaseBackupJson(it) }
+    suspend fun prepareMergePreview(
+        context: Context,
+        inputStream: InputStream,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergePreview = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseMergeEngine.prepareMergePreview(
+                context = context,
+                database = database,
+                inputStream = inputStream,
+                password = password,
+                onProgress = onProgress
+            )
+        }
+    }
 
-            // Clear database
-            database.clearAllTables()
+    suspend fun commitPreparedMerge(
+        preview: DatabaseMergePreview,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergeResult = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseMergeEngine.commitPreparedMerge(
+                database = database,
+                preview = preview,
+                onProgress = onProgress
+            )
+        }
+    }
 
-            // Restore Accounts
-            val accounts = snapshot.accounts.map {
-                AccountEntity(
-                    id = it.id,
-                    parentId = it.parentId,
-                    name = it.name,
-                    type = AccountType.valueOf(it.type),
-                    subType = AccountSubType.valueOf(it.subType),
-                    currency = it.currency,
-                    isActive = it.isActive,
-                    notes = it.notes,
-                    creditLimit = it.creditLimit,
-                    billingCycleDay = it.billingCycleDay
-                )
-            }
-            database.accountDao().insertAccounts(accounts)
+    suspend fun cancelPreparedMerge(preview: DatabaseMergePreview) = withContext(ioDispatcher) {
+        DatabaseMergeEngine.cancelPreparedMerge(preview)
+    }
 
-            // Restore Envelopes
-            val envelopes = snapshot.envelopes.map {
-                EnvelopeEntity(
-                    id = it.id,
-                    name = it.name,
-                    colorHex = it.colorHex,
-                    iconName = it.iconName,
-                    targetMonthlyBudget = it.targetMonthlyBudget,
-                    capAmount = it.capAmount,
-                    orderIndex = it.orderIndex,
-                    isArchived = it.isArchived,
-                    createdAt = it.createdAt
-                )
-            }
-            database.envelopeDao().insertEnvelopes(envelopes)
-
-            // Restore Rules
-            for (r in snapshot.envelopeRules) {
-                database.envelopeDao().insertEnvelopeRule(
-                    EnvelopeRuleEntity(
-                        id = r.id,
-                        envelopeId = r.envelopeId,
-                        ruleType = com.fidluc.moneymanager.database.model.RuleType.valueOf(r.ruleType),
-                        allocationValue = r.allocationValue,
-                        priority = r.priority,
-                        spilloverEnvelopeId = r.spilloverEnvelopeId,
-                        isActive = r.isActive
-                    )
-                )
-            }
-
-            // Restore Assets
-            for (a in snapshot.assetHoldings) {
-                database.assetDao().insertAsset(
-                    AssetHoldingEntity(
-                        id = a.id,
-                        accountId = a.accountId,
-                        assetName = a.assetName,
-                        category = com.fidluc.moneymanager.database.model.AssetCategory.valueOf(a.category),
-                        purchaseDate = a.purchaseDate,
-                        purchaseCost = a.purchaseCost,
-                        frictionalCost = a.frictionalCost,
-                        salvageValue = a.salvageValue,
-                        usefulLifeMonths = a.usefulLifeMonths,
-                        depreciationMethod = DepreciationMethod.valueOf(a.depreciationMethod),
-                        quantity = a.quantity,
-                        unit = a.unit,
-                        unitPrice = a.unitPrice,
-                        currentMarketRate = a.currentMarketRate,
-                        purity = a.purity,
-                        status = com.fidluc.moneymanager.database.model.AssetStatus.valueOf(a.status),
-                        reserveEnvelopeId = a.reserveEnvelopeId,
-                        notes = a.notes
-                    )
-                )
-            }
-
-            // Restore Debts
-            for (d in snapshot.debtLoans) {
-                database.debtLoanDao().insertDebtLoan(
-                    DebtLoanEntity(
-                        id = d.id,
-                        accountId = d.accountId,
-                        counterpartyName = d.counterpartyName,
-                        debtType = com.fidluc.moneymanager.database.model.DebtType.valueOf(d.debtType),
-                        principalAmount = d.principalAmount,
-                        interestRate = d.interestRate,
-                        startDate = d.startDate,
-                        dueDate = d.dueDate,
-                        status = DebtStatus.valueOf(d.status),
-                        notes = d.notes
-                    )
-                )
-            }
-
-            // Restore Bookmarks
-            for (b in snapshot.transactionBookmarks) {
-                database.transactionBookmarkDao().insertBookmark(
-                    TransactionBookmarkEntity(
-                        id = b.id,
-                        title = b.title,
-                        amount = b.amount,
-                        transactionType = b.transactionType,
-                        fromAccountId = b.fromAccountId,
-                        toAccountId = b.toAccountId,
-                        envelopeId = b.envelopeId,
-                        notes = b.notes,
-                        orderIndex = b.orderIndex
-                    )
-                )
-            }
-
-            // Restore Journals & Legs
-            val legsGrouped = snapshot.ledgerEntries.groupBy { it.journalId }
-            val envTxsGrouped = snapshot.envelopeTransactions.groupBy { it.journalEntryId ?: 0L }
-
-            var txCount = 0
-            for (j in snapshot.journalEntries) {
-                val legs = legsGrouped[j.id]?.map {
-                    LedgerEntryEntity(
-                        id = 0,
-                        journalId = 0,
-                        accountId = it.accountId,
-                        amount = it.amount,
-                        entryType = EntryType.valueOf(it.entryType),
-                        notes = it.notes
-                    )
-                } ?: emptyList()
-
-                val envs = envTxsGrouped[j.id]?.map {
-                    com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity(
-                        id = 0,
-                        envelopeId = it.envelopeId,
-                        journalEntryId = 0,
-                        amount = it.amount,
-                        timestamp = it.timestamp,
-                        notes = it.notes
-                    )
-                } ?: emptyList()
-
-                if (legs.isNotEmpty()) {
-                    val journal = JournalEntryEntity(
-                        timestamp = j.timestamp,
-                        description = j.description,
-                        referenceNo = j.referenceNo,
-                        sourceType = SourceType.valueOf(j.sourceType),
-                        isVoided = j.isVoided,
-                        reversalOfId = j.reversalOfId,
-                        linkedAssetId = j.linkedAssetId,
-                        taxAmount = j.taxAmount,
-                        frictionalCost = j.frictionalCost
-                    )
-                    database.ledgerDao().insertBalancedTransaction(journal, legs, envs)
-                    txCount++
-                }
-            }
-
-            Pair(txCount, 0)
-        } else {
-            // MERGE_APPEND MODE
-            val existingAccounts = database.accountDao().getAllAccounts().associateBy { it.name.lowercase() }
-            val existingTxs = database.ledgerDao().getAllJournalEntries().map {
-                "${it.timestamp}|${it.description.trim().lowercase()}"
-            }.toSet()
-
-            var imported = 0
-            var skipped = 0
-
-            val legsGrouped = snapshot.ledgerEntries.groupBy { it.journalId }
-
-            for (j in snapshot.journalEntries) {
-                val key = "${j.timestamp}|${j.description.trim().lowercase()}"
-                if (existingTxs.contains(key)) {
-                    skipped++
-                    continue
-                }
-
-                val legs = legsGrouped[j.id]?.map {
-                    LedgerEntryEntity(
-                        id = 0,
-                        journalId = 0,
-                        accountId = it.accountId,
-                        amount = it.amount,
-                        entryType = EntryType.valueOf(it.entryType),
-                        notes = it.notes
-                    )
-                } ?: emptyList()
-
-                if (legs.isNotEmpty()) {
-                    val journal = JournalEntryEntity(
-                        timestamp = j.timestamp,
-                        description = j.description,
-                        referenceNo = j.referenceNo,
-                        sourceType = SourceType.valueOf(j.sourceType),
-                        isVoided = j.isVoided,
-                        reversalOfId = j.reversalOfId,
-                        linkedAssetId = j.linkedAssetId,
-                        taxAmount = j.taxAmount,
-                        frictionalCost = j.frictionalCost
-                    )
-                    database.ledgerDao().insertBalancedTransaction(journal, legs)
-                    imported++
-                }
-            }
-
-            Pair(imported, skipped)
+    /**
+     * Executes SQLite ATTACH merge between an external backup candidate and the live database.
+     * Inserts missing accounts and deduplicated transactions without closing or restarting the app.
+     */
+    suspend fun mergeDatabaseFromStream(
+        context: Context,
+        inputStream: InputStream,
+        password: String? = null,
+        onProgress: ((step: String, progress: Float) -> Unit)? = null
+    ): DatabaseMergeResult = withContext(ioDispatcher) {
+        backupMutex.withLock {
+            DatabaseBackupEngine.mergeDatabaseFromStream(
+                context = context,
+                database = database,
+                inputStream = inputStream,
+                password = password,
+                onProgress = onProgress
+            )
         }
     }
 
     /**
-     * Exports raw SQLite database file with WAL checkpoint.
+     * Lists existing local quick backups.
      */
-    suspend fun exportDatabaseSqlite(context: Context, outputStream: OutputStream) = withContext(ioDispatcher) {
-        // WAL Checkpoint full
-        try {
-            database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
-        } catch (_: Exception) {
+    suspend fun listLocalBackups(context: Context): List<LocalBackupItem> =
+        withContext(ioDispatcher) {
+            DatabaseBackupEngine.listLocalBackups(context)
         }
 
-        val dbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-        if (dbFile.exists()) {
-            FileInputStream(dbFile).use { input ->
-                input.copyTo(outputStream)
-            }
+    /**
+     * Deletes a local quick backup.
+     */
+    suspend fun deleteLocalBackup(context: Context, fileName: String): Boolean =
+        withContext(ioDispatcher) {
+            DatabaseBackupEngine.deleteLocalBackup(context, fileName)
         }
+
+    /**
+     * Creates an Intent to share a backup file via Android Share Sheet.
+     */
+    fun createShareIntent(context: Context, backupFile: File): Intent {
+        return DatabaseBackupEngine.createShareIntent(context, backupFile)
     }
 }

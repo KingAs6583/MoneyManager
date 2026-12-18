@@ -1,0 +1,714 @@
+package com.fidluc.moneymanager.data.repository
+
+import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.data.portability.BankStatementParser
+import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
+import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/**
+ * Dedicated repository for Statement Sandbox staging, date-windowed duplicate detection,
+ * learned merchant rules, and atomic bulk ledger commits.
+ */
+/**
+ * Internal delegate handling atomic bulk commits from Statement Sandbox into the double-entry ledger.
+ */
+internal class StatementLedgerCommitDelegate(
+    private val database: MoneyManagerDatabase,
+    private val ioDispatcher: CoroutineDispatcher
+) {
+    suspend fun ensureUncategorizedCategoryIds(): Pair<Long, Long> = withContext(ioDispatcher) {
+        val allAccounts = database.accountDao().getAllAccounts()
+        val expenseId = allAccounts
+            .firstOrNull {
+                it.type == AccountType.EXPENSE && it.name.equals(
+                    "Uncategorized",
+                    ignoreCase = true
+                )
+            }?.id
+            ?: database.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Uncategorized",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+        val incomeId = allAccounts
+            .firstOrNull {
+                it.type == AccountType.INCOME && it.name.equals(
+                    "Uncategorized Income",
+                    ignoreCase = true
+                )
+            }?.id
+            ?: database.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Uncategorized Income",
+                    type = AccountType.INCOME,
+                    subType = AccountSubType.INCOME_CATEGORY
+                )
+            )
+        expenseId to incomeId
+    }
+
+    private class AccountLedgerDupWindow(
+        val existingRefOrFp: HashSet<String>,
+        val existingSignedCents: HashMap<Long, MutableList<Long>>
+    )
+
+    private fun resolveTitleAndNoteText(
+        row: StagedTransactionEntity,
+        rawText: String?,
+        ref: String?,
+        titleMode: StatementSandboxRepository.LedgerTitleMode,
+        useRawDescriptions: Boolean,
+        includeRawInNotesForClassified: Boolean,
+        includeRawInNotesForUncategorized: Boolean
+    ): Pair<String, String> {
+        val fullBankText = rawText?.ifBlank { row.description } ?: row.description
+        val isClassified = row.suggestedCategoryId != null && row.suggestedCategoryId > 0L
+
+        val resolvedTitle = when {
+            !row.customTitle.isNullOrBlank() -> row.customTitle.trim()
+            useRawDescriptions -> fullBankText
+            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT ->
+                row.suggestedCategoryName.ifBlank { row.description }
+
+            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_MERCHANT_ONLY -> {
+                val extracted = StatementCategoryMatcher.extractMerchantPattern(row.description)
+                if (extracted.isNotBlank()) {
+                    extracted.split(' ').joinToString(" ") { w ->
+                        w.replaceFirstChar { ch -> ch.titlecase(Locale.ROOT) }
+                    }
+                } else {
+                    row.suggestedCategoryName.ifBlank { row.description }
+                }
+            }
+
+            else -> row.description
+        }
+
+        val allowRawNote = row.includeRawInNotes &&
+                if (isClassified) includeRawInNotesForClassified else includeRawInNotesForUncategorized
+        val extraNote = buildString {
+            if (!ref.isNullOrBlank()) append(" | Ref: $ref")
+            if (allowRawNote && fullBankText.isNotBlank() && !fullBankText.equals(
+                    resolvedTitle,
+                    ignoreCase = true
+                )
+            ) {
+                append(" | Bank Note: $fullBankText")
+            }
+        }
+        return resolvedTitle to extraNote
+    }
+
+    /**
+     * Atomically bulk-moves selected Sandbox rows into the double-entry ledger across one or all accounts.
+     * When [onlyCategorized] is true, uncategorized rows remain safely in Sandbox for later review.
+     */
+    suspend fun bulkMoveStagedToLedger(
+        batchId: Long?,
+        targetAccountId: Long,
+        fallbackExpenseId: Long = 0L,
+        fallbackIncomeId: Long = 0L,
+        onlyCategorized: Boolean = false,
+        useRawDescriptions: Boolean = false,
+        rawDetailsByFingerprint: Map<String, Pair<String, String?>> = emptyMap(),
+        accountIdFilter: Long? = null,
+        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION,
+        includeRawInNotesForClassified: Boolean = true,
+        includeRawInNotesForUncategorized: Boolean = true
+    ): Int = withContext(ioDispatcher) {
+        val stagedRows = if (batchId != null) {
+            database.stagedImportDao().getPendingByBatch(batchId)
+        } else {
+            database.stagedImportDao().getAllPending()
+        }.filter { row ->
+            val effectiveAccId = row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
+            row.isSelectedForMove &&
+                    (accountIdFilter == null || effectiveAccId == accountIdFilter) &&
+                    (!onlyCategorized ||
+                            (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
+                            !row.capitalizeAssetName.isNullOrBlank())
+        }
+        if (stagedRows.isEmpty()) return@withContext 0
+
+        val (defaultUncatExpenseId, defaultUncatIncomeId) = if (onlyCategorized) {
+            0L to 0L
+        } else {
+            ensureUncategorizedCategoryIds()
+        }
+        val uncategorizedExpenseId = fallbackExpenseId.takeIf { it > 0L } ?: defaultUncatExpenseId
+        val uncategorizedIncomeId = fallbackIncomeId.takeIf { it > 0L } ?: defaultUncatIncomeId
+
+        var movedCount = 0
+        val now = System.currentTimeMillis()
+        val oneDayMs = 86_400_000L
+
+        // Paged commit (200 rows/page) keeps peak RAM flat on low-budget devices
+        for (page in stagedRows.chunked(200)) {
+            val minTs = page.minOf { it.timestamp }
+            val maxTs = page.maxOf { it.timestamp }
+            val distinctAccountIds = page
+                .map { it.targetAccountId.takeIf { id -> id > 0L } ?: targetAccountId }
+                .distinct()
+
+            val accountWindows = HashMap<Long, AccountLedgerDupWindow>(distinctAccountIds.size)
+            for (accId in distinctAccountIds) {
+                val windowTx = database.ledgerDao().getTransactionsForAccountInRange(
+                    accountId = accId,
+                    startTime = minTs - oneDayMs,
+                    endTime = maxTs + oneDayMs
+                )
+                val existingRefOrFp = HashSet<String>(windowTx.size * 2)
+                val existingSignedCents = HashMap<Long, MutableList<Long>>(windowTx.size)
+                for (tx in windowTx) {
+                    val ref = tx.journal.referenceNo
+                    if (ref.startsWith("REF-")) existingRefOrFp.add(ref)
+                    val leg = tx.legs.firstOrNull { it.accountId == accId } ?: continue
+                    val cents = (FinancialMathUtils.roundFiat(leg.amount) * 100.0).roundToLong()
+                    val signedCents = if (leg.entryType == EntryType.DEBIT) cents else -cents
+                    existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
+                        .add(tx.journal.timestamp)
+                    val ledgerRef = ref.takeIf { it.startsWith("REF-") }?.removePrefix("REF-")
+                    existingRefOrFp.add(
+                        BankStatementParser.computeFingerprint(
+                            accId,
+                            tx.journal.timestamp,
+                            leg.amount,
+                            tx.journal.description,
+                            ledgerRef
+                        )
+                    )
+                }
+                accountWindows[accId] = AccountLedgerDupWindow(existingRefOrFp, existingSignedCents)
+            }
+
+            for (chunk in page.chunked(100)) {
+                database.withTransaction {
+                    val chunkHandledIds = ArrayList<Long>(chunk.size)
+                    for (row in chunk) {
+                        val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
+                        val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
+                        if (roundedDebit <= 0.0 && roundedCredit <= 0.0) continue
+
+                        val rowTargetAccountId =
+                            row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
+                        val accWindow = accountWindows[rowTargetAccountId]!!
+                        val rawDetails = rawDetailsByFingerprint[row.fingerprint]
+                        val (finalTitle, extraNote) = resolveTitleAndNoteText(
+                            row = row,
+                            rawText = rawDetails?.first,
+                            ref = rawDetails?.second,
+                            titleMode = titleMode,
+                            useRawDescriptions = useRawDescriptions,
+                            includeRawInNotesForClassified = includeRawInNotesForClassified,
+                            includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+                        )
+                        val refNo = rawDetails?.second?.let { "REF-${it.take(32)}" }
+                            ?: "IMPORT-${row.timestamp}"
+                        val signedCents = if (roundedDebit > 0.0) {
+                            -(roundedDebit * 100.0).roundToLong()
+                        } else {
+                            (roundedCredit * 100.0).roundToLong()
+                        }
+
+                        // O(1) commit-time duplicate safety net per target account
+                        val isRefOrFpDup =
+                            (refNo.startsWith("REF-") && refNo in accWindow.existingRefOrFp) ||
+                                    (row.fingerprint in accWindow.existingRefOrFp)
+                        val isConfirmedExactDup =
+                            row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE &&
+                                    accWindow.existingSignedCents[signedCents]?.any { abs(it - row.timestamp) <= oneDayMs } == true
+                        if (isRefOrFpDup || isConfirmedExactDup) {
+                            chunkHandledIds.add(row.id)
+                            continue
+                        }
+                        if (roundedDebit > 0.0) {
+                            val capAssetName =
+                                row.capitalizeAssetName?.trim()?.takeIf { it.isNotEmpty() }
+                            if (capAssetName != null) {
+                                val stdAssetName = capAssetName.toStandardizedName()
+                                var uniqueAssetAccountName = stdAssetName
+                                var suffix = 2
+                                while (database.accountDao()
+                                        .getAccountByName(uniqueAssetAccountName) != null
+                                ) {
+                                    uniqueAssetAccountName = "$stdAssetName ($suffix)"
+                                    suffix++
+                                }
+                                val assetAccountId = database.accountDao().insertAccount(
+                                    AccountEntity(
+                                        name = uniqueAssetAccountName,
+                                        type = AccountType.ASSET,
+                                        subType = AccountSubType.PHYSICAL_ASSET,
+                                        includeInNetWorth = true
+                                    )
+                                )
+                                val purchaseDate = row.capitalizeAssetDate ?: row.timestamp
+                                val assetId = database.assetDao().insertAsset(
+                                    AssetHoldingEntity(
+                                        accountId = assetAccountId,
+                                        assetName = stdAssetName,
+                                        category = AssetCategory.OTHER,
+                                        purchaseDate = purchaseDate,
+                                        purchaseCost = roundedDebit,
+                                        salvageValue = 0.0,
+                                        usefulLifeMonths = 0,
+                                        depreciationMethod = DepreciationMethod.NONE,
+                                        quantity = 1.0,
+                                        unit = "UNITS",
+                                        unitPrice = roundedDebit,
+                                        currentMarketRate = roundedDebit,
+                                        status = AssetStatus.ACTIVE,
+                                        includeInNetWorth = true,
+                                        notes = if (row.includeRawInNotes) "Bank: ${row.description}" else "",
+                                        updatedAt = now
+                                    )
+                                )
+                                val capJournal = JournalEntryEntity(
+                                    timestamp = purchaseDate,
+                                    description = "Capitalized Asset: $stdAssetName",
+                                    referenceNo = refNo,
+                                    sourceType = SourceType.CSV_IMPORT,
+                                    importBatchId = row.batchId,
+                                    linkedAssetId = assetId,
+                                    updatedAt = now
+                                )
+                                val capLegs = listOf(
+                                    LedgerEntryEntity(
+                                        journalId = 0,
+                                        accountId = assetAccountId,
+                                        amount = roundedDebit,
+                                        entryType = EntryType.DEBIT,
+                                        notes = "Capitalized Asset Cost$extraNote"
+                                    ),
+                                    LedgerEntryEntity(
+                                        journalId = 0,
+                                        accountId = rowTargetAccountId,
+                                        amount = roundedDebit,
+                                        entryType = EntryType.CREDIT,
+                                        notes = "Imported statement asset purchase$extraNote"
+                                    )
+                                )
+                                database.ledgerDao().insertBalancedTransaction(capJournal, capLegs)
+                                if (refNo.startsWith("REF-")) accWindow.existingRefOrFp.add(refNo)
+                                accWindow.existingRefOrFp.add(row.fingerprint)
+                                accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
+                                    .add(row.timestamp)
+                                chunkHandledIds.add(row.id)
+                                movedCount++
+                                continue
+                            }
+                            val catId = row.suggestedCategoryId?.takeIf { it > 0L }
+                                ?: uncategorizedExpenseId
+                            val journal = JournalEntryEntity(
+                                timestamp = row.timestamp,
+                                description = finalTitle,
+                                referenceNo = refNo,
+                                sourceType = SourceType.CSV_IMPORT,
+                                importBatchId = row.batchId,
+                                linkedAssetId = row.linkedAssetId,
+                                updatedAt = now
+                            )
+                            val debitNote = "Imported statement debit$extraNote"
+
+                            // Optional 3-leg Principal + Interest split for matched Formal Loans
+                            val matchedLoan = if (row.splitLoanPrincipal) {
+                                database.debtLoanDao().getDebtLoanByAccountId(catId)
+                                    ?.takeIf { it.debtType == DebtType.FORMAL_LOAN && it.interestRate > 0.0 }
+                            } else null
+
+                            val legs = if (matchedLoan != null) {
+                                val outstanding =
+                                    abs(database.debtLoanDao().getOutstandingBalance(catId))
+                                val (principalPart, interestPart) = LoanAmortizationEngine.calculateSmartSplit(
+                                    totalPayment = roundedDebit,
+                                    outstandingBalance = outstanding,
+                                    annualInterestRatePercent = matchedLoan.interestRate,
+                                    interestType = matchedLoan.interestType,
+                                    originalPrincipal = matchedLoan.principalAmount
+                                )
+                                if (interestPart > 0.0) {
+                                    val interestExpId =
+                                        SystemCategoryProvisioner.ensureSystemCategory(
+                                            accountDao = database.accountDao(),
+                                            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                                            childName = "Loan Interest & Finance Charges",
+                                            type = AccountType.EXPENSE,
+                                            subType = AccountSubType.EXPENSE_CATEGORY
+                                        )
+                                    buildList {
+                                        if (principalPart > 0.0) {
+                                            add(
+                                                LedgerEntryEntity(
+                                                    journalId = 0,
+                                                    accountId = catId,
+                                                    amount = principalPart,
+                                                    entryType = EntryType.DEBIT,
+                                                    notes = "Imported EMI Principal$extraNote"
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            LedgerEntryEntity(
+                                                journalId = 0,
+                                                accountId = interestExpId,
+                                                amount = interestPart,
+                                                entryType = EntryType.DEBIT,
+                                                notes = "Imported EMI Interest$extraNote"
+                                            )
+                                        )
+                                        add(
+                                            LedgerEntryEntity(
+                                                journalId = 0,
+                                                accountId = rowTargetAccountId,
+                                                amount = roundedDebit,
+                                                entryType = EntryType.CREDIT,
+                                                notes = debitNote
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    listOf(
+                                        LedgerEntryEntity(
+                                            journalId = 0,
+                                            accountId = catId,
+                                            amount = roundedDebit,
+                                            entryType = EntryType.DEBIT,
+                                            notes = debitNote
+                                        ),
+                                        LedgerEntryEntity(
+                                            journalId = 0,
+                                            accountId = rowTargetAccountId,
+                                            amount = roundedDebit,
+                                            entryType = EntryType.CREDIT,
+                                            notes = debitNote
+                                        )
+                                    )
+                                }
+                            } else {
+                                listOf(
+                                    LedgerEntryEntity(
+                                        journalId = 0,
+                                        accountId = catId,
+                                        amount = roundedDebit,
+                                        entryType = EntryType.DEBIT,
+                                        notes = debitNote
+                                    ),
+                                    LedgerEntryEntity(
+                                        journalId = 0,
+                                        accountId = rowTargetAccountId,
+                                        amount = roundedDebit,
+                                        entryType = EntryType.CREDIT,
+                                        notes = debitNote
+                                    )
+                                )
+                            }
+                            database.ledgerDao().insertBalancedTransaction(journal, legs)
+                            chunkHandledIds.add(row.id)
+                            movedCount++
+                        } else if (roundedCredit > 0.0) {
+                            val catId =
+                                row.suggestedCategoryId?.takeIf { it > 0L } ?: uncategorizedIncomeId
+                            val journal = JournalEntryEntity(
+                                timestamp = row.timestamp,
+                                description = finalTitle,
+                                referenceNo = refNo,
+                                sourceType = SourceType.CSV_IMPORT,
+                                importBatchId = row.batchId,
+                                linkedAssetId = row.linkedAssetId,
+                                updatedAt = now
+                            )
+                            val creditNote = "Imported statement credit$extraNote"
+                            val legs = listOf(
+                                LedgerEntryEntity(
+                                    journalId = 0,
+                                    accountId = rowTargetAccountId,
+                                    amount = roundedCredit,
+                                    entryType = EntryType.DEBIT,
+                                    notes = creditNote
+                                ),
+                                LedgerEntryEntity(
+                                    journalId = 0,
+                                    accountId = catId,
+                                    amount = roundedCredit,
+                                    entryType = EntryType.CREDIT,
+                                    notes = creditNote
+                                )
+                            )
+                            database.ledgerDao().insertBalancedTransaction(journal, legs)
+                            chunkHandledIds.add(row.id)
+                            movedCount++
+                        }
+
+                        if (refNo.startsWith("REF-")) accWindow.existingRefOrFp.add(refNo)
+                        accWindow.existingRefOrFp.add(row.fingerprint)
+                        accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
+                            .add(row.timestamp)
+                    }
+                    if (chunkHandledIds.isNotEmpty()) {
+                        database.stagedImportDao().markMoved(chunkHandledIds, now)
+                    }
+                }
+            }
+        }
+        movedCount
+    }
+
+    /**
+     * Atomically commits parsed statement transactions into the double-entry ledger.
+     */
+    suspend fun importStatementTransactions(
+        targetAccountId: Long,
+        fallbackCategoryId: Long,
+        rows: List<ParsedStatementRow>
+    ): Int = withContext(ioDispatcher) {
+        val incomeAccount =
+            database.accountDao().getAllAccounts().firstOrNull { it.type == AccountType.INCOME }
+        val uncategorizedIncomeId = incomeAccount?.id ?: database.accountDao().insertAccount(
+            AccountEntity(
+                name = "Uncategorized Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+
+        val eligibleRows = rows.filter { !it.isDuplicate && it.isIncluded }
+        var count = 0
+        for (chunk in eligibleRows.chunked(100)) {
+            database.withTransaction {
+                for (row in chunk) {
+                    val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
+                    val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
+
+                    if (roundedDebit > 0.0) {
+                        val debitCategoryId =
+                            row.suggestedCategoryId?.takeIf { it > 0L } ?: fallbackCategoryId
+                        val journal = JournalEntryEntity(
+                            timestamp = row.timestamp,
+                            description = row.description,
+                            referenceNo = "IMPORT-${row.timestamp}",
+                            sourceType = SourceType.CSV_IMPORT
+                        )
+                        val legs = listOf(
+                            LedgerEntryEntity(
+                                journalId = 0,
+                                accountId = debitCategoryId,
+                                amount = roundedDebit,
+                                entryType = EntryType.DEBIT,
+                                notes = "Imported statement debit"
+                            ),
+                            LedgerEntryEntity(
+                                journalId = 0,
+                                accountId = targetAccountId,
+                                amount = roundedDebit,
+                                entryType = EntryType.CREDIT,
+                                notes = "Imported statement debit"
+                            )
+                        )
+                        database.ledgerDao().insertBalancedTransaction(journal, legs)
+                        count++
+                    } else if (roundedCredit > 0.0) {
+                        val creditCategoryId =
+                            row.suggestedCategoryId?.takeIf { it > 0L } ?: uncategorizedIncomeId
+                        val journal = JournalEntryEntity(
+                            timestamp = row.timestamp,
+                            description = row.description,
+                            referenceNo = "IMPORT-${row.timestamp}",
+                            sourceType = SourceType.CSV_IMPORT
+                        )
+                        val legs = listOf(
+                            LedgerEntryEntity(
+                                journalId = 0,
+                                accountId = targetAccountId,
+                                amount = roundedCredit,
+                                entryType = EntryType.DEBIT,
+                                notes = "Imported statement credit"
+                            ),
+                            LedgerEntryEntity(
+                                journalId = 0,
+                                accountId = creditCategoryId,
+                                amount = roundedCredit,
+                                entryType = EntryType.CREDIT,
+                                notes = "Imported statement credit"
+                            )
+                        )
+                        database.ledgerDao().insertBalancedTransaction(journal, legs)
+                        count++
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    /**
+     * Atomically creates an inline account along with its domain record (`AssetHoldingEntity`
+     * for [AccountSubType.PHYSICAL_ASSET], `DebtLoanEntity` for [AccountSubType.RECEIVABLE] /
+     * [AccountSubType.PAYABLE] / [AccountSubType.LOAN]) and an Opening Balance journal entry
+     * when [initialBalance] is positive.
+     */
+    suspend fun createInlineAccountWithDomainRecord(
+        name: String,
+        type: AccountType,
+        subType: AccountSubType,
+        initialBalance: Double = 0.0
+    ): Long = withContext(ioDispatcher) {
+        val stdName = name.toStandardizedName()
+        require(stdName.isNotEmpty()) { "Account name must not be blank" }
+        val roundedBalance = FinancialMathUtils.roundFiat(initialBalance.coerceAtLeast(0.0))
+        val now = System.currentTimeMillis()
+
+        database.withTransaction {
+            val accountId = try {
+                database.accountDao().insertAccount(
+                    AccountEntity(
+                        name = stdName,
+                        type = type,
+                        subType = subType,
+                        updatedAt = now
+                    )
+                )
+            } catch (_: android.database.sqlite.SQLiteConstraintException) {
+                throw IllegalArgumentException("An account/category with this name already exists.")
+            }
+
+            if (subType == AccountSubType.PHYSICAL_ASSET) {
+                database.assetDao().insertAsset(
+                    AssetHoldingEntity(
+                        accountId = accountId,
+                        assetName = stdName,
+                        category = AssetCategory.OTHER,
+                        purchaseDate = now,
+                        purchaseCost = roundedBalance,
+                        salvageValue = 0.0,
+                        usefulLifeMonths = 0,
+                        depreciationMethod = DepreciationMethod.NONE,
+                        quantity = 1.0,
+                        unit = "UNITS",
+                        unitPrice = roundedBalance,
+                        currentMarketRate = roundedBalance,
+                        status = AssetStatus.ACTIVE,
+                        includeInNetWorth = true,
+                        updatedAt = now
+                    )
+                )
+            } else if (
+                subType == AccountSubType.RECEIVABLE ||
+                subType == AccountSubType.PAYABLE ||
+                subType == AccountSubType.LOAN
+            ) {
+                val debtType = when (subType) {
+                    AccountSubType.RECEIVABLE -> DebtType.LENT_TO_OTHER
+                    AccountSubType.PAYABLE -> DebtType.BORROWED_FROM_OTHER
+                    else -> DebtType.FORMAL_LOAN
+                }
+                val cleanCounterparty = stdName
+                    .removePrefix("Receivable:")
+                    .removePrefix("Payable:")
+                    .removePrefix("Loan:")
+                    .trim()
+                    .ifEmpty { stdName }
+                database.debtLoanDao().insertDebtLoan(
+                    DebtLoanEntity(
+                        accountId = accountId,
+                        counterpartyName = cleanCounterparty,
+                        debtType = debtType,
+                        principalAmount = roundedBalance,
+                        interestRate = 0.0,
+                        startDate = now,
+                        status = DebtStatus.ACTIVE,
+                        updatedAt = now
+                    )
+                )
+            }
+
+            if (roundedBalance > 0.0) {
+                val allAccounts = database.accountDao().getAllAccounts()
+                val existingEquity = allAccounts.firstOrNull {
+                    it.type == AccountType.EQUITY && it.name.contains(
+                        "Opening Balances Equity",
+                        ignoreCase = true
+                    )
+                } ?: allAccounts.firstOrNull { it.type == AccountType.EQUITY }
+                val equityId = existingEquity?.id ?: database.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Opening Balances Equity",
+                        type = AccountType.EQUITY,
+                        subType = AccountSubType.CAPITAL,
+                        updatedAt = now
+                    )
+                )
+                val journal = JournalEntryEntity(
+                    timestamp = now,
+                    description = "Opening Balance: $stdName",
+                    sourceType = SourceType.MANUAL,
+                    updatedAt = now
+                )
+                val legs = if (type == AccountType.LIABILITY) {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = equityId,
+                            amount = roundedBalance,
+                            entryType = EntryType.DEBIT,
+                            notes = "Opening balance equity debit for liability"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = accountId,
+                            amount = roundedBalance,
+                            entryType = EntryType.CREDIT,
+                            notes = "Initial opening liability balance"
+                        )
+                    )
+                } else {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = accountId,
+                            amount = roundedBalance,
+                            entryType = EntryType.DEBIT,
+                            notes = "Initial opening asset balance"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = equityId,
+                            amount = roundedBalance,
+                            entryType = EntryType.CREDIT,
+                            notes = "Opening balance equity credit"
+                        )
+                    )
+                }
+                database.ledgerDao().insertBalancedTransaction(journal, legs)
+            }
+
+            accountId
+        }
+    }
+}

@@ -1,0 +1,99 @@
+package com.fidluc.moneymanager.core.ui.util
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
+
+/**
+ * Metadata for the most recently exported file in the current screen session,
+ * powering the persistent [com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner].
+ */
+@Immutable
+data class LastExportedFile(
+    val fileName: String,
+    val uri: Uri,
+    val mimeType: String,
+    val canOpenDirectly: Boolean
+)
+
+/**
+ * Resolves a human-readable filename from a SAF [Uri], falling back to [fallback]
+ * if the provider does not expose [OpenableColumns.DISPLAY_NAME].
+ */
+fun resolveExportDisplayName(context: Context, uri: Uri, fallback: String): String {
+    return try {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else {
+                null
+            }
+        } ?: fallback
+    } catch (_: Exception) {
+        fallback
+    }
+}
+
+/**
+ * Launches Android's chooser with [Intent.ACTION_VIEW] for viewable exported files
+ * (e.g. `.xlsx` or `.csv`). Returns `false` if no compatible viewer app is installed.
+ */
+fun openExportedFile(context: Context, uri: Uri, mimeType: String): Boolean {
+    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return try {
+        val chooser = Intent.createChooser(viewIntent, "Open exported file").apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/**
+ * Launches Android's share sheet with [Intent.ACTION_SEND] for any exported file
+ * (`.xlsx`, `.csv`, `.db`, `.enc`).
+ */
+fun shareExportedFile(
+    context: Context,
+    uri: Uri,
+    mimeType: String,
+    title: String = "Share exported file"
+): Boolean {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return try {
+        val chooser = Intent.createChooser(sendIntent, title).apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+}

@@ -1,0 +1,208 @@
+package com.fidluc.moneymanager.core.data.portability
+
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.CipherOutputStream
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Cryptographic and streaming I/O utilities for AES-256-GCM database backups.
+ */
+internal object BackupCryptoHelper {
+
+    // 4-byte Magic Identifier for MoneyManager Encrypted database archives ("MMEN")
+    private val ENCRYPTED_MAGIC = byteArrayOf(0x4D, 0x4D, 0x45, 0x4E)
+    private const val ENCRYPTION_VERSION: Byte = 1
+    private const val PBKDF2_ITERATIONS = 100_000
+    private const val KEY_LENGTH_BITS = 256
+    private const val SALT_LENGTH_BYTES = 16
+    private const val GCM_IV_LENGTH_BYTES = 12
+    private const val GCM_TAG_LENGTH_BITS = 128
+    const val BUFFER_SIZE = 64 * 1024 // 64 KB streaming buffer
+    private val secureRandom = SecureRandom()
+
+    fun encryptStream(
+        sourceStream: InputStream,
+        destStream: OutputStream,
+        password: String,
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
+    ) {
+        val salt = ByteArray(SALT_LENGTH_BYTES).apply { secureRandom.nextBytes(this) }
+        val iv = ByteArray(GCM_IV_LENGTH_BYTES).apply { secureRandom.nextBytes(this) }
+        val key = deriveKey(password, salt)
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
+        cipher.init(Cipher.ENCRYPT_MODE, key, gcmSpec)
+
+        // Write container header: MMEN (4 bytes) + version (1 byte) + salt (16 bytes) + iv (12 bytes)
+        destStream.write(ENCRYPTED_MAGIC)
+        destStream.write(byteArrayOf(ENCRYPTION_VERSION))
+        destStream.write(salt)
+        destStream.write(iv)
+
+        val cipherOut = CipherOutputStream(destStream, cipher)
+        val buffer = ByteArray(BUFFER_SIZE)
+        var read: Int
+        var totalCopied = 0L
+
+        while (sourceStream.read(buffer).also { read = it } != -1) {
+            cipherOut.write(buffer, 0, read)
+            totalCopied += read
+            if (totalBytes > 0 && onProgress != null) {
+                onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))
+            }
+        }
+        cipherOut.flush()
+        cipherOut.close()
+    }
+
+    fun decryptStream(
+        inputStream: InputStream,
+        outputStream: OutputStream,
+        password: String,
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
+    ) {
+        val magic = ByteArray(4)
+        if (readFully(inputStream, magic) != 4 || !magic.contentEquals(ENCRYPTED_MAGIC)) {
+            throw IllegalArgumentException("Not an encrypted Money Manager backup (missing MMEN signature).")
+        }
+
+        val version = inputStream.read()
+        if (version != ENCRYPTION_VERSION.toInt()) {
+            throw IllegalArgumentException("Unsupported encrypted backup version: $version")
+        }
+
+        val salt = ByteArray(SALT_LENGTH_BYTES)
+        if (readFully(inputStream, salt) != SALT_LENGTH_BYTES) {
+            throw IllegalArgumentException("Corrupted backup: salt is truncated.")
+        }
+
+        val iv = ByteArray(GCM_IV_LENGTH_BYTES)
+        if (readFully(inputStream, iv) != GCM_IV_LENGTH_BYTES) {
+            throw IllegalArgumentException("Corrupted backup: IV is truncated.")
+        }
+
+        val key = deriveKey(password, salt)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
+        cipher.init(Cipher.DECRYPT_MODE, key, gcmSpec)
+
+        val buffer = ByteArray(BUFFER_SIZE)
+        var read: Int
+        var totalCopied = 0L
+
+        try {
+            while (inputStream.read(buffer).also { read = it } != -1) {
+                val updateBytes = cipher.update(buffer, 0, read)
+                if (updateBytes != null && updateBytes.isNotEmpty()) {
+                    outputStream.write(updateBytes)
+                    totalCopied += updateBytes.size
+                }
+                if (totalBytes > 0 && onProgress != null) {
+                    onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))
+                }
+            }
+            val finalBytes = cipher.doFinal()
+            if (finalBytes != null && finalBytes.isNotEmpty()) {
+                outputStream.write(finalBytes)
+            }
+            outputStream.flush()
+        } catch (e: Exception) {
+            throw IllegalArgumentException(
+                "Decryption failed. Incorrect password or damaged file.",
+                e
+            )
+        }
+    }
+
+    private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
+        return try {
+            val secretKey = factory.generateSecret(spec)
+            SecretKeySpec(secretKey.encoded, "AES")
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun readFully(inputStream: InputStream, buffer: ByteArray): Int {
+        var offset = 0
+        while (offset < buffer.size) {
+            val read = inputStream.read(buffer, offset, buffer.size - offset)
+            if (read == -1) break
+            offset += read
+        }
+        return offset
+    }
+
+    fun copyStream(
+        sourceStream: InputStream,
+        destStream: OutputStream,
+        totalBytes: Long = 0L,
+        onProgress: ((Float) -> Unit)? = null
+    ) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        var read: Int
+        var totalCopied = 0L
+
+        while (sourceStream.read(buffer).also { read = it } != -1) {
+            destStream.write(buffer, 0, read)
+            totalCopied += read
+            if (totalBytes > 0 && onProgress != null) {
+                onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))
+            }
+        }
+        destStream.flush()
+    }
+
+    fun isStreamEncrypted(inputStream: InputStream): Boolean {
+        return try {
+            val magic = ByteArray(4)
+            readFully(inputStream, magic) == 4 && magic.contentEquals(ENCRYPTED_MAGIC)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isEncryptedArchive(file: File): Boolean {
+        return !(!file.exists() || file.length() < 33) && try {
+            FileInputStream(file).use { isStreamEncrypted(it) }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun secureWipeAndDelete(file: File) {
+        try {
+            if (file.exists() && file.isFile) {
+                val length = file.length()
+                if (length > 0) {
+                    RandomAccessFile(file, "rws").use { raf ->
+                        val zeroBuffer = ByteArray(4096)
+                        var written = 0L
+                        while (written < length) {
+                            val toWrite = minOf(zeroBuffer.size.toLong(), length - written).toInt()
+                            raf.write(zeroBuffer, 0, toWrite)
+                            written += toWrite
+                        }
+                    }
+                }
+                file.delete()
+            }
+        } catch (_: Exception) {
+            file.delete()
+        }
+    }
+}

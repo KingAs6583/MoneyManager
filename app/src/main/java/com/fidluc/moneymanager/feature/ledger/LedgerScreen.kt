@@ -1,22 +1,22 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -24,14 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -39,46 +39,64 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
-import com.fidluc.moneymanager.core.ui.icons.ChevronRight
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
+import com.fidluc.moneymanager.core.ui.components.EmptyStateView
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
+import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
+import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
+import com.fidluc.moneymanager.core.ui.components.StreakFlamePill
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.icons.Bookmark
+import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.icons.EventRepeat
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.FilterList
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.utils.DateUtils
-import com.fidluc.moneymanager.core.utils.screenPadding
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import com.fidluc.moneymanager.core.utils.emptyStateCentered
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.feature.ledger.components.LedgerModalsHost
+import com.fidluc.moneymanager.feature.ledger.components.LedgerSelectionTopBar
+import com.fidluc.moneymanager.feature.ledger.components.LedgerTransactionCard
 import com.fidluc.moneymanager.ui.theme.financialColors
-import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
+
+private data class DayGroupData(
+    val dayKey: String,
+    val dayTimestamp: Long,
+    val dayHeaderTitle: String,
+    val dayIncome: Double,
+    val dayExpense: Double,
+    val transactions: List<JournalWithLegs>
+)
 
 /**
  * Standardized double-entry transaction journal screen featuring:
@@ -93,622 +111,750 @@ import java.util.Locale
 @Suppress("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 fun LedgerScreen(
-    viewModel: LedgerViewModel,
-    onNavigateToAddTransaction: (Long?) -> Unit,
-    onNavigateToTransactionDetail: (Long) -> Unit = {},
-    onNavigateToCreateRecurring: () -> Unit = {},
     modifier: Modifier = Modifier,
+    viewModel: LedgerViewModel,
+    streakDays: Int = 1,
+    isTodayLogged: Boolean = false,
+    pendingSandboxCount: Int = 0,
+    dueRemindersCount: Int = 0,
+    onOpenSandbox: () -> Unit = {},
+    onNavigateToAchievements: () -> Unit = {},
+    onNavigateToTemplates: () -> Unit = {},
+    onNavigateToScheduledRules: () -> Unit = {},
+    onNavigateToImportStatement: () -> Unit = {},
+    onNavigateToWealthActions: () -> Unit = {},
+    onNavigateToAddTransaction: (transactionType: String, timestamp: Long?) -> Unit,
+    onNavigateToTransactionDetail: (Long) -> Unit = {},
+    onNavigateToCalendar: (Long) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
+    val filterState by viewModel.filterUiState.collectAsStateWithLifecycle()
+    val kpiState by viewModel.kpiUiState.collectAsStateWithLifecycle()
+    val txState by viewModel.transactionsUiState.collectAsStateWithLifecycle()
+    val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedJournalIds by viewModel.selectedJournalIds.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var showAccountSheet by remember { mutableStateOf(false) }
+    var showSpeedDialFab by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showHelpSheet by remember { mutableStateOf(false) }
+    var showBulkVoidSheet by remember { mutableStateOf(false) }
+    var showBulkDeleteSheet by remember { mutableStateOf(false) }
+    var showBulkCategorySheet by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearMessage()
+    if (showHelpSheet) {
+        FeatureInfoBottomSheet(
+            topic = HelpTopic.LEDGER_STREAM,
+            onDismissRequest = { showHelpSheet = false }
+        )
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        viewModel.clearSelection()
+    }
+
+    val uniformSelectionType: AccountType? =
+        remember(selectedJournalIds, txState.transactions, txState.accountMap) {
+            if (selectedJournalIds.isEmpty()) return@remember null
+            val selectedTxs = txState.transactions.filter { it.journal.id in selectedJournalIds }
+            if (selectedTxs.isEmpty()) return@remember null
+            var detected: AccountType? = null
+            for (tx in selectedTxs) {
+                if (tx.journal.isVoided || tx.journal.reversalOfId != null) return@remember null
+                val txType = when {
+                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.EXPENSE } -> AccountType.EXPENSE
+                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.INCOME } -> AccountType.INCOME
+                    else -> return@remember null
+                }
+                if (detected == null) {
+                    detected = txType
+                } else if (detected != txType) {
+                    return@remember null
+                }
+            }
+            detected
+        }
+
+    LaunchedEffect(headerState.isSearchVisible) {
+        if (headerState.isSearchVisible) {
+            searchFocusRequester.requestFocus()
         }
     }
 
-    Scaffold(
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
+            snackbarHostState.showSnackbar(it)
+        }
+    }
+
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Transactions",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                actions = {
-                    // Search Action
-                    IconButton(onClick = { viewModel.toggleSearch() }) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = if (uiState.isSearchVisible || uiState.searchQuery.isNotBlank()) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    // Filter Action
-                    IconButton(onClick = { viewModel.toggleFilter() }) {
-                        Icon(
-                            imageVector = Icons.Outlined.FilterList,
-                            contentDescription = "Filter",
-                            tint = if (uiState.isFilterVisible || uiState.selectedAccountId != null || uiState.selectedTransactionType != null) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+            if (isSelectionMode) {
+                LedgerSelectionTopBar(
+                    selectedCount = selectedJournalIds.size,
+                    uniformSelectionType = uniformSelectionType,
+                    onClearSelection = { viewModel.clearSelection() },
+                    onSelectAll = { viewModel.selectAllVisible() },
+                    onOpenBulkCategory = { showBulkCategorySheet = true },
+                    onOpenBulkVoid = { showBulkVoidSheet = true },
+                    onOpenBulkDelete = { showBulkDeleteSheet = true }
                 )
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { onNavigateToAddTransaction(uiState.selectedDateMillis) },
-                containerColor = finColors.walletBlue,
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Transaction")
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding()
-                )
-        ) {
-            // Date Switcher Controls & Day/Month Toggle Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Period Switcher (< Date/Month >)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    IconButton(
-                        onClick = { viewModel.onPreviousPeriod() },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronLeft,
-                            contentDescription = "Previous",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
+            } else {
+                RootHubTopBar(
+                    title = "Transactions",
+                    streakPill = {
+                        StreakFlamePill(
+                            streakCount = streakDays,
+                            isTodayActive = isTodayLogged,
+                            onClick = onNavigateToAchievements
                         )
-                    }
+                    },
+                    showPrivacyToggle = true,
+                    actions = {
+                        // Search Action
+                        IconButton(onClick = { viewModel.toggleSearch() }) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = if (headerState.isSearchVisible || filterState.searchQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-                    Text(
-                        text = uiState.selectedMonthLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .clickable { showDatePickerDialog = true }
-                            .padding(horizontal = 8.dp)
-                    )
+                        // 3-Dot Overflow Menu
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
 
-                    IconButton(
-                        onClick = { viewModel.onNextPeriod() },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = "Next",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // View Mode Toggle (Day vs Month)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = uiState.viewMode == LedgerViewMode.DAY,
-                        onClick = { viewModel.setViewMode(LedgerViewMode.DAY) },
-                        label = { Text("Day", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.height(30.dp)
-                    )
-                    FilterChip(
-                        selected = uiState.viewMode == LedgerViewMode.MONTH,
-                        onClick = { viewModel.setViewMode(LedgerViewMode.MONTH) },
-                        label = { Text("Month", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.height(30.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Dedicated 2-Column Inflow vs Outflow KPI Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Card(
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = finColors.income.copy(alpha = 0.08f)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Inflow", style = MaterialTheme.typography.labelSmall, color = finColors.income, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "+${formatter.format(uiState.monthTotalIncome)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.income,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Card(
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = finColors.expense.copy(alpha = 0.08f)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Outflow", style = MaterialTheme.typography.labelSmall, color = finColors.expense, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "-${formatter.format(uiState.monthTotalExpense)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.expense,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Collapsible Search Bar
-            AnimatedVisibility(visible = uiState.isSearchVisible) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { viewModel.onSearchQueryChange(it) },
-                    placeholder = { Text("Search transactions, notes...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotBlank()) {
-                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Select Multiple",
+                                    icon = Icons.Default.CheckCircle,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.enterSelectionMode()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Full-Screen Calendar",
+                                    icon = Icons.Outlined.CalendarMonth,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToCalendar(headerState.selectedDateMillis)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Filter Transactions",
+                                    icon = Icons.Outlined.FilterList,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.toggleFilter()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Transaction Templates",
+                                    icon = Icons.Default.Bookmark,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToTemplates()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Import Bank Statement",
+                                    icon = Icons.Filled.FileUpload,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToImportStatement()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Recurring Rules",
+                                    icon = Icons.Filled.EventRepeat,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToScheduledRules()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Trophy Cabinet",
+                                    icon = Icons.Default.Star,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToAchievements()
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Help & Guide",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showHelpSheet = true
+                                    }
+                                )
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = finColors.income,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                    }
                 )
             }
-
-            // Collapsible Filter Chips
-            AnimatedVisibility(visible = uiState.isFilterVisible) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val types = listOf(null to "All", "INCOME" to "Income", "EXPENSE" to "Expense", "TRANSFER" to "Transfer")
-                        types.forEach { (typeVal, label) ->
-                            val isSelected = uiState.selectedTransactionType == typeVal
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.onTypeFilterSelect(typeVal) },
-                                label = { Text(label, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                                    selectedLabelColor = finColors.income
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = uiState.selectedAccountId == null,
-                                onClick = { viewModel.onAccountFilterSelect(null) },
-                                label = { Text("All Accounts", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                                    selectedLabelColor = finColors.income,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-
-                        items(uiState.accounts) { account ->
-                            FilterChip(
-                                selected = uiState.selectedAccountId == account.id,
-                                onClick = { viewModel.onAccountFilterSelect(account.id) },
-                                label = { Text(account.name, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = finColors.income.copy(alpha = 0.2f),
-                                    selectedLabelColor = finColors.income,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Body Content: Transaction Stream List
-            if (uiState.transactions.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
+        },
+        snackbarHostState = snackbarHostState,
+        floatingActionButton = {
+            if (!isSelectionMode) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    com.fidluc.moneymanager.core.ui.components.EmptyStateView(
-                        title = "No Transactions Found",
-                        subtitle = if (uiState.searchQuery.isNotBlank()) "No records matching \"${uiState.searchQuery}\"" else "Tap '+' below to record your first transaction.",
-                        ctaLabel = "+ Add Transaction",
-                        onCtaClick = { onNavigateToAddTransaction(null) }
-                    )
-                }
-            } else {
-                val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
-                val dayKeyFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd", locale) }
-                val dayHeaderFormat = remember(uiState.dateFormat, locale) {
-                    try {
-                        SimpleDateFormat(uiState.dateFormat, locale)
-                    } catch (_: Exception) {
-                        SimpleDateFormat("EEE, dd MMM yyyy", locale)
-                    }
-                }
-                val todayKey = remember { dayKeyFormat.format(Date()) }
-                val yesterdayKey = remember { dayKeyFormat.format(Date(System.currentTimeMillis() - 86400000L)) }
-
-                val groupedTransactions = remember(uiState.transactions, locale) {
-                    uiState.transactions.groupBy { tx ->
-                        dayKeyFormat.format(Date(tx.journal.timestamp))
-                    }
-                }
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = 80.dp
-                    ),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    groupedTransactions.forEach { (dayKey, dayTransactions) ->
-                        val dayTimestamp = dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
-                        val dayHeaderTitle = when (dayKey) {
-                            todayKey -> "Today"
-                            yesterdayKey -> "Yesterday"
-                            else -> dayHeaderFormat.format(Date(dayTimestamp))
-                        }
-
-                        val dayTotalDebit = dayTransactions
-                            .filter { !it.journal.isVoided }
-                            .flatMap { it.legs }
-                            .filter { it.entryType == EntryType.DEBIT }
-                            .sumOf { it.amount }
-
-                        val dayTotalCredit = dayTransactions
-                            .filter { !it.journal.isVoided }
-                            .flatMap { it.legs }
-                            .filter { it.entryType == EntryType.CREDIT }
-                            .sumOf { it.amount }
-
-                        // Section Header for Day
-                        item(key = "header_$dayKey") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp, bottom = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    AnimatedVisibility(visible = showSpeedDialFab) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.expense,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.clickable {
+                                    showSpeedDialFab = false
+                                    onNavigateToAddTransaction(
+                                        "EXPENSE",
+                                        headerState.selectedDateMillis
+                                    )
+                                }
                             ) {
-                                Text(
-                                    text = dayHeaderTitle.uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    letterSpacing = 1.sp
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (dayTotalCredit > 0.0) {
-                                        Text(
-                                            text = "In " + formatter.format(dayTotalCredit),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = finColors.income
-                                        )
-                                    }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
                                     Text(
-                                        text = "Out " + formatter.format(dayTotalDebit),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "- Expense",
                                         fontWeight = FontWeight.Bold,
-                                        color = finColors.expense
+                                        color = Color.White,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.income,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.clickable {
+                                    showSpeedDialFab = false
+                                    onNavigateToAddTransaction(
+                                        "INCOME",
+                                        headerState.selectedDateMillis
+                                    )
+                                }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "+ Income",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.walletBlue,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.clickable {
+                                    showSpeedDialFab = false
+                                    onNavigateToAddTransaction(
+                                        "TRANSFER",
+                                        headerState.selectedDateMillis
+                                    )
+                                }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Transfer",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.tertiary,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.clickable {
+                                    showSpeedDialFab = false
+                                    onNavigateToWealthActions()
+                                }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Loans & Assets",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiary,
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
                         }
-
-                        items(dayTransactions, key = { it.journal.id }) { tx ->
-                            LedgerTransactionCard(
-                                transaction = tx,
-                                dateFormat = uiState.dateFormat,
-                                accountNameMap = uiState.accountNameMap,
-                                accountMap = uiState.accountMap,
-                                onDetailClick = { onNavigateToTransactionDetail(tx.journal.id) },
-                                onVoid = { viewModel.voidTransaction(tx.journal.id) },
-                                onDelete = { viewModel.deleteTransaction(tx.journal.id) }
-                            )
-                        }
                     }
 
-                    item { Spacer(modifier = Modifier.height(80.dp)) }
-                }
-            }
-        }
-    }
-
-    // Modal: Date Picker Dialog
-    if (showDatePickerDialog) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = uiState.selectedDateMillis
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { viewModel.onSelectDateMillis(it) }
-                        showDatePickerDialog = false
-                    }
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-}
-
-@Composable
-fun LedgerTransactionCard(
-    transaction: JournalWithLegs,
-    dateFormat: String = "EEE, dd MMM yyyy",
-    accountNameMap: Map<Long, String> = emptyMap(),
-    accountMap: Map<Long, AccountEntity> = emptyMap(),
-    onDetailClick: () -> Unit = {},
-    onVoid: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val formatter = LocalFinancialPrivacyFormatter.current
-    val finColors = MaterialTheme.financialColors
-    var isExpanded by remember { mutableStateOf(false) }
-
-    val totalDebit = transaction.legs
-        .filter { it.entryType == EntryType.DEBIT }
-        .sumOf { it.amount }
-
-    val types = transaction.legs.mapNotNull { accountMap[it.accountId]?.type }
-    val isIncome = types.any { it == com.fidluc.moneymanager.database.model.AccountType.INCOME }
-    val isExpense = types.any { it == com.fidluc.moneymanager.database.model.AccountType.EXPENSE }
-    val (amountPrefix, amountColor) = when {
-        isIncome -> "+" to finColors.income
-        isExpense -> "-" to finColors.expense
-        else -> "" to finColors.walletBlue
-    }
-
-    val dateString = DateUtils.formatDate(transaction.journal.timestamp, dateFormat)
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                1.dp,
-                if (transaction.journal.isVoided) MaterialTheme.colorScheme.outline.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline,
-                RoundedCornerShape(16.dp)
-            )
-            .clickable { isExpanded = !isExpanded }
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header Row: Description & Amount
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = transaction.journal.description,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f, fill = false)
+                    FloatingActionButton(
+                        onClick = { showSpeedDialFab = !showSpeedDialFab },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = if (showSpeedDialFab) Icons.Default.Close else Icons.Default.Add,
+                            contentDescription = "Add Transaction"
                         )
-                        if (transaction.journal.isVoided) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "VOIDED",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.expense,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        }
                     }
+                }
+            }
+        },
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // Date Switcher Controls, View Mode Toggle, and KPI Strip
+                PeriodSummaryHeader(
+                    dateLabel = headerState.selectedMonthLabel,
+                    onPreviousClick = { viewModel.onPreviousPeriod() },
+                    onNextClick = { viewModel.onNextPeriod() },
+                    onDateClick = { showDatePickerDialog = true },
+                    actionsSlot = {
+                        FilterChip(
+                            selected = headerState.viewMode == LedgerViewMode.DAY,
+                            onClick = { viewModel.setViewMode(LedgerViewMode.DAY) },
+                            label = {
+                                Text(
+                                    "Day",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                        FilterChip(
+                            selected = headerState.viewMode == LedgerViewMode.MONTH,
+                            onClick = { viewModel.setViewMode(LedgerViewMode.MONTH) },
+                            label = {
+                                Text(
+                                    "Month",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                    },
+                    summarySlot = {
+                        CashFlowSummaryStrip(
+                            inflow = kpiState.monthTotalIncome,
+                            outflow = kpiState.monthTotalExpense,
+                            showNet = false,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
+                )
 
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = dateString,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                // Collapsible Search Bar
+                AnimatedVisibility(visible = headerState.isSearchVisible) {
+                    MoneyManagerTextField(
+                        value = filterState.searchQuery,
+                        onValueChange = { viewModel.onSearchQueryChange(it) },
+                        label = "",
+                        placeholder = "Search transactions...",
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (filterState.searchQuery.isNotBlank()) {
+                                IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .focusRequester(searchFocusRequester)
                     )
                 }
 
-                Text(
-                    text = "$amountPrefix${formatter.format(totalDebit)}",
-                    style = MaterialTheme.financialTypography.medium,
-                    color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else amountColor
-                )
-            }
+                // Collapsible Filter Chips
+                AnimatedVisibility(visible = headerState.isFilterVisible) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val types = listOf(
+                            null to "All",
+                            "INCOME" to "Income",
+                            "EXPENSE" to "Expense",
+                            "TRANSFER" to "Transfer"
+                        )
+                        items(types, key = { it.second }) { (typeVal, label) ->
+                            val isSelected = filterState.selectedTransactionType == typeVal
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { viewModel.onTypeFilterSelect(typeVal) },
+                                label = {
+                                    Text(
+                                        label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier.height(30.dp)
+                            )
+                        }
 
-            // Expanded Double-Entry Legs & Actions
-            AnimatedVisibility(visible = isExpanded) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    Text(
-                        text = "DOUBLE-ENTRY LEGS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = finColors.income,
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                        item {
+                            val selectedAccName =
+                                filterState.accountMap[filterState.selectedAccountId]?.name
+                                    ?: "All Accounts"
+                            FilterChip(
+                                selected = filterState.selectedAccountId != null,
+                                onClick = { showAccountSheet = true },
+                                label = {
+                                    Text(
+                                        "Account: $selectedAccName",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (filterState.selectedAccountId != null) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Select Account",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.height(30.dp)
+                            )
+                        }
+                    }
+                }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                    transaction.legs.forEach { leg ->
-                        val acc = accountMap[leg.accountId]
-                        val accName = acc?.name ?: accountNameMap[leg.accountId] ?: "Account #${leg.accountId}"
-                        val badge = com.fidluc.moneymanager.core.ui.util.getTransactionLegBadge(acc?.type, leg.entryType, finColors)
+                if (dueRemindersCount > 0) {
+                    Surface(
+                        onClick = onNavigateToScheduledRules,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = badge.displayLabel,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badge.color,
-                                    modifier = Modifier
-                                        .background(badge.color.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = accName + if (leg.notes.isNotBlank()) " • ${leg.notes}" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                             Text(
-                                text = formatter.format(leg.amount),
-                                style = MaterialTheme.financialTypography.small,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "$dueRemindersCount recurring rule(s) awaiting confirmation",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Review",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Actions Row: View Detail, Void & Delete
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // Body Content: Transaction Stream List
+                if (txState.isLoading) {
+                    FullScreenLoadingIndicator()
+                } else if (txState.transactions.isEmpty()) {
+                    Box(
+                        modifier = Modifier.emptyStateCentered(hasTopHeader = true, hasFab = true)
                     ) {
-                        TextButton(onClick = onDetailClick) {
-                            Text("View Full Detail →", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = finColors.income)
+                        val ctaType = filterState.selectedTransactionType ?: "EXPENSE"
+                        val ctaLabel = when (filterState.selectedTransactionType) {
+                            "INCOME" -> "+ Add Income"
+                            "TRANSFER" -> "+ Add Transfer"
+                            else -> "+ Add Transaction"
                         }
+                        EmptyStateView(
+                            title = "No Transactions Found",
+                            subtitle = if (filterState.searchQuery.isNotBlank()) "No records matching \"${filterState.searchQuery}\"" else "Tap '+' below to record your first transaction.",
+                            ctaLabel = ctaLabel,
+                            onCtaClick = {
+                                onNavigateToAddTransaction(
+                                    ctaType,
+                                    headerState.selectedDateMillis
+                                )
+                            }
+                        )
+                    }
+                } else {
+                    val locale = LocalLocale.current.platformLocale
+                    val dateFormatPattern = LocalDateFormat.current
+                    val dayKeyFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd", locale) }
+                    val todayKey = remember { dayKeyFormat.format(Date()) }
+                    val yesterdayKey =
+                        remember { dayKeyFormat.format(Date(System.currentTimeMillis() - 86400000L)) }
 
-                        Row {
-                            if (!transaction.journal.isVoided) {
-                                OutlinedButton(
-                                    onClick = onVoid,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Text("Void", fontSize = 11.sp, color = finColors.gold)
+                    val effectiveAccountMap = txState.accountMap.ifEmpty { filterState.accountMap }
+
+                    val dayGroups by produceState(
+                        initialValue = emptyList(),
+                        txState.transactions,
+                        effectiveAccountMap,
+                        kpiState.dailyCashFlow,
+                        locale,
+                        dateFormatPattern
+                    ) {
+                        value =
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                val localDayKeyFormat = SimpleDateFormat("yyyy-MM-dd", locale)
+                                val localDayHeaderFormat = try {
+                                    SimpleDateFormat(dateFormatPattern, locale)
+                                } catch (_: Exception) {
+                                    SimpleDateFormat("EEE, dd MMM yyyy", locale)
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
+                                txState.transactions.groupBy { tx ->
+                                    localDayKeyFormat.format(Date(tx.journal.timestamp))
+                                }.map { (dayKey, dayTransactions) ->
+                                    val dayTimestamp =
+                                        dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
+                                    val dayHeaderTitle = when (dayKey) {
+                                        todayKey -> "Today"
+                                        yesterdayKey -> "Yesterday"
+                                        else -> localDayHeaderFormat.format(Date(dayTimestamp))
+                                    }
+
+                                    val dayCashFlow = kpiState.dailyCashFlow[dayKey]
+                                    var dayIncome = 0.0
+                                    var dayExpense = 0.0
+                                    if (dayCashFlow != null) {
+                                        dayIncome = dayCashFlow.incomeAmount
+                                        dayExpense = dayCashFlow.expenseAmount
+                                    } else {
+                                        for (tx in dayTransactions) {
+                                            if (!tx.journal.isVoided) {
+                                                for (leg in tx.legs) {
+                                                    when (effectiveAccountMap[leg.accountId]?.type) {
+                                                        AccountType.INCOME -> dayIncome += leg.amount
+                                                        AccountType.EXPENSE -> dayExpense += leg.amount
+                                                        else -> {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    DayGroupData(
+                                        dayKey = dayKey,
+                                        dayTimestamp = dayTimestamp,
+                                        dayHeaderTitle = dayHeaderTitle,
+                                        dayIncome = dayIncome,
+                                        dayExpense = dayExpense,
+                                        transactions = dayTransactions
+                                    )
+                                }
+                            }
+                    }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = screenListContentPadding(hasFab = true),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (pendingSandboxCount > 0) {
+                            item(key = "sandbox_reminder_banner") {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenSandbox() }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "$pendingSandboxCount imported items in Sandbox",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                        Text(
+                                            text = "Review →",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        dayGroups.forEach { group ->
+                            // Section Header for Day
+                            item(key = "header_${group.dayKey}") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 14.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = group.dayHeaderTitle.uppercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        letterSpacing = 1.sp
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (group.dayIncome > 0.0) {
+                                            Text(
+                                                text = "In " + formatter.formatOverview(group.dayIncome),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.income
+                                            )
+                                        }
+                                        if (group.dayExpense > 0.0) {
+                                            Text(
+                                                text = "Out " + formatter.formatOverview(group.dayExpense),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.expense
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
-                            OutlinedButton(
-                                onClick = onDelete,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = finColors.expense, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Delete", fontSize = 11.sp, color = finColors.expense)
+                            items(
+                                items = group.transactions,
+                                key = { it.journal.id },
+                                contentType = { "transaction" }
+                            ) { tx ->
+                                val isSelected = tx.journal.id in selectedJournalIds
+                                LedgerTransactionCard(
+                                    transaction = tx,
+                                    accountMap = effectiveAccountMap,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onCardClick = if (isSelectionMode) {
+                                        { viewModel.toggleSelection(tx.journal.id) }
+                                    } else {
+                                        null
+                                    },
+                                    onLongClick = { viewModel.enterSelectionMode(tx.journal.id) },
+                                    onDetailClick = { onNavigateToTransactionDetail(tx.journal.id) },
+                                    onVoid = { viewModel.voidTransaction(tx.journal.id) },
+                                    onDelete = { viewModel.deleteTransaction(tx.journal.id) }
+                                )
                             }
                         }
                     }
                 }
             }
+
+            if (showSpeedDialFab) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showSpeedDialFab = false }
+                )
+            }
         }
     }
+
+    LedgerModalsHost(
+        showDatePickerDialog = showDatePickerDialog,
+        selectedDateMillis = headerState.selectedDateMillis,
+        onSelectDateMillis = { viewModel.onSelectDateMillis(it) },
+        onDismissDatePicker = { showDatePickerDialog = false },
+        showAccountSheet = showAccountSheet,
+        accountMap = filterState.accountMap,
+        selectedAccountId = filterState.selectedAccountId,
+        onAccountSelected = { accId -> viewModel.onAccountFilterSelect(accId) },
+        onDismissAccountSheet = { showAccountSheet = false },
+        showBulkVoidSheet = showBulkVoidSheet,
+        selectedCount = selectedJournalIds.size,
+        onConfirmBulkVoid = {
+            showBulkVoidSheet = false
+            viewModel.bulkVoidSelected()
+        },
+        onDismissBulkVoid = { showBulkVoidSheet = false },
+        showBulkDeleteSheet = showBulkDeleteSheet,
+        onConfirmBulkDelete = {
+            showBulkDeleteSheet = false
+            viewModel.bulkDeleteSelected()
+        },
+        onDismissBulkDelete = { showBulkDeleteSheet = false },
+        showBulkCategorySheet = showBulkCategorySheet,
+        uniformSelectionType = uniformSelectionType,
+        onBulkCategorySelected = { catId ->
+            viewModel.bulkRecategorizeSelected(catId, uniformSelectionType!!)
+        },
+        onDismissBulkCategory = { showBulkCategorySheet = false }
+    )
 }

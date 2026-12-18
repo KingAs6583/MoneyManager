@@ -1,0 +1,361 @@
+package com.fidluc.moneymanager.feature.analytics
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.util.Locale
+
+/**
+ * Focused ViewModel for Stats -> Split tab (category breakdown, custom period comparison,
+ * budget progress, MTD pace, cash disposition, and 10-row drilldown).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class StatsSplitViewModel(
+    private val transactionRepository: TransactionRepository
+) : ViewModel() {
+
+    private data class SplitPeriodState(
+        val preset: SplitPeriodPreset = SplitPeriodPreset.MONTH,
+        val offset: Int = 0,
+        val customRange: Pair<Long, Long>? = null,
+        val comparisonBaseline: ComparisonBaseline = ComparisonBaseline.PREV_PERIOD,
+        val customCompRange: Pair<Long, Long>? = null
+    )
+
+    private data class QuadrupleSplit<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
+
+    private val fyContext = FiscalYearContext()
+    private val _splitPeriodState = MutableStateFlow(SplitPeriodState())
+    private val _breakdownDomain = MutableStateFlow(BreakdownDomain.EXPENSES)
+    private val _selectedCategory = MutableStateFlow<CategoryBreakdownItem?>(null)
+
+    val selectedCategoryState: StateFlow<CategoryBreakdownItem?> = _selectedCategory.asStateFlow()
+    val breakdownDomainState: StateFlow<BreakdownDomain> = _breakdownDomain.asStateFlow()
+
+    private val periodBoundaryFlow: Flow<PeriodBoundary> = _splitPeriodState
+        .map { sp ->
+            StatsDateHelper.computePeriodBoundary(
+                preset = sp.preset,
+                offset = sp.offset,
+                customStart = sp.customRange?.first,
+                customEnd = sp.customRange?.second,
+                comparisonBaseline = sp.comparisonBaseline,
+                customCompStart = sp.customCompRange?.first,
+                customCompEnd = sp.customCompRange?.second,
+                fyStartMonth = fyContext.startMonth.calendarMonth
+            )
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val sparklineSchedule by lazy {
+        StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.SIX_M,
+            fyStartMonth = fyContext.startMonth.calendarMonth
+        )
+    }
+
+    private val twelveMonthCategorySchedule by lazy {
+        StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.TWELVE_M,
+            fyStartMonth = fyContext.startMonth.calendarMonth
+        )
+    }
+
+    val breakdownUiState: StateFlow<StatsBreakdownUiState> = combine(
+        periodBoundaryFlow,
+        _breakdownDomain,
+        _splitPeriodState
+    ) { boundary, domain, sp -> Triple(boundary, domain, sp) }
+        .flatMapLatest { (boundary, domain, sp) ->
+            val isExpense = domain == BreakdownDomain.EXPENSES
+            val activeCurrentFlow = if (isExpense) {
+                transactionRepository.observeCategorySpendingBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            } else {
+                transactionRepository.observeCategoryIncomeBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            }
+            val activePrevFlow = if (isExpense) {
+                transactionRepository.observeCategorySpendingBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            } else {
+                transactionRepository.observeCategoryIncomeBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            }
+            val inactiveTotalFlow = if (isExpense) {
+                transactionRepository.observeTotalIncomeBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            } else {
+                transactionRepository.observeTotalExpenseBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            }
+            val sparklineFlow = transactionRepository.observeCategoryMonthlyTotalsBetween(
+                isExpense = isExpense,
+                startTime = sparklineSchedule.startTime,
+                endTime = sparklineSchedule.endTime
+            )
+            val dispositionFlow = transactionRepository.observeCashDispositionBetween(
+                startTime = boundary.startTime,
+                endTime = boundary.endTime
+            )
+            val sameDayPrevTotalFlow = if (boundary.isOngoing) {
+                if (isExpense) {
+                    transactionRepository.observeTotalExpenseBetween(
+                        boundary.prevStartTime,
+                        boundary.sameDayPrevEndTime
+                    )
+                } else {
+                    transactionRepository.observeTotalIncomeBetween(
+                        boundary.prevStartTime,
+                        boundary.sameDayPrevEndTime
+                    )
+                }
+            } else {
+                flowOf(0.0)
+            }
+
+            val baseStreamsFlow = combine(
+                activeCurrentFlow,
+                activePrevFlow,
+                inactiveTotalFlow,
+                sparklineFlow
+            ) { currentList, prevList, inactiveTotal, sparklineRows ->
+                QuadrupleSplit(currentList, prevList, inactiveTotal, sparklineRows)
+            }
+
+            combine(
+                baseStreamsFlow,
+                dispositionFlow,
+                sameDayPrevTotalFlow
+            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal ->
+                val activeTotal = currentList.sumOf { it.totalAmount }
+                val prevTotal = prevList.sumOf { it.totalAmount }
+                val monthlyExpenses = if (isExpense) activeTotal else inactiveTotal
+                val monthlyIncome = if (isExpense) inactiveTotal else activeTotal
+
+                val totalDeltaPct = if (prevTotal > 0.0) {
+                    ((activeTotal - prevTotal) / prevTotal) * 100.0
+                } else null
+                val formattedTotalDelta = totalDeltaPct?.let { pct ->
+                    val sign = if (pct > 0.0) "+" else ""
+                    "$sign${String.format(Locale.US, "%.1f%%", pct)} ${boundary.prevLabel}"
+                } ?: ""
+
+                val (projectedTotal, paceDeltaPct) = if (boundary.isOngoing && activeTotal > 0.0) {
+                    StatsHealthCalculator.computePaceProjection(
+                        currentAmount = activeTotal,
+                        sameDayPrevAmount = sameDayPrevTotal,
+                        elapsedDays = boundary.elapsedDays,
+                        totalDays = boundary.daysCount
+                    )
+                } else {
+                    null to null
+                }
+
+                val monthKeys = sparklineSchedule.windows.map { it.key }
+                val sparklineMap = StatsHealthCalculator.buildSparklineMap(sparklineRows, monthKeys)
+                val items = StatsHealthCalculator.buildBreakdownItems(
+                    currentList = currentList,
+                    prevList = prevList,
+                    totalAmount = activeTotal,
+                    comparisonLabel = boundary.prevLabel,
+                    sparklineByCategory = sparklineMap,
+                    budgetMultiplier = boundary.budgetMultiplier
+                )
+
+                StatsBreakdownUiState(
+                    monthLabel = boundary.label,
+                    dateSubtitle = boundary.dateSubtitle,
+                    canGoNext = boundary.canGoNext,
+                    domain = domain,
+                    items = items.toImmutableList(),
+                    totalAmount = activeTotal,
+                    selectedCategory = _selectedCategory.value,
+                    monthlyIncome = monthlyIncome,
+                    monthlyExpenses = monthlyExpenses,
+                    netBalance = monthlyIncome - monthlyExpenses,
+                    avgDailySpend = monthlyExpenses / boundary.elapsedDays.coerceAtLeast(1),
+                    daysInMonth = boundary.daysCount,
+                    isLoading = false,
+                    preset = boundary.preset,
+                    comparisonBaseline = sp.comparisonBaseline,
+                    comparisonLabel = boundary.prevLabel,
+                    totalDeltaPct = totalDeltaPct,
+                    formattedTotalDelta = formattedTotalDelta,
+                    customRange = sp.customRange,
+                    customCompRange = sp.customCompRange,
+                    projectedTotal = projectedTotal,
+                    paceDeltaPct = paceDeltaPct,
+                    investedTotal = disposition.investedAmount,
+                    debtPaidTotal = disposition.debtPaidAmount,
+                    isOngoing = boundary.isOngoing
+                )
+            }
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = StatsBreakdownUiState(isLoading = true)
+        )
+
+    val selectedCategoryTrendBars: StateFlow<List<CategoryTrendBar>> = combine(
+        _selectedCategory,
+        _breakdownDomain
+    ) { cat, domain -> cat to domain }
+        .flatMapLatest { (cat, domain) ->
+            if (cat == null) {
+                flowOf(emptyList())
+            } else {
+                val schedule = twelveMonthCategorySchedule
+                transactionRepository.observeSingleCategoryMonthlyTotalsBetween(
+                    categoryId = cat.categoryId,
+                    isExpense = domain == BreakdownDomain.EXPENSES,
+                    startTime = schedule.startTime,
+                    endTime = schedule.endTime
+                ).map { rows ->
+                    val byMonth = rows.associate { it.monthKey to it.totalAmount }
+                    schedule.windows.map { win ->
+                        CategoryTrendBar(
+                            label = win.label,
+                            amount = byMonth[win.key] ?: 0.0
+                        )
+                    }
+                }
+            }
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val categoryDrilldownTransactions: StateFlow<List<JournalWithLegs>> = combine(
+        periodBoundaryFlow,
+        _selectedCategory
+    ) { boundary, cat -> boundary to cat }
+        .flatMapLatest { (boundary, cat) ->
+            if (cat == null) {
+                flowOf(emptyList())
+            } else {
+                transactionRepository.observeTransactionsForAccountInRange(
+                    accountId = cat.categoryId,
+                    startTime = boundary.startTime,
+                    endTime = boundary.endTime,
+                    limit = 10
+                )
+            }
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    fun previousMonth() {
+        _splitPeriodState.value =
+            _splitPeriodState.value.copy(offset = _splitPeriodState.value.offset - 1)
+        _selectedCategory.value = null
+    }
+
+    fun nextMonth() {
+        val current = _splitPeriodState.value
+        if (current.preset != SplitPeriodPreset.CUSTOM && current.offset < 0) {
+            _splitPeriodState.value = current.copy(offset = current.offset + 1)
+            _selectedCategory.value = null
+        }
+    }
+
+    fun setBreakdownMonthOffset(offset: Int) {
+        _splitPeriodState.value = _splitPeriodState.value.copy(
+            preset = SplitPeriodPreset.MONTH,
+            offset = offset.coerceAtMost(0)
+        )
+        _selectedCategory.value = null
+    }
+
+    fun setSplitPeriodPreset(preset: SplitPeriodPreset) {
+        _splitPeriodState.value = _splitPeriodState.value.copy(preset = preset, offset = 0)
+        _selectedCategory.value = null
+    }
+
+    fun setSplitCustomRange(startTime: Long, endTime: Long) {
+        _splitPeriodState.value = _splitPeriodState.value.copy(
+            preset = SplitPeriodPreset.CUSTOM,
+            offset = 0,
+            customRange = startTime to endTime
+        )
+        _selectedCategory.value = null
+    }
+
+    fun setSplitComparisonBaseline(
+        baseline: ComparisonBaseline,
+        customCompStart: Long? = null,
+        customCompEnd: Long? = null
+    ) {
+        _splitPeriodState.value = _splitPeriodState.value.copy(
+            comparisonBaseline = baseline,
+            customCompRange = if (customCompStart != null && customCompEnd != null) {
+                customCompStart to customCompEnd
+            } else {
+                _splitPeriodState.value.customCompRange
+            }
+        )
+    }
+
+    fun setBreakdownDomain(domain: BreakdownDomain) {
+        _breakdownDomain.value = domain
+        _selectedCategory.value = null
+    }
+
+    fun selectCategory(item: CategoryBreakdownItem?) {
+        _selectedCategory.value =
+            if (_selectedCategory.value?.categoryId == item?.categoryId) null else item
+    }
+
+    fun clearCategoryFilter() {
+        _selectedCategory.value = null
+    }
+
+    companion object {
+        fun Factory(
+            transactionRepository: TransactionRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                StatsSplitViewModel(transactionRepository = transactionRepository)
+            }
+        }
+    }
+}

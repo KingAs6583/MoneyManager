@@ -1,0 +1,558 @@
+package com.fidluc.moneymanager.feature.debts
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
+import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
+import com.fidluc.moneymanager.feature.debts.components.DebtLoanPrincipalInterestCard
+import com.fidluc.moneymanager.feature.debts.components.DebtLoanRepaymentAccountCard
+import com.fidluc.moneymanager.feature.debts.components.DebtLoanTypeSelectionCard
+import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Dedicated full-screen route for creating personal loans, IOUs, and counterparty debts.
+ * Complies with the Zero Popup Alert Dialog & Full-Screen Creation Rule, eliminating
+ * modal bottom sheet keyboard jitter, flickering, and cramped inputs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CreateDebtLoanScreen(
+    viewModel: DebtLoanViewModel,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialType: String = "LENT_TO_OTHER",
+    prefilledCounterpartyName: String? = null,
+    debtLoanId: Long? = null
+) {
+    val formatter = LocalFinancialPrivacyFormatter.current
+    val finColors = MaterialTheme.financialColors
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val isEditMode = debtLoanId != null && debtLoanId > 0L
+
+    var debtType by remember {
+        mutableStateOf(
+            when {
+                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN
+                initialType.equals(
+                    "BORROWED_FROM_OTHER",
+                    ignoreCase = true
+                ) -> DebtType.BORROWED_FROM_OTHER
+
+                else -> DebtType.LENT_TO_OTHER
+            }
+        )
+    }
+
+    var counterpartyName by remember { mutableStateOf(prefilledCounterpartyName ?: "") }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var amountText by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var bankError by remember { mutableStateOf<String?>(null) }
+
+    val counterpartyOptions by viewModel.counterpartyOptions.collectAsStateWithLifecycle()
+    var selectedContactAccountId by remember { mutableStateOf<Long?>(null) }
+    var isNewContactMode by remember { mutableStateOf(true) }
+
+    val availableContacts = remember(counterpartyOptions, debtType) {
+        counterpartyOptions.filter { it.debtType == debtType }
+    }
+
+    LaunchedEffect(availableContacts) {
+        if (!isEditMode && selectedContactAccountId == null && availableContacts.isNotEmpty() && !isNewContactMode) {
+            val prefilled = availableContacts.firstOrNull {
+                it.name.equals(
+                    prefilledCounterpartyName,
+                    ignoreCase = true
+                )
+            }
+                ?: availableContacts.first()
+            selectedContactAccountId = prefilled.accountId
+            counterpartyName = prefilled.name
+        } else if (availableContacts.isEmpty()) {
+            isNewContactMode = true
+        }
+    }
+
+    val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
+    var selectedBankId by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(bankAccountsState.bankAccounts) {
+        if (selectedBankId == 0L && bankAccountsState.bankAccounts.isNotEmpty()) {
+            selectedBankId = bankAccountsState.bankAccounts.first().id
+        }
+    }
+
+    var startTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var dueTimestamp by remember { mutableStateOf<Long?>(null) }
+
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showDueDatePicker by remember { mutableStateOf(false) }
+
+    var interestRateText by remember { mutableStateOf("") }
+    var interestType by remember { mutableStateOf(InterestCalculationType.REDUCING) }
+    var tenureMonthsText by remember { mutableStateOf("36") }
+    var paymentDueDayText by remember { mutableStateOf("5") }
+    var selectedAssetId by remember { mutableStateOf<Long?>(null) }
+    var isOpeningBalance by remember { mutableStateOf(false) }
+    val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
+
+    var notes by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var remainingAmountText by remember { mutableStateOf("") }
+    var remainingAmountError by remember { mutableStateOf<String?>(null) }
+    var emiText by remember { mutableStateOf("") }
+    var isEmiManuallyEdited by remember { mutableStateOf(false) }
+
+    val liveCalculatedEmi = remember(
+        amountText,
+        remainingAmountText,
+        isOpeningBalance,
+        interestRateText,
+        tenureMonthsText,
+        interestType
+    ) {
+        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val p =
+            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
+                ?: 0.0)
+        val r = interestRateText.toDoubleOrNull() ?: 0.0
+        val n = tenureMonthsText.toIntOrNull() ?: 0
+        LoanAmortizationEngine.calculateMonthlyEmi(p, r, n, interestType)
+    }
+
+    val effectiveReducingApr = remember(
+        amountText,
+        remainingAmountText,
+        isOpeningBalance,
+        interestRateText,
+        tenureMonthsText,
+        interestType
+    ) {
+        if (interestType != InterestCalculationType.FLAT) return@remember 0.0
+        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val p =
+            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
+                ?: 0.0)
+        val r = interestRateText.toDoubleOrNull() ?: 0.0
+        val n = tenureMonthsText.toIntOrNull() ?: 0
+        LoanAmortizationEngine.calculateEffectiveReducingApr(p, r, n)
+    }
+
+    LaunchedEffect(liveCalculatedEmi, isEmiManuallyEdited, isEditMode) {
+        if (!isEmiManuallyEdited && !isEditMode) {
+            emiText = if (liveCalculatedEmi > 0.0) {
+                if (liveCalculatedEmi % 1.0 == 0.0) liveCalculatedEmi.toLong().toString()
+                else liveCalculatedEmi.toString()
+            } else {
+                ""
+            }
+        }
+    }
+
+    LaunchedEffect(debtLoanId) {
+        if (debtLoanId != null && debtLoanId > 0L) {
+            val existing = viewModel.getDebtLoanById(debtLoanId)
+                ?: viewModel.getDebtLoanByAccountId(debtLoanId)
+            if (existing != null) {
+                counterpartyName = existing.counterpartyName
+                debtType = existing.debtType
+                amountText = if (existing.principalAmount % 1.0 == 0.0) {
+                    existing.principalAmount.toLong().toString()
+                } else {
+                    existing.principalAmount.toString()
+                }
+                startTimestamp = existing.startDate
+                dueTimestamp = existing.dueDate
+                interestRateText =
+                    if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
+                interestType = existing.interestType
+                tenureMonthsText = existing.tenureMonths?.toString() ?: "36"
+                paymentDueDayText = existing.paymentDueDay?.toString() ?: "5"
+                val savedEmi = existing.emiAmount
+                if (savedEmi != null && savedEmi > 0.0) {
+                    emiText = if (savedEmi % 1.0 == 0.0) savedEmi.toLong()
+                        .toString() else savedEmi.toString()
+                    isEmiManuallyEdited = true
+                } else {
+                    emiText = ""
+                    isEmiManuallyEdited = false
+                }
+                selectedAssetId = existing.assetId
+                notes = existing.notes
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            isSubmitting = false
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    AppScreenContainer(
+        topBar = {
+            EditorTopBar(
+                title = if (isEditMode) {
+                    when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Edit Loan Given"
+                        DebtType.FORMAL_LOAN -> "Edit Bank Loan"
+                        else -> "Edit Debt Borrowed"
+                    }
+                } else {
+                    when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Record Loan Given"
+                        DebtType.FORMAL_LOAN -> "Record Bank Loan"
+                        else -> "Record Debt Borrowed"
+                    }
+                },
+                onDismiss = onNavigateBack
+            )
+        },
+        bottomBar = {
+            Surface(
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val trimmedName = counterpartyName.trim()
+                            if (trimmedName.isEmpty()) {
+                                nameError = "Please enter contact or lender name"
+                                return@Button
+                            }
+                            val parsedInterest = interestRateText.toDoubleOrNull() ?: 0.0
+                            val parsedTenure =
+                                if (debtType == DebtType.FORMAL_LOAN) tenureMonthsText.toIntOrNull() else null
+                            val parsedDueDay =
+                                if (debtType == DebtType.FORMAL_LOAN) paymentDueDayText.toIntOrNull()
+                                    ?.coerceIn(1, 31) else null
+                            val parsedEmi = emiText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                            val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
+                                parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
+                            } else {
+                                null
+                            }
+
+                            if (debtLoanId != null && debtLoanId > 0L) {
+                                isSubmitting = true
+                                viewModel.updateLoan(
+                                    debtId = debtLoanId,
+                                    counterpartyName = trimmedName,
+                                    dueDate = dueTimestamp,
+                                    interestRate = parsedInterest,
+                                    notes = notes.trim(),
+                                    tenureMonths = parsedTenure,
+                                    paymentDueDay = parsedDueDay,
+                                    emiAmount = emiVal,
+                                    assetId = selectedAssetId,
+                                    interestType = interestType,
+                                    onSuccess = onNavigateBack
+                                )
+                                return@Button
+                            }
+
+                            val parsedAmount =
+                                if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
+                            if (parsedAmount == null || parsedAmount < 0.0) {
+                                amountError = "Please enter a valid amount (0 or greater)"
+                                return@Button
+                            }
+                            val parsedRemaining =
+                                if (isOpeningBalance && remainingAmountText.isNotBlank()) {
+                                    val rem = remainingAmountText.toDoubleOrNull()
+                                    if (rem == null || rem <= 0.0) {
+                                        remainingAmountError =
+                                            "Please enter a valid positive remaining balance"
+                                        return@Button
+                                    }
+                                    if (rem > parsedAmount) {
+                                        remainingAmountError =
+                                            "Remaining balance cannot exceed original amount"
+                                        return@Button
+                                    }
+                                    rem
+                                } else {
+                                    null
+                                }
+                            if (!isOpeningBalance && selectedBankId == 0L) {
+                                bankError = "Please select a funding account (Bank or Cash)"
+                                return@Button
+                            }
+
+                            isSubmitting = true
+                            viewModel.createLoan(
+                                counterpartyName = trimmedName,
+                                debtType = debtType,
+                                amount = parsedAmount,
+                                bankAccountId = selectedBankId,
+                                startDate = startTimestamp,
+                                dueDate = dueTimestamp,
+                                interestRate = parsedInterest,
+                                notes = notes.trim(),
+                                existingAccountId = if (!isNewContactMode) selectedContactAccountId else null,
+                                tenureMonths = parsedTenure,
+                                emiAmount = emiVal,
+                                paymentDueDay = parsedDueDay,
+                                assetId = selectedAssetId,
+                                isOpeningBalance = isOpeningBalance,
+                                openingRemainingAmount = parsedRemaining,
+                                interestType = interestType,
+                                onSuccess = onNavigateBack
+                            )
+                        },
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = when (debtType) {
+                                DebtType.LENT_TO_OTHER -> finColors.income
+                                DebtType.FORMAL_LOAN -> finColors.walletBlue
+                                else -> finColors.rose
+                            },
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = if (isEditMode) "Save Changes" else when (debtType) {
+                                DebtType.FORMAL_LOAN -> "Save Loan Setup"
+                                else -> "Save Contact"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        },
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (isEditMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (debtType == DebtType.FORMAL_LOAN) {
+                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, and Notes."
+                        } else {
+                            "Type, Counterparty, Principal, and Account are locked to preserve ledger integrity. You can edit Due Date and Notes."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            DebtLoanTypeSelectionCard(
+                debtType = debtType,
+                onDebtTypeChange = {
+                    debtType = it
+                    selectedContactAccountId = null
+                    isOpeningBalance = false
+                },
+                isEditMode = isEditMode,
+                isOpeningBalance = isOpeningBalance,
+                onOpeningBalanceChange = { isOpeningBalance = it },
+                counterpartyName = counterpartyName,
+                onCounterpartyNameChange = {
+                    counterpartyName = it
+                    nameError = null
+                },
+                nameError = nameError,
+                availableContacts = availableContacts,
+                selectedContactAccountId = selectedContactAccountId,
+                onContactAccountSelect = { accountId, name ->
+                    selectedContactAccountId = accountId
+                    counterpartyName = name
+                    nameError = null
+                },
+                isNewContactMode = isNewContactMode,
+                onNewContactModeChange = { isNewContactMode = it },
+                formatter = formatter
+            )
+
+            DebtLoanPrincipalInterestCard(
+                amountText = amountText,
+                onAmountChange = {
+                    if (!isEditMode) {
+                        amountText = it
+                        amountError = null
+                    }
+                },
+                amountError = amountError,
+                remainingAmountText = remainingAmountText,
+                onRemainingAmountChange = {
+                    if (!isEditMode) {
+                        remainingAmountText = it
+                        remainingAmountError = null
+                    }
+                },
+                remainingAmountError = remainingAmountError,
+                isEditMode = isEditMode,
+                isOpeningBalance = isOpeningBalance,
+                debtType = debtType,
+                interestRateText = interestRateText,
+                onInterestRateChange = { interestRateText = it },
+                interestType = interestType,
+                onInterestTypeChange = { interestType = it },
+                effectiveReducingApr = effectiveReducingApr,
+                tenureMonthsText = tenureMonthsText,
+                onTenureMonthsChange = { tenureMonthsText = it },
+                paymentDueDayText = paymentDueDayText,
+                onPaymentDueDayChange = { paymentDueDayText = it },
+                emiText = emiText,
+                onEmiChange = {
+                    emiText = it
+                    isEmiManuallyEdited = true
+                },
+                isEmiManuallyEdited = isEmiManuallyEdited,
+                onResetAutoEmi = {
+                    isEmiManuallyEdited = false
+                    emiText = if (liveCalculatedEmi > 0.0) {
+                        if (liveCalculatedEmi % 1.0 == 0.0) liveCalculatedEmi.toLong().toString()
+                        else liveCalculatedEmi.toString()
+                    } else {
+                        ""
+                    }
+                },
+                liveCalculatedEmi = liveCalculatedEmi,
+                activeAssets = activeAssets,
+                selectedAssetId = selectedAssetId,
+                onAssetSelect = { selectedAssetId = it },
+                formatter = formatter
+            )
+
+            // Auto-calculate maturity date for Formal Loans from Start Date + Tenure Months
+            LaunchedEffect(debtType, startTimestamp, tenureMonthsText) {
+                if (debtType == DebtType.FORMAL_LOAN) {
+                    val months = tenureMonthsText.toIntOrNull() ?: 0
+                    if (months > 0) {
+                        val cal = java.util.Calendar.getInstance().apply {
+                            timeInMillis = startTimestamp
+                            add(java.util.Calendar.MONTH, months)
+                        }
+                        dueTimestamp = cal.timeInMillis
+                    }
+                }
+            }
+
+            DebtLoanRepaymentAccountCard(
+                isEditMode = isEditMode,
+                isOpeningBalance = isOpeningBalance,
+                debtType = debtType,
+                bankAccountsState = bankAccountsState,
+                selectedBankId = selectedBankId,
+                onBankSelect = {
+                    selectedBankId = it
+                    bankError = null
+                },
+                bankError = bankError,
+                startTimestamp = startTimestamp,
+                onOpenStartDatePicker = { showStartDatePicker = true },
+                dueTimestamp = dueTimestamp,
+                onOpenDueDatePicker = { showDueDatePicker = true },
+                onDueDateChange = { dueTimestamp = it },
+                notes = notes,
+                onNotesChange = { notes = it },
+                showDateFields = remember(isEditMode, debtType, amountText) {
+                    isEditMode || debtType == DebtType.FORMAL_LOAN || (amountText.toDoubleOrNull()
+                        ?: 0.0) > 0.0
+                }
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+
+    // Date Pickers
+    if (showStartDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = startTimestamp)
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showStartDatePicker = false },
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { startTimestamp = it }
+                showStartDatePicker = false
+            }
+        )
+    }
+
+    if (showDueDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = dueTimestamp
+                ?: (startTimestamp + TimeUnit.DAYS.toMillis(30))
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showDueDatePicker = false },
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let { dueTimestamp = it }
+                showDueDatePicker = false
+            }
+        )
+    }
+}

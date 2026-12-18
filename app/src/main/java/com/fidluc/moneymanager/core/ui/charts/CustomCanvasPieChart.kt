@@ -46,10 +46,14 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+private const val DEG_TO_RAD = PI / 180.0
+private const val RAD_TO_DEG = 180.0 / PI
 
 /**
  * Data Model for Custom Canvas Pie & Donut Chart Slices.
@@ -74,21 +78,27 @@ data class CanvasPieSlice(
  */
 @Composable
 fun CustomCanvasPieChart(
-    slices: List<CanvasPieSlice>,
     modifier: Modifier = Modifier,
+    slices: List<CanvasPieSlice>,
     isDonut: Boolean = true,
     donutHoleRatio: Float = 0.60f,
     sliceSpacingDegrees: Float = 2f,
     explodedOffsetDp: Dp = 10.dp,
     showLeaderLines: Boolean = true,
     showLegend: Boolean = true,
+    selectedSliceIndex: Int? = null,
     onSliceSelected: ((CanvasPieSlice?, Int?) -> Unit)? = null
 ) {
     if (slices.isEmpty()) return
 
-    val totalValue = remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val totalValue =
+        remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
+    var selectedIndex by remember(selectedSliceIndex) { mutableStateOf(selectedSliceIndex) }
+    LaunchedEffect(selectedSliceIndex) {
+        selectedIndex = selectedSliceIndex
+    }
     val textMeasurer = rememberTextMeasurer()
+    val leaderPath = remember { Path() }
 
     // Sweep reveal animation
     val animProgress = remember { Animatable(0f) }
@@ -103,11 +113,21 @@ fun CustomCanvasPieChart(
     val activeSlice = selectedIndex?.let { slices.getOrNull(it) }
 
     val labelTextColor = MaterialTheme.colorScheme.onSurface
-    val labelTextStyle = TextStyle(
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        color = labelTextColor
-    )
+    val labelTextStyle = remember(labelTextColor) {
+        TextStyle(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = labelTextColor
+        )
+    }
+
+    val precomputedSliceLabels = remember(slices, totalValue, labelTextStyle) {
+        slices.map { slice ->
+            val pctText =
+                String.format(java.util.Locale.US, "%.1f%%", (slice.value / totalValue) * 100f)
+            textMeasurer.measure(pctText, style = labelTextStyle)
+        }
+    }
 
     val surfaceBg = MaterialTheme.colorScheme.surface
 
@@ -138,10 +158,11 @@ fun CustomCanvasPieChart(
                             val innerRadius = if (isDonut) baseRadius * donutHoleRatio else 0f
 
                             if (distance in innerRadius..outerRadius) {
-                                var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                var angleDeg =
+                                    (atan2(dy.toDouble(), dx.toDouble()) * RAD_TO_DEG).toFloat()
                                 if (angleDeg < 0) angleDeg += 360f
 
-                                var normalizedAngle = (angleDeg + 90f) % 360f
+                                val normalizedAngle = (angleDeg + 90f) % 360f
 
                                 var currentStart = 0f
                                 var clickedIdx: Int? = null
@@ -155,7 +176,8 @@ fun CustomCanvasPieChart(
                                     currentStart += sweep
                                 }
 
-                                selectedIndex = if (selectedIndex == clickedIdx) null else clickedIdx
+                                selectedIndex =
+                                    if (selectedIndex == clickedIdx) null else clickedIdx
                                 onSliceSelected?.invoke(
                                     selectedIndex?.let { slices.getOrNull(it) },
                                     selectedIndex
@@ -174,14 +196,15 @@ fun CustomCanvasPieChart(
 
                 // Base Pie Radius (Leave room for Leader Lines if enabled)
                 val maxRadius = minOf(centerX, centerY)
-                val baseRadius = if (showLeaderLines) maxRadius * 0.52f else maxRadius - explodedOffsetDp.toPx() - 10.dp.toPx()
+                val baseRadius =
+                    if (showLeaderLines) maxRadius * 0.52f else maxRadius - explodedOffsetDp.toPx() - 10.dp.toPx()
                 val progress = animProgress.value
 
                 var startAngle = -90f
 
                 slices.forEachIndexed { index, slice ->
                     val rawSweep = (slice.value / totalValue) * 360f
-                    
+
                     // Donut mode gets spacing; Solid Pie mode gets seamless full sweep + boundary lines
                     val spacing = if (isDonut) sliceSpacingDegrees else 0.4f
                     val sweepAngle = (rawSweep - spacing).coerceAtLeast(0.1f) * progress
@@ -189,12 +212,14 @@ fun CustomCanvasPieChart(
 
                     // Midpoint angle for explosion and leader line positioning
                     val midAngleDeg = startAngle + rawSweep / 2f
-                    val midAngleRad = Math.toRadians(midAngleDeg.toDouble())
+                    val midAngleRad = midAngleDeg.toDouble() * DEG_TO_RAD
+                    val midCos = cos(midAngleRad)
+                    val midSin = sin(midAngleRad)
 
                     // Animated Explosion offset vector
                     val explosionDist = if (isSelected) explodedOffsetDp.toPx() else 0f
-                    val offsetX = (cos(midAngleRad) * explosionDist).toFloat()
-                    val offsetY = (sin(midAngleRad) * explosionDist).toFloat()
+                    val offsetX = (midCos * explosionDist).toFloat()
+                    val offsetY = (midSin * explosionDist).toFloat()
 
                     val sliceCenter = Offset(centerX + offsetX, centerY + offsetY)
                     val outerRectSize = Size(baseRadius * 2f, baseRadius * 2f)
@@ -205,7 +230,8 @@ fun CustomCanvasPieChart(
                         val innerRadius = baseRadius * donutHoleRatio
                         val strokeWidth = baseRadius - innerRadius
                         val donutRadius = innerRadius + (strokeWidth / 2f)
-                        val donutTopLeft = Offset(sliceCenter.x - donutRadius, sliceCenter.y - donutRadius)
+                        val donutTopLeft =
+                            Offset(sliceCenter.x - donutRadius, sliceCenter.y - donutRadius)
 
                         drawArc(
                             color = slice.color,
@@ -228,7 +254,7 @@ fun CustomCanvasPieChart(
                         )
 
                         // Draw subtle separator ray between solid pie sectors for a premium clean look
-                        val boundaryAngleRad = Math.toRadians(startAngle.toDouble())
+                        val boundaryAngleRad = startAngle.toDouble() * DEG_TO_RAD
                         val borderX = (sliceCenter.x + cos(boundaryAngleRad) * baseRadius).toFloat()
                         val borderY = (sliceCenter.y + sin(boundaryAngleRad) * baseRadius).toFloat()
 
@@ -255,24 +281,23 @@ fun CustomCanvasPieChart(
 
                     // 3. Draw Horizontal L-shaped Leader Lines & Value Text
                     if (showLeaderLines && progress > 0.6f) {
-                        val p1X = (sliceCenter.x + cos(midAngleRad) * baseRadius).toFloat()
-                        val p1Y = (sliceCenter.y + sin(midAngleRad) * baseRadius).toFloat()
+                        val p1X = (sliceCenter.x + midCos * baseRadius).toFloat()
+                        val p1Y = (sliceCenter.y + midSin * baseRadius).toFloat()
 
                         val elbowRadius = baseRadius + 18.dp.toPx()
-                        val p2X = (sliceCenter.x + cos(midAngleRad) * elbowRadius).toFloat()
-                        val p2Y = (sliceCenter.y + sin(midAngleRad) * elbowRadius).toFloat()
+                        val p2X = (sliceCenter.x + midCos * elbowRadius).toFloat()
+                        val p2Y = (sliceCenter.y + midSin * elbowRadius).toFloat()
 
-                        val isRightSide = cos(midAngleRad) >= 0
+                        val isRightSide = midCos >= 0
                         val horizontalLineLength = 22.dp.toPx()
-                        val p3X = if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
-                        val p3Y = p2Y
+                        val p3X =
+                            if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
 
                         // Draw L-shaped path (P1 -> P2 -> P3)
-                        val leaderPath = Path().apply {
-                            moveTo(p1X, p1Y)
-                            lineTo(p2X, p2Y)
-                            lineTo(p3X, p3Y)
-                        }
+                        leaderPath.reset()
+                        leaderPath.moveTo(p1X, p1Y)
+                        leaderPath.lineTo(p2X, p2Y)
+                        leaderPath.lineTo(p3X, p2Y)
 
                         drawPath(
                             path = leaderPath,
@@ -290,12 +315,13 @@ fun CustomCanvasPieChart(
                             center = Offset(p1X, p1Y)
                         )
 
-                        // Draw Value Badge Text at P3
-                        val pctText = String.format(java.util.Locale.US, "%.1f%%", (slice.value / totalValue) * 100f)
-                        val textResult = textMeasurer.measure(pctText, style = labelTextStyle)
+                        // Draw Value Badge Text at P3 (Uses precomputed layout to eliminate GC frame allocations)
+                        val textResult =
+                            precomputedSliceLabels.getOrNull(index) ?: return@forEachIndexed
 
-                        val textX = if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
-                        val textY = p3Y - (textResult.size.height / 2f)
+                        val textX =
+                            if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
+                        val textY = p2Y - (textResult.size.height / 2f)
 
                         drawText(
                             textLayoutResult = textResult,
@@ -319,14 +345,24 @@ fun CustomCanvasPieChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = activeSlice?.let { String.format(java.util.Locale.US, "%.0f", it.value) }
+                        text = activeSlice?.let {
+                            String.format(
+                                java.util.Locale.US,
+                                "%.0f",
+                                it.value
+                            )
+                        }
                             ?: String.format(java.util.Locale.US, "%.0f", totalValue),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = activeSlice?.color ?: MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = activeSlice?.let {
-                            String.format(java.util.Locale.US, "%.1f%%", (it.value / totalValue) * 100f)
+                            String.format(
+                                java.util.Locale.US,
+                                "%.1f%%",
+                                (it.value / totalValue) * 100f
+                            )
                         } ?: "100%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -359,7 +395,9 @@ fun CustomCanvasPieChart(
                                     selectedIndex
                                 )
                             },
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = 0.4f
+                        )
                         else Color.Transparent,
                         shape = RoundedCornerShape(8.dp)
                     ) {
@@ -384,7 +422,13 @@ fun CustomCanvasPieChart(
                                 )
                             }
                             Text(
-                                text = "${String.format(java.util.Locale.US, "%.0f", slice.value)} (${String.format(java.util.Locale.US, "%.1f", pct)}%)",
+                                text = "${
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%.0f",
+                                        slice.value
+                                    )
+                                } (${String.format(java.util.Locale.US, "%.1f", pct)}%)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )

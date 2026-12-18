@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Highly Customizable, Reusable, High-Performance Canvas Sparkline Component.
@@ -40,8 +41,8 @@ fun SparklineComponent(
     showEndDot: Boolean = true,
     isCurved: Boolean = true,
     autoTrendColor: Boolean = false,
-    positiveColor: Color = Color(0xFF10B981), // Emerald Green
-    negativeColor: Color = Color(0xFFEF4444), // Rose Red
+    positiveColor: Color = MaterialTheme.financialColors.income,
+    negativeColor: Color = MaterialTheme.financialColors.expense,
     onScrubValueChange: ((Float?, Int?) -> Unit)? = null
 ) {
     if (data.isEmpty()) return
@@ -57,6 +58,35 @@ fun SparklineComponent(
 
     // Animation progress for smooth load-in
     val animationProgress = remember { Animatable(0f) }
+    val strokePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val coordsX = remember(data.size) { FloatArray(data.size) }
+    val coordsY = remember(data.size) { FloatArray(data.size) }
+    val gradientColors = remember(effectiveColor) {
+        listOf(
+            effectiveColor.copy(alpha = 0.35f),
+            effectiveColor.copy(alpha = 0.05f),
+            Color.Transparent
+        )
+    }
+    val verticalFillBrushCache = remember(gradientColors) {
+        object {
+            var endY: Float = Float.NaN
+            var brush: Brush? = null
+            fun get(height: Float): Brush {
+                val existing = brush
+                if (existing != null && endY == height) return existing
+                return Brush.verticalGradient(
+                    colors = gradientColors,
+                    startY = 0f,
+                    endY = height
+                ).also {
+                    endY = height
+                    brush = it
+                }
+            }
+        }
+    }
     LaunchedEffect(data) {
         animationProgress.snapTo(0f)
         animationProgress.animateTo(1f, animationSpec = tween(durationMillis = 600))
@@ -118,55 +148,41 @@ fun SparklineComponent(
         val drawableHeight = height - (padding * 2f)
 
         val stepX = width / (data.size - 1).coerceAtLeast(1)
-
-        val points = data.mapIndexed { index, value ->
-            val x = index * stepX
-            val normalizedY = (value - minVal) / range
-            val y = height - padding - (normalizedY * drawableHeight * progress)
-            Offset(x, y)
+        val count = data.size
+        for (index in 0 until count) {
+            coordsX[index] = index * stepX
+            val normalizedY = (data[index] - minVal) / range
+            coordsY[index] = height - padding - (normalizedY * drawableHeight * progress)
         }
 
-        if (points.isEmpty()) return@Canvas
-
-        // Build Sparkline Path
-        val strokePath = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            if (isCurved && points.size > 2) {
-                for (i in 0 until points.size - 1) {
-                    val p1 = points[i]
-                    val p2 = points[i + 1]
-                    val controlX1 = p1.x + (p2.x - p1.x) / 2f
-                    val controlY1 = p1.y
-                    val controlX2 = p1.x + (p2.x - p1.x) / 2f
-                    val controlY2 = p2.y
-                    cubicTo(controlX1, controlY1, controlX2, controlY2, p2.x, p2.y)
-                }
-            } else {
-                for (i in 1 until points.size) {
-                    lineTo(points[i].x, points[i].y)
-                }
+        // Build Sparkline Path (Reuses cached Path to eliminate GC allocations)
+        strokePath.reset()
+        strokePath.moveTo(coordsX[0], coordsY[0])
+        if (isCurved && count > 2) {
+            for (i in 0 until count - 1) {
+                val p1X = coordsX[i]
+                val p1Y = coordsY[i]
+                val p2X = coordsX[i + 1]
+                val p2Y = coordsY[i + 1]
+                val controlX = p1X + (p2X - p1X) / 2f
+                strokePath.cubicTo(controlX, p1Y, controlX, p2Y, p2X, p2Y)
+            }
+        } else {
+            for (i in 1 until count) {
+                strokePath.lineTo(coordsX[i], coordsY[i])
             }
         }
 
         // Draw Gradient Area Fill below Sparkline
         if (showGradientFill) {
-            val fillPath = Path().apply {
-                addPath(strokePath)
-                lineTo(width, height)
-                lineTo(0f, height)
-                close()
-            }
+            fillPath.reset()
+            fillPath.addPath(strokePath)
+            fillPath.lineTo(width, height)
+            fillPath.lineTo(0f, height)
+            fillPath.close()
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        effectiveColor.copy(alpha = 0.35f),
-                        effectiveColor.copy(alpha = 0.05f),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = height
-                )
+                brush = verticalFillBrushCache.get(height)
             )
         }
 
@@ -178,10 +194,10 @@ fun SparklineComponent(
         )
 
         // Draw End Point Indicator Dot or Touch Scrub Dot
-        val targetDotIndex = selectedIndex ?: (points.size - 1)
-        if (showEndDot && targetDotIndex in points.indices) {
-            val endPoint = points[targetDotIndex]
-            
+        val targetDotIndex = selectedIndex ?: (count - 1)
+        if (showEndDot && targetDotIndex in 0 until count) {
+            val endPoint = Offset(coordsX[targetDotIndex], coordsY[targetDotIndex])
+
             // Outer subtle halo
             drawCircle(
                 color = effectiveColor.copy(alpha = 0.25f),

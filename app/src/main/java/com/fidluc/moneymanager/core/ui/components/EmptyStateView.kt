@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Reusable empty state component with large icon, bold title, descriptive subtitle, and optional CTA button.
@@ -45,14 +43,16 @@ fun EmptyStateView(
     ctaLabel: String? = null,
     onCtaClick: (() -> Unit)? = null
 ) {
-    val finColors = MaterialTheme.financialColors
-
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(20.dp)
+            )
     ) {
         Column(
             modifier = Modifier
@@ -65,13 +65,13 @@ fun EmptyStateView(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(CircleShape)
-                    .background(finColors.income.copy(alpha = 0.15f)),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = finColors.income,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -100,7 +100,7 @@ fun EmptyStateView(
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onCtaClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = finColors.walletBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(

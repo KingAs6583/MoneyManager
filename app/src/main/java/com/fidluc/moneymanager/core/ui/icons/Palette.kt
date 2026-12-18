@@ -21,7 +21,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Outlined.Palette: ImageVector
+val Icons.Outlined.Palette: ImageVector
     get() {
         if (_palette != null) {
             return _palette!!
@@ -54,26 +54,90 @@ public val Icons.Outlined.Palette: ImageVector
             materialPath {
                 moveTo(6.5f, 11.5f)
                 moveToRelative(-1.5f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, 3.0f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, -3.0f, 0.0f)
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    3.0f,
+                    0.0f
+                )
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    -3.0f,
+                    0.0f
+                )
             }
             materialPath {
                 moveTo(9.5f, 7.5f)
                 moveToRelative(-1.5f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, 3.0f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, -3.0f, 0.0f)
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    3.0f,
+                    0.0f
+                )
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    -3.0f,
+                    0.0f
+                )
             }
             materialPath {
                 moveTo(14.5f, 7.5f)
                 moveToRelative(-1.5f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, 3.0f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, -3.0f, 0.0f)
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    3.0f,
+                    0.0f
+                )
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    -3.0f,
+                    0.0f
+                )
             }
             materialPath {
                 moveTo(17.5f, 11.5f)
                 moveToRelative(-1.5f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, 3.0f, 0.0f)
-                arcToRelative(1.5f, 1.5f, 0.0f, true, true, -3.0f, 0.0f)
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    3.0f,
+                    0.0f
+                )
+                arcToRelative(
+                    1.5f,
+                    1.5f,
+                    0.0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = true,
+                    -3.0f,
+                    0.0f
+                )
             }
         }
         return _palette!!

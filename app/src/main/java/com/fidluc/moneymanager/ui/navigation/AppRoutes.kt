@@ -19,7 +19,10 @@ sealed interface AppRoutes {
     data object EnvelopesRoute : AppRoutes
 
     @Serializable
-    data object InvestmentsRoute : AppRoutes
+    data class InvestmentsRoute(
+        val initialBrokerId: Long? = null,
+        val initialTab: Int = 0
+    ) : AppRoutes
 
     @Serializable
     data object SettingsRoute : AppRoutes
@@ -29,11 +32,16 @@ sealed interface AppRoutes {
     data class AddTransactionRoute(
         val transactionType: String = "EXPENSE",
         val prefilledAssetId: Long? = null,
-        val prefilledTimestamp: Long? = null
+        val prefilledTimestamp: Long? = null,
+        val prefillJournalId: Long? = null,
+        val prefilledAmount: Double? = null
     ) : AppRoutes
 
     @Serializable
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
+
+    @Serializable
+    data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes
 
     @Serializable
     data object AccountCategoryHubRoute : AppRoutes
@@ -48,10 +56,22 @@ sealed interface AppRoutes {
     ) : AppRoutes
 
     @Serializable
-    data object CreateEnvelopeRoute : AppRoutes
+    data class CreateEnvelopeRoute(val envelopeId: Long? = null) : AppRoutes
 
     @Serializable
-    data object CreateGoalRoute : AppRoutes
+    data class EnvelopeDetailRoute(val envelopeId: Long) : AppRoutes
+
+    @Serializable
+    data object EnvelopeRulesRoute : AppRoutes
+
+    @Serializable
+    data class CreateEnvelopeRuleRoute(
+        val categoryId: Long? = null,
+        val ruleId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data class CreateGoalRoute(val goalId: Long? = null) : AppRoutes
 
     @Serializable
     data object CreateRecurringTransactionRoute : AppRoutes
@@ -63,13 +83,45 @@ sealed interface AppRoutes {
     data class AccountDetailRoute(val accountId: Long) : AppRoutes
 
     @Serializable
+    data class BrokerDetailRoute(val brokerId: Long) : AppRoutes
+
+    @Serializable
     data class CategoryDetailRoute(val categoryId: Long) : AppRoutes
 
     @Serializable
-    data class CalculatorRoute(val initialExpression: String = "") : AppRoutes
+    data class CalculatorRoute(
+        val initialExpression: String = "",
+        val isStandaloneUtility: Boolean = false
+    ) : AppRoutes
 
     @Serializable
-    data object DebtLoanRoute : AppRoutes
+    data class DebtDetailRoute(
+        val debtLoanId: Long? = null,
+        val accountId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data class LoanDetailRoute(val debtLoanId: Long) : AppRoutes
+
+    @Serializable
+    data class LoanTransactionRoute(val debtLoanId: Long? = null) : AppRoutes
+
+    @Serializable
+    data class PersonalDebtTransactionRoute(
+        val initialMode: String = "LENT_TO_OTHER",
+        val debtLoanId: Long? = null,
+        val editingJournalId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data object WealthActionsRoute : AppRoutes
+
+    @Serializable
+    data class CreateDebtLoanRoute(
+        val initialType: String = "LENT_TO_OTHER",
+        val prefilledCounterpartyName: String? = null,
+        val debtLoanId: Long? = null
+    ) : AppRoutes
 
     @Serializable
     data object SavedTemplatesRoute : AppRoutes
@@ -83,7 +135,101 @@ sealed interface AppRoutes {
     @Serializable
     data object DataPortabilityRoute : AppRoutes
 
+    @Serializable
+    data object FinancialReportsRoute : AppRoutes
+
+    @Serializable
+    data class StatementImportRoute(
+        val targetAccountId: Long? = null,
+        val openSandbox: Boolean = false
+    ) : AppRoutes
+
     // First-Run Multi-Step Onboarding Walkthrough
     @Serializable
     data object OnboardingRoute : AppRoutes
+
+    // Full-Screen Creation Routes: Investments
+    @Serializable
+    data class AddCapitalizedAssetRoute(
+        val initialName: String = "",
+        val initialCost: Double? = null,
+        val initialNotes: String = "",
+        val initialIncludeInNetWorth: Boolean = true,
+        val assetId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data object AddSecurityPositionRoute : AppRoutes
+
+    @Serializable
+    data object ImportPortfolioRoute : AppRoutes
+
+    @Serializable
+    data class RecordTradeRoute(
+        val initialSymbol: String = "",
+        val initialCompanyName: String = "",
+        val initialAssetType: String = "EQUITY",
+        val initialPrice: Double? = null,
+        val initialBrokerId: Long? = null,
+        val initialSinkingFundAssetId: Long? = null,
+        val editTradeId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data class CloseSwingTradeRoute(val tradeId: Long) : AppRoutes
+
+    // Full-Screen Detail Route: Stock / Security
+    @Serializable
+    data class StockDetailRoute(val symbol: String) : AppRoutes
+
+    @Serializable
+    data class RecordCorporateActionRoute(val symbol: String) : AppRoutes
+
+    @Serializable
+    data class TradeContractNoteRoute(val tradeId: Long) : AppRoutes
+
+    @Serializable
+    data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
+
+    // Full-Screen Detail Routes: Physical Capital Assets
+    @Serializable
+    data class AssetHistoryRoute(val assetId: Long) : AppRoutes
+
+    @Serializable
+    data class LiquidateAssetRoute(val assetId: Long) : AppRoutes
+
+    // Full-Screen Trading History & Comprehensive P&L Route
+    @Serializable
+    data object TradingPnLRoute : AppRoutes
+
+    // Full-Screen Taxation & Annual Profit/Loss Route
+    @Serializable
+    data class TaxAndPnlRoute(val initialFiscalYear: String? = null) : AppRoutes
+
+    // Full-Screen Tax Profile & Slab Template Builder Route
+    @Serializable
+    data class TaxTemplateEditorRoute(val templateId: String? = null) : AppRoutes
+
+    // Full-Screen Achievements & Milestones Trophy Cabinet Route
+    @Serializable
+    data object AchievementsRoute : AppRoutes
+
+    // Full-Screen Debug Milestone Test Lab Route (DEBUG ONLY)
+    @Serializable
+    data object AchievementTestLabRoute : AppRoutes
+
+    @Serializable
+    data object CapitalTestLabRoute : AppRoutes
+
+    // Full-Screen Developer & QA Test Settings Route (DEBUG ONLY)
+    @Serializable
+    data object TestSettingsRoute : AppRoutes
+
+    // Full-Screen Help & Financial Glossary
+    @Serializable
+    data object HelpGlossaryRoute : AppRoutes
+
+    // Full-Screen Archived Accounts, Categories & Envelopes
+    @Serializable
+    data object ArchivedItemsRoute : AppRoutes
 }

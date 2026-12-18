@@ -1,0 +1,201 @@
+package com.fidluc.moneymanager.repository
+
+import androidx.room.withTransaction
+import com.fidluc.moneymanager.data.database.TransactionRunner
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.database.BaseDatabaseTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Calendar
+
+class AssetRepositoryTest : BaseDatabaseTest() {
+
+    private lateinit var assetRepository: AssetRepository
+
+    @Before
+    override fun setUp() {
+        super.setUp()
+        assetRepository = AssetRepository(
+            assetDao = assetDao,
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            debtLoanDao = debtLoanDao,
+            ioDispatcher = Dispatchers.Unconfined,
+            transactionRunner = object : TransactionRunner {
+                override suspend fun <T> run(block: suspend () -> T): T =
+                    db.withTransaction { block() }
+            }
+        )
+    }
+
+    @Test
+    fun capitalizeAsset_calculatesExactCalendarMonthCadence() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Checking Account",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val cal = Calendar.getInstance().apply {
+            set(2024, Calendar.JANUARY, 15, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val purchaseDate = cal.timeInMillis
+
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "MacBook Pro M3",
+            category = AssetCategory.ELECTRONICS,
+            purchaseDate = purchaseDate,
+            purchaseCost = 120000.0,
+            frictionalCost = 0.0,
+            usefulLifeMonths = 12,
+            salvageValue = 0.0,
+            downPaymentAmount = 120000.0,
+            downPaymentAccountId = bankAccountId
+        )
+
+        assertTrue(assetId > 0)
+        val assetWithSchedules = assetRepository.observeAssetWithSchedules(assetId).first()
+        assertNotNull(assetWithSchedules)
+        val schedules = assetWithSchedules!!.schedules
+        assertEquals(12, schedules.size)
+
+        // Verify schedules match calendar months without 30-day linear drift
+        for (i in 1..12) {
+            val expectedCal = Calendar.getInstance().apply {
+                timeInMillis = purchaseDate
+                add(Calendar.MONTH, i)
+            }
+            assertEquals(
+                "Schedule #$i should match calendar month addition",
+                expectedCal.timeInMillis,
+                schedules[i - 1].periodTimestamp
+            )
+        }
+    }
+
+    @Test
+    fun capitalizeAsset_initializesCurrentMarketRateForBullion() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank Savings",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Gold Bar 24K",
+            category = AssetCategory.GOLD,
+            purchaseCost = 75000.0,
+            frictionalCost = 2000.0,
+            usefulLifeMonths = 0,
+            salvageValue = 0.0,
+            quantity = 10.0,
+            unit = "Grams",
+            purity = "24K",
+            depreciationMethod = DepreciationMethod.NONE,
+            downPaymentAmount = 77000.0,
+            downPaymentAccountId = bankAccountId
+        )
+
+        val asset = assetDao.getAssetById(assetId)
+        assertNotNull(asset)
+        assertEquals(7500.0, asset!!.unitPrice, 0.001)
+        assertEquals(7500.0, asset.currentMarketRate, 0.001)
+        assertEquals(10.0, asset.quantity, 0.001)
+    }
+
+    @Test
+    fun capitalizeAsset_allowsDuplicateNamesAcrossPurchases() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank Savings",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val id1 = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "iPhone 15",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 80000.0,
+            frictionalCost = 0.0,
+            usefulLifeMonths = 24,
+            salvageValue = 10000.0,
+            downPaymentAmount = 80000.0,
+            downPaymentAccountId = bankAccountId
+        )
+
+        val id2 = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "iPhone 15",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 85000.0,
+            frictionalCost = 0.0,
+            usefulLifeMonths = 24,
+            salvageValue = 10000.0,
+            downPaymentAmount = 85000.0,
+            downPaymentAccountId = bankAccountId
+        )
+
+        assertTrue(id1 > 0)
+        assertTrue(id2 > 0)
+        assertTrue(id1 != id2)
+
+        val asset1 = assetDao.getAssetById(id1)
+        val asset2 = assetDao.getAssetById(id2)
+        assertNotNull(asset1)
+        assertNotNull(asset2)
+        assertEquals("Iphone 15", asset1!!.assetName)
+        assertEquals("Iphone 15", asset2!!.assetName)
+        // Their underlying account names are automatically disambiguated
+        val acc1 = accountDao.getAccountById(asset1.accountId)
+        val acc2 = accountDao.getAccountById(asset2.accountId)
+        assertEquals("Iphone 15", acc1!!.name)
+        assertEquals("Iphone 15 (2)", acc2!!.name)
+    }
+
+    @Test
+    fun capitalizeAssetWithFinancing_invalidFundingAccount_rollsBackAssetAndAccount() = runTest {
+        val initialAccounts = accountDao.getAllAccounts().size
+        val initialAssets = assetDao.observeAssetsByStatus(
+            com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+        ).first().size
+
+        var failed = false
+        try {
+            assetRepository.capitalizeAssetWithFinancing(
+                assetName = "Rollback Laptop",
+                category = AssetCategory.ELECTRONICS,
+                purchaseCost = 50000.0,
+                usefulLifeMonths = 12,
+                downPaymentAmount = 50000.0,
+                downPaymentAccountId = 999_999L
+            )
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertEquals(initialAccounts, accountDao.getAllAccounts().size)
+        assertEquals(
+            initialAssets,
+            assetDao.observeAssetsByStatus(
+                com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+            ).first().size
+        )
+    }
+}

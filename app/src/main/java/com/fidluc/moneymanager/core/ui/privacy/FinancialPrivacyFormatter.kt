@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.core.ui.privacy
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -13,12 +15,33 @@ import kotlin.math.abs
 enum class PrivacyScalerMode {
     /** Full, exact financial values (e.g., ₹1,24,500.00). */
     NORMAL,
+
     /** Values scaled down 10x for subtle privacy (e.g., ₹12,450.00). */
     SCALE_10X,
+
     /** Values scaled down 100x (e.g., ₹1,245.00). */
     SCALE_100X,
+
     /** Fully masked bullets concealing numerical data (e.g., ₹ ••••••). */
     MASKED
+}
+
+/**
+ * Number scaling system for compact financial amounts.
+ */
+enum class NumberScaleSystem(val displayName: String, val example: String) {
+    /** Indian numbering system: Thousands (k), Lakhs (L), Crores (Cr). */
+    INDIAN("Indian (Lakhs / Crores)", "10k, 1.50L, 2.40Cr"),
+
+    /** International numbering system: Thousands (k), Millions (M), Billions (B). */
+    INTERNATIONAL("International (Millions / Billions)", "10k, 1.50M, 2.40B");
+
+    companion object {
+        fun fromName(name: String?): NumberScaleSystem {
+            if (name.isNullOrBlank()) return INDIAN
+            return entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: INDIAN
+        }
+    }
 }
 
 /**
@@ -27,42 +50,159 @@ enum class PrivacyScalerMode {
 @Immutable
 data class FinancialPrivacyFormatter(
     val mode: PrivacyScalerMode = PrivacyScalerMode.NORMAL,
-    val locale: Locale = Locale.getDefault()
+    val locale: Locale = Locale.getDefault(),
+    val currencySymbol: String = "¤",
+    val numberScaleSystem: NumberScaleSystem = LocaleCurrencyHelper.getDefaultNumberScaleSystem(),
+    val useCompactOnCards: Boolean = true,
+    val wrapListItemText: Boolean = false,
+    val isStealthModeEnabled: Boolean = true
 ) {
+    val isPrivacyActive: Boolean get() = mode != PrivacyScalerMode.NORMAL
+    val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
+    val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
+
     private val decimalFormat: DecimalFormat by lazy {
         val symbols = DecimalFormatSymbols(locale)
-        DecimalFormat("#,##,##0.00", symbols)
+        if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+            DecimalFormat("#,##,##0.00", symbols)
+        } else {
+            DecimalFormat("#,##0.00", symbols)
+        }
     }
 
     /**
-     * Formats an amount based on the active [PrivacyScalerMode].
+     * Formats an amount with exact decimal precision based on the active [PrivacyScalerMode] and [currencySymbol].
+     * Example: ₹1,50,000.00 or $150,000.00
      */
-    fun format(amount: Double, currencySymbol: String = "₹"): String {
+    fun formatExact(amount: Double, currencySymbol: String = this.currencySymbol): String =
+        format(amount, currencySymbol)
+
+    /**
+     * Formats an amount based on the active [PrivacyScalerMode] and [currencySymbol].
+     */
+    fun format(amount: Double, currencySymbol: String = this.currencySymbol): String {
         return when (mode) {
             PrivacyScalerMode.NORMAL -> {
                 val formatted = decimalFormat.format(abs(amount))
                 if (amount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.SCALE_10X -> {
                 val scaled = amount / 10.0
                 val formatted = decimalFormat.format(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.SCALE_100X -> {
                 val scaled = amount / 100.0
                 val formatted = decimalFormat.format(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.MASKED -> {
                 "$currencySymbol ••••••"
+            }
+        }
+    }
+
+    /**
+     * Formats an amount for dashboard and summary overview cards.
+     * Uses compact notation (e.g. ₹1.50L, $1.50M) if [useCompactOnCards] is true, otherwise uses exact format.
+     */
+    fun formatOverview(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        return if (useCompactOnCards) {
+            formatCompact(amount, currencySymbol)
+        } else {
+            format(amount, currencySymbol)
+        }
+    }
+
+    /**
+     * Formats an amount with compact notation based on [numberScaleSystem] and active [PrivacyScalerMode].
+     */
+    fun formatCompact(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) {
+            return "$currencySymbol ••••••"
+        }
+        val effectiveAmount = when (mode) {
+            PrivacyScalerMode.NORMAL -> amount
+            PrivacyScalerMode.SCALE_10X -> amount / 10.0
+            PrivacyScalerMode.SCALE_100X -> amount / 100.0
+            PrivacyScalerMode.MASKED -> amount
+        }
+        val absVal = abs(effectiveAmount)
+        val prefix = if (effectiveAmount < 0) "-$currencySymbol" else currencySymbol
+
+        return when (numberScaleSystem) {
+            NumberScaleSystem.INDIAN -> {
+                when {
+                    absVal >= 10_000_000.0 -> String.format(
+                        locale,
+                        "%s%.2fCr",
+                        prefix,
+                        absVal / 10_000_000.0
+                    )
+
+                    absVal >= 100_000.0 -> String.format(
+                        locale,
+                        "%s%.2fL",
+                        prefix,
+                        absVal / 100_000.0
+                    )
+
+                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    else -> format(amount, currencySymbol)
+                }
+            }
+
+            NumberScaleSystem.INTERNATIONAL -> {
+                when {
+                    absVal >= 1_000_000_000.0 -> String.format(
+                        locale,
+                        "%s%.2fB",
+                        prefix,
+                        absVal / 1_000_000_000.0
+                    )
+
+                    absVal >= 1_000_000.0 -> String.format(
+                        locale,
+                        "%s%.2fM",
+                        prefix,
+                        absVal / 1_000_000.0
+                    )
+
+                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    else -> format(amount, currencySymbol)
+                }
             }
         }
     }
 }
 
 /**
- * Global CompositionLocal holding the active [FinancialPrivacyFormatter].
+ * Global dynamic CompositionLocal holding the active [FinancialPrivacyFormatter].
+ * Uses dynamic compositionLocalOf so only leaf composables reading the formatter
+ * recompose when privacy mode toggles (preventing full-tree invalidation).
  */
-val LocalFinancialPrivacyFormatter = staticCompositionLocalOf {
+val LocalFinancialPrivacyFormatter = compositionLocalOf {
     FinancialPrivacyFormatter()
+}
+
+/**
+ * Semantic alias for [LocalFinancialPrivacyFormatter] to provide universal number formatting access.
+ */
+val LocalFinancialFormatter = LocalFinancialPrivacyFormatter
+
+/**
+ * Global CompositionLocal holding the active Date Format pattern string (e.g. "EEE, dd MMM yyyy").
+ */
+val LocalDateFormat = staticCompositionLocalOf {
+    "EEE, dd MMM yyyy"
+}
+
+/**
+ * Global CompositionLocal holding the active base Currency Symbol (e.g. "₹", "$").
+ */
+val LocalCurrencySymbol = staticCompositionLocalOf {
+    LocaleCurrencyHelper.getDefaultCurrencySymbol()
 }

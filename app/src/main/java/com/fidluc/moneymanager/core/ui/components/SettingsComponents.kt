@@ -27,9 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
 
 /**
  * Clean card container for grouped settings items, inspired by TimeSheet.
@@ -47,7 +48,7 @@ fun SettingsGroup(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             ),
-            color = MaterialTheme.financialColors.income,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
         )
         Card(
@@ -56,7 +57,10 @@ fun SettingsGroup(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
         ) {
             Column(content = content)
         }
@@ -87,7 +91,7 @@ fun SettingsNavigationItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.financialColors.income,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -101,10 +105,13 @@ fun SettingsNavigationItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (subtitle != null) {
+                val wrapText = LocalUiPreferences.current.wrapListItemText
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (wrapText) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -114,7 +121,9 @@ fun SettingsNavigationItem(
                 text = trailingText,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.financialColors.income,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }
@@ -157,7 +166,7 @@ fun SettingsSwitchItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.financialColors.income,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -171,10 +180,13 @@ fun SettingsSwitchItem(
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (subtitle != null) {
+                val wrapText = LocalUiPreferences.current.wrapListItemText
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (wrapText) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -184,7 +196,7 @@ fun SettingsSwitchItem(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.surface,
-                checkedTrackColor = MaterialTheme.financialColors.income
+                checkedTrackColor = MaterialTheme.colorScheme.primary
             )
         )
     }

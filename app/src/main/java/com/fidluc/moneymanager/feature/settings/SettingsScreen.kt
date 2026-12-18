@@ -1,7 +1,8 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,25 +10,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,196 +43,230 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.BuildConfig
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsNavigationItem
 import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
+import com.fidluc.moneymanager.core.ui.icons.AccessTime
+import com.fidluc.moneymanager.core.ui.icons.Archive
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
-import com.fidluc.moneymanager.core.ui.icons.Palette
-import com.fidluc.moneymanager.core.ui.icons.Storage
+import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.icons.FileUpload
+import com.fidluc.moneymanager.core.ui.icons.FormatListBulleted
+import com.fidluc.moneymanager.core.ui.icons.ListAlt
+import com.fidluc.moneymanager.core.ui.icons.Palette
+import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
+import com.fidluc.moneymanager.core.ui.icons.Storage
+import com.fidluc.moneymanager.core.ui.icons.Timeline
+import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+import com.fidluc.moneymanager.core.utils.screenListContentPadding
+import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
+import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
+import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard
+import com.fidluc.moneymanager.feature.settings.components.SettingsPickerSheetDispatcher
+import com.fidluc.moneymanager.feature.settings.components.SettingsSheetType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
-/**
- * Settings & System Preferences screen inspired by TimeSheet design system.
- * Features grouped cards, clean toggles, full-screen management destinations,
- * and zero scattered duplicate settings.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(),
-    onNavigateToOnboarding: () -> Unit = {},
+    viewModel: SettingsViewModel,
     onNavigateToScheduledRules: () -> Unit = {},
     onNavigateToSavedTemplates: () -> Unit = {},
+    onNavigateToFinancialReports: () -> Unit = {},
+    onNavigateToStatementImport: () -> Unit = {},
     onNavigateToDataPortability: () -> Unit = {},
-    onNavigateToDebtLoans: () -> Unit = {}
+    onNavigateToEnvelopeRules: () -> Unit = {},
+    onNavigateToTaxAndPnl: () -> Unit = {},
+    onNavigateToCalculator: () -> Unit = {},
+    onNavigateToTradingPnL: () -> Unit = {},
+    onNavigateToAchievements: () -> Unit = {},
+    onNavigateToTestSettings: () -> Unit = {},
+    onNavigateToHelpGlossary: () -> Unit = {},
+    onNavigateToArchivedItems: () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val displayPrefs by viewModel.displayPrefsState.collectAsStateWithLifecycle()
+    val securityPrefs by viewModel.securityPrefsState.collectAsStateWithLifecycle()
+    val systemPrefs by viewModel.systemPrefsState.collectAsStateWithLifecycle()
+    val isOptimizingDatabase by viewModel.isOptimizingDatabase.collectAsStateWithLifecycle()
+    val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
-    val finColors = MaterialTheme.financialColors
     val context = LocalContext.current
+    val finColors = MaterialTheme.financialColors
+    val fiscalYearContext = LocalFiscalYearContext.current
 
-    var showCurrencyDialog by remember { mutableStateOf(false) }
-    var showPrivacyModeDialog by remember { mutableStateOf(false) }
-    var showTimeFormatDialog by remember { mutableStateOf(false) }
-    var showDateFormatDialog by remember { mutableStateOf(false) }
+    var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
+            snackbarHostState.showSnackbar(it)
         }
     }
 
-    Scaffold(
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            RootHubTopBar(
+                title = "Settings",
+                showPrivacyToggle = false
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
+    ) {
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 4.dp,
-                bottom = innerPadding.calculateBottomPadding() + 80.dp
-            ),
+            contentPadding = screenListContentPadding(hasFab = false),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Group 1: General Preferences
-            item {
-                SettingsGroup(title = "General Preferences") {
-                    SettingsSwitchItem(
-                        title = "Dark Theme",
-                        subtitle = if (uiState.isDarkTheme) "Dark palette enabled" else "Light palette enabled",
-                        checked = uiState.isDarkTheme,
+            item(key = "header_summary") {
+                SettingsHeaderSummaryCard(
+                    currencySymbol = displayPrefs.currencySymbol,
+                    themeMode = displayPrefs.themeMode,
+                    isBiometricEnabled = securityPrefs.isBiometricEnabled,
+                    autoLockTimeout = securityPrefs.autoLockTimeout
+                )
+            }
+
+            // Tier 1: Display & Regional Preferences
+            item(key = "tier_1_regional") {
+                SettingsGroup(title = "Display & Regional") {
+                    SettingsNavigationItem(
+                        title = "Theme Mode",
+                        subtitle = "Select daylight, dark, or system default",
+                        trailingText = displayPrefs.themeMode.title,
                         icon = Icons.Outlined.Palette,
-                        onCheckedChange = { viewModel.toggleDarkTheme(it) }
+                        onClick = { activeSheet = SettingsSheetType.THEME_MODE }
                     )
 
                     SettingsNavigationItem(
                         title = "Base Currency",
-                        subtitle = "Select symbol for accounting calculations",
-                        trailingText = uiState.currencySymbol,
+                        subtitle = "Default currency for calculations and accounting",
+                        trailingText = displayPrefs.currencySymbol,
                         icon = Icons.Default.Settings,
-                        onClick = { showCurrencyDialog = true }
+                        onClick = { activeSheet = SettingsSheetType.BASE_CURRENCY }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Number Scale System",
+                        subtitle = when (displayPrefs.numberScaleSystem) {
+                            NumberScaleSystem.INDIAN -> "Indian (10k, 1.50L, 2.40Cr)"
+                            NumberScaleSystem.INTERNATIONAL -> "International (10k, 1.50M, 2.40B)"
+                        },
+                        trailingText = if (displayPrefs.numberScaleSystem == NumberScaleSystem.INDIAN) "L / Cr" else "M / B",
+                        icon = Icons.Outlined.FormatListBulleted,
+                        onClick = { activeSheet = SettingsSheetType.NUMBER_SCALE }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Date Format",
+                        subtitle = DateUtils.formatDate(
+                            System.currentTimeMillis(),
+                            displayPrefs.dateFormat
+                        ),
+                        icon = Icons.Outlined.CalendarMonth,
+                        onClick = { activeSheet = SettingsSheetType.DATE_FORMAT }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "First Day of Week",
+                        subtitle = "Governs calendar grid alignment & weekly summaries",
+                        trailingText = displayPrefs.firstDayOfWeek.title,
+                        icon = Icons.Outlined.CalendarMonth,
+                        onClick = { activeSheet = SettingsSheetType.FIRST_DAY_OF_WEEK }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Fiscal Year Start",
+                        subtitle = "${fiscalYearContext.startMonth.displayName} • ${fiscalYearContext.getFiscalYearLabel()}",
+                        trailingText = fiscalYearContext.startMonth.name,
+                        icon = Icons.Outlined.CalendarMonth,
+                        onClick = { activeSheet = SettingsSheetType.FISCAL_YEAR }
+                    )
+
+                    SettingsSwitchItem(
+                        title = "Compact Figures on Cards",
+                        subtitle = "Short figures (10k, 1.5L) on summary cards",
+                        checked = displayPrefs.compactCardNumbers,
+                        icon = Icons.Default.Info,
+                        onCheckedChange = { viewModel.toggleCompactCardNumbers(it) }
+                    )
+
+                    SettingsSwitchItem(
+                        title = "Wrap Long Descriptions",
+                        subtitle = if (displayPrefs.wrapListItemText) "Wrap long text to multiple lines" else "Single-line truncation (...)",
+                        checked = displayPrefs.wrapListItemText,
+                        icon = Icons.AutoMirrored.Filled.ListAlt,
+                        onCheckedChange = { viewModel.toggleWrapListItemText(it) }
+                    )
+                }
+            }
+
+            // Tier 2: Privacy & Bank-Grade Security
+            item(key = "tier_2_security") {
+                SettingsGroup(title = "Privacy & Bank-Grade Security") {
+                    SettingsSwitchItem(
+                        title = "Biometric / PIN Screen Lock",
+                        subtitle = "Enforce device authentication to view finances",
+                        checked = securityPrefs.isBiometricEnabled,
+                        icon = Icons.Default.Lock,
+                        onCheckedChange = { viewModel.toggleBiometricLock(it) }
+                    )
+
+                    if (securityPrefs.isBiometricEnabled) {
+                        SettingsNavigationItem(
+                            title = "Inactivity Lock Timeout",
+                            subtitle = "Lock after app is in background",
+                            trailingText = securityPrefs.autoLockTimeout.title,
+                            icon = Icons.Filled.AccessTime,
+                            onClick = { activeSheet = SettingsSheetType.AUTO_LOCK_TIMEOUT }
+                        )
+                    }
+
+                    SettingsSwitchItem(
+                        title = "Stealth Mode (Account Masking)",
+                        subtitle = if (securityPrefs.isStealthModeEnabled) {
+                            "Obfuscate true amounts on stealth accounts (~)"
+                        } else {
+                            "Show true amounts on all accounts"
+                        },
+                        checked = securityPrefs.isStealthModeEnabled,
+                        icon = Icons.Filled.PrivacyEye,
+                        onCheckedChange = { viewModel.toggleStealthMode(it) }
                     )
 
                     SettingsNavigationItem(
                         title = "Privacy Display Scaler",
-                        subtitle = when (uiState.privacyMode) {
+                        subtitle = when (securityPrefs.privacyMode) {
                             PrivacyScalerMode.NORMAL -> "Normal (1x)"
                             PrivacyScalerMode.SCALE_10X -> "Public Scaled (10x)"
                             PrivacyScalerMode.SCALE_100X -> "Public Scaled (100x)"
                             PrivacyScalerMode.MASKED -> "Hidden (••••••)"
                         },
                         icon = Icons.Default.Lock,
-                        onClick = { showPrivacyModeDialog = true }
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Time Format",
-                        subtitle = if (uiState.timeFormat == "24h") "24-Hour Military (14:30)" else "12-Hour Standard (02:30 PM)",
-                        trailingText = uiState.timeFormat.uppercase(),
-                        icon = Icons.Default.Info,
-                        onClick = { showTimeFormatDialog = true }
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Date Format",
-                        subtitle = com.fidluc.moneymanager.core.utils.DateUtils.formatDate(System.currentTimeMillis(), uiState.dateFormat),
-                        icon = Icons.Outlined.CalendarMonth,
-                        onClick = { showDateFormatDialog = true }
-                    )
-                }
-            }
-
-            // Group 2: Security & App Lock
-            item {
-                SettingsGroup(title = "Security & Protection") {
-                    SettingsSwitchItem(
-                        title = "Biometric / PIN Screen Lock",
-                        subtitle = "Require authentication when resuming app from background",
-                        checked = uiState.isBiometricEnabled,
-                        icon = Icons.Default.Lock,
-                        onCheckedChange = { viewModel.toggleBiometricLock(it) }
-                    )
-                }
-            }
-
-            // Group 3: Infrequent Management (Deduplicated Destinations)
-            item {
-                SettingsGroup(title = "Management") {
-                    SettingsNavigationItem(
-                        title = "Personal Lending & Debts",
-                        subtitle = "Track money lent to or borrowed from contacts",
-                        icon = Icons.Default.Info,
-                        onClick = onNavigateToDebtLoans
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Scheduled Transactions",
-                        subtitle = "Manage automated salary, rent, and utility rules",
-                        icon = Icons.Default.Refresh,
-                        onClick = onNavigateToScheduledRules
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Transaction Templates",
-                        subtitle = "Manage 1-tap reusable voucher templates",
-                        icon = Icons.Filled.Bookmark,
-                        onClick = onNavigateToSavedTemplates
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Data Management & Backup",
-                        subtitle = "Encrypted SQLite backup, SAF CSV/JSON export & restore",
-                        icon = Icons.Filled.Storage,
-                        onClick = onNavigateToDataPortability
-                    )
-                }
-            }
-
-            // Group 4: System & Maintenance
-            item {
-                SettingsGroup(title = "System & Support") {
-                    SettingsNavigationItem(
-                        title = "Reset & Reseed Demo Data",
-                        subtitle = "Reinitialize database with clean 8-scenario seed ledger",
-                        icon = Icons.Default.Refresh,
-                        onClick = { viewModel.setShowResetConfirmDialog(true) }
-                    )
-
-                    SettingsNavigationItem(
-                        title = "Onboarding Walkthrough",
-                        subtitle = "Replay app introduction and tutorial",
-                        icon = Icons.Default.Info,
-                        onClick = onNavigateToOnboarding
+                        onClick = { activeSheet = SettingsSheetType.PRIVACY_SCALER }
                     )
 
                     SettingsNavigationItem(
                         title = "Privacy Policy",
-                        subtitle = "100% Offline Bank-Grade Privacy Policy",
-                        icon = Icons.Default.Lock,
+                        subtitle = "Zero tracking, local-first privacy with optional Drive backup",
+                        icon = Icons.Default.Info,
                         onClick = {
                             try {
                                 val intent = Intent(
@@ -236,192 +274,271 @@ fun SettingsScreen(
                                     "https://kingas6583-solutions.blogspot.com/p/privacy-policy.html".toUri()
                                 )
                                 context.startActivity(intent)
-                            } catch (_: Exception) {}
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+                }
+            }
+
+            // Tier 3: Automation & Rules
+            item(key = "tier_3_automation") {
+                SettingsGroup(title = "Automation & Rules") {
+                    SettingsNavigationItem(
+                        title = "Scheduled Transactions & Rules",
+                        subtitle = "Automated salary, rent, and bill schedules",
+                        icon = Icons.Default.Refresh,
+                        onClick = onNavigateToScheduledRules
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Transaction & Tax Templates",
+                        subtitle = "1-tap fast blueprints with automated tax splits & advance tax linking",
+                        icon = Icons.Filled.Bookmark,
+                        onClick = onNavigateToSavedTemplates
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Envelope Allocation Rules",
+                        subtitle = "Auto income percentage splits across budget envelopes",
+                        icon = Icons.Outlined.FormatListBulleted,
+                        onClick = onNavigateToEnvelopeRules
+                    )
+                }
+            }
+
+            // Tier 4: Data, Reports & Backups
+            item(key = "tier_4_data") {
+                SettingsGroup(title = "Data, Reports & Backups") {
+                    SettingsNavigationItem(
+                        title = "Backup & Cloud Sync",
+                        subtitle = "AES-256 encrypted SQLite snapshots & optional Google Drive sync",
+                        trailingText = if (systemPrefs.isAutoDriveBackupEnabled) "Auto-Sync ON" else "Local",
+                        icon = Icons.Filled.Storage,
+                        onClick = onNavigateToDataPortability
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Import Bank Statement",
+                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
+                        icon = Icons.Filled.FileUpload,
+                        onClick = onNavigateToStatementImport
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Financial Reports & Tax Statements",
+                        subtitle = "P&L, Balance Sheet, Trial Balance, Ledger Audit CSV",
+                        icon = Icons.Outlined.ReceiptLong,
+                        onClick = onNavigateToFinancialReports
+                    )
+                }
+            }
+
+            // Tier 5: Tools & Hubs
+            item(key = "tier_5_tools") {
+                SettingsGroup(title = "Tools & Hubs") {
+                    SettingsNavigationItem(
+                        title = "Taxation & Profit/Loss (P&L)",
+                        subtitle = "Regime comparison, capital gains, advance tax",
+                        icon = Icons.Outlined.ReceiptLong,
+                        onClick = onNavigateToTaxAndPnl
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Trading History & Contract Notes",
+                        subtitle = "Realized P&L, contract notes, and trade logs",
+                        icon = Icons.Filled.Timeline,
+                        onClick = onNavigateToTradingPnL
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Financial Calculator & GST",
+                        subtitle = "Tape calculator with live GST & tax previews",
+                        icon = Icons.Filled.Calculate,
+                        onClick = onNavigateToCalculator
+                    )
+                }
+            }
+
+            // Tier 6: Maintenance & Reset
+            item(key = "tier_6_maintenance") {
+                SettingsGroup(title = "Maintenance & Reset") {
+                    SettingsNavigationItem(
+                        title = "Archived Accounts & Envelopes",
+                        subtitle = "View and restore archived accounts, categories, or envelopes",
+                        icon = Icons.Filled.Archive,
+                        onClick = onNavigateToArchivedItems
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Optimize & Compact Database",
+                        subtitle = if (isOptimizingDatabase) {
+                            "Compacting SQLite pages and checkpointing WAL log..."
+                        } else {
+                            "Reclaim disk space, defragment tables & rebuild indexes"
+                        },
+                        icon = Icons.Default.Storage,
+                        showArrow = !isOptimizingDatabase,
+                        trailingText = if (isOptimizingDatabase) "Running..." else "VACUUM",
+                        onClick = {
+                            if (!isOptimizingDatabase) {
+                                viewModel.optimizeDatabase()
+                            }
                         }
                     )
 
                     SettingsNavigationItem(
+                        title = "Reset Transactions (Keep Accounts)",
+                        subtitle = "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)",
+                        icon = Icons.Default.Delete,
+                        onClick = { showResetKeepAccountsSheet = true }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Reset All Data",
+                        subtitle = "Clear all transactions and reset to clean defaults",
+                        icon = Icons.Default.Delete,
+                        onClick = { showResetConfirmDialog = true }
+                    )
+                }
+            }
+
+            // Tier 5: System, Motivation & About
+            item(key = "tier_5_system") {
+                SettingsGroup(title = "System & Motivation") {
+                    SettingsNavigationItem(
+                        title = "Achievements & Milestones",
+                        subtitle = "View Trophy Cabinet and active habit streaks",
+                        icon = Icons.Default.Star,
+                        onClick = onNavigateToAchievements
+                    )
+
+                    SettingsSwitchItem(
+                        title = "Notifications & Reminders",
+                        subtitle = if (systemPrefs.isNotificationsEnabled) {
+                            "Bill due and recurring schedule reminders enabled"
+                        } else {
+                            "Notifications silenced"
+                        },
+                        checked = systemPrefs.isNotificationsEnabled,
+                        icon = Icons.Default.Notifications,
+                        onCheckedChange = { viewModel.toggleNotifications(it) }
+                    )
+
+                    SettingsSwitchItem(
+                        title = "Milestone Celebrations",
+                        subtitle = if (systemPrefs.isCelebrationsEnabled) {
+                            "Show celebration popups when milestones are reached"
+                        } else {
+                            "Silenced (no celebration popups)"
+                        },
+                        checked = systemPrefs.isCelebrationsEnabled,
+                        icon = Icons.Default.CheckCircle,
+                        onCheckedChange = { viewModel.toggleMilestoneCelebrations(it) }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Help & Financial Glossary",
+                        subtitle = "Plain-English guides & examples for every app feature",
+                        icon = Icons.Default.Info,
+                        onClick = onNavigateToHelpGlossary
+                    )
+
+                    SettingsNavigationItem(
                         title = "Money Manager",
-                        subtitle = "v2.0 • Offline Modified Double-Entry Accounting Engine",
+                        subtitle = "v${BuildConfig.VERSION_NAME} • Offline Double-Entry Engine",
                         showArrow = false,
                         icon = Icons.Default.Info,
                         onClick = {}
                     )
                 }
             }
+
+            // Developer & QA Testing Hub (Exclusively visible in Debug Mode)
+            if (BuildConfig.DEBUG) {
+                item(key = "developer_testing_hub_card") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = finColors.gold.copy(alpha = 0.10f)
+                        ),
+                        border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Developer Lab",
+                                    tint = finColors.gold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "DEVELOPER & QA TESTING HUB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = finColors.gold
+                                )
+                            }
+                            Text(
+                                text = "Access live database metrics, seed multi-scenario demo ledgers, fast-forward gamification streaks, and 1-tap launch all app screens.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(color = finColors.gold.copy(alpha = 0.2f))
+                            SettingsNavigationItem(
+                                title = "Open Developer & QA Hub",
+                                subtitle = "Diagnostics, database operations, streak simulator & screen launchpad",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = onNavigateToTestSettings
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
-    // Currency Selection Dialog
-    if (showCurrencyDialog) {
-        val currencies = listOf("₹" to "INR (₹)", "$" to "USD ($)", "€" to "EUR (€)", "£" to "GBP (£)", "¥" to "JPY (¥)")
-        AlertDialog(
-            onDismissRequest = { showCurrencyDialog = false },
-            title = { Text("Select Base Currency", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    currencies.forEach { (sym, label) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.setCurrencySymbol(sym)
-                                    showCurrencyDialog = false
-                                }
-                                .padding(vertical = 10.dp)
-                        ) {
-                            RadioButton(
-                                selected = uiState.currencySymbol == sym,
-                                onClick = null
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+    SettingsPickerSheetDispatcher(
+        activeSheet = activeSheet,
+        displayPrefs = displayPrefs,
+        securityPrefs = securityPrefs,
+        viewModel = viewModel,
+        onDismiss = { activeSheet = null }
+    )
+
+    if (showResetKeepAccountsSheet) {
+        ResetTransactionsKeepAccountsSheet(
+            onConfirmReset = {
+                showResetKeepAccountsSheet = false
+                viewModel.resetTransactionsKeepingAccounts(context)
             },
-            confirmButton = {
-                TextButton(onClick = { showCurrencyDialog = false }) { Text("Close") }
-            }
+            onDismiss = { showResetKeepAccountsSheet = false }
         )
     }
 
-    // Privacy Scaler Mode Dialog
-    if (showPrivacyModeDialog) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyModeDialog = false },
-            title = { Text("Privacy Scaler Mode", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    val modes = listOf<Pair<PrivacyScalerMode, String>>(
-                        PrivacyScalerMode.NORMAL to "Normal (1x actual amounts)",
-                        PrivacyScalerMode.SCALE_10X to "Public 10x (Scales down amounts by 10)",
-                        PrivacyScalerMode.SCALE_100X to "Public 100x (Scales down amounts by 100)",
-                        PrivacyScalerMode.MASKED to "Hidden (Masked with ••••••)"
-                    )
-                    modes.forEach { (mode, label) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.setPrivacyMode(mode)
-                                    showPrivacyModeDialog = false
-                                }
-                                .padding(vertical = 10.dp)
-                        ) {
-                            RadioButton(
-                                selected = uiState.privacyMode == mode,
-                                onClick = null
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPrivacyModeDialog = false }) { Text("Close") }
-            }
-        )
+    if (fyCloseProgress.isRunning) {
+        FyOperationProgressSheet(state = fyCloseProgress)
     }
 
-    // Time Format Dialog
-    if (showTimeFormatDialog) {
-        AlertDialog(
-            onDismissRequest = { showTimeFormatDialog = false },
-            title = { Text("Time Format", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    listOf("12h" to "12-Hour (02:30 PM)", "24h" to "24-Hour (14:30)").forEach { (fmt, label) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.setTimeFormat(fmt)
-                                    showTimeFormatDialog = false
-                                }
-                                .padding(vertical = 10.dp)
-                        ) {
-                            RadioButton(
-                                selected = uiState.timeFormat == fmt,
-                                onClick = null
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+    if (showResetConfirmDialog) {
+        ConfirmationDialog(
+            title = "Reset All Data?",
+            message = "This will permanently clear all transactions, accounts, envelopes, and investments, resetting the app to clean defaults. Consider exporting a backup first.",
+            confirmButtonText = "Reset All Data",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.resetAllDataToDefaults()
+                showResetConfirmDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showTimeFormatDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    // Date Format Dialog
-    if (showDateFormatDialog) {
-        AlertDialog(
-            onDismissRequest = { showDateFormatDialog = false },
-            title = { Text("Select Date Format", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    val formats = listOf(
-                        "EEE, dd MMMM yyyy" to "Mon, 24 October 2026",
-                        "EEE, dd MMM yyyy" to "Mon, 24 Oct 2026",
-                        "dd MMM yyyy" to "24 Oct 2026",
-                        "yyyy-MM-dd" to "2026-10-24"
-                    )
-                    formats.forEach { (pattern, preview) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.setDateFormat(pattern)
-                                    showDateFormatDialog = false
-                                }
-                                .padding(vertical = 10.dp)
-                        ) {
-                            RadioButton(
-                                selected = uiState.dateFormat == pattern,
-                                onClick = null
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(preview, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDateFormatDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    // Reset Database Confirmation Dialog
-    if (uiState.showResetConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.setShowResetConfirmDialog(false) },
-            title = { Text("Reset & Reseed Database?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("This will wipe custom test entries and repopulate all multi-scenario financial demo data. This action is irreversible.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { viewModel.resetDatabase() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Reset & Reseed", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.setShowResetConfirmDialog(false) }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showResetConfirmDialog = false }
         )
     }
 }

@@ -1,16 +1,19 @@
 package com.fidluc.moneymanager.data.repository
 
-import com.fidluc.moneymanager.database.dao.LedgerDao
-import com.fidluc.moneymanager.database.dao.TransactionBookmarkDao
-import com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.dao.TransactionBookmarkDao
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,32 +23,28 @@ import kotlinx.coroutines.withContext
 class TransactionBookmarkRepository(
     private val bookmarkDao: TransactionBookmarkDao,
     private val ledgerDao: LedgerDao,
+    private val taxTemplateRepository: TaxTemplateRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     fun observeAllBookmarks(): Flow<List<TransactionBookmarkEntity>> =
-        bookmarkDao.observeAllBookmarks()
+        bookmarkDao.observeAllBookmarks().distinctUntilChanged()
 
     suspend fun getBookmarkById(id: Long): TransactionBookmarkEntity? = withContext(ioDispatcher) {
         bookmarkDao.getBookmarkById(id)
     }
 
-    suspend fun createBookmark(bookmark: TransactionBookmarkEntity): Long = withContext(ioDispatcher) {
-        bookmarkDao.insertBookmark(bookmark)
-    }
+    suspend fun createBookmark(bookmark: TransactionBookmarkEntity): Long =
+        withContext(ioDispatcher) {
+            bookmarkDao.insertBookmark(bookmark)
+        }
 
     suspend fun updateBookmark(bookmark: TransactionBookmarkEntity) = withContext(ioDispatcher) {
-        bookmarkDao.updateBookmark(bookmark)
+        bookmarkDao.updateBookmark(bookmark.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteBookmark(id: Long) = withContext(ioDispatcher) {
         bookmarkDao.deleteBookmarkById(id)
-    }
-
-    suspend fun reorderBookmarks(orderedIds: List<Long>) = withContext(ioDispatcher) {
-        orderedIds.forEachIndexed { index, id ->
-            bookmarkDao.updateOrderIndex(id, index)
-        }
     }
 
     /**
@@ -62,6 +61,53 @@ class TransactionBookmarkRepository(
         val effectiveAmount = customAmount ?: template.amount
         require(effectiveAmount > 0.0) { "Transaction amount must be strictly greater than 0" }
 
+        val activeProfile = if (template.inheritTaxFromProfile && taxTemplateRepository != null) {
+            taxTemplateRepository.activeProfileFlow.first()
+        } else null
+
+        val effectiveTaxRate = if (template.inheritTaxFromProfile && activeProfile != null) {
+            if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+                activeProfile.defaultWithholdingRate
+            } else {
+                activeProfile.defaultIndirectTaxRate
+            }
+        } else {
+            template.taxRate
+        }
+
+        val effectiveTaxMode = if (template.inheritTaxFromProfile && activeProfile != null) {
+            activeProfile.defaultIndirectTaxMode
+        } else {
+            template.taxMode
+        }
+
+        val taxAccountId = template.taxAccountId
+        val hasTax =
+            (template.hasTax || template.inheritTaxFromProfile) && taxAccountId != null && effectiveTaxRate > 0.0
+        val taxAccId = taxAccountId ?: 0L
+        val isInclusive = effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)
+
+        val (principalAmount, taxAmount, totalAmount) = if (hasTax) {
+            if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+                // Withholding Tax (TDS / PAYE): Deducted from Gross Income
+                val roundedGross = FinancialMathUtils.roundFiat(effectiveAmount)
+                val roundedTax =
+                    FinancialMathUtils.roundFiat(roundedGross * (effectiveTaxRate / 100.0))
+                val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax)
+                Triple(netDeposit, roundedTax, roundedGross)
+            } else if (isInclusive) {
+                val breakdown =
+                    FinancialMathUtils.extractInclusiveGst(effectiveAmount, effectiveTaxRate)
+                Triple(breakdown.baseAmount, breakdown.gstAmount, breakdown.totalAmount)
+            } else {
+                val breakdown =
+                    FinancialMathUtils.calculateGstAddition(effectiveAmount, effectiveTaxRate)
+                Triple(breakdown.baseAmount, breakdown.gstAmount, breakdown.totalAmount)
+            }
+        } else {
+            Triple(effectiveAmount, 0.0, effectiveAmount)
+        }
+
         val journal = JournalEntryEntity(
             timestamp = timestamp,
             description = template.title,
@@ -71,58 +117,138 @@ class TransactionBookmarkRepository(
 
         val legs = when (template.transactionType.uppercase()) {
             "INCOME" -> {
-                listOf(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.toAccountId, // Destination liquid account (Debit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.DEBIT,
-                        notes = template.notes
-                    ),
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.fromAccountId, // Source income category (Credit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.CREDIT,
-                        notes = template.notes
+                if (hasTax) {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId, // Destination liquid account (Debit Net)
+                            amount = principalAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = taxAccId, // Tax Account: Prepaid / Advance Tax / TDS Asset (Debit)
+                            amount = taxAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = "Tax (${effectiveTaxRate}%) - ${template.title}"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId, // Source income category (Credit Gross)
+                            amount = totalAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
                     )
-                )
+                } else {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
+                    )
+                }
             }
+
             "TRANSFER" -> {
-                listOf(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.toAccountId, // Destination account (Debit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.DEBIT,
-                        notes = template.notes
-                    ),
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.fromAccountId, // Source account (Credit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.CREDIT,
-                        notes = template.notes
+                if (hasTax) {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId, // Destination account (Debit)
+                            amount = principalAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = taxAccId, // Tax fee / duty (Debit)
+                            amount = taxAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = "Transfer Tax (${effectiveTaxRate}%)"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId, // Source account (Credit total)
+                            amount = totalAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
                     )
-                )
+                } else {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
+                    )
+                }
             }
+
             else -> { // "EXPENSE"
-                listOf(
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.toAccountId, // Expense category account (Debit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.DEBIT,
-                        notes = template.notes
-                    ),
-                    LedgerEntryEntity(
-                        journalId = 0,
-                        accountId = template.fromAccountId, // Source liquid account (Credit)
-                        amount = effectiveAmount,
-                        entryType = EntryType.CREDIT,
-                        notes = template.notes
+                if (hasTax) {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId, // Expense category account (Debit Net)
+                            amount = principalAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = taxAccId, // Tax Account: Input Tax / Tax Expense (Debit)
+                            amount = taxAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = "Tax (${effectiveTaxRate}%) - ${template.title}"
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId, // Source liquid account (Credit total)
+                            amount = totalAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
                     )
-                )
+                } else {
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.toAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = template.notes
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = template.fromAccountId,
+                            amount = effectiveAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = template.notes
+                        )
+                    )
+                }
             }
         }
 
@@ -131,7 +257,7 @@ class TransactionBookmarkRepository(
                 EnvelopeTransactionEntity(
                     envelopeId = template.envelopeId,
                     journalEntryId = 0,
-                    amount = if (template.transactionType.uppercase() == "INCOME") effectiveAmount else -effectiveAmount,
+                    amount = if (template.transactionType.uppercase() == "INCOME") principalAmount else -totalAmount,
                     timestamp = timestamp,
                     notes = template.notes
                 )

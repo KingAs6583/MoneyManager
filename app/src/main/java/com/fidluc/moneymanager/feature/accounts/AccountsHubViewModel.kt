@@ -1,0 +1,676 @@
+package com.fidluc.moneymanager.feature.accounts
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.GoalEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
+import com.fidluc.moneymanager.data.database.model.EnvelopeType
+import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.GoalRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+
+/**
+ * Highly focused UI state for the Accounts tab.
+ * Listens strictly to Asset and Liability account balance streams.
+ */
+@Immutable
+data class AccountsTabUiState(
+    val netWorth: Double = 0.0,
+    val totalAssets: Double = 0.0,
+    val totalLiabilities: Double = 0.0,
+    val totalLiquidCash: Double = 0.0,
+    val totalCash: Double = 0.0,
+    val totalDebt: Double = 0.0,
+    val totalLoans: Double = 0.0,
+    val totalLent: Double = 0.0,
+    val totalInvestments: Double = 0.0,
+    val bankAndCashAccounts: List<AccountTreeNode> = emptyList(),
+    val creditCardAccounts: List<AccountTreeNode> = emptyList(),
+    val loanAndDebtAccounts: List<AccountTreeNode> = emptyList(),
+    val lentAccounts: List<AccountTreeNode> = emptyList(),
+    val investmentAndOtherAccounts: List<AccountTreeNode> = emptyList(),
+    val creditCardLimits: Map<Long, CreditCardUtilizationTuple> = emptyMap(),
+    val allFinancialNodes: List<AccountTreeNode> = emptyList(),
+    val isLoading: Boolean = false
+)
+
+/**
+ * Highly focused UI state for the Categories tab.
+ * Listens strictly to Expense and Income hierarchical category trees.
+ */
+@Immutable
+data class CategoriesTabUiState(
+    val expenseCategoryNodes: List<AccountTreeNode> = emptyList(),
+    val incomeCategoryNodes: List<AccountTreeNode> = emptyList(),
+    val periodFilter: CategoryPeriodFilter = CategoryPeriodFilter.THIS_MONTH,
+    val isLoading: Boolean = false
+)
+
+/**
+ * Highly focused UI state for the Virtual Envelopes tab.
+ * Listens strictly to Envelope balances, Financial Goals, and aggregate liquid pool reconciliation.
+ */
+@Immutable
+data class EnvelopesTabUiState(
+    val envelopes: List<EnvelopeBalanceTuple> = emptyList(),
+    val goals: List<GoalEntity> = emptyList(),
+    val completedGoals: List<GoalEntity> = emptyList(),
+    val totalLiquidCash: Double = 0.0,
+    val totalAllocatedEnvelopes: Double = 0.0,
+    val unallocatedCash: Double = 0.0,
+    val isLoading: Boolean = false
+)
+
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+class AccountCategoryHubViewModel(
+    private val accountRepository: AccountRepository,
+    private val transactionRepository: TransactionRepository,
+    private val envelopeRepository: EnvelopeRepository,
+    private val goalRepository: GoalRepository? = null,
+    private val assetRepository: AssetRepository? = null
+) : ViewModel() {
+
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    private val _searchQuery = MutableStateFlow("")
+    private val _isLoading = MutableStateFlow(false)
+    private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
+
+    private val debouncedSearchQuery = _searchQuery
+        .debounce(250L.milliseconds)
+        .distinctUntilChanged()
+
+    val searchQuery: StateFlow<String> = _searchQuery
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    val activePhysicalAssets: StateFlow<List<AssetHoldingEntity>> =
+        (assetRepository?.observeActiveAssets() ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+
+    // 1. Decoupled Accounts State Flow (Changes to categorize/envelopes NEVER trigger this flow)
+    val accountsUiState: StateFlow<AccountsTabUiState> = combine(
+        accountRepository.observeHierarchicalTree(AccountType.ASSET),
+        accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
+        accountRepository.observeAccountBalances(),
+        combine(
+            accountRepository.observeNetWorth(),
+            accountRepository.observeTotalLiquidCash(),
+            accountRepository.observeCreditCardUtilization(),
+            ::AccountsLiquiditySnapshot
+        ),
+        debouncedSearchQuery
+    ) { assets, liabilities, accountBalances, liquidity, query ->
+        AccountHubMappers.buildAccountsTabUiState(
+            assets = assets,
+            liabilities = liabilities,
+            accountBalances = accountBalances,
+            creditUtilizations = liquidity.creditUtils,
+            netWorth = liquidity.netWorth,
+            totalLiquidCash = liquidity.totalLiquidCash,
+            query = query
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountsTabUiState()
+    )
+
+    // 2. Decoupled Categories State Flow (Changes to banks/envelopes NEVER trigger this flow)
+    val categoriesUiState: StateFlow<CategoriesTabUiState> = _categoryPeriodFilter
+        .flatMapLatest { period ->
+            val (monthStart, monthEnd) = AccountHubMappers.currentMonthRangeMillis()
+            val expensePeriodFlow = if (period == CategoryPeriodFilter.THIS_MONTH) {
+                transactionRepository.observeCategorySpendingBetween(monthStart, monthEnd)
+            } else {
+                flowOf(null)
+            }
+            val incomePeriodFlow = if (period == CategoryPeriodFilter.THIS_MONTH) {
+                transactionRepository.observeCategoryIncomeBetween(monthStart, monthEnd)
+            } else {
+                flowOf(null)
+            }
+            combine(
+                accountRepository.observeHierarchicalTree(AccountType.EXPENSE),
+                accountRepository.observeHierarchicalTree(AccountType.INCOME),
+                expensePeriodFlow,
+                incomePeriodFlow,
+                debouncedSearchQuery
+            ) { expenseCats, incomeCats, expPeriod, incPeriod, query ->
+                val scopedExpenses =
+                    AccountHubMappers.overlayCategoryPeriodTotals(expenseCats, expPeriod)
+                val scopedIncome =
+                    AccountHubMappers.overlayCategoryPeriodTotals(incomeCats, incPeriod)
+                CategoriesTabUiState(
+                    expenseCategoryNodes = AccountHubMappers.filterCategoryNodes(
+                        scopedExpenses,
+                        query
+                    ),
+                    incomeCategoryNodes = AccountHubMappers.filterCategoryNodes(
+                        scopedIncome,
+                        query
+                    ),
+                    periodFilter = period,
+                    isLoading = false
+                )
+            }
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CategoriesTabUiState()
+        )
+
+    // 3. Decoupled Envelopes State Flow (Changes to categorize NEVER trigger this flow)
+    val envelopesUiState: StateFlow<EnvelopesTabUiState> = combine(
+        envelopeRepository.observeEnvelopeBalances(),
+        accountRepository.observeAccountBalances(),
+        goalRepository?.observeAllGoals() ?: flowOf(emptyList()),
+        debouncedSearchQuery
+    ) { envs, accountBalances, goalsList, query ->
+        var liquidCash = 0.0
+        for (b in accountBalances) {
+            if ((b.accountSubType == AccountSubType.BANK || b.accountSubType == AccountSubType.CASH) && b.includeInNetWorth) {
+                liquidCash += b.currentBalance
+            }
+        }
+        var totalAllocated = 0.0
+        for (env in envs) {
+            totalAllocated += env.currentBalance
+        }
+        val unallocated = maxOf(0.0, liquidCash - totalAllocated)
+
+        val filteredEnvelopes = if (query.isBlank()) envs else envs.filter {
+            it.envelopeName.contains(query, ignoreCase = true)
+        }
+
+        val filteredGoals = if (query.isBlank()) goalsList else goalsList.filter {
+            it.name.contains(query, ignoreCase = true)
+        }
+        val activeGoals = filteredGoals.filter { !it.isCompleted }
+        val completedGoals = filteredGoals.filter { it.isCompleted }
+
+        EnvelopesTabUiState(
+            envelopes = filteredEnvelopes,
+            goals = activeGoals,
+            completedGoals = completedGoals,
+            totalLiquidCash = liquidCash,
+            totalAllocatedEnvelopes = totalAllocated,
+            unallocatedCash = unallocated,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = EnvelopesTabUiState()
+    )
+
+    fun setCategoryPeriodFilter(filter: CategoryPeriodFilter) {
+        _categoryPeriodFilter.value = filter
+    }
+
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun transferBetweenEnvelopes(
+        fromEnvelopeId: Long,
+        toEnvelopeId: Long,
+        amount: Double,
+        notes: String = "Inter-envelope transfer"
+    ) {
+        viewModelScope.launch {
+            try {
+                envelopeRepository.transferBetweenEnvelopes(
+                    fromEnvelopeId = fromEnvelopeId,
+                    toEnvelopeId = toEnvelopeId,
+                    amount = amount,
+                    notes = notes
+                )
+                _userMessage.trySend("Transferred successfully between envelopes")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Transfer failed")
+            }
+        }
+    }
+
+    fun fundEnvelope(
+        envelopeId: Long,
+        amount: Double,
+        notes: String = "Manual funding"
+    ) {
+        viewModelScope.launch {
+            try {
+                val availablePool = envelopesUiState.value.unallocatedCash
+                if (amount > availablePool) {
+                    _userMessage.trySend("Cannot allocate more than available unallocated cash")
+                    return@launch
+                }
+                envelopeRepository.allocateFunds(
+                    envelopeId = envelopeId,
+                    amount = amount,
+                    notes = notes
+                )
+                _userMessage.trySend("Funds allocated to envelope")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Funding failed")
+            }
+        }
+    }
+
+    fun createAccount(
+        name: String,
+        type: AccountType,
+        subType: AccountSubType,
+        initialBalance: Double,
+        creditLimit: Double = 0.0,
+        billingCycleDay: Int = 1,
+        paymentDueDay: Int = 1,
+        currency: String = "INR",
+        notes: String = "",
+        includeInNetWorth: Boolean = true,
+        displayPercentage: Double = 100.0,
+        defaultEnvelopeId: Long? = null,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val newAccountId = accountRepository.createAccount(
+                    name = name,
+                    type = type,
+                    subType = subType,
+                    currency = currency,
+                    includeInNetWorth = includeInNetWorth,
+                    displayPercentage = displayPercentage,
+                    defaultEnvelopeId = defaultEnvelopeId
+                )
+
+                val created = accountRepository.getAccountById(newAccountId)
+                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
+                    accountRepository.updateAccount(
+                        created.copy(
+                            creditLimit = creditLimit,
+                            billingCycleDay = billingCycleDay,
+                            paymentDueDay = paymentDueDay,
+                            notes = notes,
+                            includeInNetWorth = includeInNetWorth,
+                            displayPercentage = displayPercentage,
+                            defaultEnvelopeId = defaultEnvelopeId
+                        )
+                    )
+                }
+
+                if (initialBalance > 0.0) {
+                    val accounts =
+                        accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                    val equityId = accounts.firstOrNull {
+                        it.name.contains(
+                            "Opening Balances Equity",
+                            ignoreCase = true
+                        )
+                    }?.id
+                        ?: accounts.firstOrNull()?.id ?: 1L
+
+                    val openingTimestamp = java.util.Calendar.getInstance().apply {
+                        set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        set(java.util.Calendar.MINUTE, 0)
+                        set(java.util.Calendar.SECOND, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis - 1L
+                    transactionRepository.recordOpeningBalance(
+                        amount = initialBalance,
+                        accountId = newAccountId,
+                        openingEquityAccountId = equityId,
+                        accountName = name,
+                        accountType = type,
+                        timestamp = openingTimestamp
+                    )
+                }
+
+                _userMessage.trySend("Account \"$name\" created successfully")
+                onSuccess?.invoke()
+            } catch (e: IllegalArgumentException) {
+                e.message?.let { _userMessage.trySend(it) }
+            }
+        }
+    }
+
+    fun updateAccount(
+        accountId: Long,
+        name: String,
+        type: AccountType,
+        subType: AccountSubType,
+        initialBalance: Double? = null,
+        creditLimit: Double,
+        billingCycleDay: Int,
+        paymentDueDay: Int,
+        notes: String,
+        includeInNetWorth: Boolean = true,
+        displayPercentage: Double = 100.0,
+        defaultEnvelopeId: Long? = null,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val existing = accountRepository.getAccountById(accountId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    accountRepository.updateAccount(
+                        existing.copy(
+                            name = standardizedName,
+                            type = type,
+                            subType = subType,
+                            creditLimit = creditLimit,
+                            billingCycleDay = billingCycleDay,
+                            paymentDueDay = paymentDueDay,
+                            notes = notes.trim(),
+                            includeInNetWorth = includeInNetWorth,
+                            displayPercentage = displayPercentage,
+                            defaultEnvelopeId = defaultEnvelopeId
+                        )
+                    )
+
+                    if (initialBalance != null) {
+                        val accounts =
+                            accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                        val equityId = accounts.firstOrNull {
+                            it.name.contains("Opening Balances Equity", ignoreCase = true)
+                        }?.id ?: accounts.firstOrNull()?.id ?: 1L
+
+                        transactionRepository.setOrUpdateOpeningBalance(
+                            accountId = accountId,
+                            amount = initialBalance,
+                            openingEquityAccountId = equityId,
+                            accountName = standardizedName,
+                            accountType = type
+                        )
+                    }
+
+                    _userMessage.trySend("Account \"$standardizedName\" updated")
+                    onSuccess?.invoke()
+                }
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update account")
+            }
+        }
+    }
+
+    suspend fun getOpeningBalanceAmount(accountId: Long): Double? {
+        val journalWithLegs =
+            transactionRepository.getOpeningBalanceTransaction(accountId) ?: return null
+        val leg = journalWithLegs.legs.firstOrNull { it.accountId == accountId }
+        return leg?.amount
+    }
+
+    fun archiveAccount(accountId: Long) {
+        viewModelScope.launch {
+            val existing = accountRepository.getAccountById(accountId)
+            if (existing != null) {
+                accountRepository.archiveAccount(existing)
+                _userMessage.trySend("Account archived")
+            }
+        }
+    }
+
+    suspend fun getAccountById(id: Long): AccountEntity? = accountRepository.getAccountById(id)
+
+    suspend fun getDirectTransactionCount(categoryId: Long): Int =
+        transactionRepository.getDirectTransactionCountForCategory(categoryId)
+
+    fun createCategory(
+        name: String,
+        type: AccountType,
+        parentId: Long? = null,
+        displayPercentage: Double = 100.0,
+        defaultAssetId: Long? = null,
+        migrateParentTransactions: Boolean = false,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val standardizedName = name.toStandardizedName()
+                val subType =
+                    if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
+                val newCategoryId = accountRepository.createAccount(
+                    name = standardizedName,
+                    type = type,
+                    subType = subType,
+                    parentId = parentId,
+                    displayPercentage = displayPercentage,
+                    defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
+                )
+                val movedCount = if (parentId != null && migrateParentTransactions) {
+                    transactionRepository.reassignCategoryTransactions(
+                        fromCategoryId = parentId,
+                        toCategoryId = newCategoryId
+                    )
+                } else {
+                    0
+                }
+                _userMessage.trySend(
+                    if (movedCount > 0) {
+                        "Category \"$standardizedName\" created ($movedCount transactions moved)"
+                    } else {
+                        "Category \"$standardizedName\" created successfully"
+                    }
+                )
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to create category")
+            }
+        }
+    }
+
+    fun updateCategory(
+        categoryId: Long,
+        name: String,
+        type: AccountType,
+        parentId: Long? = null,
+        displayPercentage: Double = 100.0,
+        defaultAssetId: Long? = null,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val existing = accountRepository.getAccountById(categoryId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    val subType =
+                        if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
+                    accountRepository.updateAccount(
+                        existing.copy(
+                            name = standardizedName,
+                            type = type,
+                            subType = subType,
+                            parentId = parentId,
+                            displayPercentage = displayPercentage,
+                            defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
+                        )
+                    )
+                    _userMessage.trySend("Category \"$standardizedName\" updated successfully")
+                    onSuccess?.invoke()
+                }
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update category")
+            }
+        }
+    }
+
+    fun archiveCategory(categoryId: Long) {
+        viewModelScope.launch {
+            val existing = accountRepository.getAccountById(categoryId)
+            if (existing != null) {
+                accountRepository.archiveAccount(existing)
+                _userMessage.trySend("Category archived")
+            }
+        }
+    }
+
+    fun createEnvelope(
+        name: String,
+        targetAmount: Double,
+        capAmount: Double = 0.0,
+        rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
+        envelopeType: EnvelopeType = EnvelopeType.SPENDING,
+        isProtected: Boolean = false,
+        initialBalance: Double = 0.0,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                if (initialBalance > 0.0) {
+                    val availablePool = envelopesUiState.value.unallocatedCash
+                    if (initialBalance > availablePool) {
+                        _userMessage.trySend("Initial allocation cannot exceed available unallocated cash")
+                        return@launch
+                    }
+                }
+                val standardizedName = name.toStandardizedName()
+                envelopeRepository.createEnvelope(
+                    name = standardizedName,
+                    colorHex = "#06423B",
+                    iconName = "Wallet",
+                    targetMonthlyBudget = targetAmount,
+                    capAmount = capAmount,
+                    rolloverMode = rolloverMode,
+                    envelopeType = envelopeType,
+                    isProtected = isProtected,
+                    initialBalance = initialBalance
+                )
+                _userMessage.trySend("Virtual Envelope \"$standardizedName\" created successfully")
+                onSuccess?.invoke()
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to create envelope")
+            }
+        }
+    }
+
+    fun updateEnvelope(
+        envelopeId: Long,
+        name: String,
+        targetAmount: Double,
+        capAmount: Double = 0.0,
+        rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
+        envelopeType: EnvelopeType = EnvelopeType.SPENDING,
+        isProtected: Boolean = false,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            try {
+                val existing = envelopeRepository.getEnvelopeById(envelopeId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    envelopeRepository.updateEnvelope(
+                        existing.copy(
+                            name = standardizedName,
+                            targetMonthlyBudget = targetAmount,
+                            capAmount = capAmount,
+                            rolloverMode = rolloverMode,
+                            envelopeType = envelopeType,
+                            isProtected = isProtected
+                        )
+                    )
+                    _userMessage.trySend("Envelope \"$standardizedName\" updated successfully")
+                    onSuccess?.invoke()
+                }
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update envelope")
+            }
+        }
+    }
+
+    suspend fun getEnvelopeById(envelopeId: Long): EnvelopeEntity? {
+        return envelopeRepository.getEnvelopeById(envelopeId)
+    }
+
+    fun deleteGoal(goal: GoalEntity) {
+        viewModelScope.launch {
+            goalRepository?.deleteGoal(goal)
+            _userMessage.trySend("Goal \"${goal.name}\" deleted")
+        }
+    }
+
+    fun toggleGoalCompleted(goal: GoalEntity) {
+        viewModelScope.launch {
+            goalRepository?.setGoalCompleted(goal.id, !goal.isCompleted)
+        }
+    }
+
+    fun contributeToGoal(goal: GoalEntity, addedAmount: Double) {
+        if (addedAmount <= 0.0) return
+        viewModelScope.launch {
+            val newSaved = (goal.savedAmount + addedAmount).coerceAtLeast(0.0)
+            goalRepository?.updateGoal(
+                goal.copy(
+                    savedAmount = newSaved,
+                    isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && newSaved >= goal.targetAmount)
+                )
+            )
+            _userMessage.trySend("Updated progress for \"${goal.name}\"")
+        }
+    }
+
+    private data class AccountsLiquiditySnapshot(
+        val netWorth: Double,
+        val totalLiquidCash: Double,
+        val creditUtils: List<CreditCardUtilizationTuple>
+    )
+
+    companion object {
+        fun Factory(
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            envelopeRepository: EnvelopeRepository,
+            goalRepository: GoalRepository? = null,
+            assetRepository: AssetRepository? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AccountCategoryHubViewModel(
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository,
+                    envelopeRepository = envelopeRepository,
+                    goalRepository = goalRepository,
+                    assetRepository = assetRepository
+                )
+            }
+        }
+    }
+}

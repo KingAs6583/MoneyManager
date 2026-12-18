@@ -1,0 +1,436 @@
+package com.fidluc.moneymanager.feature.debts
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.feature.accounts.AccountDetailViewMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+@Immutable
+data class PersonDebtDetailUiState(
+    val summary: DebtLoanSummaryTuple? = null,
+    val account: AccountEntity? = null,
+    val repaidAmount: Double = 0.0,
+    val settlementProgress: Float = 0.0f,
+    val transactions: List<JournalWithLegs> = emptyList(),
+    val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val bankAccounts: List<AccountEntity> = emptyList(),
+    val viewMode: AccountDetailViewMode = AccountDetailViewMode.ALL_TIME,
+    val selectedDateLabel: String = "All Time",
+    val selectedDateMillis: Long = System.currentTimeMillis(),
+    val periodInflow: Double = 0.0,
+    val periodOutflow: Double = 0.0,
+    val isLoading: Boolean = false
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PersonDebtDetailViewModel(
+    private val debtLoanId: Long?,
+    private val accountId: Long?,
+    private val debtLoanRepository: DebtLoanRepository,
+    private val accountRepository: AccountRepository,
+    private val transactionRepository: TransactionRepository
+) : ViewModel() {
+
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+
+    private val _calendar = MutableStateFlow(Calendar.getInstance())
+    private val _viewMode = MutableStateFlow(AccountDetailViewMode.ALL_TIME)
+
+    // Resolved Target Account ID
+    private val targetAccountIdFlow = MutableStateFlow(accountId)
+
+    init {
+        if (accountId == null && debtLoanId != null) {
+            viewModelScope.launch {
+                val debt = debtLoanRepository.getDebtLoanById(debtLoanId)
+                targetAccountIdFlow.value = debt?.accountId
+            }
+        }
+    }
+
+    private val resolvedSummaryFlow = combine(
+        debtLoanRepository.observeDebtLoanSummaries(),
+        targetAccountIdFlow
+    ) { summaries, resolvedAccId ->
+        summaries.firstOrNull {
+            (debtLoanId != null && it.id == debtLoanId) ||
+                    (resolvedAccId != null && it.accountId == resolvedAccId)
+        }
+    }
+
+    private val rangeFlow = combine(
+        _calendar,
+        _viewMode,
+        targetAccountIdFlow
+    ) { cal, mode, resolvedAccId ->
+        Triple(cal, mode, resolvedAccId)
+    }.flatMapLatest { (cal, mode, resolvedAccId) ->
+        if (resolvedAccId == null || resolvedAccId <= 0L) {
+            flowOf(Tuple5(mode, "All Time", 0L, emptyList(), Pair(0.0, 0.0)))
+        } else {
+            val startTime: Long
+            val endTime: Long
+            val label: String
+
+            when (mode) {
+                AccountDetailViewMode.ALL_TIME -> {
+                    startTime = 0L
+                    endTime = Long.MAX_VALUE
+                    label = "All Time"
+                }
+
+                AccountDetailViewMode.MONTH -> {
+                    val monthCal = cal.clone() as Calendar
+                    monthCal.set(Calendar.DAY_OF_MONTH, 1)
+                    monthCal.set(Calendar.HOUR_OF_DAY, 0)
+                    monthCal.set(Calendar.MINUTE, 0)
+                    monthCal.set(Calendar.SECOND, 0)
+                    monthCal.set(Calendar.MILLISECOND, 0)
+                    startTime = monthCal.timeInMillis
+
+                    val endCal = monthCal.clone() as Calendar
+                    endCal.set(
+                        Calendar.DAY_OF_MONTH,
+                        endCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    )
+                    endCal.set(Calendar.HOUR_OF_DAY, 23)
+                    endCal.set(Calendar.MINUTE, 59)
+                    endCal.set(Calendar.SECOND, 59)
+                    endCal.set(Calendar.MILLISECOND, 999)
+                    endTime = endCal.timeInMillis
+
+                    label = monthFormat.format(monthCal.time)
+                }
+
+                AccountDetailViewMode.DAY -> {
+                    val dayCal = cal.clone() as Calendar
+                    dayCal.set(Calendar.HOUR_OF_DAY, 0)
+                    dayCal.set(Calendar.MINUTE, 0)
+                    dayCal.set(Calendar.SECOND, 0)
+                    dayCal.set(Calendar.MILLISECOND, 0)
+                    startTime = dayCal.timeInMillis
+
+                    val endCal = dayCal.clone() as Calendar
+                    endCal.set(Calendar.HOUR_OF_DAY, 23)
+                    endCal.set(Calendar.MINUTE, 59)
+                    endCal.set(Calendar.SECOND, 59)
+                    endCal.set(Calendar.MILLISECOND, 999)
+                    endTime = endCal.timeInMillis
+
+                    label = dayFormat.format(dayCal.time)
+                }
+            }
+
+            combine(
+                transactionRepository.observeTransactionsForAccountInRange(
+                    resolvedAccId,
+                    startTime,
+                    endTime,
+                    limit = 100
+                ),
+                transactionRepository.observeAccountLegTotalInRange(
+                    resolvedAccId,
+                    EntryType.DEBIT,
+                    startTime,
+                    endTime
+                ),
+                transactionRepository.observeAccountLegTotalInRange(
+                    resolvedAccId,
+                    EntryType.CREDIT,
+                    startTime,
+                    endTime
+                )
+            ) { txList, totalDebit, totalCredit ->
+                Tuple5(mode, label, startTime, txList, Pair(totalDebit, totalCredit))
+            }
+        }
+    }
+
+    val uiState: StateFlow<PersonDebtDetailUiState> = combine(
+        resolvedSummaryFlow,
+        targetAccountIdFlow.flatMapLatest { id ->
+            if (id != null && id > 0L) accountRepository.observeAccount(id) else flowOf(null)
+        },
+        rangeFlow,
+        accountRepository.observeAllActiveAccounts()
+    ) { summary, account, (mode, label, dateMillis, txList, kpis), allAccounts ->
+        val principal = summary?.principalAmount ?: (account?.creditLimit ?: 0.0)
+        val balance = summary?.currentBalance ?: 0.0
+        val repaid = (principal - balance).coerceAtLeast(0.0)
+        val progress = if (principal > 0.0) (repaid / principal).toFloat().coerceIn(0f, 1f) else 0f
+
+        val liquidAccounts = allAccounts.filter {
+            it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
+        }
+
+        PersonDebtDetailUiState(
+            summary = summary,
+            account = account,
+            repaidAmount = repaid,
+            settlementProgress = progress,
+            transactions = txList,
+            accountMap = allAccounts.associateBy { it.id },
+            bankAccounts = liquidAccounts.ifEmpty { allAccounts.filter { it.type == AccountType.ASSET } },
+            viewMode = mode,
+            selectedDateLabel = label,
+            selectedDateMillis = dateMillis,
+            // Cash-perspective Inflow/Outflow:
+            // CREDIT on Receivable (repaid to you) or Payable (borrowed by you) = cash IN
+            // DEBIT on Receivable (lent by you) or Payable (paid back by you) = cash OUT
+            periodInflow = kpis.second,
+            periodOutflow = kpis.first,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PersonDebtDetailUiState(isLoading = true)
+    )
+
+    fun setViewMode(mode: AccountDetailViewMode) {
+        _viewMode.value = mode
+    }
+
+    fun onPreviousPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
+        val newCal = _calendar.value.clone() as Calendar
+        if (_viewMode.value == AccountDetailViewMode.MONTH) {
+            newCal.add(Calendar.MONTH, -1)
+        } else {
+            newCal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        _calendar.value = newCal
+    }
+
+    fun onNextPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
+        val newCal = _calendar.value.clone() as Calendar
+        if (_viewMode.value == AccountDetailViewMode.MONTH) {
+            newCal.add(Calendar.MONTH, 1)
+        } else {
+            newCal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        _calendar.value = newCal
+    }
+
+    fun onSelectDate(timestampMillis: Long) {
+        val newCal = Calendar.getInstance()
+        newCal.timeInMillis = timestampMillis
+        _calendar.value = newCal
+    }
+
+    fun recordRepayment(
+        amount: Double,
+        bankAccountId: Long,
+        notes: String
+    ) {
+        val state = uiState.value
+        val summary = state.summary
+        val targetAccId = summary?.accountId ?: state.account?.id ?: return
+        val targetDebtId = summary?.id ?: 0L
+        if (targetDebtId <= 0L) {
+            _userMessage.trySend("Unable to resolve debt record for repayment.")
+            return
+        }
+        val debtType = summary?.debtType
+            ?: if (state.account?.subType == AccountSubType.RECEIVABLE) DebtType.LENT_TO_OTHER else DebtType.BORROWED_FROM_OTHER
+
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recordRepayment(
+                    debtId = targetDebtId,
+                    accountId = targetAccId,
+                    debtType = debtType,
+                    repaymentAmount = amount,
+                    bankAccountId = bankAccountId,
+                    notes = notes
+                )
+                _userMessage.trySend("Repayment recorded successfully.")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to record repayment")
+            }
+        }
+    }
+
+    fun recordAdditionalPrincipal(
+        amount: Double,
+        bankAccountId: Long,
+        notes: String
+    ) {
+        val summary = uiState.value.summary
+        val targetDebtId = summary?.id ?: 0L
+        if (targetDebtId <= 0L) {
+            _userMessage.trySend("Unable to resolve debt record.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recordAdditionalPersonalPrincipal(
+                    debtId = targetDebtId,
+                    amount = amount,
+                    bankAccountId = bankAccountId,
+                    notes = notes
+                )
+                _userMessage.trySend(
+                    if (summary?.debtType == DebtType.LENT_TO_OTHER) {
+                        "Additional lending recorded."
+                    } else {
+                        "Additional borrowing recorded."
+                    }
+                )
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to record transaction")
+            }
+        }
+    }
+
+    fun reopenDebt() {
+        val targetDebtId = uiState.value.summary?.id ?: 0L
+        if (targetDebtId <= 0L) return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.updateDebtStatus(targetDebtId, DebtStatus.ACTIVE)
+                _userMessage.trySend("Account reopened.")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to reopen")
+            }
+        }
+    }
+
+    fun buildShareableStatementText(currencySymbol: String): String {
+        val state = uiState.value
+        val name = state.summary?.counterpartyName ?: state.account?.name ?: "Contact"
+        val balance = state.summary?.currentBalance ?: 0.0
+        val isLent =
+            state.summary?.debtType == DebtType.LENT_TO_OTHER || state.account?.subType == AccountSubType.RECEIVABLE
+        val statusText = when {
+            balance <= 0.001 -> "Settled in Full ($currencySymbol 0.00)"
+            isLent -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
+            else -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
+        }
+
+        return """
+            Statement with $name
+            Status: $statusText
+            Principal: $currencySymbol${
+            String.format(
+                Locale.US,
+                "%.2f",
+                state.summary?.principalAmount ?: 0.0
+            )
+        }
+            Repaid to Date: $currencySymbol${String.format(Locale.US, "%.2f", state.repaidAmount)}
+            Filter: ${state.selectedDateLabel}
+            
+            Generated via Money Manager
+        """.trimIndent()
+    }
+
+    fun extendDueDate(newDueDate: Long) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.extendDueDate(summary.id, newDueDate)
+                _userMessage.trySend("Due date updated")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to extend due date")
+            }
+        }
+    }
+
+    fun writeOffBadDebt(amount: Double, notes: String) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.writeOffBadDebt(
+                    debtId = summary.id,
+                    amount = amount,
+                    notes = notes
+                )
+                _userMessage.trySend("Bad debt written off")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to write off bad debt")
+            }
+        }
+    }
+
+    fun recoverBadDebt(amount: Double, depositAccountId: Long, notes: String) {
+        val summary = uiState.value.summary ?: return
+        viewModelScope.launch {
+            try {
+                debtLoanRepository.recoverBadDebt(
+                    debtId = summary.id,
+                    amount = amount,
+                    depositAccountId = depositAccountId,
+                    notes = notes
+                )
+                _userMessage.trySend("Bad debt recovery recorded")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to record recovery")
+            }
+        }
+    }
+
+    private data class Tuple5<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E
+    )
+
+    companion object {
+        fun Factory(
+            debtLoanId: Long?,
+            accountId: Long?,
+            debtLoanRepository: DebtLoanRepository,
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                PersonDebtDetailViewModel(
+                    debtLoanId = debtLoanId,
+                    accountId = accountId,
+                    debtLoanRepository = debtLoanRepository,
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository
+                )
+            }
+        }
+    }
+}

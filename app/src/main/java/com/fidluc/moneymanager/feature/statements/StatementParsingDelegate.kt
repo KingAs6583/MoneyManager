@@ -1,0 +1,293 @@
+package com.fidluc.moneymanager.feature.statements
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.fidluc.moneymanager.core.data.portability.BankStatementParser
+import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
+import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
+import com.fidluc.moneymanager.core.data.portability.StatementKind
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+internal sealed interface StatementInspectResult {
+    data class Success(
+        val displayName: String,
+        val formatLabel: String,
+        val sampleRows: List<List<String>>,
+        val effectiveMapping: StatementColumnMapping,
+        val autoTargetAccountId: Long?
+    ) : StatementInspectResult
+
+    data object EmptyTable : StatementInspectResult
+}
+
+internal sealed interface StatementStageResult {
+    data class Success(
+        val batchId: Long,
+        val preview: StatementImportPreview,
+        val hasTriageItems: Boolean
+    ) : StatementStageResult
+
+    data object EmptyRows : StatementStageResult
+}
+
+/**
+ * Stateless helper encapsulating streaming statement file inspection, sheet switching,
+ * auto-categorization, and sandbox staging for [StatementImportViewModel].
+ */
+internal class StatementParsingDelegate(
+    private val appContext: Context,
+    private val sandboxRepository: StatementSandboxRepository
+) {
+
+    private val previewDateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM yyyy", Locale.US)
+    }
+
+    fun buildPreviewFromStaged(
+        staged: List<StagedTransactionEntity>,
+        capitalAssetsById: Map<Long, AssetHoldingEntity>,
+        rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
+    ): StatementImportPreview {
+        val fmt = previewDateFormat.get()!!
+        var totalInflow = 0.0
+        var totalOutflow = 0.0
+        var dupCount = 0
+        var selectedCount = 0
+        val mapped = staged.map { row ->
+            val isDup = row.duplicateStatus != StagedDuplicateStatus.NONE
+            if (isDup) dupCount++
+            if (row.isSelectedForMove) {
+                selectedCount++
+                if (row.creditAmount > 0.0) totalInflow += row.creditAmount
+                if (row.debitAmount > 0.0) totalOutflow += row.debitAmount
+            }
+            com.fidluc.moneymanager.core.data.portability.ParsedStatementRow(
+                timestamp = row.timestamp,
+                formattedDate = fmt.format(Date(row.timestamp)),
+                description = row.description,
+                debitAmount = row.debitAmount,
+                creditAmount = row.creditAmount,
+                balance = row.balance,
+                isDuplicate = isDup,
+                fingerprint = row.fingerprint,
+                suggestedCategoryId = row.suggestedCategoryId,
+                suggestedCategoryName = row.suggestedCategoryName.ifBlank { "Uncategorized" },
+                isIncluded = row.isSelectedForMove,
+                duplicateStatus = row.duplicateStatus,
+                matchedDescription = row.matchedDescription,
+                stagedId = row.id,
+                rawDescription = rawDescriptionMap[row.fingerprint]?.first ?: row.description,
+                extractedReference = rawDescriptionMap[row.fingerprint]?.second,
+                linkedAssetId = row.linkedAssetId,
+                linkedAssetName = row.linkedAssetId?.let { capitalAssetsById[it]?.assetName }
+                    .orEmpty(),
+                triageBucket = row.triageBucket,
+                splitLoanPrincipal = row.splitLoanPrincipal
+            )
+        }
+        return StatementImportPreview(
+            totalRows = staged.size,
+            validRows = mapped,
+            totalInflow = totalInflow,
+            totalOutflow = totalOutflow,
+            duplicateCount = dupCount,
+            newRowsCount = selectedCount
+        )
+    }
+
+    suspend fun commitToLedger(
+        batchId: Long?,
+        isAllSandbox: Boolean,
+        targetAccountId: Long,
+        fallbackCategoryId: Long?,
+        preview: StatementImportPreview?,
+        onlyCategorized: Boolean,
+        useRawDescriptions: Boolean,
+        rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
+        accountIdFilter: Long? = null,
+        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION,
+        includeRawInNotesForClassified: Boolean = true,
+        includeRawInNotesForUncategorized: Boolean = true
+    ): Int {
+        return if (batchId != null || isAllSandbox) {
+            sandboxRepository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = targetAccountId,
+                fallbackExpenseId = 0L,
+                fallbackIncomeId = 0L,
+                onlyCategorized = onlyCategorized,
+                useRawDescriptions = useRawDescriptions,
+                rawDetailsByFingerprint = rawDescriptionMap.toMap(),
+                accountIdFilter = accountIdFilter,
+                titleMode = titleMode,
+                includeRawInNotesForClassified = includeRawInNotesForClassified,
+                includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+            )
+        } else if (preview != null) {
+            val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()
+            sandboxRepository.importStatementTransactions(
+                targetAccountId = targetAccountId,
+                fallbackCategoryId = fallbackCategoryId ?: defaultUncatExpenseId,
+                rows = if (onlyCategorized) {
+                    preview.validRows.filter { it.suggestedCategoryId != null }
+                } else {
+                    preview.validRows
+                }
+            )
+        } else {
+            0
+        }
+    }
+
+    fun resolveDisplayName(uri: Uri): String {
+        return try {
+            appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+            } ?: uri.lastPathSegment ?: "statement"
+        } catch (_: Exception) {
+            uri.lastPathSegment ?: "statement"
+        }
+    }
+
+    fun inspectFile(
+        uri: Uri,
+        password: String?,
+        activeAccounts: List<AccountEntity>,
+        selectedTargetAccountId: Long?,
+        isStatementKindOverridden: Boolean,
+        currentKind: StatementKind
+    ): StatementInspectResult {
+        val displayName = resolveDisplayName(uri)
+        val (mapping, sampleRows) = BankStatementParser.detectHeaderMapping(
+            openStream = {
+                appContext.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Unable to open selected file")
+            },
+            password = password
+        )
+        if (sampleRows.isEmpty()) return StatementInspectResult.EmptyTable
+
+        val formatLabel = when {
+            mapping.sheetNames.isNotEmpty() -> "Excel"
+            displayName.endsWith(".pdf", ignoreCase = true) -> "PDF"
+            displayName.endsWith(".xls", ignoreCase = true) ||
+                    displayName.endsWith(".xlsx", ignoreCase = true) -> "Excel"
+
+            else -> "CSV"
+        }
+        val currentTarget = activeAccounts.firstOrNull { it.id == selectedTargetAccountId }
+        val effectiveKind = when {
+            isStatementKindOverridden -> currentKind
+            mapping.statementKind == StatementKind.CREDIT_CARD -> StatementKind.CREDIT_CARD
+            currentTarget?.subType == AccountSubType.CREDIT_CARD -> StatementKind.CREDIT_CARD
+            else -> mapping.statementKind
+        }
+        val autoTargetId = if (
+            effectiveKind == StatementKind.CREDIT_CARD &&
+            currentTarget?.subType != AccountSubType.CREDIT_CARD
+        ) {
+            activeAccounts.firstOrNull { it.subType == AccountSubType.CREDIT_CARD }?.id
+                ?: selectedTargetAccountId
+        } else {
+            selectedTargetAccountId
+        }
+        return StatementInspectResult.Success(
+            displayName = displayName,
+            formatLabel = formatLabel,
+            sampleRows = sampleRows,
+            effectiveMapping = mapping.copy(statementKind = effectiveKind),
+            autoTargetAccountId = autoTargetId
+        )
+    }
+
+    fun detectSheet(
+        uri: Uri,
+        sheetIndex: Int
+    ): Pair<StatementColumnMapping, List<List<String>>> = BankStatementParser.detectHeaderMapping(
+        openStream = {
+            appContext.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Unable to open selected file")
+        },
+        preferredSheetIndex = sheetIndex
+    )
+
+    suspend fun parseAndStage(
+        uri: Uri,
+        current: StatementImportUiState,
+        pdfPassword: String?,
+        rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
+    ): StatementStageResult {
+        val targetAccId = current.selectedTargetAccountId ?: 1L
+        val learnedRules = sandboxRepository.getMerchantRules()
+
+        val rawPreview = BankStatementParser.parseStatementSource(
+            openStream = {
+                appContext.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Unable to open selected file")
+            },
+            mapping = current.columnMapping,
+            targetAccountId = targetAccId,
+            existingFingerprints = emptySet(),
+            password = pdfPassword
+        )
+
+        val isCreditCard = current.columnMapping.statementKind == StatementKind.CREDIT_CARD
+        val preview = StatementCategoryMatcher.applyAutoCategorization(
+            preview = rawPreview,
+            expenseCategories = current.expenseCategories,
+            incomeCategories = current.incomeCategories,
+            fallbackExpenseId = current.selectedFallbackCategoryId ?: 0L,
+            fallbackIncomeId = current.selectedFallbackIncomeCategoryId ?: 0L,
+            learnedRules = learnedRules,
+            allowUnrecognizedNull = true,
+            isCreditCard = isCreditCard,
+            primaryBankAccount = current.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
+            formalLoans = current.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
+            brokerageAccounts = current.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
+            primaryCashAccount = current.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
+            allTransferAccounts = current.assetAccounts + current.liabilityAccounts
+        )
+
+        if (preview.validRows.isEmpty()) return StatementStageResult.EmptyRows
+
+        rawDescriptionMap.clear()
+        preview.validRows.forEach { row ->
+            rawDescriptionMap[row.fingerprint] = row.rawDescription to row.extractedReference
+        }
+
+        val minTs = preview.validRows.minOf { it.timestamp }
+        val maxTs = preview.validRows.maxOf { it.timestamp }
+        val existingCandidates = sandboxRepository.getExistingLedgerCandidates(
+            accountId = targetAccId,
+            minTimestamp = minTs,
+            maxTimestamp = maxTs
+        )
+
+        val fileName = uri.lastPathSegment ?: "statement"
+        val batchId = sandboxRepository.stageStatementRows(
+            targetAccountId = targetAccId,
+            fileName = fileName,
+            rows = preview.validRows,
+            existingCandidates = existingCandidates,
+            isCreditCard = isCreditCard
+        )
+        val hasTriage = sandboxRepository.hasTriageItemsInBatch(batchId)
+        return StatementStageResult.Success(
+            batchId = batchId,
+            preview = preview,
+            hasTriageItems = hasTriage
+        )
+    }
+}

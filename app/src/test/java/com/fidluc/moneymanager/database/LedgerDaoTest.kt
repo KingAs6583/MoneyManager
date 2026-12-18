@@ -1,14 +1,15 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.core.utils.toFtsQuery
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -30,7 +31,11 @@ class LedgerDaoTest : BaseDatabaseTest() {
             AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH)
         )
         val food = accountDao.insertAccount(
-            AccountEntity(name = "Dining", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+            AccountEntity(
+                name = "Dining",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
         )
 
         val journal = JournalEntryEntity(
@@ -41,8 +46,18 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
         // Debits (100) != Credits (90)
         val unbalancedLegs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = food, amount = 100.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = cash, amount = 90.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = food,
+                amount = 100.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 90.0,
+                entryType = EntryType.CREDIT
+            )
         )
 
         try {
@@ -55,10 +70,34 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun compoundMultiLeggedTransaction_persistsAllLegsCorrectly() = runTest {
-        val bank = accountDao.insertAccount(AccountEntity(name = "Salary Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val pfAsset = accountDao.insertAccount(AccountEntity(name = "Provident Fund", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET))
-        val taxExpense = accountDao.insertAccount(AccountEntity(name = "Income Tax", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
-        val salaryIncome = accountDao.insertAccount(AccountEntity(name = "Monthly Salary", type = AccountType.INCOME, subType = AccountSubType.INCOME_CATEGORY))
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val pfAsset = accountDao.insertAccount(
+            AccountEntity(
+                name = "Provident Fund",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val taxExpense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Income Tax",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val salaryIncome = accountDao.insertAccount(
+            AccountEntity(
+                name = "Monthly Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
 
         // Compound Transaction:
         // Credit: Salary Income ₹100,000
@@ -74,10 +113,30 @@ class LedgerDaoTest : BaseDatabaseTest() {
         )
 
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = salaryIncome, amount = 100000.0, entryType = EntryType.CREDIT),
-            LedgerEntryEntity(journalId = 0, accountId = taxExpense, amount = 10000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = pfAsset, amount = 10000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = bank, amount = 80000.0, entryType = EntryType.DEBIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = salaryIncome,
+                amount = 100000.0,
+                entryType = EntryType.CREDIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = taxExpense,
+                amount = 10000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = pfAsset,
+                amount = 10000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = bank,
+                amount = 80000.0,
+                entryType = EntryType.DEBIT
+            )
         )
 
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
@@ -99,17 +158,50 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun deleteTransaction_cascadesCleanlyToLegsAndEnvelopeAllocations() = runTest {
-        val bank = accountDao.insertAccount(AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val expense = accountDao.insertAccount(AccountEntity(name = "Gadgets", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
-        val envelope = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Tech Fund", colorHex = "#3B82F6", iconName = "laptop"))
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gadgets",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envelope = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Tech Fund",
+                colorHex = "#3B82F6",
+                iconName = "laptop"
+            )
+        )
 
         val journal = JournalEntryEntity(timestamp = 2000L, description = "Headphones purchase")
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = expense, amount = 3000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = bank, amount = 3000.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = expense,
+                amount = 3000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = bank,
+                amount = 3000.0,
+                entryType = EntryType.CREDIT
+            )
         )
         val envAllocations = listOf(
-            EnvelopeTransactionEntity(envelopeId = envelope, amount = -3000.0, timestamp = 2000L, notes = "Headphones")
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                amount = -3000.0,
+                timestamp = 2000L,
+                notes = "Headphones"
+            )
         )
 
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs, envAllocations)
@@ -132,13 +224,36 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun voidTransaction_marksVoidedAndInsertsOffsettingReversal() = runTest {
-        val cash = accountDao.insertAccount(AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH))
-        val equity = accountDao.insertAccount(AccountEntity(name = "Opening Equity", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
 
-        val journal = JournalEntryEntity(timestamp = 1000L, description = "Accidental Double Deposit")
+        val journal =
+            JournalEntryEntity(timestamp = 1000L, description = "Accidental Double Deposit")
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = cash, amount = 500.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = equity, amount = 500.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 500.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = equity,
+                amount = 500.0,
+                entryType = EntryType.CREDIT
+            )
         )
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
 
@@ -165,14 +280,41 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun ftsSearch_matchesDescriptionReferenceNoAndNotes() = runTest {
-        val cash = accountDao.insertAccount(AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH))
-        val expense = accountDao.insertAccount(AccountEntity(name = "Coffee", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Coffee",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
 
         ledgerDao.insertBalancedTransaction(
-            JournalEntryEntity(timestamp = 1000L, description = "Blue Tokai Cold Brew", referenceNo = "REC-4412"),
+            JournalEntryEntity(
+                timestamp = 1000L,
+                description = "Blue Tokai Cold Brew",
+                referenceNo = "REC-4412"
+            ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expense, amount = 220.0, entryType = EntryType.DEBIT, notes = "With oat milk and vanilla"),
-                LedgerEntryEntity(journalId = 0, accountId = cash, amount = 220.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expense,
+                    amount = 220.0,
+                    entryType = EntryType.DEBIT,
+                    notes = "With oat milk and vanilla"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cash,
+                    amount = 220.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -181,12 +323,326 @@ class LedgerDaoTest : BaseDatabaseTest() {
         assertEquals(1, results.size)
         assertEquals("Blue Tokai Cold Brew", results[0].journal.description)
 
-        // Search by reference number
-        results = ledgerDao.searchTransactions("REC-4412*").first()
+        // Search by reference number using FTS tokenizer
+        results = ledgerDao.searchTransactions("REC-4412".toFtsQuery()).first()
         assertEquals(1, results.size)
 
         // Search by notes keyword
         results = ledgerDao.searchTransactions("oat*").first()
         assertEquals(1, results.size)
     }
+
+    @Test
+    fun updateBalancedTransaction_updatesInPlaceAndPreservesJournalId() = runTest {
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Snacks",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envelope = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Daily Budget",
+                colorHex = "#10B981",
+                iconName = "wallet"
+            )
+        )
+
+        val initialJournal =
+            JournalEntryEntity(timestamp = 1000L, description = "Old Snack", referenceNo = "SNK-1")
+        val initialLegs = listOf(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = expense,
+                amount = 100.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 100.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+        val initialEnvAlloc = listOf(
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                amount = -100.0,
+                timestamp = 1000L,
+                notes = "Snack"
+            )
+        )
+        val journalId =
+            ledgerDao.insertBalancedTransaction(initialJournal, initialLegs, initialEnvAlloc)
+
+        // Perform in-place update
+        val updatedJournal = JournalEntryEntity(
+            id = journalId,
+            timestamp = 2000L,
+            description = "Updated Gourmet Snack",
+            referenceNo = "SNK-2"
+        )
+        val updatedLegs = listOf(
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = expense,
+                amount = 150.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = journalId,
+                accountId = cash,
+                amount = 150.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+        val updatedEnvAlloc = listOf(
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                journalEntryId = journalId,
+                amount = -150.0,
+                timestamp = 2000L,
+                notes = "Updated Snack"
+            )
+        )
+
+        ledgerDao.updateBalancedTransaction(journalId, updatedJournal, updatedLegs, updatedEnvAlloc)
+
+        // Verify ID is preserved
+        val retrieved = ledgerDao.getJournalEntryById(journalId)
+        assertNotNull(retrieved)
+        assertEquals("Updated Gourmet Snack", retrieved!!.description)
+        assertEquals("SNK-2", retrieved.referenceNo)
+        assertEquals(2000L, retrieved.timestamp)
+
+        // Verify legs replaced
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        assertEquals(2, legs.size)
+        assertEquals(150.0, legs[0].amount, 0.001)
+        assertEquals(150.0, legs[1].amount, 0.001)
+
+        // Verify envelope transaction replaced
+        val envTxs = envelopeDao.observeEnvelopeTransactions(envelope).first()
+        assertEquals(1, envTxs.size)
+        assertEquals(-150.0, envTxs[0].amount, 0.001)
+
+        // Verify FTS updated
+        val ftsResults = ledgerDao.searchTransactions("Gourmet*").first()
+        assertEquals(1, ftsResults.size)
+        assertEquals(journalId, ftsResults[0].journal.id)
+    }
+
+    @Test
+    fun bulkOperations_voidRecategorizeDeleteAndSignedBalanceBefore() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(name = "HDFC", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val card = accountDao.insertAccount(
+            AccountEntity(
+                name = "OneCard",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val food = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val travel = accountDao.insertAccount(
+            AccountEntity(
+                name = "Travel",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        val j1 = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1000L, description = "Breakfast"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = food,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bank,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        val j2 = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "Cab"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = food,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = card,
+                    amount = 300.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        // Signed balance before timestamp=2000L: Bank = -200 (Asset Credit), Card = 0
+        assertEquals(
+            -200.0,
+            ledgerAnalyticsDao.observeAccountSignedBalanceBefore(bank, 2000L).first(),
+            0.01
+        )
+        assertEquals(
+            300.0,
+            ledgerAnalyticsDao.observeAccountSignedBalanceBefore(card, 3000L).first(),
+            0.01
+        )
+
+        // Bulk recategorize j1 & j2 from Food -> Travel
+        val recat =
+            ledgerDao.recategorizeTransactionsBulk(listOf(j1, j2), travel, AccountType.EXPENSE)
+        assertEquals(2, recat.affectedCount)
+        assertEquals(0, recat.skippedCount)
+        assertTrue(ledgerDao.getLedgerEntriesByJournalId(j1).any { it.accountId == travel })
+
+        // Bulk void j1 twice (second call in same list is deduplicated; voiding already-voided skips)
+        val voidRes = ledgerDao.voidTransactionsBulk(listOf(j1))
+        assertEquals(1, voidRes.affectedCount)
+        val voidAgain = ledgerDao.voidTransactionsBulk(listOf(j1, j2))
+        assertEquals(1, voidAgain.affectedCount)
+        assertEquals(1, voidAgain.skippedCount)
+
+        // Bulk delete j2
+        val delRes = ledgerDao.deleteTransactionsBulk(listOf(j2))
+        assertEquals(1, delRes.affectedCount)
+        assertEquals(null, ledgerDao.getJournalEntryById(j2))
+    }
+
+    @Test
+    fun countDirectTransactionsForAccount_and_reassignCategoryTransactions_movesActiveAndUpdatesTimestamp() =
+        runTest {
+            val bank = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Main Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val utilities = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Utilities",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val electricity = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Electricity",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    parentId = utilities
+                )
+            )
+
+            val j1 = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 1000L,
+                    updatedAt = 1000L,
+                    description = "Bill 1",
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            val j2 = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 2000L,
+                    updatedAt = 2000L,
+                    description = "Bill 2",
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 700.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 700.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Voided transaction should be ignored by count and reassignment
+            val jVoided = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 3000L,
+                    updatedAt = 3000L,
+                    description = "Voided Bill",
+                    isVoided = true,
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = utilities,
+                        amount = 200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            assertEquals(2, ledgerDao.countDirectTransactionsForAccount(utilities))
+            assertEquals(0, ledgerDao.countDirectTransactionsForAccount(electricity))
+
+            val movedCount = ledgerDao.reassignCategoryTransactions(
+                fromCategoryId = utilities,
+                toCategoryId = electricity,
+                updatedAt = 999999L
+            )
+            assertEquals(2, movedCount)
+            assertEquals(0, ledgerDao.countDirectTransactionsForAccount(utilities))
+            assertEquals(2, ledgerDao.countDirectTransactionsForAccount(electricity))
+
+            assertEquals(999999L, ledgerDao.getJournalEntryById(j1)?.updatedAt)
+            assertEquals(999999L, ledgerDao.getJournalEntryById(j2)?.updatedAt)
+            assertEquals(3000L, ledgerDao.getJournalEntryById(jVoided)?.updatedAt)
+        }
 }

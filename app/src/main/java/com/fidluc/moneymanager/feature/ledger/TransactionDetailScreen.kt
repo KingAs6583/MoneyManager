@@ -17,64 +17,80 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.displayName
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
-import java.util.Date
-
-import com.fidluc.moneymanager.core.ui.icons.Bookmark
+import kotlin.math.abs
 
 /**
  * Full-screen dedicated transaction detail view displaying complete double-entry legs,
- * tax/frictional charges, and direct on-screen void/delete actions with zero popup alert dialogs.
+ * envelope impacts, tax/frictional charges, and confirmation-guarded actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionDetailScreen(
     viewModel: TransactionDetailViewModel,
     onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onSaveAsTemplate: (Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onEditClick: (Long) -> Unit = {},
+    onNavigateToEditAccount: (Long) -> Unit = {},
+    onNavigateToEditAsset: (Long) -> Unit = {},
+    onNavigateToEditLoanByAccount: (Long, Boolean, Long) -> Unit = { _, _, _ -> },
+    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showTopOverflowMenu by remember { mutableStateOf(false) }
+    var showVoidConfirmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 
@@ -84,45 +100,168 @@ fun TransactionDetailScreen(
         }
     }
 
-    val transaction = uiState.transaction
+    if (showVoidConfirmDialog) {
+        ConfirmationDialog(
+            title = "Void Transaction",
+            message = "Are you sure you want to void this transaction? A balanced reversal entry will be posted.",
+            onConfirm = {
+                showVoidConfirmDialog = false
+                viewModel.voidTransaction()
+            },
+            onDismiss = { showVoidConfirmDialog = false }
+        )
+    }
 
-    Scaffold(
+    if (showDeleteConfirmDialog) {
+        ConfirmationDialog(
+            title = "Delete Transaction",
+            message = "Are you sure you want to delete this transaction? This cannot be undone.",
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                viewModel.deleteTransaction()
+            },
+            onDismiss = { showDeleteConfirmDialog = false }
+        )
+    }
+
+    val transaction = uiState.transaction
+    var showHelpSheet by remember { mutableStateOf(false) }
+
+    if (showHelpSheet) {
+        FeatureInfoBottomSheet(
+            topic = HelpTopic.DOUBLE_ENTRY_LEGS,
+            onDismissRequest = { showHelpSheet = false }
+        )
+    }
+
+    AppScreenContainer(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Transaction Details",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            DrilldownTopBar(
+                title = "Transaction Details",
+                subtitle = transaction?.journal?.description?.takeIf { it.isNotBlank() },
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = true,
                 actions = {
                     if (transaction != null) {
-                        IconButton(onClick = { onSaveAsTemplate(transaction.journal.id) }) {
-                            Icon(
-                                imageVector = Icons.Default.Bookmark,
-                                contentDescription = "Save as Template",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                        Box {
+                            IconButton(onClick = { showTopOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showTopOverflowMenu,
+                                onDismissRequest = { showTopOverflowMenu = false }
+                            ) {
+                                if (!transaction.journal.isVoided) {
+                                    val isOpeningBalance = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.type == AccountType.EQUITY
+                                    }
+                                    val assetId = transaction.journal.linkedAssetId
+                                    val isPhysicalAssetTx =
+                                        assetId != null && transaction.legs.any {
+                                            uiState.accountMap[it.accountId]?.subType == AccountSubType.PHYSICAL_ASSET
+                                        }
+                                    val hasExpenseLeg = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE
+                                    }
+                                    val debtOrLoanAccountId = if (!hasExpenseLeg) {
+                                        transaction.legs.firstOrNull {
+                                            val sub = uiState.accountMap[it.accountId]?.subType
+                                            sub == AccountSubType.LOAN ||
+                                                    sub == AccountSubType.RECEIVABLE ||
+                                                    sub == AccountSubType.PAYABLE
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
+                                    val openingNonEquityAccountId = if (isOpeningBalance) {
+                                        transaction.legs.firstOrNull {
+                                            uiState.accountMap[it.accountId]?.type != AccountType.EQUITY
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
+                                    val cardAccountId = transaction.legs.firstOrNull {
+                                        uiState.accountMap[it.accountId]?.subType == AccountSubType.CREDIT_CARD
+                                    }?.accountId
+                                    val isSecurityTx = transaction.legs.any {
+                                        uiState.accountMap[it.accountId]?.isInternalSecurityAccount() == true
+                                    }
+                                    val brokerAccountId = if (isSecurityTx) {
+                                        transaction.legs.firstOrNull { leg ->
+                                            val acc = uiState.accountMap[leg.accountId]
+                                            acc != null && !acc.isInternalSecurityAccount() && acc.type == AccountType.ASSET
+                                        }?.accountId
+                                    } else {
+                                        null
+                                    }
+                                    TopBarOverflowMenuItem(
+                                        text = "Edit Transaction",
+                                        icon = Icons.Default.Edit,
+                                        onClick = {
+                                            showTopOverflowMenu = false
+                                            when {
+                                                isPhysicalAssetTx -> onNavigateToEditAsset(assetId)
+                                                debtOrLoanAccountId != null -> onNavigateToEditLoanByAccount(
+                                                    debtOrLoanAccountId,
+                                                    isOpeningBalance,
+                                                    transaction.journal.id
+                                                )
+
+                                                openingNonEquityAccountId != null -> onNavigateToEditAccount(
+                                                    openingNonEquityAccountId
+                                                )
+
+                                                cardAccountId != null -> onNavigateToEditAccount(
+                                                    cardAccountId
+                                                )
+
+                                                isSecurityTx -> onNavigateToEditSecurityTrade(
+                                                    transaction.journal.id,
+                                                    brokerAccountId
+                                                )
+
+                                                else -> onEditClick(transaction.journal.id)
+                                            }
+                                        }
+                                    )
+                                }
+                                TopBarOverflowMenuItem(
+                                    text = "Save as Template",
+                                    icon = Icons.Default.Bookmark,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        onSaveAsTemplate(transaction.journal.id)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Help & Guide",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        showHelpSheet = true
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Delete Transaction",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showTopOverflowMenu = false
+                                        showDeleteConfirmDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         if (transaction == null) {
@@ -138,219 +277,385 @@ fun TransactionDetailScreen(
                 )
             }
         } else {
-            val totalDebit = transaction.legs
-                .filter { it.entryType == EntryType.DEBIT }
-                .sumOf { it.amount }
-
-            val types = transaction.legs.mapNotNull { uiState.accountMap[it.accountId]?.type }
-            val isIncome = types.any { it == com.fidluc.moneymanager.database.model.AccountType.INCOME }
-            val isExpense = types.any { it == com.fidluc.moneymanager.database.model.AccountType.EXPENSE }
+            val (totalDebit, isIncome, isExpense) = remember(transaction, uiState.accountMap) {
+                var debit = 0.0
+                var inc = false
+                var exp = false
+                for (leg in transaction.legs) {
+                    if (leg.entryType == EntryType.DEBIT) {
+                        debit += leg.amount
+                    }
+                    val type = uiState.accountMap[leg.accountId]?.type
+                    if (type == AccountType.INCOME) inc = true
+                    if (type == AccountType.EXPENSE) exp = true
+                }
+                Triple(debit, inc, exp)
+            }
             val (amountPrefix, amountColor) = when {
                 isIncome -> "+" to finColors.income
                 isExpense -> "-" to finColors.expense
                 else -> "" to finColors.walletBlue
             }
 
-            val dateString = com.fidluc.moneymanager.core.utils.DateUtils.formatDate(
+            val dateString = DateUtils.formatDate(
                 transaction.journal.timestamp,
-                "EEEE, dd MMMM yyyy"
+                "EEEE, dd MMMM yyyy • hh:mm a"
             )
 
             Column(
                 modifier = Modifier
                     .padding(innerPadding)
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 16.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Transaction Amount & Description Hero Card
+                // 1. Transaction Context Header (Type Badge, Title, Date, Amount)
+                Column(modifier = Modifier.padding(top = 4.dp)) {
+                    // Type Badge
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = amountColor.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = when {
+                                isIncome -> "INCOME"
+                                isExpense -> "EXPENSE"
+                                else -> "TRANSFER"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = amountColor,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val legNote =
+                        transaction.legs.map { it.notes }.firstOrNull { it.isNotBlank() }?.trim()
+                            ?: ""
+                    val journalDesc = transaction.journal.description.trim()
+                    val isGenericDesc = journalDesc.isBlank() ||
+                            journalDesc.equals("Expense", ignoreCase = true) ||
+                            journalDesc.equals("Income", ignoreCase = true) ||
+                            journalDesc.equals("Transfer", ignoreCase = true) ||
+                            journalDesc.equals("Self Transfer", ignoreCase = true)
+
+                    val incomeLeg =
+                        transaction.legs.find { uiState.accountMap[it.accountId]?.type == AccountType.INCOME }
+                    val expenseLeg =
+                        transaction.legs.find { uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE }
+                    val categoryName = when {
+                        incomeLeg != null -> uiState.accountMap[incomeLeg.accountId]?.name
+                        expenseLeg != null -> uiState.accountMap[expenseLeg.accountId]?.name
+                        else -> null
+                    }
+
+                    val detailTitle = when {
+                        !isGenericDesc -> journalDesc
+                        legNote.isNotBlank() -> legNote
+                        categoryName != null -> categoryName
+                        isIncome -> "Income Transaction"
+                        isExpense -> "Expense Transaction"
+                        else -> "Self Transfer"
+                    }
+
+                    // Description / Payee
+                    Text(
+                        text = detailTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Date & Time
+                    Text(
+                        text = dateString,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Amount
+                    Text(
+                        text = "$amountPrefix${formatter.format(totalDebit)}",
+                        style = MaterialTheme.financialTypography.hero,
+                        color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else amountColor
+                    )
+
+                    if (transaction.journal.isVoided) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "VOIDED / REVERSED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.expense,
+                            modifier = Modifier
+                                .background(
+                                    finColors.expense.copy(alpha = 0.15f),
+                                    RoundedCornerShape(4.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                // 2. Double-Entry Ledger Legs
                 Card(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(
                             1.dp,
-                            if (transaction.journal.isVoided) MaterialTheme.colorScheme.outline.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline,
-                            RoundedCornerShape(20.dp)
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(14.dp)
                         )
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "LEDGER LEGS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
+                        )
+
+                        transaction.legs.forEachIndexed { index, leg ->
+                            val acc = uiState.accountMap[leg.accountId]
+                            val accName = acc?.name ?: "Account"
+                            val (legPrefix, legColor) = when (acc?.type) {
+                                AccountType.INCOME -> if (leg.entryType == EntryType.CREDIT) "+" to finColors.income else "-" to finColors.expense
+                                AccountType.EXPENSE -> if (leg.entryType == EntryType.DEBIT) "-" to finColors.expense else "+" to finColors.income
+                                AccountType.LIABILITY -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                                AccountType.ASSET, AccountType.EQUITY, null -> if (leg.entryType == EntryType.DEBIT) "+" to finColors.income else "-" to finColors.expense
+                            }
+                            val legRole =
+                                if (leg.entryType == EntryType.DEBIT) "Debit (Dr)" else "Credit (Cr)"
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    Text(
+                                        text = accName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (acc != null) {
+                                        Text(
+                                            text = "${
+                                                acc.subType.name.replace(
+                                                    "_",
+                                                    " "
+                                                )
+                                            } • $legRole",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "$legPrefix${formatter.format(leg.amount)}",
+                                    style = MaterialTheme.financialTypography.medium,
+                                    color = legColor
+                                )
+                            }
+                            if (index < transaction.legs.size - 1) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3. Virtual Envelope Impact (if any)
+                if (uiState.envelopeTransactions.isNotEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                RoundedCornerShape(14.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = transaction.journal.sourceType.name,
+                                text = "VIRTUAL ENVELOPE ALLOCATION",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.income,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 letterSpacing = 1.sp
                             )
 
-                            if (transaction.journal.isVoided) {
+                            uiState.envelopeTransactions.forEachIndexed { index, envTx ->
+                                val envName =
+                                    uiState.envelopeMap[envTx.envelopeId]?.name ?: "Envelope"
+                                val isPositive = envTx.amount >= 0
+                                val envPrefix = if (isPositive) "+" else "-"
+                                val envColor =
+                                    if (isPositive) finColors.income else finColors.expense
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = envName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "$envPrefix${formatter.format(abs(envTx.amount))}",
+                                        style = MaterialTheme.financialTypography.medium,
+                                        color = envColor
+                                    )
+                                }
+                                if (index < uiState.envelopeTransactions.size - 1) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Details & Sunk Costs Card
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "DETAILS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
+                        )
+
+                        if (transaction.journal.referenceNo.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Text(
-                                    text = "VOIDED / REVERSED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = finColors.expense,
-                                    modifier = Modifier
-                                        .background(finColors.expense.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    "Reference #",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    transaction.journal.referenceNo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = transaction.journal.description,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "$amountPrefix${formatter.format(totalDebit)}",
-                            style = MaterialTheme.financialTypography.hero,
-                            color = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else amountColor
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = dateString,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (transaction.journal.referenceNo.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
-                                text = "Ref #: ${transaction.journal.referenceNo}",
+                                "Source",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
-
-                // 2. Frictional Cost & Tax Breakdown (if applicable)
-                if (transaction.journal.taxAmount > 0.0 || transaction.journal.frictionalCost > 0.0) {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, finColors.coral.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "SUNK COSTS & TAX CHARGES (The Gold Rule)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = finColors.coral,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                transaction.journal.sourceType.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            if (transaction.journal.taxAmount > 0.0) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Tax / GST Amount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatter.format(transaction.journal.taxAmount), style = MaterialTheme.financialTypography.small, color = finColors.coral)
-                                }
-                            }
-                            if (transaction.journal.frictionalCost > 0.0) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Frictional Sunk Fees", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatter.format(transaction.journal.frictionalCost), style = MaterialTheme.financialTypography.small, color = finColors.coral)
-                                }
+                        }
+
+                        if (transaction.journal.taxAmount > 0.0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Tax / GST",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatter.format(transaction.journal.taxAmount),
+                                    style = MaterialTheme.financialTypography.small,
+                                    color = finColors.coral
+                                )
                             }
                         }
-                    }
-                }
 
-                // 3. Double-Entry Legs Card
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "DOUBLE-ENTRY LEGS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = finColors.income,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        transaction.legs.forEach { leg ->
-                            val account = uiState.accountMap[leg.accountId]
-                            val accName = account?.name ?: "Account #${leg.accountId}"
-                            val badgeText = account?.subType?.displayName() ?: account?.type?.name
-                            val legBadge = com.fidluc.moneymanager.core.ui.util.getTransactionLegBadge(account?.type, leg.entryType, finColors)
+                        if (transaction.journal.frictionalCost > 0.0) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Text(
-                                        text = legBadge.displayLabel,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = legBadge.color,
-                                        modifier = Modifier
-                                            .background(legBadge.color.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = accName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (badgeText != null) {
-                                            Text(
-                                                text = badgeText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                                fontSize = 10.sp
-                                            )
-                                        }
-                                        if (leg.notes.isNotBlank()) {
-                                            Text(
-                                                text = leg.notes,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
                                 Text(
-                                    text = formatter.format(leg.amount),
-                                    style = MaterialTheme.financialTypography.medium,
+                                    "Frictional Fees",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatter.format(transaction.journal.frictionalCost),
+                                    style = MaterialTheme.financialTypography.small,
+                                    color = finColors.coral
+                                )
+                            }
+                        }
+
+                        val notes =
+                            transaction.legs.map { it.notes }.firstOrNull { it.isNotBlank() }
+                        if (!notes.isNullOrBlank() && !notes.equals(
+                                transaction.journal.description.trim(),
+                                ignoreCase = true
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Notes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    notes,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -358,20 +663,20 @@ fun TransactionDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // 4. On-Screen Full-Width Actions (No Popup Alerts)
+                // 5. Actions (Guard-Checked)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!transaction.journal.isVoided) {
                         OutlinedButton(
-                            onClick = { viewModel.voidTransaction() },
-                            shape = RoundedCornerShape(14.dp),
+                            onClick = { showVoidConfirmDialog = true },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(46.dp)
                         ) {
                             Text(
                                 text = "Void / Reverse Transaction",
@@ -379,14 +684,29 @@ fun TransactionDetailScreen(
                                 color = finColors.gold
                             )
                         }
+                    } else {
+                        OutlinedButton(
+                            onClick = {},
+                            enabled = false,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "Transaction Already Voided",
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     OutlinedButton(
-                        onClick = { viewModel.deleteTransaction() },
-                        shape = RoundedCornerShape(14.dp),
+                        onClick = { showDeleteConfirmDialog = true },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
@@ -403,8 +723,9 @@ fun TransactionDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 }
+

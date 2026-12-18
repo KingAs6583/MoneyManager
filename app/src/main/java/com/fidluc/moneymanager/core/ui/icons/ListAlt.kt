@@ -20,7 +20,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.AutoMirrored.Filled.ListAlt: ImageVector
+val Icons.AutoMirrored.Filled.ListAlt: ImageVector
     get() {
         if (_listAlt != null) {
             return _listAlt!!

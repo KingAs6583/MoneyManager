@@ -1,399 +1,698 @@
 package com.fidluc.moneymanager.feature.portability
 
+import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.core.data.portability.BankStatementParser
-import com.fidluc.moneymanager.core.data.portability.DatePreset
-import com.fidluc.moneymanager.core.data.portability.ReportType
-import com.fidluc.moneymanager.core.data.portability.RestoreMode
-import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
+import com.fidluc.moneymanager.core.cloud.GoogleDriveBackupManager
+import com.fidluc.moneymanager.core.cloud.GoogleDriveSyncCoordinator
+import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
+import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
+import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupScheduler
+import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
+import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
+import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
+import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.ui.util.LastExportedFile
+import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.model.AccountType
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileInputStream
 import java.util.Calendar
+import java.util.Locale
 
 /**
- * ViewModel managing report generation, full database backup/restore,
- * and 3-step statement CSV ingestion with duplicate protection.
+ * Dedicated ViewModel for Data Portability, Encrypted Backups & Cloud Sync.
+ * Anti-God Object: strictly manages local SQLite backups, SAF export/restore, and delegates cloud sync to coordinator.
  */
 class DataPortabilityViewModel(
+    application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
-    private val accountRepository: AccountRepository,
-    private val transactionRepository: TransactionRepository,
-    private val appSettingsDataStore: AppSettingsDataStore
-) : ViewModel() {
+    accountRepository: AccountRepository,
+    transactionRepository: TransactionRepository,
+    private val appSettingsDataStore: AppSettingsDataStore,
+    googleDriveBackupManager: GoogleDriveBackupManager? = null,
+    private val appConfigDataStore: AppConfigDataStore? = null
+) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(DataPortabilityUiState())
-    val uiState: StateFlow<DataPortabilityUiState> = _uiState.asStateFlow()
+    private val appContext: Context get() = getApplication<Application>().applicationContext
+
+    private val driveSyncCoordinator = GoogleDriveSyncCoordinator(
+        context = appContext,
+        googleDriveBackupManager = googleDriveBackupManager,
+        dataPortabilityRepository = dataPortabilityRepository
+    )
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
+    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+
+    fun clearLastExportedFile() {
+        _lastExportedFile.value = null
+    }
+
+    private data class BackupDataTuple(
+        val accounts: List<AccountEntity>,
+        val txCount: Int,
+        val fyMonth: String,
+        val autoBackupEnabled: Boolean
+    )
+
+    private val _localBackups = MutableStateFlow<List<LocalBackupItem>>(emptyList())
+    private val _userFolderBackups = MutableStateFlow<List<UserFolderBackupItem>>(emptyList())
+    private val _backupProgress = MutableStateFlow(BackupProgressUiState())
+    private val _isEncryptionEnabled = MutableStateFlow(false)
+    private val _pendingMergePreview = MutableStateFlow<DatabaseMergePreview?>(null)
+    val pendingMergePreview: StateFlow<DatabaseMergePreview?> = _pendingMergePreview.asStateFlow()
+
+    val backupsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
+        .map { raw ->
+            UserWorkspaceFolders.resolveSubfolderUri(
+                context = appContext,
+                treeUri = raw?.let(Uri::parse),
+                subfolder = WorkspaceSubfolder.BACKUPS
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    private data class UserFolderStateTuple(
+        val displayPath: String? = null,
+        val autoEnabled: Boolean = false,
+        val lastAutoTs: Long = 0L,
+        val backups: List<UserFolderBackupItem> = emptyList()
+    )
+
+    private val userFolderStateFlow = combine(
+        appSettingsDataStore.userWorkspaceDisplayPathFlow,
+        appSettingsDataStore.localAutoBackupEnabledFlow,
+        appSettingsDataStore.lastLocalAutoBackupTsFlow,
+        _userFolderBackups
+    ) { path, enabled, lastTs, backups ->
+        UserFolderStateTuple(path, enabled, lastTs, backups)
+    }
+
+    private data class DriveStateTuple(
+        val isConnected: Boolean = false,
+        val accountEmail: String? = null,
+        val isBusy: Boolean = false,
+        val backups: List<DriveBackupMetadata> = emptyList(),
+        val lastSyncTs: Long? = null
+    )
+
+    private val driveStateFlow: StateFlow<DriveStateTuple> = if (googleDriveBackupManager != null) {
+        combine(
+            googleDriveBackupManager.isAccountConnected,
+            googleDriveBackupManager.connectedAccountEmail,
+            googleDriveBackupManager.isBusy,
+            googleDriveBackupManager.cloudBackups,
+            googleDriveBackupManager.lastSyncedTimestamp
+        ) { isConnected, email, isBusy, backups, lastSyncTs ->
+            DriveStateTuple(
+                isConnected = isConnected,
+                accountEmail = email,
+                isBusy = isBusy,
+                backups = backups,
+                lastSyncTs = lastSyncTs
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = DriveStateTuple()
+        )
+    } else {
+        MutableStateFlow(DriveStateTuple())
+    }
+
+    private val backupBaseFlow = combine(
+        accountRepository.observeAllActiveAccounts(),
+        transactionRepository.observeTransactionCount(),
+        appSettingsDataStore.fiscalYearStartMonthFlow,
+        appSettingsDataStore.autoDriveBackupEnabledFlow
+    ) { accounts: List<AccountEntity>, txCount: Int, fyMonth: String, autoBackupEnabled: Boolean ->
+        BackupDataTuple(
+            accounts = accounts,
+            txCount = txCount,
+            fyMonth = fyMonth,
+            autoBackupEnabled = autoBackupEnabled
+        )
+    }
+
+    private data class BackupProgressTuple(
+        val tuple: BackupDataTuple,
+        val backups: List<LocalBackupItem>,
+        val progress: BackupProgressUiState
+    )
+
+    val backupUiState: StateFlow<PortabilityBackupUiState> = combine(
+        combine(backupBaseFlow, _localBackups, _backupProgress) { tuple, backups, progress ->
+            BackupProgressTuple(tuple, backups, progress)
+        },
+        _isEncryptionEnabled,
+        driveStateFlow,
+        userFolderStateFlow
+    ) { progressTuple, isEnc, driveState, folderState ->
+        val tuple = progressTuple.tuple
+        val backups = progressTuple.backups
+        val progress = progressTuple.progress
+        val accounts = tuple.accounts
+        val categoryAccounts =
+            accounts.count { it.type == AccountType.EXPENSE || it.type == AccountType.INCOME }
+        val financialAccounts = accounts.size - categoryAccounts
+        val latestBackupTs = backups.maxOfOrNull { it.timestamp }
+
+        val cal = Calendar.getInstance()
+        val currentYear = cal.get(Calendar.YEAR)
+        val currentMonth = cal.get(Calendar.MONTH)
+        val isAprilFy = tuple.fyMonth.equals("APRIL", ignoreCase = true)
+        val fyLabel = if (isAprilFy) {
+            val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
+            val nextYearShort = (fyStartYear + 1) % 100
+            "FY ${fyStartYear}-${String.format(Locale.getDefault(), "%02d", nextYearShort)}"
+        } else {
+            "FY $currentYear"
+        }
+
+        PortabilityBackupUiState(
+            activeAccountCount = if (financialAccounts > 0) financialAccounts else accounts.size,
+            categoryCount = categoryAccounts,
+            transactionCount = tuple.txCount,
+            lastBackupTimestamp = latestBackupTs,
+            localBackups = backups.toImmutableList(),
+            backupProgress = progress,
+            isEncryptionEnabled = isEnc,
+            fiscalYearLabel = fyLabel,
+            isDriveConnected = driveState.isConnected,
+            driveAccountEmail = driveState.accountEmail,
+            isDriveBusy = driveState.isBusy,
+            driveBackups = driveState.backups.toImmutableList(),
+            isAutoDriveBackupEnabled = tuple.autoBackupEnabled,
+            lastDriveSyncTimestamp = driveState.lastSyncTs,
+            userWorkspaceDisplayPath = folderState.displayPath,
+            isLocalAutoBackupEnabled = folderState.autoEnabled,
+            lastLocalAutoBackupTimestamp = folderState.lastAutoTs,
+            userFolderBackups = folderState.backups.toImmutableList()
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PortabilityBackupUiState()
+    )
+
+    fun setEncryptionEnabled(enabled: Boolean) {
+        _isEncryptionEnabled.value = enabled
+    }
 
     init {
-        viewModelScope.launch {
-            combine(
-                accountRepository.observeAllActiveAccounts(),
-                transactionRepository.observeTransactionCount(),
-                appSettingsDataStore.currencySymbolFlow,
-                appSettingsDataStore.fiscalYearStartMonthFlow
-            ) { accounts, txCount, currency, fyMonth ->
-                val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
-                val incomeCats = accounts.filter { it.type == AccountType.INCOME }
-                val assetAccounts = accounts.filter { it.type == AccountType.ASSET || it.type == AccountType.LIABILITY }
-
-                _uiState.update { current ->
-                    current.copy(
-                        activeAccounts = assetAccounts,
-                        expenseCategories = expenseCats,
-                        incomeCategories = incomeCats,
-                        activeAccountCount = accounts.size,
-                        transactionCount = txCount,
-                        currencySymbol = currency,
-                        fiscalYearStartMonth = fyMonth,
-                        selectedTargetAccountId = current.selectedTargetAccountId ?: assetAccounts.firstOrNull()?.id,
-                        selectedFallbackCategoryId = current.selectedFallbackCategoryId ?: expenseCats.firstOrNull()?.id
-                    )
+        loadLocalBackups()
+        if (googleDriveBackupManager != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                googleDriveBackupManager.connectedAccountEmail.collect { email ->
+                    if (!email.isNullOrBlank() && email != "Google Account") {
+                        appSettingsDataStore.setDriveAccountEmail(email)
+                    }
                 }
-            }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-        }
-    }
-
-    fun setActiveTab(tab: PortabilityTab) {
-        _uiState.update { it.copy(activeTab = tab) }
-    }
-
-    fun setReportType(type: ReportType) {
-        _uiState.update { it.copy(selectedReportType = type) }
-    }
-
-    fun setDatePreset(preset: DatePreset) {
-        _uiState.update { it.copy(selectedDatePreset = preset) }
-    }
-
-    fun setCustomDateRange(start: Long, end: Long) {
-        _uiState.update { it.copy(customStartDate = start, customEndDate = end, selectedDatePreset = DatePreset.CUSTOM) }
-    }
-
-    fun setShowRestoreDialog(show: Boolean) {
-        _uiState.update { it.copy(showRestoreDialog = show) }
-    }
-
-    fun setRestoreMode(mode: RestoreMode) {
-        _uiState.update { it.copy(pendingRestoreMode = mode) }
-    }
-
-    fun clearUserMessage() {
-        _uiState.update { it.copy(userMessage = null) }
-    }
-
-    /**
-     * Calculates the time boundary [startTime, endTime] based on date preset and fiscal year setting.
-     */
-    fun computeDateRange(): Pair<Long, Long> {
-        val state = _uiState.value
-        val cal = Calendar.getInstance()
-
-        return when (state.selectedDatePreset) {
-            DatePreset.CURRENT_FY -> {
-                val currentYear = cal.get(Calendar.YEAR)
-                val currentMonth = cal.get(Calendar.MONTH) // 0-indexed (Jan=0, Apr=3)
-                val isAprilFy = state.fiscalYearStartMonth.equals("APRIL", ignoreCase = true)
-
-                if (isAprilFy) {
-                    val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
-                    cal.set(fyStartYear, Calendar.APRIL, 1, 0, 0, 0)
-                    cal.set(Calendar.MILLISECOND, 0)
-                    val start = cal.timeInMillis
-
-                    cal.set(fyStartYear + 1, Calendar.MARCH, 31, 23, 59, 59)
-                    cal.set(Calendar.MILLISECOND, 999)
-                    val end = cal.timeInMillis
-                    Pair(start, end)
-                } else {
-                    cal.set(currentYear, Calendar.JANUARY, 1, 0, 0, 0)
-                    cal.set(Calendar.MILLISECOND, 0)
-                    val start = cal.timeInMillis
-
-                    cal.set(currentYear, Calendar.DECEMBER, 31, 23, 59, 59)
-                    cal.set(Calendar.MILLISECOND, 999)
-                    val end = cal.timeInMillis
-                    Pair(start, end)
-                }
-            }
-            DatePreset.CURRENT_CY -> {
-                val currentYear = cal.get(Calendar.YEAR)
-                cal.set(currentYear, Calendar.JANUARY, 1, 0, 0, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                val start = cal.timeInMillis
-
-                cal.set(currentYear, Calendar.DECEMBER, 31, 23, 59, 59)
-                cal.set(Calendar.MILLISECOND, 999)
-                val end = cal.timeInMillis
-                Pair(start, end)
-            }
-            DatePreset.THIS_MONTH -> {
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                val start = cal.timeInMillis
-
-                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
-                cal.set(Calendar.HOUR_OF_DAY, 23)
-                cal.set(Calendar.MINUTE, 59)
-                cal.set(Calendar.SECOND, 59)
-                cal.set(Calendar.MILLISECOND, 999)
-                val end = cal.timeInMillis
-                Pair(start, end)
-            }
-            DatePreset.LAST_MONTH -> {
-                cal.add(Calendar.MONTH, -1)
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                val start = cal.timeInMillis
-
-                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
-                cal.set(Calendar.HOUR_OF_DAY, 23)
-                cal.set(Calendar.MINUTE, 59)
-                cal.set(Calendar.SECOND, 59)
-                cal.set(Calendar.MILLISECOND, 999)
-                val end = cal.timeInMillis
-                Pair(start, end)
-            }
-            DatePreset.CUSTOM -> {
-                Pair(state.customStartDate, state.customEndDate)
             }
         }
     }
 
-    /**
-     * Generates and writes the selected CSV report to the given SAF URI.
-     */
-    fun exportReportToUri(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+    fun loadLocalBackups() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val backups = dataPortabilityRepository.listLocalBackups(appContext)
+            _localBackups.value = backups
+        }
+    }
+
+    fun clearBackupProgress() {
+        _backupProgress.value = BackupProgressUiState()
+    }
+
+    private fun runDatabaseOperation(
+        initialStep: String,
+        onError: (String) -> String,
+        block: suspend ((step: String, pct: Float) -> Unit) -> String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = initialStep,
+                progress = 0.05f
+            )
             try {
-                val (startTime, endTime) = computeDateRange()
-                val currency = _uiState.value.currencySymbol
-
-                val csvContent = when (_uiState.value.selectedReportType) {
-                    ReportType.PNL -> dataPortabilityRepository.generatePnlReport(startTime, endTime, currency)
-                    ReportType.BALANCE_SHEET -> dataPortabilityRepository.generateBalanceSheetReport(endTime, currency)
-                    ReportType.LEDGER_LOG -> dataPortabilityRepository.generateLedgerLogReport(startTime, endTime, currency)
-                }
-
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.bufferedWriter().use { it.write(csvContent) }
-                }
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "${it.selectedReportType.displayName} exported successfully."
+                val successMsg = block { step, pct ->
+                    _backupProgress.value = BackupProgressUiState(
+                        isProcessing = true,
+                        currentStep = step,
+                        progress = pct
                     )
                 }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Export failed: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Generates a full loss-free JSON database backup and writes it to the selected SAF URI.
-     */
-    fun exportBackupToUri(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    dataPortabilityRepository.exportDatabaseBackupJson(out)
-                }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Database backup saved successfully."
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Backup failed: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Restores database from a selected JSON backup file.
-     */
-    fun restoreBackupFromUri(context: Context, uri: Uri, mode: RestoreMode) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, showRestoreDialog = false) }
-            try {
-                val result = context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    dataPortabilityRepository.restoreDatabaseFromJson(context, inputStream, mode)
-                } ?: Pair(0, 0)
-
-                val message = if (mode == RestoreMode.FULL_RESTORE) {
-                    "Full restore completed: ${result.first} transactions restored."
-                } else {
-                    "Merge completed: ${result.first} imported, ${result.second} duplicates skipped."
-                }
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = message
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Restore failed: ${e.localizedMessage ?: "Invalid backup file"}"
-                    )
-                }
-            }
-        }
-    }
-
-    // --- Statement Import Wizard Operations ---
-
-    fun setSelectedTargetAccount(accountId: Long) {
-        _uiState.update { it.copy(selectedTargetAccountId = accountId) }
-    }
-
-    fun setSelectedFallbackCategory(categoryId: Long) {
-        _uiState.update { it.copy(selectedFallbackCategoryId = categoryId) }
-    }
-
-    fun updateColumnMapping(mapping: StatementColumnMapping) {
-        _uiState.update { it.copy(columnMapping = mapping) }
-    }
-
-    fun setImportStep(step: Int) {
-        _uiState.update { it.copy(importStep = step) }
-    }
-
-    /**
-     * Inspects the selected bank CSV file to auto-detect header columns and format.
-     */
-    fun onStatementFileSelected(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                val (mapping, sampleRows) = context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    BankStatementParser.detectHeaderMapping(inputStream)
-                } ?: Pair(StatementColumnMapping(), emptyList())
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        sampleRows = sampleRows,
-                        columnMapping = mapping,
-                        importStep = 2
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Performs a dry-run parse on the statement file to compute preview metrics and identify duplicates.
-     */
-    fun generateImportPreview(context: Context, uri: Uri) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                val targetAccId = _uiState.value.selectedTargetAccountId ?: 1L
-                val existingFps = dataPortabilityRepository.getExistingFingerprints(targetAccId)
-
-                val preview = context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    BankStatementParser.parseStatementStream(
-                        inputStream = inputStream,
-                        mapping = _uiState.value.columnMapping,
-                        targetAccountId = targetAccId,
-                        existingFingerprints = existingFps
-                    )
-                }
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        importPreview = preview,
-                        importStep = 3
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Parsing failed: ${e.localizedMessage ?: "Check format"}"
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Atomically commits non-duplicate statement rows into the double-entry ledger.
-     */
-    fun commitImportedTransactions() {
-        val preview = _uiState.value.importPreview ?: return
-        val targetAccountId = _uiState.value.selectedTargetAccountId ?: return
-        val fallbackCategoryId = _uiState.value.selectedFallbackCategoryId ?: return
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                val count = dataPortabilityRepository.importStatementTransactions(
-                    targetAccountId = targetAccountId,
-                    fallbackCategoryId = fallbackCategoryId,
-                    rows = preview.validRows
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isSuccess = true,
+                    successMessage = successMsg,
+                    currentStep = successMsg,
+                    progress = 1.0f
                 )
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        importStep = 1,
-                        importPreview = null,
-                        userMessage = "Imported $count transactions into double-entry ledger."
-                    )
-                }
+                _userMessage.trySend(successMsg)
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = "Import failed: ${e.localizedMessage ?: "Database error"}"
+                val errorMsg = e.localizedMessage ?: "Operation failed"
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = errorMsg
+                )
+                _userMessage.trySend(onError(errorMsg))
+            }
+        }
+    }
+
+    fun createQuickDatabaseBackup(password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Initializing quick backup...",
+            onError = { "Quick backup failed: $it" }
+        ) { progressCallback ->
+            val item = dataPortabilityRepository.createQuickDatabaseBackup(
+                appContext,
+                password,
+                progressCallback
+            )
+            loadLocalBackups()
+            val sizeKb = "${item.sizeBytes / 1024} KB"
+            "Quick backup saved: ${item.fileName} ($sizeKb)"
+        }
+    }
+
+    fun exportDatabaseToUri(uri: Uri, password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Writing database export...",
+            onError = { "Database export failed: $it" }
+        ) { progressCallback ->
+            (appContext.contentResolver.openOutputStream(uri, "wt")
+                ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                dataPortabilityRepository.exportDatabaseToStream(
+                    appContext,
+                    out,
+                    password,
+                    progressCallback
+                )
+            }
+            val fileName = resolveExportDisplayName(
+                context = appContext,
+                uri = uri,
+                fallback = if (password != null) "money_manager_backup.enc" else "money_manager_backup.db"
+            )
+            _lastExportedFile.value = LastExportedFile(
+                fileName = fileName,
+                uri = uri,
+                mimeType = "application/octet-stream",
+                canOpenDirectly = false
+            )
+            loadLocalBackups()
+            "Database export saved successfully."
+        }
+    }
+
+    private val _restartRequiredEvent = Channel<Unit>(Channel.BUFFERED)
+    val restartRequiredEvent = _restartRequiredEvent.receiveAsFlow()
+
+    fun restoreDatabaseFromUri(uri: Uri, password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Preparing full database restore...",
+            onError = { "Database restore failed: $it" }
+        ) { progressCallback ->
+            val result = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                dataPortabilityRepository.restoreDatabaseFromStream(
+                    appContext,
+                    stream,
+                    password,
+                    progressCallback
+                )
+            }
+            if (result != null) {
+                appConfigDataStore?.setOnboardingCompleted(true)
+                _restartRequiredEvent.trySend(Unit)
+            }
+            result?.message ?: "Database successfully restored."
+        }
+    }
+
+    fun restoreLocalBackup(file: File, password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Preparing local restore...",
+            onError = { "Local restore failed: $it" }
+        ) { progressCallback ->
+            val result = FileInputStream(file).use { stream ->
+                dataPortabilityRepository.restoreDatabaseFromStream(
+                    appContext,
+                    stream,
+                    password,
+                    progressCallback
+                )
+            }
+            appConfigDataStore?.setOnboardingCompleted(true)
+            _restartRequiredEvent.trySend(Unit)
+            result.message.ifBlank { "Database successfully restored from ${file.name}." }
+        }
+    }
+
+    fun prepareMergeFromUri(uri: Uri, password: String? = null) {
+        viewModelScope.launch {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Inspecting backup snapshot...",
+                progress = 0.05f
+            )
+            try {
+                val preview = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    dataPortabilityRepository.prepareMergePreview(
+                        context = appContext,
+                        inputStream = stream,
+                        password = password,
+                        onProgress = { step, pct ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = pct
+                            )
+                        }
+                    )
+                } ?: throw IllegalStateException("Unable to open selected backup file.")
+                _backupProgress.value = BackupProgressUiState()
+                _pendingMergePreview.value = preview
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = "Compare failed: ${e.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun prepareMergeFromLocalBackup(file: File, password: String? = null) {
+        viewModelScope.launch {
+            _backupProgress.value = BackupProgressUiState(
+                isProcessing = true,
+                currentStep = "Inspecting local backup...",
+                progress = 0.05f
+            )
+            try {
+                val preview = FileInputStream(file).use { stream ->
+                    dataPortabilityRepository.prepareMergePreview(
+                        context = appContext,
+                        inputStream = stream,
+                        password = password,
+                        onProgress = { step, pct ->
+                            _backupProgress.value = BackupProgressUiState(
+                                isProcessing = true,
+                                currentStep = step,
+                                progress = pct
+                            )
+                        }
                     )
                 }
+                _backupProgress.value = BackupProgressUiState()
+                _pendingMergePreview.value = preview
+            } catch (e: Exception) {
+                _backupProgress.value = BackupProgressUiState(
+                    isProcessing = false,
+                    isError = true,
+                    errorMessage = "Compare failed: ${e.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun confirmPendingMerge() {
+        val preview = _pendingMergePreview.value ?: return
+        _pendingMergePreview.value = null
+        runDatabaseOperation(
+            initialStep = "Applying verified merge...",
+            onError = { "Merge failed: $it" }
+        ) { progressCallback ->
+            val result = dataPortabilityRepository.commitPreparedMerge(
+                preview = preview,
+                onProgress = progressCallback
+            )
+            result.message.ifBlank { "Merge complete." }
+        }
+    }
+
+    fun cancelPendingMerge() {
+        val preview = _pendingMergePreview.value ?: return
+        _pendingMergePreview.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            dataPortabilityRepository.cancelPreparedMerge(preview)
+        }
+    }
+
+    fun mergeDatabaseFromUri(uri: Uri, password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Preparing merge...",
+            onError = { "Merge failed: $it" }
+        ) { progressCallback ->
+            val result = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                dataPortabilityRepository.mergeDatabaseFromStream(
+                    appContext,
+                    stream,
+                    password,
+                    progressCallback
+                )
+            }
+            result?.message ?: "Merge complete."
+        }
+    }
+
+    fun mergeLocalBackup(file: File, password: String? = null) {
+        runDatabaseOperation(
+            initialStep = "Preparing local merge...",
+            onError = { "Local merge failed: $it" }
+        ) { progressCallback ->
+            val result = FileInputStream(file).use { stream ->
+                dataPortabilityRepository.mergeDatabaseFromStream(
+                    appContext,
+                    stream,
+                    password,
+                    progressCallback
+                )
+            }
+            result.message.ifBlank { "Local merge complete." }
+        }
+    }
+
+    fun deleteLocalBackup(fileName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = dataPortabilityRepository.deleteLocalBackup(appContext, fileName)
+            if (deleted) {
+                loadLocalBackups()
+                _userMessage.trySend("Backup $fileName deleted.")
+            } else {
+                _userMessage.trySend("Failed to delete backup $fileName.")
+            }
+        }
+    }
+
+    fun createShareIntent(file: File): Intent {
+        return dataPortabilityRepository.createShareIntent(appContext, file)
+    }
+
+    // --- Google Drive Cloud Backup Operations (Delegated to Coordinator) ---
+
+    fun startGoogleDriveAuthorization(
+        onResolutionRequired: (PendingIntent) -> Unit,
+        onDirectlyAuthorized: () -> Unit = {}
+    ) {
+        driveSyncCoordinator.startAuthorization(
+            scope = viewModelScope,
+            onResolutionRequired = onResolutionRequired,
+            onDirectlyAuthorized = onDirectlyAuthorized,
+            onError = { _userMessage.trySend(it) }
+        )
+    }
+
+    fun handleGoogleDriveAuthorizationResult(intent: Intent?) {
+        driveSyncCoordinator.handleAuthorizationResult(
+            scope = viewModelScope,
+            intent = intent,
+            onSuccess = {
+                _userMessage.trySend(
+                    "Google Drive connected. Tap 'Backup Now to Drive' to save your snapshot."
+                )
+            },
+            onError = { _userMessage.trySend(it) }
+        )
+    }
+
+    fun connectGoogleDrive(email: String = "user@gmail.com") {
+        driveSyncCoordinator.connectAccount(email)
+    }
+
+    fun disconnectGoogleDrive() {
+        driveSyncCoordinator.disconnectAccount()
+        viewModelScope.launch(Dispatchers.IO) {
+            appSettingsDataStore.setDriveAccountEmail(null)
+        }
+    }
+
+    fun refreshGoogleDriveBackups() {
+        driveSyncCoordinator.refreshCloudBackups(viewModelScope)
+    }
+
+    fun setAutoDriveBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            appSettingsDataStore.setAutoDriveBackupEnabled(enabled)
+            if (enabled) {
+                GoogleDriveAutoBackupScheduler.schedule(appContext)
+            } else {
+                GoogleDriveAutoBackupScheduler.cancel(appContext)
+            }
+        }
+    }
+
+    fun backupToGoogleDrive(password: String? = null) {
+        driveSyncCoordinator.backupToCloud(
+            scope = viewModelScope,
+            password = password,
+            onProgressUpdate = { _backupProgress.value = it },
+            onSuccess = { _userMessage.trySend(it) },
+            onError = { _userMessage.trySend(it) }
+        )
+    }
+
+    fun restoreFromGoogleDrive(
+        item: DriveBackupMetadata,
+        password: String? = null
+    ) {
+        driveSyncCoordinator.restoreFromCloud(
+            scope = viewModelScope,
+            item = item,
+            password = password,
+            onProgressUpdate = { _backupProgress.value = it },
+            onSuccess = { msg ->
+                viewModelScope.launch {
+                    appConfigDataStore?.setOnboardingCompleted(true)
+                    _userMessage.trySend(msg)
+                    _restartRequiredEvent.trySend(Unit)
+                }
+            },
+            onError = { _userMessage.trySend(it) }
+        )
+    }
+
+    fun deleteFromGoogleDrive(item: DriveBackupMetadata) {
+        driveSyncCoordinator.deleteFromCloud(
+            scope = viewModelScope,
+            item = item,
+            onSuccess = { _userMessage.trySend(it) },
+            onError = { _userMessage.trySend(it) }
+        )
+    }
+
+    fun onUserWorkspaceFolderSelected(treeUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            UserWorkspaceFolders.persistTreePermission(appContext, treeUri)
+            val created = UserWorkspaceFolders.ensureWorkspaceSubfolders(appContext, treeUri)
+            val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+            appSettingsDataStore.setUserWorkspaceFolder(treeUri.toString(), displayPath)
+            _userFolderBackups.value =
+                UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+            _userMessage.trySend(
+                if (created) {
+                    "Workspace ready at $displayPath (Backups, Reports, Statements)"
+                } else {
+                    "Selected folder is not writable. Please choose another folder."
+                }
+            )
+        }
+    }
+
+    fun refreshUserFolderBackups() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawUri = appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+            val treeUri = rawUri?.let(Uri::parse)
+            if (treeUri != null) {
+                _userFolderBackups.value =
+                    UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+            }
+        }
+    }
+
+    fun setLocalAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            appSettingsDataStore.setLocalAutoBackupEnabled(enabled)
+            if (enabled) LocalAutoBackupScheduler.schedule(appContext)
+            else LocalAutoBackupScheduler.cancel(appContext)
+        }
+    }
+
+    fun backupToUserFolderNow(password: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawUri = appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+            val treeUri = rawUri?.let(Uri::parse)
+            if (treeUri == null) {
+                _userMessage.trySend("Please choose a workspace folder first.")
+                return@launch
+            }
+            _isLoading.value = true
+            try {
+                val snapshot =
+                    dataPortabilityRepository.createQuickDatabaseBackup(appContext, password)
+                val fileName =
+                    UserFolderBackupHelper.buildAutoBackupFileName(!password.isNullOrEmpty())
+                val writeResult = UserFolderBackupHelper.writeBackupToUserFolder(
+                    context = appContext,
+                    treeUri = treeUri,
+                    sourceFile = snapshot.file,
+                    fileName = fileName
+                )
+                if (writeResult.isSuccess) {
+                    appSettingsDataStore.setLastLocalAutoBackupTs(System.currentTimeMillis())
+                    _userFolderBackups.value =
+                        UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
+                    _userMessage.trySend("Saved backup to $fileName")
+                } else {
+                    _userMessage.trySend(
+                        "Folder backup failed: ${writeResult.exceptionOrNull()?.message}"
+                    )
+                }
+            } finally {
+                _isLoading.value = false
             }
         }
     }

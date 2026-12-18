@@ -1,0 +1,320 @@
+package com.fidluc.moneymanager.core.data.portability
+
+import android.database.sqlite.SQLiteDatabase
+import com.fidluc.moneymanager.core.utils.AppLogger
+import java.io.File
+import java.io.FileInputStream
+
+/**
+ * SQLite header and integrity verification utilities for candidate database backups.
+ */
+internal object BackupSqliteValidator {
+
+    private const val TAG = "BackupSqliteValidator"
+    private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Required Room tables and their expected columns from [MoneyManagerDatabase] (schema v1).
+     * Ensures candidate backups cannot replace the live database unless the full Room schema is present.
+     */
+    private val REQUIRED_TABLE_COLUMNS: Map<String, Set<String>> = mapOf(
+        "accounts" to setOf(
+            "id",
+            "parent_id",
+            "default_envelope_id",
+            "default_asset_id",
+            "name",
+            "type",
+            "sub_type",
+            "currency",
+            "is_active",
+            "notes",
+            "credit_limit",
+            "billing_cycle_day",
+            "payment_due_day",
+            "include_in_net_worth",
+            "display_percentage",
+            "created_at",
+            "updated_at"
+        ),
+        "journal_entries" to setOf(
+            "id", "timestamp", "description", "reference_no", "source_type", "is_voided",
+            "reversal_of_id", "import_batch_id", "linked_asset_id", "tax_amount", "frictional_cost",
+            "created_at", "updated_at"
+        ),
+        "ledger_entries" to setOf(
+            "id", "journal_id", "account_id", "envelope_id", "amount", "entry_type",
+            "currency", "exchange_rate", "notes"
+        ),
+        "envelopes" to setOf(
+            "id", "name", "color_hex", "icon_name", "target_monthly_budget", "cap_amount",
+            "rollover_mode", "envelope_type", "is_protected", "order_index", "is_archived",
+            "created_at", "updated_at"
+        ),
+        "envelope_rules" to setOf(
+            "id", "income_category_id", "envelope_id", "rule_type", "allocation_value",
+            "priority", "spillover_envelope_id", "is_active", "updated_at"
+        ),
+        "envelope_transactions" to setOf(
+            "id", "envelope_id", "journal_entry_id", "amount", "transfer_to_envelope_id",
+            "timestamp", "notes"
+        ),
+        "asset_holdings" to setOf(
+            "id", "account_id", "asset_name", "category", "purchase_date", "purchase_cost",
+            "frictional_cost", "salvage_value", "useful_life_months", "depreciation_method",
+            "quantity", "unit", "unit_price", "current_market_rate", "purity", "status",
+            "reserve_envelope_id", "expected_return_rate", "opportunity_cost_rate",
+            "include_in_net_worth", "notes", "updated_at"
+        ),
+        "depreciation_schedules" to setOf(
+            "id", "asset_id", "period_index", "period_timestamp", "depreciation_amount",
+            "accumulated_depreciation", "book_value", "is_executed", "executed_journal_id"
+        ),
+        "investment_positions" to setOf(
+            "id",
+            "account_id",
+            "symbol",
+            "name",
+            "asset_type",
+            "intent_tag",
+            "quantity",
+            "average_buy_price",
+            "current_price",
+            "unrealized_pnl",
+            "currency",
+            "updated_at",
+            "sinking_fund_asset_id",
+            "interest_rate",
+            "maturity_date",
+            "start_date",
+            "compounding_frequency",
+            "is_cumulative",
+            "face_value",
+            "payout_bank_account_id",
+            "notes"
+        ),
+        "corporate_actions" to setOf(
+            "id", "position_id", "action_type", "timestamp", "ratio_numerator",
+            "ratio_denominator", "cash_amount", "quantity_delta", "journal_id", "notes"
+        ),
+        "debt_loans" to setOf(
+            "id", "account_id", "asset_id", "counterparty_name", "debt_type", "principal_amount",
+            "interest_rate", "interest_type", "tenure_months", "payment_due_day", "start_date",
+            "due_date", "emi_amount", "status", "notes", "updated_at"
+        ),
+        "import_batches" to setOf(
+            "id",
+            "file_name",
+            "source_name",
+            "imported_at",
+            "row_count",
+            "status",
+            "raw_config_json"
+        ),
+        "transactions_fts" to setOf(
+            "description", "reference_no", "notes"
+        ),
+        "recurring_transactions" to setOf(
+            "id", "title", "amount", "from_account_id", "to_account_id", "envelope_id",
+            "frequency", "interval", "next_due_date", "last_executed_date", "auto_post",
+            "is_reminder_enabled", "reminder_days_before", "is_active", "notes",
+            "created_at", "updated_at"
+        ),
+        "financial_goals" to setOf(
+            "id", "name", "target_amount", "saved_amount", "target_date", "envelope_id",
+            "icon_name", "color_hex", "is_completed", "notes", "created_at", "updated_at"
+        ),
+        "transaction_bookmarks" to setOf(
+            "id", "title", "amount", "transaction_type", "from_account_id", "to_account_id",
+            "envelope_id", "has_tax", "tax_rate", "tax_mode", "tax_account_id",
+            "inherit_tax_from_profile", "notes", "order_index", "created_at", "updated_at"
+        ),
+        "account_fiscal_snapshots" to setOf(
+            "id", "account_id", "fiscal_year", "fy_start_timestamp", "fy_end_timestamp",
+            "opening_balance", "total_debit", "total_credit", "closing_balance",
+            "is_closed", "last_recalculated_at"
+        ),
+        "investment_trades" to setOf(
+            "id", "account_id", "symbol", "company_name", "asset_type", "intent_tag",
+            "trade_type", "trade_timestamp", "exit_timestamp", "quantity", "entry_price",
+            "exit_price", "brokerage_fee", "stt", "stamp_duty", "exchange_turnover_fee",
+            "gst", "dp_charges", "total_charges", "gross_pnl", "net_pnl", "trade_status",
+            "journal_id", "sinking_fund_asset_id", "notes"
+        ),
+        "tax_templates" to setOf(
+            "id", "display_name", "country_code", "currency_code", "is_custom", "is_default",
+            "fiscal_year_start_month", "standard_deduction", "income_tax_brackets_json",
+            "zero_tax_rebate_limit", "cess_or_surtax_pct", "equity_holding_period_days",
+            "other_asset_holding_period_days", "stcg_rate", "ltcg_rate", "ltcg_annual_exemption",
+            "advance_tax_threshold", "advance_tax_schedule_json", "default_indirect_tax_rate",
+            "default_indirect_tax_mode", "indirect_tax_name", "default_withholding_rate",
+            "withholding_tax_name", "created_at", "updated_at"
+        ),
+        "staged_transactions" to setOf(
+            "id", "batch_id", "target_account_id", "timestamp", "description", "debit_amount",
+            "credit_amount", "balance", "fingerprint", "duplicate_status", "matched_journal_id",
+            "matched_description", "suggested_category_id", "suggested_category_name",
+            "linked_asset_id", "capitalize_asset_name", "capitalize_asset_date", "triage_bucket",
+            "split_loan_principal", "custom_title", "include_raw_in_notes",
+            "is_selected_for_move", "status", "created_at", "updated_at"
+        ),
+        "merchant_rules" to setOf(
+            "id", "normalized_pattern", "category_id", "is_expense", "hit_count", "updated_at"
+        ),
+        "export_metadata" to setOf(
+            "id", "device_id", "export_version", "exported_at", "app_version_code"
+        )
+    )
+
+    fun isSQLiteHeaderValid(file: File): Boolean {
+        return !(!file.exists() || file.length() < 100) && try {
+            FileInputStream(file).use { stream ->
+                val header = ByteArray(16)
+                if (stream.read(header) != 16) return false
+                header.contentEquals(SQLITE_HEADER)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun verifyDatabaseIntegrity(
+        file: File,
+        requireExportMetadata: Boolean = true
+    ): Pair<Boolean, String> {
+        return try {
+            // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
+            val testDb = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+            testDb.use { db ->
+                val cursor = db.rawQuery("PRAGMA quick_check;", null)
+                val checkResult = cursor.use {
+                    if (it.moveToFirst()) it.getString(0) else "error"
+                }
+                if (!checkResult.trim().equals("ok", ignoreCase = true)) {
+                    AppLogger.w(TAG, "PRAGMA quick_check failed: $checkResult")
+                    return Pair(false, "SQLite quick_check failed: $checkResult")
+                }
+
+                val tableCursor = db.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table';",
+                    null
+                )
+                val tableNames = mutableSetOf<String>()
+                tableCursor.use {
+                    while (it.moveToNext()) {
+                        tableNames.add(it.getString(0).lowercase())
+                    }
+                }
+                AppLogger.d(TAG, "Candidate database contains tables: $tableNames")
+
+                val requiredSchema = if (requireExportMetadata) {
+                    REQUIRED_TABLE_COLUMNS
+                } else {
+                    REQUIRED_TABLE_COLUMNS - "export_metadata"
+                }
+
+                val missingTables =
+                    requiredSchema.keys.filterNot { tableNames.contains(it) }
+                if (missingTables.isNotEmpty()) {
+                    AppLogger.w(
+                        TAG,
+                        "Candidate missing required tables: $missingTables. Found: $tableNames"
+                    )
+                    return Pair(
+                        false,
+                        "Missing required Room tables: ${missingTables.joinToString(", ")}"
+                    )
+                }
+
+                for ((tableName, requiredColumns) in requiredSchema) {
+                    val actualColumns = readTableColumns(db, tableName)
+                    val missingColumns = requiredColumns - actualColumns
+                    if (missingColumns.isNotEmpty()) {
+                        AppLogger.w(
+                            TAG,
+                            "Candidate table '$tableName' missing required columns: $missingColumns"
+                        )
+                        return Pair(
+                            false,
+                            "Table '$tableName' is missing required columns: ${
+                                missingColumns.joinToString(
+                                    ", "
+                                )
+                            }"
+                        )
+                    }
+                }
+                Pair(true, "OK")
+            }
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Candidate database verification failed", e)
+            Pair(false, e.localizedMessage ?: "Failed to open SQLite database")
+        } finally {
+            val wal = File("${file.absolutePath}-wal")
+            val shm = File("${file.absolutePath}-shm")
+            if (wal.exists()) walFileDelete(wal)
+            if (shm.exists()) walFileDelete(shm)
+        }
+    }
+
+    private fun readTableColumns(db: SQLiteDatabase, tableName: String): Set<String> {
+        val columns = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info(\"$tableName\");", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            if (nameIdx < 0) return emptySet()
+            while (cursor.moveToNext()) {
+                val colName = cursor.getString(nameIdx)
+                if (!colName.isNullOrBlank()) {
+                    columns.add(colName.lowercase())
+                }
+            }
+        }
+        return columns
+    }
+
+    fun walFileDelete(file: File) {
+        try {
+            file.delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Checks if the candidate SQLite database carries an internal FY audit archive marker.
+     * Returns the fiscal year label (e.g. "2025-2026") if marked as FISCAL_YEAR_AUDIT, or null otherwise.
+     */
+    fun checkIsFiscalYearArchive(file: File): String? {
+        return try {
+            val db = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            db.use { sqlite ->
+                val hasMeta = sqlite.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='archive_metadata';",
+                    null
+                ).use { it.moveToFirst() }
+                if (!hasMeta) return null
+                sqlite.rawQuery(
+                    "SELECT archive_type, fiscal_year FROM archive_metadata LIMIT 1;",
+                    null
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val type = cursor.getString(0)
+                        val fy = cursor.getString(1)
+                        if (type == "FISCAL_YEAR_AUDIT") fy else null
+                    } else {
+                        null
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

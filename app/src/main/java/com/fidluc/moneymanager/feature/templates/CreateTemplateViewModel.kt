@@ -1,24 +1,37 @@
 package com.fidluc.moneymanager.feature.templates
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-import com.fidluc.moneymanager.database.dao.LedgerDao
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.TransactionBookmarkEntity
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class CreateTemplateUiState(
     val templateId: Long? = null,
     val title: String = "",
@@ -27,12 +40,17 @@ data class CreateTemplateUiState(
     val fromAccountId: Long? = null,
     val toAccountId: Long? = null,
     val envelopeId: Long? = null,
+    val hasTax: Boolean = false,
+    val inheritTaxFromProfile: Boolean = false,
+    val taxRateInput: String = "18.0",
+    val taxMode: String = "EXCLUSIVE", // EXCLUSIVE or INCLUSIVE
+    val taxAccountId: Long? = null,
     val notes: String = "",
     val accounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
+    val activeTaxProfile: TaxProfileModel? = null,
     val isSaving: Boolean = false,
-    val isSaved: Boolean = false,
-    val errorMessage: String? = null
+    val isSaved: Boolean = false
 )
 
 class CreateTemplateViewModel(
@@ -41,11 +59,15 @@ class CreateTemplateViewModel(
     private val bookmarkRepository: TransactionBookmarkRepository,
     private val accountRepository: AccountRepository,
     private val envelopeRepository: EnvelopeRepository,
-    private val ledgerDao: LedgerDao
+    private val ledgerDao: LedgerDao,
+    private val taxTemplateRepository: TaxTemplateRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CreateTemplateUiState(templateId = templateId))
     val uiState: StateFlow<CreateTemplateUiState> = _uiState.asStateFlow()
+
+    private val _errorChannel = Channel<String>(Channel.BUFFERED)
+    val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     init {
         loadInitialData()
@@ -53,19 +75,25 @@ class CreateTemplateViewModel(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            combine(
+            val (accounts, envelopes) = combine(
                 accountRepository.observeAllActiveAccounts(),
                 envelopeRepository.observeActiveEnvelopes()
             ) { accounts, envelopes ->
                 Pair(accounts, envelopes)
-            }.collect { (accounts, envelopes) ->
-                _uiState.update { current ->
-                    current.copy(
-                        accounts = accounts,
-                        envelopes = envelopes,
-                        fromAccountId = current.fromAccountId ?: accounts.firstOrNull()?.id,
-                        toAccountId = current.toAccountId ?: accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id
-                    )
+            }.first()
+
+            _uiState.update { current ->
+                current.copy(
+                    accounts = accounts,
+                    envelopes = envelopes
+                )
+            }
+        }
+
+        if (taxTemplateRepository != null) {
+            viewModelScope.launch {
+                taxTemplateRepository.activeProfileFlow.collect { profile ->
+                    _uiState.update { it.copy(activeTaxProfile = profile) }
                 }
             }
         }
@@ -82,28 +110,116 @@ class CreateTemplateViewModel(
                             fromAccountId = template.fromAccountId,
                             toAccountId = template.toAccountId,
                             envelopeId = template.envelopeId,
+                            hasTax = template.hasTax || template.inheritTaxFromProfile,
+                            inheritTaxFromProfile = template.inheritTaxFromProfile,
+                            taxRateInput = if (template.taxRate > 0.0) template.taxRate.toString() else "18.0",
+                            taxMode = template.taxMode,
+                            taxAccountId = template.taxAccountId,
                             notes = template.notes
                         )
                     }
                 }
             }
         } else if (prefillJournalId != null && prefillJournalId > 0) {
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.Default) {
                 val journalWithLegs = ledgerDao.observeJournalWithLegs(prefillJournalId).first()
                 if (journalWithLegs != null) {
                     val journal = journalWithLegs.journal
                     val legs = journalWithLegs.legs
-                    val debitLeg = legs.firstOrNull { it.entryType == EntryType.DEBIT }
-                    val creditLeg = legs.firstOrNull { it.entryType == EntryType.CREDIT }
-                    val amount = debitLeg?.amount ?: 0.0
+                    val accounts =
+                        accountRepository.observeAllActiveAccounts().first().associateBy { it.id }
+
+                    val debitLegs = legs.filter { it.entryType == EntryType.DEBIT }
+                    val creditLegs = legs.filter { it.entryType == EntryType.CREDIT }
+
+                    val hasIncomeCategory =
+                        creditLegs.any { accounts[it.accountId]?.type == AccountType.INCOME }
+                    val hasExpenseCategory =
+                        debitLegs.any { accounts[it.accountId]?.type == AccountType.EXPENSE }
+
+                    val detectedType = when {
+                        hasIncomeCategory -> "INCOME"
+                        hasExpenseCategory -> "EXPENSE"
+                        else -> "TRANSFER"
+                    }
+
+                    val (fromId, toId, baseAmt) = when (detectedType) {
+                        "INCOME" -> {
+                            val incomeCreditLeg =
+                                creditLegs.firstOrNull { accounts[it.accountId]?.type == AccountType.INCOME }
+                                    ?: creditLegs.firstOrNull()
+                            val depositDebitLeg = debitLegs.firstOrNull {
+                                val acc = accounts[it.accountId]
+                                acc != null && acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)
+                            } ?: debitLegs.firstOrNull()
+                            val amount = incomeCreditLeg?.amount ?: debitLegs.sumOf { it.amount }
+                            Triple(incomeCreditLeg?.accountId, depositDebitLeg?.accountId, amount)
+                        }
+
+                        "EXPENSE" -> {
+                            val expenseDebitLeg =
+                                debitLegs.firstOrNull { accounts[it.accountId]?.type == AccountType.EXPENSE }
+                                    ?: debitLegs.firstOrNull()
+                            val paymentCreditLeg = creditLegs.firstOrNull {
+                                val acc = accounts[it.accountId]
+                                acc != null && (
+                                        (acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)) ||
+                                                (acc.type == AccountType.LIABILITY && acc.subType == AccountSubType.CREDIT_CARD)
+                                        )
+                            } ?: creditLegs.firstOrNull()
+                            val gross = paymentCreditLeg?.amount ?: expenseDebitLeg?.amount ?: 0.0
+                            val net =
+                                (gross - journal.taxAmount - journal.frictionalCost).coerceAtLeast(
+                                    0.0
+                                )
+                            Triple(
+                                paymentCreditLeg?.accountId,
+                                expenseDebitLeg?.accountId,
+                                if (net > 0.0) net else gross
+                            )
+                        }
+
+                        else -> { // TRANSFER
+                            val fromLeg = creditLegs.firstOrNull()
+                            val toLeg = debitLegs.firstOrNull()
+                            Triple(
+                                fromLeg?.accountId,
+                                toLeg?.accountId,
+                                fromLeg?.amount ?: toLeg?.amount ?: 0.0
+                            )
+                        }
+                    }
+
+                    val hasTax = journal.taxAmount > 0.0
+                    val taxLeg = debitLegs.firstOrNull {
+                        val acc = accounts[it.accountId]
+                        acc?.name?.contains(
+                            "tax",
+                            ignoreCase = true
+                        ) == true || (acc?.type == AccountType.EXPENSE && it.notes.contains(
+                            "tax",
+                            ignoreCase = true
+                        ))
+                    }
+                    val taxRate = if (hasTax && baseAmt > 0.0) {
+                        FinancialMathUtils.roundTo((journal.taxAmount / baseAmt) * 100.0, 1)
+                    } else 18.0
+
+                    val legEnvelopeId = legs.firstOrNull { it.envelopeId != null }?.envelopeId
+                    val notes = legs.firstOrNull { it.notes.isNotBlank() }?.notes ?: ""
 
                     _uiState.update {
                         it.copy(
                             title = journal.description,
-                            amountInput = if (amount > 0.0) amount.toString() else "",
-                            fromAccountId = creditLeg?.accountId ?: it.fromAccountId,
-                            toAccountId = debitLeg?.accountId ?: it.toAccountId,
-                            notes = legs.firstOrNull { l -> l.notes.isNotBlank() }?.notes ?: ""
+                            amountInput = if (baseAmt > 0.0) baseAmt.toString() else "",
+                            transactionType = detectedType,
+                            fromAccountId = fromId ?: it.fromAccountId,
+                            toAccountId = toId ?: it.toAccountId,
+                            envelopeId = legEnvelopeId,
+                            hasTax = hasTax,
+                            taxRateInput = if (hasTax) taxRate.toString() else "18.0",
+                            taxAccountId = taxLeg?.accountId,
+                            notes = notes
                         )
                     }
                 }
@@ -113,33 +229,102 @@ class CreateTemplateViewModel(
 
     fun onTitleChange(title: String) = _uiState.update { it.copy(title = title) }
     fun onAmountChange(amount: String) = _uiState.update { it.copy(amountInput = amount) }
-    fun onTransactionTypeChange(type: String) = _uiState.update { it.copy(transactionType = type) }
+    fun onTransactionTypeChange(type: String) = _uiState.update { current ->
+        val accounts = current.accounts
+        val fromValid = when (type.uppercase()) {
+            "INCOME" -> accounts.any { it.id == current.fromAccountId && it.type == AccountType.INCOME }
+            else -> accounts.any {
+                it.id == current.fromAccountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY)
+            }
+        }
+        val toValid = when (type.uppercase()) {
+            "INCOME" -> accounts.any { it.id == current.toAccountId && it.type == AccountType.ASSET }
+            "TRANSFER" -> accounts.any {
+                it.id == current.toAccountId && it.id != current.fromAccountId &&
+                        (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY)
+            }
+
+            else -> accounts.any { it.id == current.toAccountId && it.type == AccountType.EXPENSE }
+        }
+        current.copy(
+            transactionType = type,
+            fromAccountId = if (fromValid) current.fromAccountId else null,
+            toAccountId = if (toValid) current.toAccountId else null
+        )
+    }
+
     fun onFromAccountChange(id: Long) = _uiState.update { it.copy(fromAccountId = id) }
     fun onToAccountChange(id: Long) = _uiState.update { it.copy(toAccountId = id) }
     fun onEnvelopeChange(id: Long?) = _uiState.update { it.copy(envelopeId = id) }
     fun onNotesChange(notes: String) = _uiState.update { it.copy(notes = notes) }
+    fun onToggleTax(enabled: Boolean) = _uiState.update { it.copy(hasTax = enabled) }
+    fun onToggleInheritTax(inherit: Boolean) =
+        _uiState.update { it.copy(inheritTaxFromProfile = inherit) }
+
+    fun onTaxRateChange(rate: String) = _uiState.update { it.copy(taxRateInput = rate) }
+    fun onTaxModeChange(mode: String) = _uiState.update { it.copy(taxMode = mode) }
+    fun onTaxAccountChange(id: Long?) = _uiState.update { it.copy(taxAccountId = id) }
 
     fun onSaveTemplate() {
         val state = _uiState.value
         if (state.title.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Title is required") }
+            _errorChannel.trySend("Title is required")
             return
         }
         val fromId = state.fromAccountId
         val toId = state.toAccountId
         if (fromId == null || toId == null) {
-            _uiState.update { it.copy(errorMessage = "Both accounts must be selected") }
+            _errorChannel.trySend("Both accounts must be selected")
             return
         }
         if (fromId == toId) {
-            _uiState.update { it.copy(errorMessage = "Source and destination accounts cannot be identical") }
+            _errorChannel.trySend("Source and destination accounts cannot be identical")
             return
+        }
+
+        val hasTax = state.hasTax
+        val inheritTax = state.hasTax && state.inheritTaxFromProfile
+        val profile = state.activeTaxProfile
+
+        val effectiveTaxRate = if (hasTax && inheritTax) {
+            if (state.transactionType.equals("INCOME", ignoreCase = true)) {
+                profile?.defaultWithholdingRate ?: 10.0
+            } else {
+                profile?.defaultIndirectTaxRate ?: 18.0
+            }
+        } else if (hasTax) {
+            state.taxRateInput.toDoubleOrNull() ?: 0.0
+        } else {
+            0.0
+        }
+
+        val effectiveTaxMode = if (hasTax && inheritTax) {
+            profile?.defaultIndirectTaxMode ?: state.taxMode
+        } else {
+            state.taxMode
+        }
+
+        val taxAccountId = if (hasTax) state.taxAccountId else null
+
+        if (hasTax) {
+            if (!inheritTax && effectiveTaxRate <= 0.0) {
+                _errorChannel.trySend("Tax rate must be greater than 0%")
+                return
+            }
+            if (taxAccountId == null) {
+                _errorChannel.trySend("Please select a Tax Account")
+                return
+            }
+            if (taxAccountId == fromId || taxAccountId == toId) {
+                _errorChannel.trySend("Tax account cannot be identical to source or destination account")
+                return
+            }
         }
 
         val amount = state.amountInput.toDoubleOrNull() ?: 0.0
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            _uiState.update { it.copy(isSaving = true) }
             try {
                 val entity = TransactionBookmarkEntity(
                     id = state.templateId ?: 0,
@@ -149,6 +334,11 @@ class CreateTemplateViewModel(
                     fromAccountId = fromId,
                     toAccountId = toId,
                     envelopeId = state.envelopeId,
+                    hasTax = hasTax,
+                    taxRate = effectiveTaxRate,
+                    taxMode = effectiveTaxMode,
+                    taxAccountId = taxAccountId,
+                    inheritTaxFromProfile = inheritTax,
                     notes = state.notes.trim()
                 )
                 if (state.templateId != null && state.templateId > 0) {
@@ -158,12 +348,11 @@ class CreateTemplateViewModel(
                 }
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false, errorMessage = "Failed to save: ${e.message}") }
+                _uiState.update { it.copy(isSaving = false) }
+                _errorChannel.trySend("Failed to save: ${e.message}")
             }
         }
     }
-
-    fun clearErrorMessage() = _uiState.update { it.copy(errorMessage = null) }
 
     companion object {
         fun provideFactory(
@@ -172,18 +361,19 @@ class CreateTemplateViewModel(
             bookmarkRepository: TransactionBookmarkRepository,
             accountRepository: AccountRepository,
             envelopeRepository: EnvelopeRepository,
-            ledgerDao: LedgerDao
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return CreateTemplateViewModel(
+            ledgerDao: LedgerDao,
+            taxTemplateRepository: TaxTemplateRepository? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CreateTemplateViewModel(
                     templateId,
                     prefillJournalId,
                     bookmarkRepository,
                     accountRepository,
                     envelopeRepository,
-                    ledgerDao
-                ) as T
+                    ledgerDao,
+                    taxTemplateRepository
+                )
             }
         }
     }

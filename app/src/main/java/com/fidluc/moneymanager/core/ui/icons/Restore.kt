@@ -22,7 +22,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.Restore: ImageVector
+val Icons.Filled.Restore: ImageVector
     get() {
         if (_restore != null) {
             return _restore!!

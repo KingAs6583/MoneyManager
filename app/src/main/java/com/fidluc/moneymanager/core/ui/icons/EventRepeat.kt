@@ -21,7 +21,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.EventRepeat: ImageVector
+val Icons.Filled.EventRepeat: ImageVector
     get() {
         if (_eventRepeat != null) {
             return _eventRepeat!!

@@ -1,10 +1,11 @@
 package com.fidluc.moneymanager.feature.calculator
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,38 +25,46 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.FinancialCalculatorKeypad
 import com.fidluc.moneymanager.core.ui.components.MathExpressionEvaluator
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Single calculation tape record tracking previous formula steps in the session.
@@ -74,62 +83,76 @@ data class CalculationTapeItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorScreen(
+    modifier: Modifier = Modifier,
     onConfirmResult: (amount: Double) -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    initialExpression: String = ""
+    initialExpression: String = "",
+    isStandaloneUtility: Boolean = false,
+    onCreateTransaction: ((amount: Double) -> Unit)? = null
 ) {
     var expression by remember { mutableStateOf(initialExpression) }
     val historyTape = remember { mutableStateListOf<CalculationTapeItem>() }
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-
-    val evaluatedAmount = remember(expression) {
-        MathExpressionEvaluator.evaluate(expression)
-    }
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val unclosedBrackets = remember(expression) {
         MathExpressionEvaluator.getUnclosedBracketCount(expression)
     }
 
+    val evaluatedAmount = remember(expression) {
+        MathExpressionEvaluator.evaluate(expression) ?: run {
+            val trimmed = expression.trimEnd()
+            if (trimmed.isNotEmpty() && trimmed.last() in "+-×*÷/%") {
+                val withoutTrailing = trimmed.dropLast(1).trimEnd()
+                if (withoutTrailing.isNotEmpty()) MathExpressionEvaluator.evaluate(withoutTrailing) else null
+            } else null
+        }
+    }
+
     val scrollState = rememberScrollState()
 
-    Scaffold(
+    AppScreenContainer(
+        isStandalone = true,
+        snackbarHostState = snackbarHostState,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Financial Calculator",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
+            var showOverflowMenu by remember { mutableStateOf(false) }
+            DrilldownTopBar(
+                title = "Financial Calculator",
+                onNavigateBack = onNavigateBack,
                 actions = {
                     if (historyTape.isNotEmpty()) {
-                        IconButton(onClick = { historyTape.clear() }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Clear Tape",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Options",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            TopBarOverflowMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                TopBarOverflowMenuItem(
+                                    text = "Clear Tape",
+                                    icon = Icons.Default.Delete,
+                                    isDestructive = true,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        historyTape.clear()
+                                    }
+                                )
+                            }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -177,28 +200,62 @@ fun CalculatorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp)
                     ) {
-                        items(historyTape, key = { it.id }) { item ->
+                        items(
+                            items = historyTape,
+                            key = { it.id },
+                            contentType = { "CALCULATION_TAPE_ITEM" }
+                        ) { item ->
                             Card(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
-                                        expression = if (expression.isBlank() || expression == "0") {
-                                            if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString()
+                                        val resultStr = if (item.result % 1.0 == 0.0) {
+                                            item.result.toLong().toString()
                                         } else {
-                                            expression + (if (item.result % 1.0 == 0.0) item.result.toLong().toString() else item.result.toString())
+                                            String.format(Locale.US, "%.2f", item.result)
                                         }
+                                        expression =
+                                            if (expression.isBlank() || expression == "0") {
+                                                resultStr
+                                            } else if (expression.last() in "+-×*÷/(") {
+                                                expression + resultStr
+                                            } else {
+                                                resultStr
+                                            }
                                     }
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp,
+                                        vertical = 8.dp
+                                    )
+                                ) {
                                     Text(
                                         text = item.expression,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    val formattedTapeAmount = if (item.result < 0.0) {
+                                        "-${formatter.currencySymbol}${
+                                            String.format(
+                                                Locale.US,
+                                                "%,.2f",
+                                                -item.result
+                                            )
+                                        }"
+                                    } else {
+                                        "${formatter.currencySymbol}${
+                                            String.format(
+                                                Locale.US,
+                                                "%,.2f",
+                                                item.result
+                                            )
+                                        }"
+                                    }
                                     Text(
-                                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", item.result)}",
+                                        text = "= $formattedTapeAmount",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = finColors.income
@@ -248,7 +305,7 @@ fun CalculatorScreen(
 
                 // Active Expression Display
                 Text(
-                    text = if (expression.isBlank()) "0" else expression,
+                    text = expression.ifBlank { "0" },
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontFeatureSettings = "tnum"
                     ),
@@ -265,8 +322,25 @@ fun CalculatorScreen(
 
                 // Evaluated Live Result Display
                 if (evaluatedAmount != null && expression.isNotBlank()) {
+                    val formattedLiveAmount = if (evaluatedAmount < 0.0) {
+                        "-${formatter.currencySymbol}${
+                            String.format(
+                                Locale.US,
+                                "%,.2f",
+                                -evaluatedAmount
+                            )
+                        }"
+                    } else {
+                        "${formatter.currencySymbol}${
+                            String.format(
+                                Locale.US,
+                                "%,.2f",
+                                evaluatedAmount
+                            )
+                        }"
+                    }
                     Text(
-                        text = "= ₹${String.format(java.util.Locale.US, "%,.2f", evaluatedAmount)}",
+                        text = "= $formattedLiveAmount",
                         style = MaterialTheme.financialTypography.large.copy(
                             fontWeight = FontWeight.Bold,
                             color = finColors.income,
@@ -288,26 +362,75 @@ fun CalculatorScreen(
                 }
             }
 
+            if (isStandaloneUtility && evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val formatted = String.format(Locale.US, "%.2f", evaluatedAmount)
+                            val clipboard =
+                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Amount", formatted))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Copied $formatted")
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Copy Result", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             // Embedded Financial Calculator Keypad (Dynamically expanded with 56dp height and Tape hook)
             FinancialCalculatorKeypad(
                 expression = expression,
                 onExpressionChange = { expression = it },
                 onSaveTransaction = {
                     val result = evaluatedAmount ?: expression.toDoubleOrNull() ?: 0.0
-                    if (result > 0.0 && unclosedBrackets == 0) {
-                        onConfirmResult(result)
+                    if (result != 0.0 && unclosedBrackets == 0) {
+                        if (isStandaloneUtility) {
+                            onCreateTransaction?.invoke(abs(result))
+                        } else {
+                            onConfirmResult(result)
+                        }
                     }
                 },
-                actionButtonColor = finColors.income,
+                actionButtonColor = MaterialTheme.colorScheme.primary,
                 showPreviewDisplay = false,
                 buttonHeight = 56.dp,
                 onEqualsEvaluated = { exp, res ->
-                    if (exp.isNotBlank() && res > 0.0) {
+                    if (exp.isNotBlank() && res != 0.0) {
                         historyTape.add(0, CalculationTapeItem(expression = exp, result = res))
                     }
                 },
-                actionButtonText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
-                    "Use ₹${String.format(java.util.Locale.US, "%.2f", evaluatedAmount)}"
+                actionButtonText = if (isStandaloneUtility) {
+                    if (unclosedBrackets > 0) "Close Brackets" else "New Transaction"
+                } else if (evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
+                    val formattedActionAmount = if (evaluatedAmount < 0.0) {
+                        "-${formatter.currencySymbol}${
+                            String.format(
+                                Locale.US,
+                                "%.2f",
+                                -evaluatedAmount
+                            )
+                        }"
+                    } else {
+                        "${formatter.currencySymbol}${
+                            String.format(
+                                Locale.US,
+                                "%.2f",
+                                evaluatedAmount
+                            )
+                        }"
+                    }
+                    "Use $formattedActionAmount"
                 } else if (unclosedBrackets > 0) {
                     "Close Brackets"
                 } else {

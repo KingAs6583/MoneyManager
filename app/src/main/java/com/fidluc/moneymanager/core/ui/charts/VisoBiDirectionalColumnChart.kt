@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.financialColors
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
@@ -47,7 +48,11 @@ private fun getBiDirectionalColumnProvider(positive: LineComponent, negative: Li
         override fun getColumn(entry: ColumnCartesianLayerModel.Entry, extraStore: ExtraStore) =
             if (entry.y >= 0) positive else negative
 
-        override fun getWidestSeriesColumn(seriesKey: Any, seriesIndex: Int, extraStore: ExtraStore) =
+        override fun getWidestSeriesColumn(
+            seriesKey: Any,
+            seriesIndex: Int,
+            extraStore: ExtraStore
+        ) =
             positive
     }
 
@@ -61,8 +66,8 @@ fun VisoBiDirectionalColumnChart(
     modelProducer: CartesianChartModelProducer,
     modifier: Modifier = Modifier,
     chartHeight: Dp = 240.dp,
-    positiveColor: Color = Color(0xFF0AC285),
-    negativeColor: Color = Color(0xFFE8304F),
+    positiveColor: Color = MaterialTheme.financialColors.income,
+    negativeColor: Color = MaterialTheme.financialColors.expense,
     valueSuffix: String = " °C",
     marker: CartesianMarker = rememberVisoMarker(showIndicator = false),
     markerController: CartesianMarkerController = rememberVisoMarkerController(),

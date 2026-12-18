@@ -1,14 +1,14 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.DebtLoanEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.DebtStatus
-import com.fidluc.moneymanager.database.model.DebtType
-import com.fidluc.moneymanager.database.model.EntryType
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -24,21 +24,47 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
 
     @Test
     fun friendLendingAndPartialRepayment_tracksOutstandingBalanceAccurately() = runTest {
-        val bankAccountId = accountDao.insertAccount(AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val equityId = accountDao.insertAccount(AccountEntity(name = "Capital", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val equityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Capital",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
 
         // Initial Bank Funding ₹20,000
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 1000L, description = "Funding"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 20000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = equityId, amount = 20000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 20000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 20000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
         // 1. Dedicated Sub-Account for friend Rahul under ACCOUNTS_RECEIVABLE per grill-me decision
         val rahulAccountId = accountDao.insertAccount(
-            AccountEntity(name = "Receivable: Rahul", type = AccountType.ASSET, subType = AccountSubType.RECEIVABLE)
+            AccountEntity(
+                name = "Receivable: Rahul",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
         )
 
         val debtId = debtLoanDao.insertDebtLoan(
@@ -56,8 +82,18 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 2000L, description = "Loan to Rahul"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 5000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 5000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -71,8 +107,18 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 3000L, description = "Partial repayment from Rahul"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 2000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 2000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 2000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -86,8 +132,18 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 4000L, description = "Final settlement from Rahul"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 3000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = rahulAccountId, amount = 3000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 3000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 3000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 

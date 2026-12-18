@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- All theme colors, surface tokens, and brand palettes are defined strictly in Kotlin (ui/theme/Color.kt & Theme.kt) -->
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
 </resources>

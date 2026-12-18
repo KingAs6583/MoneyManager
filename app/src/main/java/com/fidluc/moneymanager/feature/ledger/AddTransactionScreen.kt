@@ -1,50 +1,26 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,62 +30,108 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fidluc.moneymanager.core.ui.components.SelectionSheet
-import com.fidluc.moneymanager.core.ui.components.TaxChargesSection
-import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
-import com.fidluc.moneymanager.core.ui.icons.Calculate
-import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.feature.ledger.components.AddTransactionBlueprintBar
+import com.fidluc.moneymanager.feature.ledger.components.AddTransactionModals
+import com.fidluc.moneymanager.feature.ledger.components.AddTransactionPagerSection
+import com.fidluc.moneymanager.feature.ledger.components.SplitFriendPickerSheet
+import com.fidluc.moneymanager.feature.ledger.components.SplitMode
+import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
+import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
+import com.fidluc.moneymanager.feature.ledger.components.resolveAppliedTemplate
+import com.fidluc.moneymanager.feature.ledger.components.submitAddTransaction
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Full-screen transaction creation screen with:
- * - Re-ordered tabs: Income (0), Expense (1), Transfer (2)
- * - Direct inline system numeric keyboard input for Amount with intact Calculator icon
- * - Smart narrowing down of options (Default account & category pre-selected, optional fields collapsed)
- * - 1-tap DatePicker modal
+ * Screen for recording Income, Expense, or Account Transfer transactions.
+ * Decomposed into modular form components to prevent Compose compiler recomposition cascades.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTransactionScreen(
+    modifier: Modifier = Modifier,
     initialType: String = "EXPENSE",
     prefilledAssetId: Long? = null,
     prefilledTimestamp: Long? = null,
+    prefillJournalId: Long? = null,
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
+    onNavigateToDebtLoan: (() -> Unit)? = null,
+    onNavigateToDebtHub: (() -> Unit)? = null,
+    onNavigateToAssetCreation: ((String) -> Unit)? = null,
+    onNavigateToInvestments: (() -> Unit)? = null,
+    onNavigateToSavedTemplates: () -> Unit = {},
     calculatorResult: Double? = null,
-    modifier: Modifier = Modifier
+    onClearCalculatorResult: () -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val effectiveDebtHub = onNavigateToDebtHub ?: onNavigateToDebtLoan
+    val paymentAccounts by viewModel.paymentAccountsState.collectAsStateWithLifecycle()
+    val depositAccounts by viewModel.depositAccountsState.collectAsStateWithLifecycle()
+    val transferAccounts by viewModel.transferAccountsState.collectAsStateWithLifecycle()
+    val expenseCategories by viewModel.expenseCategoriesState.collectAsStateWithLifecycle()
+    val incomeCategories by viewModel.incomeCategoriesState.collectAsStateWithLifecycle()
+    val expenseCategoryDisplayItems by viewModel.expenseCategoryDisplayItemsState.collectAsStateWithLifecycle()
+    val incomeCategoryDisplayItems by viewModel.incomeCategoryDisplayItemsState.collectAsStateWithLifecycle()
+    val envelopes by viewModel.envelopesState.collectAsStateWithLifecycle()
+    val activeAssets by viewModel.activeAssetsState.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarksState.collectAsStateWithLifecycle()
+    val activeTaxProfile by viewModel.activeTaxProfile.collectAsStateWithLifecycle()
+    val personalDebtContacts by viewModel.personalDebtContacts.collectAsStateWithLifecycle()
     val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    // Re-ordered Tabs: Income (0), Expense (1), Transfer (2)
+    // Tabs: Income (0), Expense (1), Transfer (2)
     val tabs = listOf("Income", "Expense", "Transfer")
     val initialPageIndex = when (initialType.uppercase()) {
         "EXPENSE" -> 1
         "TRANSFER" -> 2
-        else -> 0 // INCOME
+        else -> 0
     }
-    var selectedTabTypeIndex by remember { mutableIntStateOf(initialPageIndex) }
+    var selectedTabTypeIndex by rememberSaveable { mutableIntStateOf(initialPageIndex) }
+    val pagerState = rememberPagerState(initialPage = initialPageIndex) { tabs.size }
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (selectedTabTypeIndex != pagerState.currentPage) {
+            selectedTabTypeIndex = pagerState.currentPage
+        }
+    }
+
+    LaunchedEffect(selectedTabTypeIndex) {
+        if (pagerState.currentPage != selectedTabTypeIndex) {
+            pagerState.animateScrollToPage(selectedTabTypeIndex)
+        }
+    }
 
     // Date Picker State
-    var selectedTimestamp by remember { mutableLongStateOf(prefilledTimestamp ?: System.currentTimeMillis()) }
+    var selectedTimestamp by rememberSaveable {
+        mutableLongStateOf(
+            prefilledTimestamp ?: System.currentTimeMillis()
+        )
+    }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
-    // Amount State (Direct inline input)
-    var amountText by remember { mutableStateOf("") }
+    // Amount State - preserved across navigation/recomposition
+    var amountText by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult > 0.0) {
@@ -118,119 +140,235 @@ fun AddTransactionScreen(
             } else {
                 String.format(java.util.Locale.US, "%.2f", calculatorResult)
             }
+            onClearCalculatorResult()
         }
     }
 
-    // Text & Metadata State
-    var descriptionText by remember { mutableStateOf("") }
-    var notesText by remember { mutableStateOf("") }
+    // Submission guard to prevent rapid multi-tap duplicate entries
+    var isSubmitting by remember { mutableStateOf(false) }
 
-    // Tax & Frictional Charges State (for Expense)
-    var taxAmount by remember { mutableDoubleStateOf(0.0) }
-    var frictionalCost by remember { mutableDoubleStateOf(0.0) }
+    // Text & Metadata State - preserved across navigation/recomposition
+    var descriptionText by rememberSaveable { mutableStateOf("") }
+    var notesText by rememberSaveable { mutableStateOf("") }
 
-    // Toggle for Advanced Optional Details (Envelope, Tax, Linked Asset)
-    var showAdditionalDetails by remember { mutableStateOf(false) }
+    // Tax & Frictional Charges State
+    var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    // Account & Category selections (Auto pre-selected to first item)
-    var selectedAssetAccountId by remember(uiState.assetAccounts) {
-        mutableStateOf(uiState.assetAccounts.firstOrNull()?.id)
-    }
-    var selectedToAssetAccountId by remember(uiState.assetAccounts) {
-        mutableStateOf(uiState.assetAccounts.getOrNull(1)?.id ?: uiState.assetAccounts.firstOrNull()?.id)
-    }
-    var selectedExpenseCategoryId by remember(uiState.expenseCategories) {
-        mutableStateOf(uiState.expenseCategories.firstOrNull()?.id)
-    }
-    var selectedIncomeCategoryId by remember(uiState.incomeCategories) {
-        mutableStateOf(uiState.incomeCategories.firstOrNull()?.id)
-    }
-    var selectedEnvelopeId by remember(uiState.envelopes) {
-        mutableStateOf<Long?>(uiState.envelopes.firstOrNull()?.id)
-    }
-    var selectedLinkedAssetId by remember(uiState.activeAssets) {
-        mutableStateOf<Long?>(prefilledAssetId)
+    // Toggle for Advanced Details
+    var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
+
+    // Split Expense State (collapsed by default; creation mode only)
+    var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
+    var splitMode by rememberSaveable { mutableStateOf(SplitMode.EQUAL) }
+    var splitParticipants by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver(
+            save = { list ->
+                list.flatMap {
+                    listOf(
+                        it.name,
+                        it.netBalance.toString(),
+                        it.exactShareText
+                    )
+                }
+            },
+            restore = { flat: List<String> ->
+                flat.chunked(3).mapNotNull { chunk ->
+                    if (chunk.size == 3) {
+                        SplitParticipantUi(
+                            name = chunk[0],
+                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
+                            exactShareText = chunk[2]
+                        )
+                    } else null
+                }
+            }
+        )
+    ) { mutableStateOf(emptyList()) }
+    var showSplitFriendPicker by remember { mutableStateOf(false) }
+
+    // Account & Category selections (null by default - blank default requirement)
+    var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedToAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
+    var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
+    var lastAutoAssetCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    // Inline Creation Sheet State
+    var showInlineAccountSheet by remember { mutableStateOf(false) }
+    var inlineAccountTargetField by remember { mutableStateOf("ASSET") }
+    var showInlineCategorySheet by remember { mutableStateOf(false) }
+    var inlineCategoryType by remember { mutableStateOf(AccountType.EXPENSE) }
+
+    // Prefill form for editing
+    var isPrefilled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(prefillJournalId) {
+        if (prefillJournalId != null && prefillJournalId > 0 && !isPrefilled) {
+            val prefill = viewModel.loadTransactionForEdit(prefillJournalId).first()
+            if (prefill != null) {
+                selectedTabTypeIndex = prefill.tabIndex
+                descriptionText = prefill.description
+                notesText = prefill.notes
+                selectedTimestamp = prefill.timestamp
+                taxAmount = prefill.taxAmount
+                frictionalCost = prefill.frictionalCost
+                selectedEnvelopeId = prefill.envelopeId
+                selectedLinkedAssetId = prefill.linkedAssetId
+
+                if (prefill.baseAmount > 0.0) {
+                    amountText = if (prefill.baseAmount % 1.0 == 0.0) {
+                        prefill.baseAmount.toLong().toString()
+                    } else {
+                        String.format(java.util.Locale.US, "%.2f", prefill.baseAmount)
+                    }
+                }
+
+                when (prefill.tabIndex) {
+                    0 -> { // Income
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedIncomeCategoryId = prefill.secondaryAccountId
+                    }
+
+                    1 -> { // Expense
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedExpenseCategoryId = prefill.secondaryAccountId
+                        lastAutoAssetCategoryId = prefill.secondaryAccountId
+                    }
+
+                    2 -> { // Transfer
+                        selectedAssetAccountId = prefill.primaryAccountId
+                        selectedToAssetAccountId = prefill.secondaryAccountId
+                    }
+                }
+
+                if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
+                    showAdditionalDetails = true
+                }
+                isPrefilled = true
+            }
+        }
     }
 
-    // Listen to save success
+    LaunchedEffect(selectedExpenseCategoryId, expenseCategories, activeAssets) {
+        val catId = selectedExpenseCategoryId
+        if (catId != null && catId != lastAutoAssetCategoryId) {
+            if (prefillJournalId == null || isPrefilled) {
+                val cat = expenseCategories.firstOrNull { it.id == catId }
+                if (cat != null) {
+                    val defaultAsset =
+                        cat.defaultAssetId?.takeIf { id -> activeAssets.any { it.id == id } }
+                    if (defaultAsset != null && (selectedLinkedAssetId == null || lastAutoAssetCategoryId != null)) {
+                        selectedLinkedAssetId = defaultAsset
+                    } else if (defaultAsset == null && lastAutoAssetCategoryId != null && prefilledAssetId == null) {
+                        selectedLinkedAssetId = null
+                    }
+                    lastAutoAssetCategoryId = catId
+                }
+            }
+        }
+    }
+
+    // Prefill form when navigating from "+ Repair" on an asset
+    var isAssetPrefilled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(prefilledAssetId, activeAssets, expenseCategories, paymentAccounts) {
+        if (prefilledAssetId != null && prefilledAssetId > 0 && !isAssetPrefilled && activeAssets.isNotEmpty()) {
+            val asset = activeAssets.find { it.id == prefilledAssetId }
+            if (asset != null) {
+                if (descriptionText.isBlank()) {
+                    descriptionText = "Repairs & Maintenance: ${asset.assetName}"
+                }
+                selectedLinkedAssetId = asset.id
+                showAdditionalDetails = true
+                selectedTabTypeIndex = 1
+
+                if (selectedExpenseCategoryId == null && expenseCategories.isNotEmpty()) {
+                    val matchingCategory = expenseCategories.find { cat ->
+                        val n = cat.name.lowercase()
+                        n.contains("repair") || n.contains("maintenance") || n.contains("service") || n.contains(
+                            "upkeep"
+                        )
+                    } ?: expenseCategories.firstOrNull()
+                    if (matchingCategory != null) {
+                        selectedExpenseCategoryId = matchingCategory.id
+                    }
+                }
+
+                if (selectedAssetAccountId == null && paymentAccounts.isNotEmpty()) {
+                    selectedAssetAccountId = paymentAccounts.first().id
+                }
+
+                isAssetPrefilled = true
+            }
+        }
+    }
+
+    var postAllocationSummary by remember { mutableStateOf<IncomeAllocationPostSaveSummary?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.postIncomeAllocationEvent.collect { summary ->
+            val allocResult = summary.allocationResult
+            if (allocResult != null && allocResult.allocations.isNotEmpty()) {
+                val count = allocResult.allocations.size
+                val snackbarResult = snackbarHostState.showSnackbar(
+                    message = "Income allocated across $count envelope(s)",
+                    actionLabel = "Inspect Allocation",
+                    duration = SnackbarDuration.Short
+                )
+                if (snackbarResult == SnackbarResult.ActionPerformed) {
+                    postAllocationSummary = summary
+                } else {
+                    onNavigateBack()
+                }
+            } else {
+                onNavigateBack()
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.saveSuccessEvent.collect {
-            onNavigateBack()
-        }
-    }
-
-    // Listen to error message
-    val viewModelError by viewModel.errorMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(viewModelError) {
-        viewModelError?.let {
-            snackbarHostState.showSnackbar(it)
-        }
-    }
-
-    fun submitTransaction() {
-        val finalAmount = amountText.toDoubleOrNull()
-        if (finalAmount == null || finalAmount <= 0.0) {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Please enter a valid amount greater than 0")
-            }
-            return
-        }
-
-        when (selectedTabTypeIndex) {
-            0 -> { // Income
-                val toId = selectedAssetAccountId
-                val catId = selectedIncomeCategoryId
-                if (toId == null || catId == null) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select deposit account and category") }
-                    return
-                }
-                viewModel.saveIncome(
-                    amount = finalAmount,
-                    toAccountId = toId,
-                    categoryAccountId = catId,
-                    description = descriptionText.ifBlank { "Income" },
-                    notes = notesText,
-                    timestamp = selectedTimestamp
-                )
-            }
-            1 -> { // Expense
-                val fromId = selectedAssetAccountId
-                val catId = selectedExpenseCategoryId
-                if (fromId == null || catId == null) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select payment account and category") }
-                    return
-                }
-                viewModel.saveExpense(
-                    amount = finalAmount,
-                    fromAccountId = fromId,
-                    categoryAccountId = catId,
-                    envelopeId = if (showAdditionalDetails) selectedEnvelopeId else null,
-                    description = descriptionText.ifBlank { "Expense" },
-                    notes = notesText,
-                    linkedAssetId = if (showAdditionalDetails) selectedLinkedAssetId else null,
-                    taxAmount = if (showAdditionalDetails) taxAmount else 0.0,
-                    frictionalCost = if (showAdditionalDetails) frictionalCost else 0.0,
-                    timestamp = selectedTimestamp
-                )
-            }
-            2 -> { // Transfer
-                val fromId = selectedAssetAccountId
-                val toId = selectedToAssetAccountId
-                if (fromId == null || toId == null || fromId == toId) {
-                    coroutineScope.launch { snackbarHostState.showSnackbar("Please select distinct source and target accounts") }
-                    return
-                }
-                viewModel.saveTransfer(
-                    amount = finalAmount,
-                    fromAccountId = fromId,
-                    toAccountId = toId,
-                    description = descriptionText.ifBlank { "Transfer" },
-                    notes = notesText,
-                    timestamp = selectedTimestamp
-                )
+            if (prefillJournalId != null || selectedTabTypeIndex != 0) {
+                onNavigateBack()
             }
         }
     }
+
+    LaunchedEffect(Unit) {
+        viewModel.errorMessage.collect { err ->
+            isSubmitting = false
+            snackbarHostState.showSnackbar(err)
+        }
+    }
+
+    fun submitTransaction() = submitAddTransaction(
+        isSubmitting = isSubmitting,
+        onSetSubmitting = { isSubmitting = it },
+        amountText = amountText,
+        descriptionText = descriptionText,
+        notesText = notesText,
+        selectedTabTypeIndex = selectedTabTypeIndex,
+        selectedAssetAccountId = selectedAssetAccountId,
+        selectedToAssetAccountId = selectedToAssetAccountId,
+        selectedIncomeCategoryId = selectedIncomeCategoryId,
+        selectedExpenseCategoryId = selectedExpenseCategoryId,
+        selectedEnvelopeId = selectedEnvelopeId,
+        selectedLinkedAssetId = selectedLinkedAssetId,
+        selectedTaxAccountId = selectedTaxAccountId,
+        taxAmount = taxAmount,
+        frictionalCost = frictionalCost,
+        selectedTimestamp = selectedTimestamp,
+        prefillJournalId = prefillJournalId,
+        viewModel = viewModel,
+        coroutineScope = coroutineScope,
+        snackbarHostState = snackbarHostState,
+        isSplitEnabled = isSplitEnabled && prefillJournalId == null,
+        splitMode = splitMode,
+        splitParticipants = splitParticipants
+    )
 
     val themeTabColor = when (selectedTabTypeIndex) {
         0 -> finColors.income
@@ -238,341 +376,63 @@ fun AddTransactionScreen(
         else -> finColors.walletBlue
     }
 
-    Scaffold(
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty =
+        amountText.isNotBlank() || descriptionText.isNotBlank() || notesText.isNotBlank()
+    val handleDismissRequest: () -> Unit = {
+        if (isFormDirty && prefillJournalId == null) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Transaction",
+            message = "You have unsaved transaction details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
+    AppScreenContainer(
+        isStandalone = true,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "New ${tabs[selectedTabTypeIndex]}",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+            EditorTopBar(
+                title = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
+                onDismiss = handleDismissRequest,
+                actions = {
+                    InfoIconButton(
+                        topic = HelpTopic.ADD_TRANSACTION_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .padding(innerPadding)
-                .fillMaxSize()
-        ) {
-            // Upper Scrollable Form Section
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .imePadding()
-                    .padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // 1. Transaction Type Tab Row (Income | Expense | Transfer)
-                SecondaryTabRow(
-                    selectedTabIndex = selectedTabTypeIndex,
-                    containerColor = Color.Transparent,
-                    contentColor = themeTabColor,
-                    divider = {},
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = selectedTabTypeIndex == index,
-                            onClick = { selectedTabTypeIndex = index },
-                            text = {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabTypeIndex == index) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selectedTabTypeIndex == index) themeTabColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 2. Transaction Date Card
-                UnifiedInputCard(
-                    label = "Transaction Date",
-                    value = DateUtils.formatDate(selectedTimestamp, "EEE, dd MMM yyyy"),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarMonth,
-                            contentDescription = "Select Date",
-                            tint = themeTabColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    onClick = { showDatePickerDialog = true }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 3. Amount Input (Direct Inline Input with System Keyboard + Trailing Calculator Icon)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Amount (₹)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { input ->
-                            if (input.isEmpty() || input.matches(Regex("""^\d*\.?\d{0,2}$"""))) {
-                                amountText = input
-                            }
-                        },
-                        prefix = { Text("₹ ", fontWeight = FontWeight.Bold, color = themeTabColor, fontSize = 20.sp) },
-                        trailingIcon = {
-                            IconButton(onClick = { onNavigateToCalculator(amountText) }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Calculate,
-                                    contentDescription = "Open Calculator",
-                                    tint = themeTabColor
-                                )
-                            }
-                        },
-                        placeholder = { Text("0.00", fontSize = 20.sp) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = themeTabColor,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 4. Smart Narrowed Account & Category Selectors
-                when (selectedTabTypeIndex) {
-                    0 -> { // Income Mode
-                        BottomSheetSelector(
-                            label = "Deposit To Account",
-                            items = uiState.assetAccounts,
-                            selectedItem = uiState.assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search deposit account..."
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        BottomSheetSelector(
-                            label = "Income Stream Category",
-                            items = uiState.incomeCategories,
-                            selectedItem = uiState.incomeCategories.find { it.id == selectedIncomeCategoryId },
-                            onSelect = { selectedIncomeCategoryId = it.id },
-                            itemLabel = { it.name },
-                            searchPlaceholder = "Search income category..."
-                        )
-                    }
-
-                    1 -> { // Expense Mode
-                        BottomSheetSelector(
-                            label = "Pay From Account",
-                            items = uiState.assetAccounts,
-                            selectedItem = uiState.assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search payment account..."
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        BottomSheetSelector(
-                            label = "Expense Category",
-                            items = uiState.expenseCategories,
-                            selectedItem = uiState.expenseCategories.find { it.id == selectedExpenseCategoryId },
-                            onSelect = { selectedExpenseCategoryId = it.id },
-                            itemLabel = { it.name },
-                            searchPlaceholder = "Search category..."
-                        )
-
-                        // Collapsible Additional Details (Envelope, Tax, Linked Asset)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAdditionalDetails = !showAdditionalDetails }
-                                .padding(vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (showAdditionalDetails) "- Hide Advanced Details" else "+ Add Envelope, Tax / Asset Link",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = themeTabColor
-                            )
-                            Icon(
-                                imageVector = if (showAdditionalDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = themeTabColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        AnimatedVisibility(visible = showAdditionalDetails) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                if (uiState.envelopes.isNotEmpty()) {
-                                    BottomSheetSelector(
-                                        label = "Budget Envelope (Optional)",
-                                        items = uiState.envelopes,
-                                        selectedItem = uiState.envelopes.find { it.id == selectedEnvelopeId },
-                                        onSelect = { selectedEnvelopeId = it.id },
-                                        itemLabel = { it.name },
-                                        searchPlaceholder = "Search budget envelope..."
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                if (uiState.activeAssets.isNotEmpty()) {
-                                    BottomSheetSelector(
-                                        label = "Link to Physical Asset (Optional)",
-                                        items = uiState.activeAssets,
-                                        selectedItem = uiState.activeAssets.find { it.id == selectedLinkedAssetId },
-                                        onSelect = { selectedLinkedAssetId = it.id },
-                                        itemLabel = { it.assetName },
-                                        itemSecondaryLabel = { it.category.name },
-                                        searchPlaceholder = "Search physical asset..."
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                TaxChargesSection(
-                                    baseAmount = amountText.toDoubleOrNull() ?: 0.0,
-                                    onChargesChanged = { calcTax, calcFrict, _ ->
-                                        taxAmount = calcTax
-                                        frictionalCost = calcFrict
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    2 -> { // Transfer Mode
-                        BottomSheetSelector(
-                            label = "Transfer From Account",
-                            items = uiState.assetAccounts,
-                            selectedItem = uiState.assetAccounts.find { it.id == selectedAssetAccountId },
-                            onSelect = { selectedAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search source account..."
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        BottomSheetSelector(
-                            label = "Transfer To Account",
-                            items = uiState.assetAccounts,
-                            selectedItem = uiState.assetAccounts.find { it.id == selectedToAssetAccountId },
-                            onSelect = { selectedToAssetAccountId = it.id },
-                            itemLabel = { it.name },
-                            itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                            searchPlaceholder = "Search target account..."
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 5. Payee / Description Input (Direct Inline Input)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Payee / Description",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = descriptionText,
-                        onValueChange = { descriptionText = it },
-                        placeholder = { Text("e.g. Cafe Coffee / Salary / Rent", fontSize = 14.sp) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = themeTabColor,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 6. Notes / Memo Input (Direct Inline Input)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Memo / Notes (Optional)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = notesText,
-                        onValueChange = { notesText = it },
-                        placeholder = { Text("e.g. Invoice #1024, paid via UPI", fontSize = 14.sp) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = themeTabColor,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            // Fixed Bottom Action Bar
+        bottomBar = {
             Surface(
                 tonalElevation = 8.dp,
                 shadowElevation = 8.dp,
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Button(
                         onClick = { submitTransaction() },
+                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = themeTabColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -580,7 +440,7 @@ fun AddTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = "Save ${tabs[selectedTabTypeIndex]}",
+                            text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -588,123 +448,271 @@ fun AddTransactionScreen(
                     }
                 }
             }
-        }
-    }
-
-    // Modal: Date Picker Dialog
-    if (showDatePickerDialog) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = selectedTimestamp
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { selectedTimestamp = it }
-                        showDatePickerDialog = false
-                    }
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePickerDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-}
-
-@Composable
-private fun UnifiedInputCard(
-    label: String,
-    value: String,
-    placeholder: String = "",
-    valueColor: Color = MaterialTheme.colorScheme.onSurface,
-    icon: @Composable (() -> Unit)? = null,
-    onClick: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onClick() }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = value.ifBlank { placeholder },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else valueColor
-                )
-                icon?.invoke()
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> BottomSheetSelector(
-    label: String,
-    items: List<T>,
-    selectedItem: T?,
-    onSelect: (T) -> Unit,
-    itemLabel: (T) -> String,
-    itemSecondaryLabel: ((T) -> String)? = null,
-    searchPlaceholder: String
-) {
-    var showSheet by remember { mutableStateOf(false) }
-
-    UnifiedInputCard(
-        label = label,
-        value = selectedItem?.let { itemLabel(it) } ?: "",
-        placeholder = "Select $label",
-        icon = {
-            Icon(
-                imageVector = Icons.Default.ArrowDropDown,
-                contentDescription = "Dropdown",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         },
-        onClick = { showSheet = true }
-    )
+        snackbarHostState = snackbarHostState,
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 1. Form Header (Tabs + Date Picker + Amount Input)
+            TransactionFormHeader(
+                tabs = tabs,
+                selectedTabIndex = selectedTabTypeIndex,
+                onTabSelected = { newIndex ->
+                    if (selectedTabTypeIndex != newIndex) {
+                        selectedTabTypeIndex = newIndex
+                        // Tab isolation: sanitize tab-specific fields when switching tabs
+                        if (prefillJournalId == null) {
+                            taxAmount = 0.0
+                            frictionalCost = 0.0
+                            selectedTaxAccountId = null
+                            showAdditionalDetails = false
+                            selectedEnvelopeId = null
+                            if (newIndex == 1 && selectedExpenseCategoryId != null) {
+                                selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
+                                    selectedExpenseCategoryId!!
+                                )
+                            }
+                            if (newIndex != 1 && prefilledAssetId == null) {
+                                selectedLinkedAssetId = null
+                            }
+                        }
+                    }
+                },
+                selectedTimestamp = selectedTimestamp,
+                onDatePickerClick = { showDatePickerDialog = true },
+                amountText = amountText,
+                onAmountChange = { amountText = it },
+                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                currencySymbol = formatter.currencySymbol,
+                themeTabColor = themeTabColor
+            )
 
-    if (showSheet) {
-        SelectionSheet(
-            title = label,
-            items = items,
-            onItemSelected = { item ->
-                onSelect(item)
-                showSheet = false
+            val currentTabType = when (selectedTabTypeIndex) {
+                0 -> "INCOME"
+                1 -> "EXPENSE"
+                else -> "TRANSFER"
+            }
+
+            val applyTemplate: (TransactionBookmarkEntity) -> Unit = { template ->
+                val applied = resolveAppliedTemplate(
+                    template = template,
+                    currentAmountText = amountText,
+                    currentTaxAmount = taxAmount,
+                    currentShowAdditionalDetails = showAdditionalDetails,
+                    activeTaxProfile = activeTaxProfile
+                )
+                amountText = applied.amountText
+                descriptionText = applied.descriptionText
+                notesText = applied.notesText
+                selectedEnvelopeId = applied.selectedEnvelopeId
+                selectedTaxAccountId = applied.selectedTaxAccountId
+                taxAmount = applied.taxAmount
+                showAdditionalDetails = applied.showAdditionalDetails
+                selectedTabTypeIndex = applied.tabIndex
+                when (applied.tabIndex) {
+                    0 -> {
+                        selectedIncomeCategoryId = applied.fromAccountId
+                        selectedAssetAccountId = applied.toAccountId
+                    }
+
+                    1 -> {
+                        selectedAssetAccountId = applied.fromAccountId
+                        selectedExpenseCategoryId = applied.toAccountId
+                    }
+
+                    else -> {
+                        selectedAssetAccountId = applied.fromAccountId
+                        selectedToAssetAccountId = applied.toAccountId
+                    }
+                }
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Loaded '${template.title}'")
+                }
+            }
+
+            AddTransactionBlueprintBar(
+                bookmarks = bookmarks,
+                currentTabType = currentTabType,
+                paymentAccounts = paymentAccounts,
+                depositAccounts = depositAccounts,
+                expenseCategories = expenseCategories,
+                incomeCategories = incomeCategories,
+                envelopes = envelopes,
+                onApplyTemplate = applyTemplate,
+                onNavigateToSavedTemplates = onNavigateToSavedTemplates
+            )
+
+            AddTransactionPagerSection(
+                pagerState = pagerState,
+                themeTabColor = themeTabColor,
+                depositAccounts = depositAccounts,
+                paymentAccounts = paymentAccounts,
+                transferAccounts = transferAccounts,
+                incomeCategoryDisplayItems = incomeCategoryDisplayItems,
+                expenseCategoryDisplayItems = expenseCategoryDisplayItems,
+                envelopes = envelopes,
+                activeAssets = activeAssets,
+                selectedAssetAccountId = selectedAssetAccountId,
+                onSelectAssetAccount = { selectedAssetAccountId = it },
+                selectedToAssetAccountId = selectedToAssetAccountId,
+                onSelectToAssetAccount = { selectedToAssetAccountId = it },
+                selectedIncomeCategoryId = selectedIncomeCategoryId,
+                onSelectIncomeCategory = { selectedIncomeCategoryId = it },
+                selectedExpenseCategoryId = selectedExpenseCategoryId,
+                onSelectExpenseCategory = { catId ->
+                    selectedExpenseCategoryId = catId
+                    val defaultEnv = viewModel.getDefaultEnvelopeForExpenseCategory(catId)
+                    if (defaultEnv != null) selectedEnvelopeId = defaultEnv
+                },
+                selectedEnvelopeId = selectedEnvelopeId,
+                onSelectEnvelope = { selectedEnvelopeId = it },
+                onProtectedEnvelopeClick = { pendingProtectedEnvelopeId = it },
+                selectedLinkedAssetId = selectedLinkedAssetId,
+                onSelectLinkedAsset = { selectedLinkedAssetId = it },
+                amountText = amountText,
+                taxAmount = taxAmount,
+                frictionalCost = frictionalCost,
+                onChargesChanged = { calcTax, calcFrict ->
+                    taxAmount = calcTax
+                    frictionalCost = calcFrict
+                },
+                showAdditionalDetails = showAdditionalDetails,
+                onToggleAdditionalDetails = { showAdditionalDetails = !showAdditionalDetails },
+                descriptionText = descriptionText,
+                onDescriptionChange = { descriptionText = it },
+                notesText = notesText,
+                onNotesChange = { notesText = it },
+                onOpenInlineAccountSheet = { targetField ->
+                    inlineAccountTargetField = targetField
+                    showInlineAccountSheet = true
+                },
+                onOpenInlineCategorySheet = { type ->
+                    inlineCategoryType = type
+                    showInlineCategorySheet = true
+                },
+                onNavigateToAssetCreation = onNavigateToAssetCreation,
+                onNavigateToDebtHub = effectiveDebtHub,
+                onNavigateToInvestments = onNavigateToInvestments,
+                formatter = formatter,
+                showSplitSection = prefillJournalId == null,
+                isSplitEnabled = isSplitEnabled,
+                onToggleSplit = { enabled ->
+                    isSplitEnabled = enabled
+                    if (!enabled) {
+                        splitParticipants = emptyList()
+                    }
+                },
+                splitMode = splitMode,
+                onSplitModeChange = { splitMode = it },
+                splitParticipants = splitParticipants,
+                onParticipantExactShareChange = { name, text ->
+                    splitParticipants = splitParticipants.map {
+                        if (it.name.equals(
+                                name,
+                                ignoreCase = true
+                            )
+                        ) it.copy(exactShareText = text) else it
+                    }
+                },
+                onRemoveSplitParticipant = { name ->
+                    splitParticipants =
+                        splitParticipants.filterNot { it.name.equals(name, ignoreCase = true) }
+                },
+                onOpenSplitFriendPicker = { showSplitFriendPicker = true }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    if (showSplitFriendPicker) {
+        val selectedSplitNames = remember(splitParticipants) {
+            splitParticipants.map { it.name }.toSet()
+        }
+        SplitFriendPickerSheet(
+            availableContacts = personalDebtContacts,
+            selectedNames = selectedSplitNames,
+            onToggleContact = { contact ->
+                val exists =
+                    splitParticipants.any { it.name.equals(contact.name, ignoreCase = true) }
+                splitParticipants = if (exists) {
+                    splitParticipants.filterNot { it.name.equals(contact.name, ignoreCase = true) }
+                } else {
+                    splitParticipants + SplitParticipantUi(
+                        name = contact.name,
+                        netBalance = contact.netBalance
+                    )
+                }
             },
-            onDismiss = { showSheet = false },
-            itemLabel = itemLabel,
-            itemSecondaryLabel = itemSecondaryLabel,
-            searchPlaceholder = searchPlaceholder
+            onAddNewFriend = { newName ->
+                val existing =
+                    personalDebtContacts.firstOrNull { it.name.equals(newName, ignoreCase = true) }
+                val alreadySelected =
+                    splitParticipants.any { it.name.equals(newName, ignoreCase = true) }
+                if (!alreadySelected) {
+                    splitParticipants = splitParticipants + SplitParticipantUi(
+                        name = existing?.name ?: newName,
+                        netBalance = existing?.netBalance ?: 0.0
+                    )
+                }
+            },
+            onDismiss = { showSplitFriendPicker = false },
+            formatter = formatter
         )
     }
+
+    AddTransactionModals(
+        showDatePickerDialog = showDatePickerDialog,
+        selectedTimestamp = selectedTimestamp,
+        onDateSelected = { selectedTimestamp = it },
+        onDismissDatePicker = { showDatePickerDialog = false },
+        pendingProtectedEnvelopeId = pendingProtectedEnvelopeId,
+        envelopes = envelopes,
+        onConfirmProtectedEnvelope = { envId ->
+            selectedEnvelopeId = envId
+            pendingProtectedEnvelopeId = null
+        },
+        onDismissProtectedEnvelope = { pendingProtectedEnvelopeId = null },
+        showInlineAccountSheet = showInlineAccountSheet,
+        onDismissInlineAccount = { showInlineAccountSheet = false },
+        onCreateInlineAccount = { name, type, subType, initialBalance ->
+            coroutineScope.launch {
+                val createdId = viewModel.createInlineAccount(name, type, subType, initialBalance)
+                if (createdId != null) {
+                    if (inlineAccountTargetField == "TRANSFER_TO") selectedToAssetAccountId =
+                        createdId
+                    else selectedAssetAccountId = createdId
+                }
+                showInlineAccountSheet = false
+            }
+        },
+        showInlineCategorySheet = showInlineCategorySheet,
+        inlineCategoryType = inlineCategoryType,
+        incomeCategories = incomeCategories,
+        expenseCategories = expenseCategories,
+        onDismissInlineCategory = { showInlineCategorySheet = false },
+        onCreateInlineCategory = { name, type, parentId ->
+            coroutineScope.launch {
+                val createdId = viewModel.createInlineCategory(name, type, parentId)
+                if (createdId != null) {
+                    if (type == AccountType.INCOME) selectedIncomeCategoryId = createdId
+                    else selectedExpenseCategoryId = createdId
+                }
+                showInlineCategorySheet = false
+            }
+        },
+        postAllocationSummary = postAllocationSummary,
+        onDismissPostAllocation = {
+            postAllocationSummary = null
+            onNavigateBack()
+        }
+    )
 }

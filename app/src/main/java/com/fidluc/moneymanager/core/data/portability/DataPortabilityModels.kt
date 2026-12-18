@@ -1,14 +1,20 @@
 package com.fidluc.moneymanager.core.data.portability
 
-import kotlinx.serialization.Serializable
+import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
+import java.io.File
 
 /**
- * Report types supported by the financial CSV exporter.
+ * Report types supported by the financial CSV & Excel exporters.
  */
 enum class ReportType(val displayName: String, val filenamePrefix: String) {
     PNL("Profit & Loss (P&L)", "pnl_statement"),
     BALANCE_SHEET("Balance Sheet", "balance_sheet"),
-    LEDGER_LOG("Detailed Ledger Audit", "ledger_transactions")
+    LEDGER_LOG("Detailed Ledger Audit", "ledger_transactions"),
+    TAX_CAPITAL_GAINS("Capital Gains & Tax Summary", "tax_capital_gains"),
+    CATEGORY_SPEND("Category Spend Summary", "category_spend"),
+    FISCAL_YEAR_WORKBOOK("Fiscal-Year Workbook (.xlsx)", "fiscal_year_workbook")
 }
 
 /**
@@ -16,18 +22,30 @@ enum class ReportType(val displayName: String, val filenamePrefix: String) {
  */
 enum class DatePreset(val label: String) {
     CURRENT_FY("Current FY"),
+    LAST_FY("Previous FY"),
     CURRENT_CY("Current Year"),
+    LAST_3_MONTHS("Last 3M"),
     THIS_MONTH("This Month"),
     LAST_MONTH("Last Month"),
     CUSTOM("Custom")
 }
 
 /**
- * Restore modes for system backups.
+ * How transaction amounts are represented in a bank statement CSV.
  */
-enum class RestoreMode {
-    FULL_RESTORE,
-    MERGE_APPEND
+enum class StatementAmountMode(val label: String) {
+    SPLIT_DEBIT_CREDIT("Split Debit / Credit"),
+    SINGLE_SIGNED_AMOUNT("Single Signed (+/-)"),
+    AMOUNT_WITH_TYPE_COLUMN("Amount + Dr/Cr Column")
+}
+
+/**
+ * Distinguishes between Bank (Asset) and Credit Card (Liability) statements
+ * so sign conventions and bill-payment inflows are interpreted accurately.
+ */
+enum class StatementKind(val label: String) {
+    BANK("Bank Statement"),
+    CREDIT_CARD("Credit Card")
 }
 
 /**
@@ -39,8 +57,17 @@ data class StatementColumnMapping(
     val debitIndex: Int = 2,
     val creditIndex: Int = 3,
     val balanceIndex: Int? = null,
+    val amountTypeIndex: Int? = null,
+    val amountMode: StatementAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT,
+    val headerRowIndex: Int = 0,
+    val delimiter: Char = ',',
     val dateFormat: String = "dd/MM/yyyy",
-    val fallbackCategoryId: Long = 0L
+    val fallbackCategoryId: Long = 0L,
+    val fallbackIncomeCategoryId: Long = 0L,
+    val sheetNames: List<String> = emptyList(),
+    val selectedSheetIndex: Int = 0,
+    val statementKind: StatementKind = StatementKind.BANK,
+    val flipSigns: Boolean = false
 )
 
 /**
@@ -54,7 +81,19 @@ data class ParsedStatementRow(
     val creditAmount: Double,
     val balance: Double? = null,
     val isDuplicate: Boolean = false,
-    val fingerprint: String = ""
+    val fingerprint: String = "",
+    val suggestedCategoryId: Long? = null,
+    val suggestedCategoryName: String = "",
+    val isIncluded: Boolean = true,
+    val duplicateStatus: StagedDuplicateStatus = if (isDuplicate) StagedDuplicateStatus.EXACT_DUPLICATE else StagedDuplicateStatus.NONE,
+    val matchedDescription: String? = null,
+    val stagedId: Long = 0L,
+    val rawDescription: String = description,
+    val extractedReference: String? = null,
+    val linkedAssetId: Long? = null,
+    val linkedAssetName: String = "",
+    val triageBucket: StagedTriageBucket = StagedTriageBucket.SANDBOX_GENERAL,
+    val splitLoanPrincipal: Boolean = false
 )
 
 /**
@@ -66,145 +105,82 @@ data class StatementImportPreview(
     val totalInflow: Double,
     val totalOutflow: Double,
     val duplicateCount: Int,
-    val newRowsCount: Int
+    val newRowsCount: Int,
+    val invalidDateCount: Int = 0
 )
 
 /**
- * Structured loss-free JSON payload for full database backup & restore.
+ * Metadata representation of a locally stored quick database backup.
  */
-@Serializable
-data class DatabaseBackupSnapshot(
-    val exportedAt: Long = System.currentTimeMillis(),
-    val appVersion: String = "1.0.0",
-    val schemaVersion: Int = 1,
-    val accounts: List<AccountBackupDto> = emptyList(),
-    val journalEntries: List<JournalEntryBackupDto> = emptyList(),
-    val ledgerEntries: List<LedgerEntryBackupDto> = emptyList(),
-    val envelopes: List<EnvelopeBackupDto> = emptyList(),
-    val envelopeRules: List<EnvelopeRuleBackupDto> = emptyList(),
-    val envelopeTransactions: List<EnvelopeTransactionBackupDto> = emptyList(),
-    val assetHoldings: List<AssetHoldingBackupDto> = emptyList(),
-    val debtLoans: List<DebtLoanBackupDto> = emptyList(),
-    val transactionBookmarks: List<TransactionBookmarkBackupDto> = emptyList()
-)
-
-@Serializable
-data class AccountBackupDto(
-    val id: Long,
-    val parentId: Long?,
-    val name: String,
-    val type: String,
-    val subType: String,
-    val currency: String,
-    val isActive: Boolean,
-    val notes: String,
-    val creditLimit: Double,
-    val billingCycleDay: Int
-)
-
-@Serializable
-data class JournalEntryBackupDto(
-    val id: Long,
+data class LocalBackupItem(
+    val fileName: String,
+    val file: File,
+    val sizeBytes: Long,
     val timestamp: Long,
-    val description: String,
-    val referenceNo: String,
-    val sourceType: String,
-    val isVoided: Boolean,
-    val reversalOfId: Long?,
-    val linkedAssetId: Long?,
-    val taxAmount: Double,
-    val frictionalCost: Double
+    val isEncrypted: Boolean
 )
 
-@Serializable
-data class LedgerEntryBackupDto(
-    val id: Long,
-    val journalId: Long,
-    val accountId: Long,
-    val amount: Double,
-    val entryType: String,
-    val notes: String
+/**
+ * UI state for tracking asynchronous backup, export, and restore operations with live progress.
+ */
+@Immutable
+data class BackupProgressUiState(
+    val isProcessing: Boolean = false,
+    val currentStep: String = "",
+    val progress: Float = 0f,
+    val isError: Boolean = false,
+    val errorMessage: String? = null,
+    val isSuccess: Boolean = false,
+    val successMessage: String? = null
 )
 
-@Serializable
-data class EnvelopeBackupDto(
-    val id: Long,
-    val name: String,
-    val colorHex: String,
-    val iconName: String,
-    val targetMonthlyBudget: Double,
-    val capAmount: Double,
-    val orderIndex: Int,
-    val isArchived: Boolean,
-    val createdAt: Long
+/**
+ * Result metrics after executing a database restore.
+ */
+data class DatabaseRestoreResult(
+    val isSuccess: Boolean,
+    val accountsCount: Int = 0,
+    val transactionsCount: Int = 0,
+    val message: String = ""
 )
 
-@Serializable
-data class EnvelopeRuleBackupDto(
-    val id: Long,
-    val envelopeId: Long,
-    val ruleType: String,
-    val allocationValue: Double,
-    val priority: Int,
-    val spilloverEnvelopeId: Long?,
-    val isActive: Boolean
+/**
+ * Relationship between an incoming backup's export version/device and the live database.
+ */
+enum class BackupVersionRelation {
+    SAME_SNAPSHOT,
+    OLDER_BACKUP,
+    NEWER_BACKUP,
+    DIFFERENT_DEVICE,
+    LEGACY_UNVERSIONED
+}
+
+/**
+ * Lightweight, O(1)-memory diff summary shown to the user before committing a .db merge.
+ */
+data class DatabaseMergePreview(
+    val sessionFilePath: String,
+    val liveExportVersion: Long,
+    val backupExportVersion: Long,
+    val backupExportedAt: Long,
+    val isSameDevice: Boolean,
+    val versionRelation: BackupVersionRelation,
+    val newAccountsCount: Int,
+    val updatedAccountsCount: Int,
+    val newTransactionsCount: Int,
+    val updatedTransactionsCount: Int,
+    val duplicateTransactionsCount: Int
 )
 
-@Serializable
-data class EnvelopeTransactionBackupDto(
-    val id: Long,
-    val envelopeId: Long,
-    val journalEntryId: Long?,
-    val amount: Double,
-    val timestamp: Long,
-    val notes: String
-)
-
-@Serializable
-data class AssetHoldingBackupDto(
-    val id: Long,
-    val accountId: Long,
-    val assetName: String,
-    val category: String,
-    val purchaseDate: Long,
-    val purchaseCost: Double,
-    val frictionalCost: Double,
-    val salvageValue: Double,
-    val usefulLifeMonths: Int,
-    val depreciationMethod: String,
-    val quantity: Double,
-    val unit: String,
-    val unitPrice: Double,
-    val currentMarketRate: Double,
-    val purity: String,
-    val status: String,
-    val reserveEnvelopeId: Long?,
-    val notes: String
-)
-
-@Serializable
-data class DebtLoanBackupDto(
-    val id: Long,
-    val accountId: Long,
-    val counterpartyName: String,
-    val debtType: String,
-    val principalAmount: Double,
-    val interestRate: Double,
-    val startDate: Long,
-    val dueDate: Long?,
-    val status: String,
-    val notes: String
-)
-
-@Serializable
-data class TransactionBookmarkBackupDto(
-    val id: Long,
-    val title: String,
-    val amount: Double,
-    val transactionType: String,
-    val fromAccountId: Long,
-    val toAccountId: Long,
-    val envelopeId: Long?,
-    val notes: String,
-    val orderIndex: Int
+/**
+ * Result metrics after executing an incremental SQLite ATTACH merge.
+ */
+data class DatabaseMergeResult(
+    val isSuccess: Boolean,
+    val importedTransactionsCount: Int = 0,
+    val updatedTransactionsCount: Int = 0,
+    val skippedDuplicatesCount: Int = 0,
+    val newAccountsCount: Int = 0,
+    val updatedAccountsCount: Int = 0,
+    val message: String = ""
 )

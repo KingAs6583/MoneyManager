@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
@@ -21,28 +22,30 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.BarChart
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Timeline
-import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
  * Top-level destination item data for the bottom navigation bar.
+ * Ordered by user mental flow:
+ * Daily Flow (Ledger) -> Operational (Accounts) -> Macro Wealth (Wealth) -> Analytics (Stats) -> System (Settings).
+ * Labels are kept concise (<= 9 chars) to prevent wrapping at 11.sp on narrow screens.
  */
 data class TopLevelDestination(
     val route: AppRoutes,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val enabled: Boolean = true
 )
 
 val TOP_LEVEL_DESTINATIONS = listOf(
-    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
-    TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart),
+    TopLevelDestination(AppRoutes.LedgerRoute, "Ledger", Icons.Outlined.ReceiptLong),
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
-    TopLevelDestination(AppRoutes.InvestmentsRoute, "Assets", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.InvestmentsRoute(), "Wealth", Icons.Filled.Timeline),
+    TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart, enabled = true),
     TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
 )
 
@@ -56,29 +59,37 @@ fun AppBottomNavBar(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val finColors = MaterialTheme.financialColors
 
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp,
-        windowInsets = androidx.compose.material3.NavigationBarDefaults.windowInsets,
+        windowInsets = NavigationBarDefaults.windowInsets,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            )
     ) {
         TOP_LEVEL_DESTINATIONS.forEach { destination ->
-            val isSelected = currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
+            val isSelected =
+                currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
 
             NavigationBarItem(
-                selected = isSelected,
+                selected = isSelected && destination.enabled,
+                enabled = destination.enabled,
                 onClick = {
-                    navController.navigate(destination.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                    if (destination.enabled) {
+                        val isLedgerTarget = destination.route == AppRoutes.LedgerRoute
+                        navController.navigate(destination.route) {
+                            popUpTo<AppRoutes.LedgerRoute> {
+                                saveState = !isLedgerTarget
+                            }
+                            launchSingleTop = true
+                            restoreState = !isLedgerTarget
                         }
-                        launchSingleTop = true
-                        restoreState = true
                     }
                 },
                 icon = {
@@ -94,11 +105,13 @@ fun AppBottomNavBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = finColors.income,
-                    selectedTextColor = finColors.income,
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    indicatorColor = finColors.income.copy(alpha = 0.15f)
+                    disabledIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    disabledTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                 )
             )
         }

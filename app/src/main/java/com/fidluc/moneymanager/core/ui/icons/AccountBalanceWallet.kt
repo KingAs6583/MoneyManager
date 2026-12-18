@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 @Suppress("CheckReturnValue")
-public val AccountBalanceWallet: ImageVector
+val AccountBalanceWallet: ImageVector
     get() {
         if (_accountBalanceWallet != null) {
             return _accountBalanceWallet!!
@@ -33,7 +33,7 @@ public val AccountBalanceWallet: ImageVector
                         strokeLineCap = StrokeCap.Butt,
                         strokeLineJoin = StrokeJoin.Bevel,
                         strokeLineMiter = 1f,
-                        pathFillType = PathFillType.Companion.NonZero,
+                        pathFillType = PathFillType.NonZero,
                     ) {
                         moveTo(5f, 19f)
                         verticalLineTo(5f)

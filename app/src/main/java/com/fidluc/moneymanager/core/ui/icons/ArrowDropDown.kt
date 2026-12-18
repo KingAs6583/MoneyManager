@@ -5,7 +5,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.vector.ImageVector
 
-public val Icons.Filled.ArrowDropDown: ImageVector
+val Icons.Filled.ArrowDropDown: ImageVector
     get() {
         if (_arrowDropDown != null) {
             return _arrowDropDown!!

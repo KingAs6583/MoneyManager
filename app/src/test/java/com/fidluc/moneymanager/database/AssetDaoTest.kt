@@ -1,21 +1,22 @@
 package com.fidluc.moneymanager.database
 
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.entity.AssetHoldingEntity
-import com.fidluc.moneymanager.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.database.model.AccountSubType
-import com.fidluc.moneymanager.database.model.AccountType
-import com.fidluc.moneymanager.database.model.AssetCategory
-import com.fidluc.moneymanager.database.model.AssetStatus
-import com.fidluc.moneymanager.database.model.DepreciationMethod
-import com.fidluc.moneymanager.database.model.EntryType
-import com.fidluc.moneymanager.database.model.SourceType
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,10 +31,18 @@ class AssetDaoTest : BaseDatabaseTest() {
     @Test
     fun assetRegistration_separatesBaseCostAndFrictionalSunkCost() = runTest {
         val assetAccountId = accountDao.insertAccount(
-            AccountEntity(name = "MacBook Pro", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET)
+            AccountEntity(
+                name = "MacBook Pro",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
         )
         val reserveEnvId = envelopeDao.insertEnvelope(
-            EnvelopeEntity(name = "Tech Replacement Reserve", colorHex = "#3B82F6", iconName = "laptop")
+            EnvelopeEntity(
+                name = "Tech Replacement Reserve",
+                colorHex = "#3B82F6",
+                iconName = "laptop"
+            )
         )
 
         // Asset holding with Gold Rule separation:
@@ -64,9 +73,27 @@ class AssetDaoTest : BaseDatabaseTest() {
 
     @Test
     fun depreciationSchedules_executeAndComputeNetBookValueInSQLite() = runTest {
-        val laptopAccountId = accountDao.insertAccount(AccountEntity(name = "Laptop", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET))
-        val deprecExpenseId = accountDao.insertAccount(AccountEntity(name = "Depreciation Expense", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
-        val accumDeprecAccountId = accountDao.insertAccount(AccountEntity(name = "Accumulated Depreciation", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET))
+        val laptopAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Laptop",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val deprecExpenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Depreciation Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val accumDeprecAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Accumulated Depreciation",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
 
         val assetId = assetDao.insertAsset(
             AssetHoldingEntity(
@@ -83,8 +110,22 @@ class AssetDaoTest : BaseDatabaseTest() {
 
         // Pre-calculated monthly schedules: ₹5,000 per month
         val schedules = listOf(
-            DepreciationScheduleEntity(assetId = assetId, periodIndex = 1, periodTimestamp = 2000L, depreciationAmount = 5000.0, accumulatedDepreciation = 5000.0, bookValue = 115000.0),
-            DepreciationScheduleEntity(assetId = assetId, periodIndex = 2, periodTimestamp = 3000L, depreciationAmount = 5000.0, accumulatedDepreciation = 10000.0, bookValue = 110000.0)
+            DepreciationScheduleEntity(
+                assetId = assetId,
+                periodIndex = 1,
+                periodTimestamp = 2000L,
+                depreciationAmount = 5000.0,
+                accumulatedDepreciation = 5000.0,
+                bookValue = 115000.0
+            ),
+            DepreciationScheduleEntity(
+                assetId = assetId,
+                periodIndex = 2,
+                periodTimestamp = 3000L,
+                depreciationAmount = 5000.0,
+                accumulatedDepreciation = 10000.0,
+                bookValue = 110000.0
+            )
         )
         assetDao.insertSchedules(schedules)
 
@@ -95,10 +136,24 @@ class AssetDaoTest : BaseDatabaseTest() {
 
         // User reviews and executes month 1 depreciation via semi-automated review prompt
         val deprecJournalId = ledgerDao.insertBalancedTransaction(
-            JournalEntryEntity(timestamp = 2000L, description = "Dell XPS Month 1 Depreciation", sourceType = SourceType.DEPRECIATION),
+            JournalEntryEntity(
+                timestamp = 2000L,
+                description = "Dell XPS Month 1 Depreciation",
+                sourceType = SourceType.DEPRECIATION
+            ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = deprecExpenseId, amount = 5000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = accumDeprecAccountId, amount = 5000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = deprecExpenseId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = accumDeprecAccountId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
         assetDao.markScheduleExecuted(pending[0].id, deprecJournalId)
@@ -109,13 +164,38 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertEquals(120000.0, bookValues[0].purchaseCost, 0.001)
         assertEquals(5000.0, bookValues[0].accumulatedDepreciation, 0.001)
         assertEquals(115000.0, bookValues[0].netBookValue, 0.001)
+
+        // Verify observeAssetWithSchedules retrieves both executed and pending schedules
+        val assetWithSchedules = assetDao.observeAssetWithSchedules(assetId).first()
+        assertNotNull(assetWithSchedules)
+        assertEquals(2, assetWithSchedules!!.schedules.size)
+        assertTrue(assetWithSchedules.schedules[0].isExecuted)
+        assertFalse(assetWithSchedules.schedules[1].isExecuted)
     }
 
     @Test
     fun assetMaintenanceAndGoldUnits_tracksPhysicalQuantityAndLifetimeMaintenance() = runTest {
-        val carAccountId = accountDao.insertAccount(AccountEntity(name = "Honda City", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET))
-        val bankAccountId = accountDao.insertAccount(AccountEntity(name = "Bank Account", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val maintenanceExpenseId = accountDao.insertAccount(AccountEntity(name = "Car Maintenance", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
+        val carAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Honda City",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank Account",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val maintenanceExpenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Car Maintenance",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
 
         // Create asset with physical quantity and market rate
         val assetId = assetDao.insertAsset(
@@ -140,19 +220,47 @@ class AssetDaoTest : BaseDatabaseTest() {
         // Record 2 maintenance transactions linked to this car
         // Maintenance 1: Oil change ₹4,000
         ledgerDao.insertBalancedTransaction(
-            JournalEntryEntity(timestamp = 2000L, description = "Oil Change", linkedAssetId = assetId),
+            JournalEntryEntity(
+                timestamp = 2000L,
+                description = "Oil Change",
+                linkedAssetId = assetId
+            ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = maintenanceExpenseId, amount = 4000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 4000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = maintenanceExpenseId,
+                    amount = 4000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 4000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
         // Maintenance 2: Major service ₹8,000
         ledgerDao.insertBalancedTransaction(
-            JournalEntryEntity(timestamp = 3000L, description = "Major Service", linkedAssetId = assetId),
+            JournalEntryEntity(
+                timestamp = 3000L,
+                description = "Major Service",
+                linkedAssetId = assetId
+            ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = maintenanceExpenseId, amount = 8000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankAccountId, amount = 8000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = maintenanceExpenseId,
+                    amount = 8000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccountId,
+                    amount = 8000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -166,6 +274,53 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertEquals(1.0, retrievedAsset!!.quantity, 0.001)
         assertEquals("UNITS", retrievedAsset.unit)
         assertEquals(720000.0, retrievedAsset.currentMarketRate, 0.001)
+    }
+
+    @Test
+    fun assetRegistration_allowsDuplicateNamesForMultiplePurchases() = runTest {
+        val account1 = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gold Account 1",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val account2 = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gold Account 2",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+
+        // Inserting two different asset holdings with the exact same name (e.g. 2 gold coin purchases)
+        val assetId1 = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = account1,
+                assetName = "Gold Coin 24K",
+                category = AssetCategory.GOLD,
+                purchaseDate = 1000L,
+                purchaseCost = 75000.0,
+                usefulLifeMonths = 0,
+                depreciationMethod = DepreciationMethod.NONE
+            )
+        )
+        val assetId2 = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = account2,
+                assetName = "Gold Coin 24K",
+                category = AssetCategory.GOLD,
+                purchaseDate = 2000L,
+                purchaseCost = 78000.0,
+                usefulLifeMonths = 0,
+                depreciationMethod = DepreciationMethod.NONE
+            )
+        )
+
+        assertTrue(assetId1 > 0)
+        assertTrue(assetId2 > 0)
+        assertTrue(assetId1 != assetId2)
+        assertEquals(2, assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).first().size)
     }
 }
 

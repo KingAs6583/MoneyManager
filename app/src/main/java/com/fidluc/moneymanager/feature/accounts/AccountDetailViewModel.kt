@@ -1,0 +1,474 @@
+package com.fidluc.moneymanager.feature.accounts
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+enum class AccountDetailViewMode {
+    DAY,
+    MONTH,
+    ALL_TIME
+}
+
+data class AccountCategorySlice(
+    val categoryId: Long,
+    val categoryName: String,
+    val totalAmount: Double,
+    val percentageOfTotal: Double,
+    val isExpense: Boolean
+)
+
+@Immutable
+data class AccountDetailHeaderUiState(
+    val account: AccountEntity? = null,
+    val balance: Double = 0.0,
+    val viewMode: AccountDetailViewMode = AccountDetailViewMode.DAY,
+    val selectedDateLabel: String = "",
+    val selectedDateMillis: Long = System.currentTimeMillis(),
+    val periodInflow: Double = 0.0,
+    val periodOutflow: Double = 0.0,
+    val openingBalance: Double = 0.0,
+    val closingBalance: Double = 0.0,
+    val showCarryOver: Boolean = false,
+    val isLoading: Boolean = false,
+    val isPersonAccount: Boolean = false,
+    val isCreditCard: Boolean = false,
+    val isLoanAccount: Boolean = false,
+    val creditLimit: Double = 0.0,
+    val availableCredit: Double = 0.0,
+    val creditUtilizationPercent: Double = 0.0,
+    val billingCycleDay: Int = 0,
+    val paymentDueDay: Int = 0
+)
+
+@Immutable
+data class AccountTransactionsTabUiState(
+    val transactions: List<JournalWithLegs> = emptyList(),
+    val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val runningBalances: Map<Long, Double> = emptyMap(),
+    val isLoading: Boolean = false
+)
+
+@Immutable
+data class AccountCategorySlicesTabUiState(
+    val categorySlices: List<AccountCategorySlice> = emptyList(),
+    val isLoading: Boolean = false
+)
+
+@Immutable
+data class AccountAuxiliaryPickersUiState(
+    val activeEnvelopes: List<EnvelopeEntity> = emptyList(),
+    val otherAccounts: List<AccountEntity> = emptyList(),
+    val expenseCategories: List<AccountEntity> = emptyList()
+)
+
+
+private data class RangePeriodData(
+    val mode: AccountDetailViewMode,
+    val label: String,
+    val startTime: Long,
+    val transactions: List<JournalWithLegs>,
+    val totalDebit: Double,
+    val totalCredit: Double,
+    val openingBalance: Double
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountDetailViewModel(
+    val accountId: Long,
+    accountRepository: AccountRepository,
+    private val transactionRepository: TransactionRepository,
+    envelopeRepository: EnvelopeRepository
+) : ViewModel() {
+
+    private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+
+    private val _calendar = MutableStateFlow(Calendar.getInstance())
+    private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val rangeFlow = combine(_calendar, _viewMode) { cal, mode ->
+        Pair(cal, mode)
+    }.flatMapLatest { (cal, mode) ->
+        val startTime: Long
+        val endTime: Long
+        val label: String
+
+        when (mode) {
+            AccountDetailViewMode.ALL_TIME -> {
+                startTime = 0L
+                endTime = Long.MAX_VALUE
+                label = "All Time"
+            }
+
+            AccountDetailViewMode.MONTH -> {
+                val monthCal = cal.clone() as Calendar
+                monthCal.set(Calendar.DAY_OF_MONTH, 1)
+                monthCal.set(Calendar.HOUR_OF_DAY, 0)
+                monthCal.set(Calendar.MINUTE, 0)
+                monthCal.set(Calendar.SECOND, 0)
+                monthCal.set(Calendar.MILLISECOND, 0)
+                startTime = monthCal.timeInMillis
+
+                val endCal = monthCal.clone() as Calendar
+                endCal.set(Calendar.DAY_OF_MONTH, endCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                endCal.set(Calendar.HOUR_OF_DAY, 23)
+                endCal.set(Calendar.MINUTE, 59)
+                endCal.set(Calendar.SECOND, 59)
+                endCal.set(Calendar.MILLISECOND, 999)
+                endTime = endCal.timeInMillis
+
+                label = monthFormat.format(monthCal.time)
+            }
+
+            else -> {
+                val dayCal = cal.clone() as Calendar
+                dayCal.set(Calendar.HOUR_OF_DAY, 0)
+                dayCal.set(Calendar.MINUTE, 0)
+                dayCal.set(Calendar.SECOND, 0)
+                dayCal.set(Calendar.MILLISECOND, 0)
+                startTime = dayCal.timeInMillis
+
+                val endCal = dayCal.clone() as Calendar
+                endCal.set(Calendar.HOUR_OF_DAY, 23)
+                endCal.set(Calendar.MINUTE, 59)
+                endCal.set(Calendar.SECOND, 59)
+                endCal.set(Calendar.MILLISECOND, 999)
+                endTime = endCal.timeInMillis
+
+                label = dayFormat.format(dayCal.time)
+            }
+        }
+
+        val openingFlow = if (mode == AccountDetailViewMode.ALL_TIME) {
+            flowOf(0.0)
+        } else {
+            transactionRepository.observeAccountSignedBalanceBefore(accountId, startTime)
+        }
+
+        combine(
+            transactionRepository.observeTransactionsForAccountInRange(
+                accountId,
+                startTime,
+                endTime,
+                limit = 100
+            ),
+            transactionRepository.observeAccountLegTotalInRange(
+                accountId,
+                EntryType.DEBIT,
+                startTime,
+                endTime
+            ),
+            transactionRepository.observeAccountLegTotalInRange(
+                accountId,
+                EntryType.CREDIT,
+                startTime,
+                endTime
+            ),
+            openingFlow
+        ) { txList, totalDebit, totalCredit, openingBal ->
+            RangePeriodData(mode, label, startTime, txList, totalDebit, totalCredit, openingBal)
+        }
+    }
+
+    // --- Sliced Flows (Option B: Isolated StateFlows with WhileSubscribed(5000L)) ---
+
+    val headerUiState: StateFlow<AccountDetailHeaderUiState> = combine(
+        accountRepository.observeAccount(accountId),
+        accountRepository.observeAccountBalance(accountId),
+        rangeFlow
+    ) { account, balanceTuple, periodData ->
+        val balance = balanceTuple?.currentBalance ?: 0.0
+        val subType = account?.subType
+        val isPerson = subType in listOf(AccountSubType.RECEIVABLE, AccountSubType.PAYABLE)
+        val isCc = subType == AccountSubType.CREDIT_CARD
+        val isLoan = subType == AccountSubType.LOAN
+        val limit = account?.creditLimit ?: 0.0
+        val available = if (isCc) (limit - balance).coerceAtLeast(0.0) else 0.0
+        val utilPct =
+            if (isCc && limit > 0.0) ((balance / limit) * 100.0).coerceIn(0.0, 100.0) else 0.0
+
+        val showCarryOver = periodData.mode != AccountDetailViewMode.ALL_TIME
+        val periodDelta = if (account?.type == AccountType.LIABILITY) {
+            periodData.totalCredit - periodData.totalDebit
+        } else {
+            periodData.totalDebit - periodData.totalCredit
+        }
+        val opening = FinancialMathUtils.roundFiat(periodData.openingBalance)
+        val closing = FinancialMathUtils.roundFiat(opening + periodDelta)
+
+        AccountDetailHeaderUiState(
+            account = account,
+            balance = balance,
+            viewMode = periodData.mode,
+            selectedDateLabel = periodData.label,
+            selectedDateMillis = periodData.startTime,
+            periodInflow = periodData.totalDebit,
+            periodOutflow = periodData.totalCredit,
+            openingBalance = opening,
+            closingBalance = closing,
+            showCarryOver = showCarryOver,
+            isLoading = false,
+            isPersonAccount = isPerson,
+            isCreditCard = isCc,
+            isLoanAccount = isLoan,
+            creditLimit = limit,
+            availableCredit = available,
+            creditUtilizationPercent = utilPct,
+            billingCycleDay = account?.billingCycleDay ?: 0,
+            paymentDueDay = account?.paymentDueDay ?: 0
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountDetailHeaderUiState(isLoading = true)
+    )
+
+    val transactionsTabUiState: StateFlow<AccountTransactionsTabUiState> = combine(
+        rangeFlow,
+        accountRepository.observeAllActiveAccounts(),
+        accountRepository.observeAccount(accountId)
+    ) { periodData, allAccounts, account ->
+        val txList = periodData.transactions
+        val runningMap = mutableMapOf<Long, Double>()
+        var running = periodData.openingBalance
+        val isLiability = account?.type == AccountType.LIABILITY
+        txList.sortedWith(
+            compareBy<JournalWithLegs> { it.journal.timestamp }.thenBy { it.journal.id }
+        ).forEach { jwl ->
+            for (leg in jwl.legs) {
+                if (leg.accountId == accountId) {
+                    val delta = if (isLiability) {
+                        if (leg.entryType == EntryType.CREDIT) leg.amount else -leg.amount
+                    } else {
+                        if (leg.entryType == EntryType.DEBIT) leg.amount else -leg.amount
+                    }
+                    running += delta
+                }
+            }
+            runningMap[jwl.journal.id] = FinancialMathUtils.roundFiat(running)
+        }
+
+        AccountTransactionsTabUiState(
+            transactions = txList,
+            accountMap = allAccounts.associateBy { it.id },
+            runningBalances = runningMap,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountTransactionsTabUiState(isLoading = true)
+    )
+
+    val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> = combine(
+        rangeFlow,
+        accountRepository.observeAllActiveAccounts()
+    ) { periodData, allAccounts ->
+        val allAccountsMap = allAccounts.associateBy { it.id }
+        val slices = computeCategorySlices(accountId, periodData.transactions, allAccountsMap)
+        AccountCategorySlicesTabUiState(
+            categorySlices = slices,
+            isLoading = false
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountCategorySlicesTabUiState(isLoading = true)
+    )
+
+    val auxiliaryPickersUiState: StateFlow<AccountAuxiliaryPickersUiState> = combine(
+        envelopeRepository.observeActiveEnvelopes(),
+        accountRepository.observeAllActiveAccounts()
+    ) { envelopes, allAccounts ->
+        AccountAuxiliaryPickersUiState(
+            activeEnvelopes = envelopes,
+            otherAccounts = allAccounts.filter { it.id != accountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) },
+            expenseCategories = allAccounts.filter { it.type == AccountType.EXPENSE }
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountAuxiliaryPickersUiState()
+    )
+
+
+    fun setViewMode(mode: AccountDetailViewMode) {
+        _viewMode.value = mode
+    }
+
+    fun onPreviousPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
+        val newCal = _calendar.value.clone() as Calendar
+        if (_viewMode.value == AccountDetailViewMode.MONTH) {
+            newCal.add(Calendar.MONTH, -1)
+        } else {
+            newCal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        _calendar.value = newCal
+    }
+
+    fun onNextPeriod() {
+        if (_viewMode.value == AccountDetailViewMode.ALL_TIME) return
+        val newCal = _calendar.value.clone() as Calendar
+        if (_viewMode.value == AccountDetailViewMode.MONTH) {
+            newCal.add(Calendar.MONTH, 1)
+        } else {
+            newCal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        _calendar.value = newCal
+    }
+
+    fun buildShareableStatementText(currencySymbol: String): String {
+        val state = headerUiState.value
+        val accName = state.account?.name ?: "Contact"
+        val balance = state.balance
+        val positionText = when {
+            balance > 0.0 -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
+            balance < 0.0 -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", -balance)}"
+            else -> "Settled in Full ($currencySymbol 0.00)"
+        }
+        return """
+            Statement with $accName
+            Status: $positionText
+            Period: ${state.selectedDateLabel}
+            Inflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodInflow)}
+            Outflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodOutflow)}
+            
+            Generated via Money Manager
+        """.trimIndent()
+    }
+
+    fun onSelectDate(timestampMillis: Long) {
+        val newCal = Calendar.getInstance()
+        newCal.timeInMillis = timestampMillis
+        _calendar.value = newCal
+    }
+
+    private fun computeCategorySlices(
+        accountId: Long,
+        txList: List<JournalWithLegs>,
+        allAccountsMap: Map<Long, AccountEntity>
+    ): List<AccountCategorySlice> {
+        if (txList.isEmpty()) return emptyList()
+
+        val categoryTotals = mutableMapOf<Long, Double>()
+        for (tx in txList) {
+            val otherLegs = tx.legs.filter { it.accountId != accountId }
+            for (leg in otherLegs) {
+                val targetAccount = allAccountsMap[leg.accountId]
+                if (targetAccount != null && (targetAccount.type == AccountType.EXPENSE || targetAccount.type == AccountType.INCOME)) {
+                    val current = categoryTotals.getOrDefault(targetAccount.id, 0.0)
+                    categoryTotals[targetAccount.id] = current + leg.amount
+                }
+            }
+        }
+
+        val grandTotal = categoryTotals.values.sum().coerceAtLeast(0.01)
+
+        return categoryTotals.mapNotNull { (catId, amount) ->
+            val cat = allAccountsMap[catId] ?: return@mapNotNull null
+            AccountCategorySlice(
+                categoryId = catId,
+                categoryName = cat.name,
+                totalAmount = amount,
+                percentageOfTotal = (amount / grandTotal) * 100.0,
+                isExpense = cat.type == AccountType.EXPENSE
+            )
+        }.sortedByDescending { it.totalAmount }
+    }
+
+    fun transferToEnvelope(
+        envelopeId: Long,
+        categoryAccountId: Long,
+        amount: Double,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            try {
+                transactionRepository.recordExpense(
+                    amount = amount,
+                    fromAccountId = accountId,
+                    categoryAccountId = categoryAccountId,
+                    envelopeId = envelopeId,
+                    description = notes.ifBlank { "Move to Envelope" },
+                    notes = notes
+                )
+                _userMessage.trySend("Funds transferred to envelope successfully.")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to transfer to envelope")
+            }
+        }
+    }
+
+    fun transferToAccount(
+        targetAccountId: Long,
+        amount: Double,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            try {
+                transactionRepository.recordTransfer(
+                    amount = amount,
+                    fromAccountId = accountId,
+                    toAccountId = targetAccountId,
+                    description = notes.ifBlank { "Account Transfer" },
+                    notes = notes
+                )
+                _userMessage.trySend("Transfer completed successfully.")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to complete transfer")
+            }
+        }
+    }
+
+    companion object {
+        fun Factory(
+            accountId: Long,
+            accountRepository: AccountRepository,
+            transactionRepository: TransactionRepository,
+            envelopeRepository: EnvelopeRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AccountDetailViewModel(
+                    accountId,
+                    accountRepository,
+                    transactionRepository,
+                    envelopeRepository
+                )
+            }
+        }
+    }
+}

@@ -3,27 +3,39 @@ package com.fidluc.moneymanager.feature.ledger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.utils.toFtsQuery
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.database.entity.AccountEntity
-import com.fidluc.moneymanager.database.model.DailyCashFlowTuple
-import com.fidluc.moneymanager.database.model.JournalWithLegs
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class DataQueryState(
     val query: String,
@@ -34,23 +46,22 @@ private data class DataQueryState(
 )
 
 /**
- * ViewModel managing double-entry ledger history, Day ↔ Month View Mode switching,
+ * ViewModel managing double-entry ledger history, Day vs Month View Mode switching,
  * user's date format preference, debounced FTS4 search, and void/delete actions.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LedgerViewModel(
     private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository,
-    private val appSettingsDataStore: AppSettingsDataStore? = null
+    accountRepository: AccountRepository,
+    appSettingsDataStore: AppSettingsDataStore? = null
 ) : ViewModel() {
 
-    private val dayKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(LedgerViewMode.DAY)
-    private val _isCalendarView = MutableStateFlow(false)
-    private val _selectedDateKey = MutableStateFlow(dayKeyFormat.format(Date()))
+    private val _selectedDateKey =
+        MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
 
     private val _isSearchVisible = MutableStateFlow(false)
     private val _isFilterVisible = MutableStateFlow(false)
@@ -59,17 +70,18 @@ class LedgerViewModel(
     val searchQuery: StateFlow<String> = _searchQuery
 
     private val _selectedAccountId = MutableStateFlow<Long?>(null)
-    val selectedAccountId: StateFlow<Long?> = _selectedAccountId
 
     private val _selectedTransactionType = MutableStateFlow<String?>(null)
-    val selectedTransactionType: StateFlow<String?> = _selectedTransactionType
 
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    private val _isSelectionMode = MutableStateFlow(false)
+    val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
 
-    private val dateFormatFlow = appSettingsDataStore?.dateFormatFlow ?: MutableStateFlow("EEE, dd MMMM yyyy")
+    private val _selectedJournalIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedJournalIds: StateFlow<Set<Long>> = _selectedJournalIds.asStateFlow()
 
     private val debouncedSearchQuery = _searchQuery
-        .debounce(300L)
+        .debounce(300L.milliseconds)
         .distinctUntilChanged()
 
     private val transactionsFlow = combine(
@@ -82,8 +94,31 @@ class LedgerViewModel(
         DataQueryState(query.trim(), accountId, type, cal, mode)
     }.flatMapLatest { state ->
         when {
-            state.query.isNotBlank() -> transactionRepository.searchTransactions("${state.query}*", limit = 100)
-            state.accountId != null -> transactionRepository.observeTransactionsForAccount(state.accountId, limit = 100)
+            state.query.isNotBlank() -> {
+                val ftsQuery = state.query.toFtsQuery()
+                if (ftsQuery.isNotBlank()) {
+                    transactionRepository.searchTransactions(ftsQuery, limit = 100).map { list ->
+                        if (state.accountId != null) {
+                            list.filter { jwl -> jwl.legs.any { it.accountId == state.accountId } }
+                        } else {
+                            list
+                        }
+                    }
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+
+            state.accountId != null -> {
+                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
+                transactionRepository.observeTransactionsForAccountInRange(
+                    accountId = state.accountId,
+                    startTime = startTime,
+                    endTime = endTime,
+                    limit = 100
+                )
+            }
+
             else -> {
                 val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForDateRange(startTime, endTime)
@@ -98,50 +133,93 @@ class LedgerViewModel(
         transactionRepository.observeDailyCashFlowBetween(startTime, endTime)
     }
 
-    val uiState: StateFlow<LedgerUiState> = combine(
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val firstDayOfWeekFlow =
+        appSettingsDataStore?.firstDayOfWeekFlow ?: flowOf(FirstDayOfWeek.MONDAY)
+
+    val headerUiState: StateFlow<LedgerHeaderUiState> = combine(
+        _calendar,
+        _viewMode,
+        _isSearchVisible,
+        _isFilterVisible,
+        _selectedDateKey,
+        firstDayOfWeekFlow
+    ) { flows: Array<Any?> ->
+        val cal = flows[0] as Calendar
+        val viewMode = flows[1] as LedgerViewMode
+        val searchVisible = flows[2] as Boolean
+        val filterVisible = flows[3] as Boolean
+        val dateKey = flows[4] as String
+        val firstDay = flows[5] as FirstDayOfWeek
+
+        val label = if (viewMode == LedgerViewMode.MONTH) {
+            SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
+        } else {
+            SimpleDateFormat("dd MMM yy", Locale.getDefault()).format(cal.time)
+        }
+
+        LedgerHeaderUiState(
+            viewMode = viewMode,
+            selectedMonthLabel = label,
+            selectedDateMillis = cal.timeInMillis,
+            selectedDateKey = dateKey,
+            isSearchVisible = searchVisible,
+            isFilterVisible = filterVisible,
+            firstDayOfWeek = firstDay
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LedgerHeaderUiState()
+    )
+
+    val filterUiState: StateFlow<LedgerFilterUiState> = combine(
         _searchQuery,
         _selectedAccountId,
         _selectedTransactionType,
-        _calendar,
-        _viewMode,
-        dateFormatFlow,
-        _isSearchVisible,
-        _isFilterVisible,
-        _isCalendarView,
-        _selectedDateKey,
-        accountRepository.observeAllActiveAccounts(),
+        activeAccountsFlow
+    ) { query, accountId, typeFilter, accounts ->
+        LedgerFilterUiState(
+            searchQuery = query,
+            selectedAccountId = accountId,
+            selectedTransactionType = typeFilter,
+            accountMap = accounts.associateBy { it.id }
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LedgerFilterUiState()
+    )
+
+    val kpiUiState: StateFlow<LedgerKpiUiState> = dailyCashFlowFlow.map { dailyCashFlows ->
+        val cashFlowMap = dailyCashFlows.associateBy { it.dateKey }
+        val monthTotalIncome = dailyCashFlows.sumOf { it.incomeAmount }
+        val monthTotalExpense = dailyCashFlows.sumOf { it.expenseAmount }
+        LedgerKpiUiState(
+            monthTotalIncome = monthTotalIncome,
+            monthTotalExpense = monthTotalExpense,
+            monthNetFlow = monthTotalIncome - monthTotalExpense,
+            dailyCashFlow = cashFlowMap
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LedgerKpiUiState()
+    )
+
+    val transactionsUiState: StateFlow<LedgerTransactionsUiState> = combine(
         transactionsFlow,
-        dailyCashFlowFlow,
-        _userMessage
-    ) { flows ->
-        val query = flows[0] as String
-        val accountId = flows[1] as Long?
-        val typeFilter = flows[2] as String?
-        val cal = flows[3] as Calendar
-        val viewMode = flows[4] as LedgerViewMode
-        val userDateFormat = flows[5] as String
-        val searchVisible = flows[6] as Boolean
-        val filterVisible = flows[7] as Boolean
-        val isCalendar = flows[8] as Boolean
-        val dateKey = flows[9] as String
-        @Suppress("UNCHECKED_CAST")
-        val accounts = flows[10] as List<AccountEntity>
-        @Suppress("UNCHECKED_CAST")
-        val rawTransactions = flows[11] as List<JournalWithLegs>
-        @Suppress("UNCHECKED_CAST")
-        val dailyCashFlows = flows[12] as List<DailyCashFlowTuple>
-        val message = flows[13] as String?
-
-        val nameMap = accounts.associate { it.id to it.name }
+        activeAccountsFlow,
+        _selectedTransactionType
+    ) { rawTransactions, accounts, typeFilter ->
         val accMap = accounts.associateBy { it.id }
-
-        // Filter by Transaction Type (Income, Expense, Transfer)
         val typeFilteredTransactions = if (typeFilter != null) {
             rawTransactions.filter { tx ->
                 val types = tx.legs.mapNotNull { accMap[it.accountId]?.type }
                 val txType = when {
-                    types.any { it == com.fidluc.moneymanager.database.model.AccountType.INCOME } -> "INCOME"
-                    types.any { it == com.fidluc.moneymanager.database.model.AccountType.EXPENSE } -> "EXPENSE"
+                    types.any { it == AccountType.INCOME } -> "INCOME"
+                    types.any { it == AccountType.EXPENSE } -> "EXPENSE"
                     else -> "TRANSFER"
                 }
                 txType == typeFilter
@@ -149,66 +227,20 @@ class LedgerViewModel(
         } else {
             rawTransactions
         }
-
-        val cashFlowMap = dailyCashFlows.associateBy { it.dateKey }
-        val monthTotalIncome = dailyCashFlows.sumOf { it.incomeAmount }
-        val monthTotalExpense = dailyCashFlows.sumOf { it.expenseAmount }
-
-        val label = if (viewMode == LedgerViewMode.MONTH) {
-            monthFormat.format(cal.time)
-        } else {
-            SimpleDateFormat("dd MMM yy", Locale.getDefault()).format(cal.time)
-        }
-
-        LedgerUiState(
-            viewMode = viewMode,
-            dateFormat = userDateFormat,
-            selectedMonthLabel = label,
-            isSearchVisible = searchVisible,
-            isFilterVisible = filterVisible,
-            searchQuery = query,
-            selectedAccountId = accountId,
-            selectedTransactionType = typeFilter,
-            accounts = accounts,
-            accountNameMap = nameMap,
+        LedgerTransactionsUiState(
+            transactions = typeFilteredTransactions.toImmutableList(),
             accountMap = accMap,
-            transactions = typeFilteredTransactions,
-            isCalendarView = isCalendar,
-            selectedDateKey = dateKey,
-            selectedDateMillis = cal.timeInMillis,
-            dailyCashFlow = cashFlowMap,
-            monthTotalIncome = monthTotalIncome,
-            monthTotalExpense = monthTotalExpense,
-            monthNetFlow = monthTotalIncome - monthTotalExpense,
-            userMessage = message,
             isLoading = false
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = LedgerUiState()
+        initialValue = LedgerTransactionsUiState(isLoading = true)
     )
+
 
     fun setViewMode(mode: LedgerViewMode) {
         _viewMode.value = mode
-    }
-
-    fun toggleViewMode() {
-        _isCalendarView.value = !_isCalendarView.value
-    }
-
-    fun selectDate(dateKey: String) {
-        _selectedDateKey.value = dateKey
-    }
-
-    fun selectDateAndNavigate(year: Int, monthIndex: Int, day: Int) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, monthIndex)
-            set(Calendar.DAY_OF_MONTH, day)
-        }
-        _calendar.value = cal
-        _selectedDateKey.value = dayKeyFormat.format(cal.time)
     }
 
     fun onPreviousPeriod() {
@@ -231,17 +263,13 @@ class LedgerViewModel(
         _calendar.value = cal
     }
 
-    fun onResetCurrentPeriod() {
-        val cal = Calendar.getInstance()
-        _calendar.value = cal
-    }
-
     fun onSelectDateMillis(timestampMillis: Long) {
         val cal = Calendar.getInstance().apply {
             timeInMillis = timestampMillis
         }
         _calendar.value = cal
-        _selectedDateKey.value = dayKeyFormat.format(cal.time)
+        _selectedDateKey.value =
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
     fun toggleSearch() {
@@ -305,9 +333,9 @@ class LedgerViewModel(
         viewModelScope.launch {
             try {
                 transactionRepository.voidTransaction(journalId, reason)
-                _userMessage.value = "Transaction voided and reversal entry posted."
+                _userMessage.trySend("Transaction voided and reversal entry posted.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to void transaction"
+                _userMessage.trySend(e.message ?: "Failed to void transaction")
             }
         }
     }
@@ -316,25 +344,113 @@ class LedgerViewModel(
         viewModelScope.launch {
             try {
                 transactionRepository.deleteTransaction(journalId)
-                _userMessage.value = "Transaction deleted."
+                _userMessage.trySend("Transaction deleted.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to delete transaction"
+                _userMessage.trySend(e.message ?: "Failed to delete transaction")
             }
         }
     }
 
-    fun clearMessage() {
-        _userMessage.value = null
+    fun enterSelectionMode(initialJournalId: Long? = null) {
+        _isSelectionMode.value = true
+        if (initialJournalId != null) {
+            _selectedJournalIds.value += initialJournalId
+        }
     }
 
-    class Factory(
-        private val transactionRepository: TransactionRepository,
-        private val accountRepository: AccountRepository,
-        private val appSettingsDataStore: AppSettingsDataStore? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LedgerViewModel(transactionRepository, accountRepository, appSettingsDataStore) as T
+    fun toggleSelection(journalId: Long) {
+        val current = _selectedJournalIds.value
+        val updated = if (journalId in current) current - journalId else current + journalId
+        _selectedJournalIds.value = updated
+    }
+
+    fun selectAllVisible() {
+        val visibleIds = transactionsUiState.value.transactions
+            .asSequence()
+            .filter { !it.journal.isVoided && it.journal.reversalOfId == null }
+            .map { it.journal.id }
+            .toSet()
+        _selectedJournalIds.value = visibleIds
+    }
+
+    fun clearSelection() {
+        _isSelectionMode.value = false
+        _selectedJournalIds.value = emptySet()
+    }
+
+    fun bulkVoidSelected() {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.voidTransactionsBulk(ids)
+                clearSelection()
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
+                    } else {
+                        "${res.affectedCount} transaction(s) voided."
+                    }
+                )
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to void selected transactions")
+            }
+        }
+    }
+
+    fun bulkDeleteSelected() {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.deleteTransactionsBulk(ids)
+                clearSelection()
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
+                    } else {
+                        "${res.affectedCount} transaction(s) deleted."
+                    }
+                )
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to delete selected transactions")
+            }
+        }
+    }
+
+    fun bulkRecategorizeSelected(newCategoryId: Long, expectedType: AccountType) {
+        val ids = _selectedJournalIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val res = transactionRepository.recategorizeTransactionsBulk(
+                    journalIds = ids,
+                    newCategoryId = newCategoryId,
+                    expectedType = expectedType
+                )
+                clearSelection()
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} updated, ${res.skippedCount} skipped."
+                    } else {
+                        "${res.affectedCount} transaction(s) recategorized."
+                    }
+                )
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to recategorize transactions")
+            }
+        }
+    }
+
+    companion object {
+        fun Factory(
+            transactionRepository: TransactionRepository,
+            accountRepository: AccountRepository,
+            appSettingsDataStore: AppSettingsDataStore? = null
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LedgerViewModel(transactionRepository, accountRepository, appSettingsDataStore)
+            }
         }
     }
 }
