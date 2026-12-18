@@ -248,19 +248,24 @@ class AccountDetailViewModel(
 
     val transactionsTabUiState: StateFlow<AccountTransactionsTabUiState> = combine(
         rangeFlow,
-        accountRepository.observeAllActiveAccounts()
-    ) { periodData, allAccounts ->
+        accountRepository.observeAllActiveAccounts(),
+        accountRepository.observeAccount(accountId)
+    ) { periodData, allAccounts, account ->
         val txList = periodData.transactions
         val runningMap = mutableMapOf<Long, Double>()
-        var running = 0.0
-        txList.sortedBy { it.journal.timestamp }.forEach { jwl ->
+        var running = periodData.openingBalance
+        val isLiability = account?.type == AccountType.LIABILITY
+        txList.sortedWith(
+            compareBy<JournalWithLegs> { it.journal.timestamp }.thenBy { it.journal.id }
+        ).forEach { jwl ->
             for (leg in jwl.legs) {
                 if (leg.accountId == accountId) {
-                    if (leg.entryType == EntryType.DEBIT) {
-                        running += leg.amount
+                    val delta = if (isLiability) {
+                        if (leg.entryType == EntryType.CREDIT) leg.amount else -leg.amount
                     } else {
-                        running -= leg.amount
+                        if (leg.entryType == EntryType.DEBIT) leg.amount else -leg.amount
                     }
+                    running += delta
                 }
             }
             runningMap[jwl.journal.id] = FinancialMathUtils.roundFiat(running)

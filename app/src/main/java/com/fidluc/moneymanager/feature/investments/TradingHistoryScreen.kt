@@ -44,7 +44,7 @@ import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
-import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.components.TradeFilterMode
 import com.fidluc.moneymanager.feature.investments.components.TradingAnalyticsData
 import com.fidluc.moneymanager.feature.investments.components.TradingEdgeCard
@@ -69,7 +69,8 @@ fun TradingHistoryScreen(
     viewModel: InvestmentsViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null
+    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {}
 ) {
     val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
     val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
@@ -78,7 +79,6 @@ fun TradingHistoryScreen(
     var selectedTimeframe by remember { mutableStateOf(TradingTimeframe.ALL_TIME) }
     var selectedFilter by remember { mutableStateOf(TradeFilterMode.ALL) }
     var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
-    var selectedTradeForContractNote by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
 
     val allTrades = remember(orderBookTrades, swingTrades) {
         val tradeMap = mutableMapOf<Long, InvestmentTradeEntity>()
@@ -116,7 +116,7 @@ fun TradingHistoryScreen(
                 when (selectedFilter) {
                     TradeFilterMode.ALL -> true
                     TradeFilterMode.CLOSED_ONLY -> trade.tradeStatus == TradeStatus.CLOSED &&
-                            trade.intentTag == IntentTag.TRADING
+                            (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
 
                     TradeFilterMode.OPEN_SWINGS -> trade.tradeStatus == TradeStatus.OPEN
                 }
@@ -304,23 +304,11 @@ fun TradingHistoryScreen(
                     TradingHistoryTradeCard(
                         trade = trade,
                         brokerName = bName,
-                        onCardClick = { selectedTradeForContractNote = trade },
+                        onCardClick = { onNavigateToContractNote(trade.id) },
                         onExitTradeClick = { onNavigateToCloseSwingTrade(trade.id) }
                     )
                 }
             }
-        }
-
-        selectedTradeForContractNote?.let { trade ->
-            val bName = brokerNameMap[trade.accountId] ?: "Demat #${trade.accountId}"
-            TradeContractNoteSheet(
-                trade = trade,
-                brokerName = bName,
-                onDismiss = { selectedTradeForContractNote = null },
-                onEditTrade = onNavigateToEditTrade?.let { editNav ->
-                    { selected -> editNav(selected.id) }
-                }
-            )
         }
     }
 }

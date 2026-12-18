@@ -161,6 +161,52 @@ internal object DatabaseMergeHelpers {
         return result
     }
 
+    fun findJournalsWithUnresolvedEnvelopes(
+        sdb: SupportSQLiteDatabase,
+        journalIds: List<Long>,
+        liveEnvelopeIds: Set<Long>
+    ): Set<Long> {
+        if (journalIds.isEmpty()) return emptySet()
+        val placeholders = journalIds.joinToString(",") { "?" }
+        val args = journalIds.map { it.toString() }.toTypedArray()
+        val unresolved = HashSet<Long>()
+
+        sdb.query(
+            "SELECT journal_id, envelope_id FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders) AND envelope_id IS NOT NULL;",
+            args
+        ).use { cursor ->
+            val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
+            val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
+            while (cursor.moveToNext()) {
+                if (cursor.getLong(envIdx) !in liveEnvelopeIds) {
+                    unresolved.add(cursor.getLong(jIdIdx))
+                }
+            }
+        }
+
+        if (tableExists(sdb, "backup_db", "envelope_transactions")) {
+            sdb.query(
+                "SELECT journal_entry_id, envelope_id, transfer_to_envelope_id FROM backup_db.envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+                args
+            ).use { cursor ->
+                val jIdIdx = cursor.getColumnIndexOrThrow("journal_entry_id")
+                val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
+                val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
+                while (cursor.moveToNext()) {
+                    if (cursor.isNull(jIdIdx)) continue
+                    val jId = cursor.getLong(jIdIdx)
+                    val envelopeId = cursor.getLong(envIdx)
+                    val transferToId =
+                        if (!cursor.isNull(transferIdx)) cursor.getLong(transferIdx) else null
+                    if (envelopeId !in liveEnvelopeIds || (transferToId != null && transferToId !in liveEnvelopeIds)) {
+                        unresolved.add(jId)
+                    }
+                }
+            }
+        }
+        return unresolved
+    }
+
     fun areLegsBalanced(
         candidateLegs: List<LedgerEntryEntity>,
         backupLegsCount: Int

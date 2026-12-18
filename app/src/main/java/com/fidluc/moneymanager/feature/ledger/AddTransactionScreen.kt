@@ -161,7 +161,7 @@ fun AddTransactionScreen(
 
     // Split Expense State (collapsed by default; creation mode only)
     var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
-    var splitMode by remember { mutableStateOf(SplitMode.EQUAL) }
+    var splitMode by rememberSaveable { mutableStateOf(SplitMode.EQUAL) }
     var splitParticipants by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver<List<SplitParticipantUi>, String>(
             save = { list ->

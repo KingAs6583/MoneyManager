@@ -832,7 +832,6 @@ class StatementImportViewModel(
         actionsDelegate.commitImportedTransactions(onlyCategorized)
 
     fun resetSandbox() {
-        rawDescriptionMap.clear()
         actionsDelegate.resetSandbox()
     }
 

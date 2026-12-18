@@ -110,7 +110,7 @@ class SavedTemplatesViewModel(
         val interactive = _interactiveState.value
         val template = interactive.pendingBookingTemplate ?: return
         val amount =
-            interactive.bookingAmountInput.replace(',', '.').toDoubleOrNull() ?: template.amount
+            parseBookingAmountInput(interactive.bookingAmountInput) ?: template.amount
         if (amount <= 0.0) {
             _interactiveState.update { it.copy(userMessage = "Please enter an amount greater than 0") }
             return
@@ -180,3 +180,6 @@ class SavedTemplatesViewModel(
         }
     }
 }
+
+internal fun parseBookingAmountInput(input: String): Double? =
+    input.trim().replace(',', '.').toDoubleOrNull()

@@ -182,6 +182,15 @@ sealed interface AppRoutes {
     @Serializable
     data class StockDetailRoute(val symbol: String) : AppRoutes
 
+    @Serializable
+    data class RecordCorporateActionRoute(val symbol: String) : AppRoutes
+
+    @Serializable
+    data class TradeContractNoteRoute(val tradeId: Long) : AppRoutes
+
+    @Serializable
+    data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
+
     // Full-Screen Detail Routes: Physical Capital Assets
     @Serializable
     data class AssetHistoryRoute(val assetId: Long) : AppRoutes

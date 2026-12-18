@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.areLegsBalanced
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.cleanupMergeSession
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.detachQuietly
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.findJournalsWithUnresolvedEnvelopes
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.parseAccountType
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.querySingleInt
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readBackupEnvelopeTransactions
@@ -175,13 +176,15 @@ internal object DatabaseMergeEngine {
                 duplicatesSkipped = (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
 
                 onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.92f)
-                transactionsImported = importMissingJournals(
+                val (imported, skippedLinked) = importMissingJournals(
                     database = database,
                     sdb = sdb,
                     missingJournalIds = missingJournalIds,
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
                 )
+                transactionsImported = imported
+                duplicatesSkipped += skippedLinked
             }
 
             onProgress?.invoke("Merge complete!", 1.0f)
@@ -432,7 +435,7 @@ internal object DatabaseMergeEngine {
         var updatedAccountsCount = 0
 
         sdb.query(
-            "SELECT id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, include_in_net_worth, display_percentage, updated_at FROM backup_db.accounts;"
+            "SELECT id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, payment_due_day, include_in_net_worth, display_percentage, updated_at FROM backup_db.accounts;"
         ).use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
             val nameIdx = cursor.getColumnIndexOrThrow("name")
@@ -443,6 +446,7 @@ internal object DatabaseMergeEngine {
             val notesIdx = cursor.getColumnIndexOrThrow("notes")
             val creditLimitIdx = cursor.getColumnIndexOrThrow("credit_limit")
             val billingCycleIdx = cursor.getColumnIndexOrThrow("billing_cycle_day")
+            val paymentDueIdx = cursor.getColumnIndexOrThrow("payment_due_day")
             val netWorthIdx = cursor.getColumnIndexOrThrow("include_in_net_worth")
             val dispPercIdx = cursor.getColumnIndexOrThrow("display_percentage")
             val updatedIdx = cursor.getColumnIndexOrThrow("updated_at")
@@ -474,18 +478,21 @@ internal object DatabaseMergeEngine {
                             if (!cursor.isNull(creditLimitIdx)) cursor.getDouble(creditLimitIdx) else 0.0
                         val billingCycleDay =
                             if (!cursor.isNull(billingCycleIdx)) cursor.getInt(billingCycleIdx) else 0
+                        val paymentDueDay =
+                            if (!cursor.isNull(paymentDueIdx)) cursor.getInt(paymentDueIdx) else 0
                         val includeInNetWorth =
                             if (cursor.isNull(netWorthIdx) || cursor.getInt(netWorthIdx) == 1) 1 else 0
                         val displayPercentage =
                             if (!cursor.isNull(dispPercIdx)) cursor.getDouble(dispPercIdx) else 100.0
                         sdb.execSQL(
-                            "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, include_in_net_worth = ?, display_percentage = ?, updated_at = ? WHERE id = ?",
+                            "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, payment_due_day = ?, include_in_net_worth = ?, display_percentage = ?, updated_at = ? WHERE id = ?",
                             arrayOf<Any>(
                                 name,
                                 isActive,
                                 notes,
                                 creditLimit,
                                 billingCycleDay,
+                                paymentDueDay,
                                 includeInNetWorth,
                                 displayPercentage,
                                 backupUpdatedAt,
@@ -522,6 +529,9 @@ internal object DatabaseMergeEngine {
                             ) else 0.0,
                             billingCycleDay = if (!cursor.isNull(billingCycleIdx)) cursor.getInt(
                                 billingCycleIdx
+                            ) else 0,
+                            paymentDueDay = if (!cursor.isNull(paymentDueIdx)) cursor.getInt(
+                                paymentDueIdx
                             ) else 0,
                             includeInNetWorth = cursor.isNull(netWorthIdx) || cursor.getInt(
                                 netWorthIdx
@@ -644,8 +654,14 @@ internal object DatabaseMergeEngine {
                 journalIds = chunkIds,
                 liveEnvelopeIds = liveEnvelopeIds
             )
+            val unresolvedEnvelopeJournalIds = findJournalsWithUnresolvedEnvelopes(
+                sdb = sdb,
+                journalIds = chunkIds,
+                liveEnvelopeIds = liveEnvelopeIds
+            )
 
             for (row in chunk) {
+                if (row.id in unresolvedEnvelopeJournalIds) continue
                 val candidateLegs = chunkLegs[row.id] ?: emptyList()
                 val backupLegsCount = backupLegsCountMap[row.id] ?: 0
                 if (!areLegsBalanced(candidateLegs, backupLegsCount)) continue
@@ -761,16 +777,19 @@ internal object DatabaseMergeEngine {
         missingJournalIds: List<Long>,
         isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>
-    ): Int {
+    ): Pair<Int, Int> {
         var transactionsImported = 0
+        var skippedLinkedCount = 0
+        val backupToLiveJournalIdMap = HashMap<Long, Long>(missingJournalIds.size)
         val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(sdb) else emptySet()
         for (chunk in missingJournalIds.chunked(MERGE_BATCH_SIZE)) {
             val placeholders = chunk.joinToString(",") { "?" }
             val args = chunk.map { it.toString() }.toTypedArray()
 
             val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
+            val rawReversalOfIds = mutableMapOf<Long, Long>()
             sdb.query(
-                "SELECT id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
+                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow("id")
@@ -779,6 +798,8 @@ internal object DatabaseMergeEngine {
                 val refNoIdx = cursor.getColumnIndexOrThrow("reference_no")
                 val srcIdx = cursor.getColumnIndexOrThrow("source_type")
                 val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
+                val reversalIdx = cursor.getColumnIndexOrThrow("reversal_of_id")
+                val linkedAssetIdx = cursor.getColumnIndexOrThrow("linked_asset_id")
                 val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
                 val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
                 val crAtIdx = cursor.getColumnIndexOrThrow("created_at")
@@ -786,10 +807,17 @@ internal object DatabaseMergeEngine {
 
                 while (cursor.moveToNext()) {
                     val candId = cursor.getLong(idIdx)
+                    if (!cursor.isNull(linkedAssetIdx)) {
+                        skippedLinkedCount++
+                        continue
+                    }
                     val srcType = try {
                         SourceType.valueOf(cursor.getString(srcIdx))
                     } catch (_: Exception) {
                         SourceType.MANUAL
+                    }
+                    if (!cursor.isNull(reversalIdx)) {
+                        rawReversalOfIds[candId] = cursor.getLong(reversalIdx)
                     }
                     val createdAt = cursor.getLong(crAtIdx)
                     val rawUpdatedAt =
@@ -820,16 +848,45 @@ internal object DatabaseMergeEngine {
                 isSameDevice = isSameDevice,
                 liveEnvelopeIds = liveEnvelopeIds
             )
+            val chunkEnvelopes = if (isSameDevice) {
+                readBackupEnvelopeTransactions(
+                    sdb = sdb,
+                    journalIds = chunk,
+                    liveEnvelopeIds = liveEnvelopeIds
+                )
+            } else {
+                emptyMap()
+            }
 
             for (candidateJournalId in chunk) {
-                val journal = chunkJournals[candidateJournalId] ?: continue
+                val baseJournal = chunkJournals[candidateJournalId] ?: continue
                 val candidateLegs = chunkLegs[candidateJournalId] ?: emptyList()
                 val backupLegsCount = backupLegsCountMap[candidateJournalId] ?: 0
 
                 if (areLegsBalanced(candidateLegs, backupLegsCount)) {
+                    val rawReversalId = rawReversalOfIds[candidateJournalId]
+                    val resolvedReversalId = if (rawReversalId != null) {
+                        backupToLiveJournalIdMap[rawReversalId] ?: if (isSameDevice) {
+                            val existsInMain = querySingleInt(
+                                sdb,
+                                "SELECT COUNT(*) FROM main.journal_entries WHERE id = $rawReversalId;"
+                            ) > 0
+                            if (existsInMain) rawReversalId else null
+                        } else null
+                    } else null
+                    val journal = baseJournal.copy(reversalOfId = resolvedReversalId)
                     val newJournalId = database.ledgerDao().insertJournalEntry(journal)
+                    backupToLiveJournalIdMap[candidateJournalId] = newJournalId
                     val legsWithJournalId = candidateLegs.map { it.copy(journalId = newJournalId) }
                     database.ledgerDao().insertLedgerEntries(legsWithJournalId)
+                    if (isSameDevice) {
+                        val candidateEnvelopes = chunkEnvelopes[candidateJournalId].orEmpty()
+                        if (candidateEnvelopes.isNotEmpty()) {
+                            database.ledgerDao().insertEnvelopeTransactions(
+                                candidateEnvelopes.map { it.copy(journalEntryId = newJournalId) }
+                            )
+                        }
+                    }
                     try {
                         sdb.execSQL(
                             "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
@@ -841,6 +898,6 @@ internal object DatabaseMergeEngine {
                 }
             }
         }
-        return transactionsImported
+        return transactionsImported to skippedLinkedCount
     }
 }

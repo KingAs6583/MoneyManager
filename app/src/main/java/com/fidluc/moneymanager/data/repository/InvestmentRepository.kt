@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -60,6 +62,8 @@ class InvestmentRepository(
         ioDispatcher = ioDispatcher
     )
 ) {
+
+    private val positionMutationMutex = Mutex()
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
         investmentDao.observeAllPositions().distinctUntilChanged()
@@ -268,50 +272,52 @@ class InvestmentRepository(
         newCurrentPrice: Double,
         newAverageBuyPrice: Double? = null
     ) = withContext(ioDispatcher) {
-        val cleanOld = oldSymbol.trim().uppercase()
-        val cleanNew = newSymbol.trim().uppercase()
-        require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
-        val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
-        val now = System.currentTimeMillis()
+        positionMutationMutex.withLock {
+            val cleanOld = oldSymbol.trim().uppercase()
+            val cleanNew = newSymbol.trim().uppercase()
+            require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+            val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
+            val now = System.currentTimeMillis()
 
-        val positions = investmentDao.getPositionsBySymbol(cleanOld)
-        positions.forEach { pos ->
-            val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
-                newAverageBuyPrice
-            } else {
-                pos.averageBuyPrice
-            }
-            val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
-            val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
-            investmentDao.updatePosition(
-                pos.copy(
-                    symbol = cleanNew,
-                    name = stdName,
-                    assetType = newAssetType,
-                    averageBuyPrice = avg,
-                    currentPrice = curr,
-                    unrealizedPnl = pnl,
-                    updatedAt = now
-                )
-            )
-        }
-
-        investmentTradeDao?.updateTradeMetadataForSymbol(
-            oldSymbol = cleanOld,
-            newSymbol = cleanNew,
-            newName = stdName,
-            newAssetType = newAssetType
-        )
-
-        if (cleanNew != cleanOld && accountDao != null) {
-            val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
-            if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
-                accountDao.updateAccount(
-                    oldAcc.copy(
-                        name = "Portfolio: $cleanNew",
+            val positions = investmentDao.getPositionsBySymbol(cleanOld)
+            positions.forEach { pos ->
+                val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
+                    newAverageBuyPrice
+                } else {
+                    pos.averageBuyPrice
+                }
+                val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
+                val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
+                investmentDao.updatePosition(
+                    pos.copy(
+                        symbol = cleanNew,
+                        name = stdName,
+                        assetType = newAssetType,
+                        averageBuyPrice = avg,
+                        currentPrice = curr,
+                        unrealizedPnl = pnl,
                         updatedAt = now
                     )
                 )
+            }
+
+            investmentTradeDao?.updateTradeMetadataForSymbol(
+                oldSymbol = cleanOld,
+                newSymbol = cleanNew,
+                newName = stdName,
+                newAssetType = newAssetType
+            )
+
+            if (cleanNew != cleanOld && accountDao != null) {
+                val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
+                if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                    accountDao.updateAccount(
+                        oldAcc.copy(
+                            name = "Portfolio: $cleanNew",
+                            updatedAt = now
+                        )
+                    )
+                }
             }
         }
     }
@@ -595,14 +601,16 @@ class InvestmentRepository(
         ratioDenominator: Double,
         splitDate: Long = System.currentTimeMillis(),
         notes: String = ""
-    ): Long = corporateActionProcessor.recordStockSplit(
-        symbol = symbol,
-        brokerAccountId = brokerAccountId,
-        ratioNumerator = ratioNumerator,
-        ratioDenominator = ratioDenominator,
-        splitDate = splitDate,
-        notes = notes
-    )
+    ): Long = positionMutationMutex.withLock {
+        corporateActionProcessor.recordStockSplit(
+            symbol = symbol,
+            brokerAccountId = brokerAccountId,
+            ratioNumerator = ratioNumerator,
+            ratioDenominator = ratioDenominator,
+            splitDate = splitDate,
+            notes = notes
+        )
+    }
 
     suspend fun recordBonusShares(
         symbol: String,
@@ -611,12 +619,14 @@ class InvestmentRepository(
         bonusRatioDenominator: Double,
         bonusDate: Long = System.currentTimeMillis(),
         notes: String = ""
-    ): Long = corporateActionProcessor.recordBonusShares(
-        symbol = symbol,
-        brokerAccountId = brokerAccountId,
-        bonusRatioNumerator = bonusRatioNumerator,
-        bonusRatioDenominator = bonusRatioDenominator,
-        bonusDate = bonusDate,
-        notes = notes
-    )
+    ): Long = positionMutationMutex.withLock {
+        corporateActionProcessor.recordBonusShares(
+            symbol = symbol,
+            brokerAccountId = brokerAccountId,
+            bonusRatioNumerator = bonusRatioNumerator,
+            bonusRatioDenominator = bonusRatioDenominator,
+            bonusDate = bonusDate,
+            notes = notes
+        )
+    }
 }

@@ -347,7 +347,7 @@ object BankStatementParser {
         var duplicateCount = 0
 
         val primaryFormat =
-            SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = true }
+            SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
         val fallbackFormats = supportedDateFormats.map {
             SimpleDateFormat(it, Locale.US).apply { isLenient = false }
         }

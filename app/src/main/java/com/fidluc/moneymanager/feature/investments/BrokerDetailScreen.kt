@@ -61,12 +61,10 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.feature.investments.components.AggregatedHoldingCard
 import com.fidluc.moneymanager.feature.investments.components.BrokerCashTransferSheet
 import com.fidluc.moneymanager.feature.investments.components.BrokerTradeItemCard
 import com.fidluc.moneymanager.feature.investments.components.EmptyTabPlaceholder
-import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -89,6 +87,7 @@ fun BrokerDetailScreen(
     onNavigateToStockDetail: (symbol: String) -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditBroker: (brokerId: Long) -> Unit,
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
@@ -103,7 +102,6 @@ fun BrokerDetailScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var showTransferSheet by remember { mutableStateOf(false) }
-    var selectedTradeForContractNote by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     val tabs = listOf(
@@ -548,7 +546,7 @@ fun BrokerDetailScreen(
                                         BrokerTradeItemCard(
                                             trade = trade,
                                             dateFormat = dateFormat,
-                                            onClick = { selectedTradeForContractNote = trade }
+                                            onClick = { onNavigateToContractNote(trade.id) }
                                         )
                                     }
                                 }
@@ -609,15 +607,6 @@ fun BrokerDetailScreen(
                 viewModel.transferFunds(targetBankId, amount, isDeposit, notes)
                 showTransferSheet = false
             }
-        )
-    }
-
-    // Modal Sheet 2: Trade Contract Note
-    selectedTradeForContractNote?.let { trade ->
-        TradeContractNoteSheet(
-            trade = trade,
-            brokerName = summaryState.account?.name ?: "Broker",
-            onDismiss = { selectedTradeForContractNote = null }
         )
     }
 }

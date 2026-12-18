@@ -90,7 +90,7 @@ fun LiquidateAssetScreen(
     val grossPrice = grossPriceText.toDoubleOrNull() ?: 0.0
     val sellingFee = sellingFeeText.toDoubleOrNull() ?: 0.0
     val netProceeds =
-        if (selectedType == "SOLD") (grossPrice - sellingFee) else 0.0
+        if (selectedType == "SOLD") (grossPrice - sellingFee).coerceAtLeast(0.0) else 0.0
     val diff = netProceeds - netBookValue
 
     AppScreenContainer(
