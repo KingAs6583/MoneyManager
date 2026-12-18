@@ -48,7 +48,11 @@ private fun getBiDirectionalColumnProvider(positive: LineComponent, negative: Li
         override fun getColumn(entry: ColumnCartesianLayerModel.Entry, extraStore: ExtraStore) =
             if (entry.y >= 0) positive else negative
 
-        override fun getWidestSeriesColumn(seriesKey: Any, seriesIndex: Int, extraStore: ExtraStore) =
+        override fun getWidestSeriesColumn(
+            seriesKey: Any,
+            seriesIndex: Int,
+            extraStore: ExtraStore
+        ) =
             positive
     }
 

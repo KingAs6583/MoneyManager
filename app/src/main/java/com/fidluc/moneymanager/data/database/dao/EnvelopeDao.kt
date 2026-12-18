@@ -88,12 +88,14 @@ interface EnvelopeDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEnvelopeTransactions(transactions: List<EnvelopeTransactionEntity>): List<Long>
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM envelope_transactions 
         WHERE envelope_id = :envelopeId 
         ORDER BY timestamp DESC, id DESC 
         LIMIT :limit OFFSET :offset
-    """)
+    """
+    )
     fun observeEnvelopeTransactions(
         envelopeId: Long,
         limit: Int = 50,
@@ -142,7 +144,8 @@ interface EnvelopeDao {
      * Computes total allocated, total spent, and current balance directly in SQLite.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             e.id AS envelope_id,
             e.name AS envelope_name,
@@ -162,7 +165,8 @@ interface EnvelopeDao {
         WHERE e.is_archived = 0
         GROUP BY e.id
         ORDER BY e.order_index ASC, e.name ASC
-    """)
+    """
+    )
     fun observeAllEnvelopeBalances(): Flow<List<EnvelopeBalanceTuple>>
 
     @Transaction
@@ -195,7 +199,8 @@ interface EnvelopeDao {
      * Native balance calculation for a single specific virtual envelope.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             e.id AS envelope_id,
             e.name AS envelope_name,
@@ -214,7 +219,8 @@ interface EnvelopeDao {
         LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         WHERE e.id = :envelopeId
         GROUP BY e.id
-    """)
+    """
+    )
     fun observeEnvelopeBalanceById(envelopeId: Long): Flow<EnvelopeBalanceTuple?>
 
     /**

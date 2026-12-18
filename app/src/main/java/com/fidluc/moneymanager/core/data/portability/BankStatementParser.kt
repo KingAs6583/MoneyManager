@@ -345,6 +345,7 @@ object BankStatementParser {
         var totalInflow = 0.0
         var totalOutflow = 0.0
         var duplicateCount = 0
+        var invalidDateCount = 0
 
         val primaryFormat =
             SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
@@ -363,7 +364,13 @@ object BankStatementParser {
             val extractedRef = extractReferenceTokens(rawDesc)
             val amountForHash = if (row.debitAmount > 0.0) row.debitAmount else row.creditAmount
             val fingerprint =
-                computeFingerprint(targetAccountId, row.timestamp, amountForHash, cleanDesc)
+                computeFingerprint(
+                    targetAccountId,
+                    row.timestamp,
+                    amountForHash,
+                    cleanDesc,
+                    extractedRef
+                )
             val isDuplicate = existingFingerprints.contains(fingerprint)
 
             if (isDuplicate) {
@@ -411,8 +418,9 @@ object BankStatementParser {
 
             // Wrapped continuation row: blank date + zero debit/credit + non-blank description
             if (rawDate.isBlank() && debitAmount <= 0.0 && creditAmount <= 0.0) {
-                if (rawDescText.isNotBlank() && pending != null) {
-                    pending?.let { it.description = "${it.description} $rawDescText".trim() }
+                val currentPending = pending
+                if (rawDescText.isNotBlank() && currentPending != null) {
+                    currentPending.description = "${currentPending.description} $rawDescText".trim()
                 }
                 return@forEachRow
             }
@@ -426,6 +434,10 @@ object BankStatementParser {
             totalRows++
 
             val timestamp = parseDateTimestampFast(rawDate, primaryFormat, fallbackFormats)
+            if (timestamp == null) {
+                invalidDateCount++
+                return@forEachRow
+            }
             pending = PendingStatementRow(
                 timestamp = timestamp,
                 formattedDate = displayFormat.format(Date(timestamp)),
@@ -444,7 +456,8 @@ object BankStatementParser {
             totalInflow = totalInflow,
             totalOutflow = totalOutflow,
             duplicateCount = duplicateCount,
-            newRowsCount = validRows.size - duplicateCount
+            newRowsCount = validRows.size - duplicateCount,
+            invalidDateCount = invalidDateCount
         )
     }
 
@@ -664,8 +677,8 @@ object BankStatementParser {
         rawDate: String,
         primaryFormat: SimpleDateFormat,
         fallbackFormats: List<SimpleDateFormat>
-    ): Long {
-        if (rawDate.isBlank()) return System.currentTimeMillis()
+    ): Long? {
+        if (rawDate.isBlank()) return null
         val serial = rawDate.toDoubleOrNull()
         if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
             val cal = Calendar.getInstance(TimeZone.getDefault(), Locale.US).apply {
@@ -685,11 +698,34 @@ object BankStatementParser {
             } catch (_: Exception) {
             }
         }
-        return System.currentTimeMillis()
+        return null
     }
 
-    fun computeFingerprint(accountId: Long, timestamp: Long, amount: Double, description: String): String {
-        val normalized = "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${String.format(Locale.US, "%.2f", amount)}|${description.trim().lowercase(Locale.ROOT)}"
+    fun computeFingerprint(
+        accountId: Long,
+        timestamp: Long,
+        amount: Double,
+        description: String,
+        reference: String? = null
+    ): String {
+        val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+        val normalized = if (refPart != null) {
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}|$refPart"
+        } else {
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}"
+        }
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }

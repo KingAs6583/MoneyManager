@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -203,7 +204,7 @@ class StatsSplitViewModel(
                     dateSubtitle = boundary.dateSubtitle,
                     canGoNext = boundary.canGoNext,
                     domain = domain,
-                    items = items,
+                    items = items.toImmutableList(),
                     totalAmount = activeTotal,
                     selectedCategory = _selectedCategory.value,
                     monthlyIncome = monthlyIncome,

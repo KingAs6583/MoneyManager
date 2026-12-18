@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
@@ -14,10 +15,13 @@ import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -668,5 +672,176 @@ class DatabaseMergeEngineTest {
         } finally {
             liveDb.close()
         }
+    }
+
+    @Test
+    fun commitPreparedMerge_sameDeviceReversalFallback_rejectsUnrelatedJournalWithMatchingId() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val liveFile = tempFolder.newFile("live_rev.db")
+            val backupFile = tempFolder.newFile("backup_rev.db")
+            val liveDb = buildFileDb(liveFile)
+            val backupDb = buildFileDb(backupFile)
+            try {
+                liveDb.exportMetadataDao().upsertMetadata(
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 1L,
+                        exportedAt = 1000L
+                    )
+                )
+                backupDb.exportMetadataDao().upsertMetadata(
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 2L,
+                        exportedAt = 5000L
+                    )
+                )
+
+                val lBank = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val lFood = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+                val unrelatedLiveId = liveDb.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = 1000L, description = "Unrelated Live Row"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = lFood,
+                            amount = 50.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = lBank,
+                            amount = 50.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+
+                val bBank = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val bFood = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+                val bAsset = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Asset",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.PHYSICAL_ASSET
+                    )
+                )
+                val assetId = backupDb.assetDao().insertAsset(
+                    AssetHoldingEntity(
+                        accountId = bAsset,
+                        assetName = "Skipped Asset",
+                        category = AssetCategory.OTHER,
+                        purchaseDate = 2000L,
+                        purchaseCost = 500.0,
+                        usefulLifeMonths = 0,
+                        depreciationMethod = DepreciationMethod.NONE
+                    )
+                )
+                // Backup journal with same ID as unrelatedLiveId, skipped during merge (linkedAssetId != null)
+                val bOrigId = backupDb.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(
+                        id = unrelatedLiveId,
+                        timestamp = 2000L,
+                        description = "Original Backup Asset Purchase",
+                        linkedAssetId = assetId
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bAsset,
+                            amount = 500.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bBank,
+                            amount = 500.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                // Reversal journal pointing to bOrigId
+                backupDb.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(
+                        timestamp = 3000L,
+                        description = "Reversal Entry",
+                        reversalOfId = bOrigId
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bBank,
+                            amount = 100.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bFood,
+                            amount = 100.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                DatabaseBackupEngine.checkpointWal(backupDb)
+                backupDb.close()
+
+                val preview = FileInputStream(backupFile).use { stream ->
+                    DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+                }
+                val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+                assertTrue(result.isSuccess)
+                assertEquals(1, result.importedTransactionsCount)
+
+                val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
+                val importedReversal =
+                    allTx.first { it.journal.description == "Reversal Entry" }.journal
+                assertNull(
+                    "Reversal must NOT link to unrelated live journal with colliding ID",
+                    importedReversal.reversalOfId
+                )
+            } finally {
+                liveDb.close()
+            }
+        }
+
+    @Test
+    fun secureDeleteSessionFile_wipesAndDeletesSessionFiles() {
+        val dir = tempFolder.newFolder("session_wipe")
+        val dbFile = File(dir, "session.db").apply { writeText("SENSITIVE_DATA_12345") }
+        val walFile = File(dir, "session.db-wal").apply { writeText("WAL_DATA") }
+        val shmFile = File(dir, "session.db-shm").apply { writeText("SHM_DATA") }
+
+        DatabaseMergeHelpers.secureDeleteSessionFile(dbFile)
+
+        assertFalse(dbFile.exists())
+        assertFalse(walFile.exists())
+        assertFalse(shmFile.exists())
     }
 }

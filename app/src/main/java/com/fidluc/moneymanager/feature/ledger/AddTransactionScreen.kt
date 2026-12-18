@@ -163,7 +163,7 @@ fun AddTransactionScreen(
     var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
     var splitMode by rememberSaveable { mutableStateOf(SplitMode.EQUAL) }
     var splitParticipants by rememberSaveable(
-        stateSaver = androidx.compose.runtime.saveable.listSaver<List<SplitParticipantUi>, String>(
+        stateSaver = androidx.compose.runtime.saveable.listSaver(
             save = { list ->
                 list.flatMap {
                     listOf(
@@ -173,7 +173,7 @@ fun AddTransactionScreen(
                     )
                 }
             },
-            restore = { flat ->
+            restore = { flat: List<String> ->
                 flat.chunked(3).mapNotNull { chunk ->
                     if (chunk.size == 3) {
                         SplitParticipantUi(
@@ -185,7 +185,7 @@ fun AddTransactionScreen(
                 }
             }
         )
-    ) { mutableStateOf<List<SplitParticipantUi>>(emptyList()) }
+    ) { mutableStateOf(emptyList()) }
     var showSplitFriendPicker by remember { mutableStateOf(false) }
 
     // Account & Category selections (null by default - blank default requirement)

@@ -55,6 +55,7 @@ import com.fidluc.moneymanager.feature.statements.SandboxDescriptionGroup
 import com.fidluc.moneymanager.feature.statements.SandboxRowFilter
 import com.fidluc.moneymanager.feature.statements.SandboxTab
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.persistentListOf
 import java.util.Date
 import kotlin.math.abs
 
@@ -629,7 +630,7 @@ fun StatementPreviewCommitStep(
                                 SandboxClassificationTarget(
                                     title = row.description,
                                     subtitle = "$dateText · $amt",
-                                    stagedIds = listOf(row.id),
+                                    stagedIds = persistentListOf(row.id),
                                     isExpense = isExp,
                                     suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
                                         row.description
@@ -687,7 +688,7 @@ fun StatementPreviewCommitStep(
                             SandboxClassificationTarget(
                                 title = row.description,
                                 subtitle = "$dateText · $amt",
-                                stagedIds = listOf(row.id),
+                                stagedIds = persistentListOf(row.id),
                                 isExpense = isExp,
                                 suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
                                     row.description

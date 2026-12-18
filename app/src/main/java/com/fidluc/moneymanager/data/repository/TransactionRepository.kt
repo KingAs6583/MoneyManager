@@ -70,7 +70,11 @@ class TransactionRepository(
     fun observeRecentTransactions(limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
         ledgerDao.observeRecentTransactions(limit, offset).distinctUntilChanged()
 
-    fun observeTransactionsForAccount(accountId: Long, limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
+    fun observeTransactionsForAccount(
+        accountId: Long,
+        limit: Int = 50,
+        offset: Int = 0
+    ): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForAccount(accountId, limit, offset).distinctUntilChanged()
 
     fun observeTransactionsForAccounts(
@@ -114,10 +118,16 @@ class TransactionRepository(
             flowOf(0)
         }
 
-    fun observeCategorySpendingBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
+    fun observeCategorySpendingBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>> =
         analyticsDao.observeCategorySpendingBetween(startTime, endTime).distinctUntilChanged()
 
-    fun observeCategoryIncomeBetween(startTime: Long, endTime: Long): Flow<List<CategorySpendingTuple>> =
+    fun observeCategoryIncomeBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>> =
         analyticsDao.observeCategoryIncomeBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeMonthlySpendingBetween(
@@ -192,10 +202,16 @@ class TransactionRepository(
     fun observeDepreciationTotalBetween(startTime: Long, endTime: Long): Flow<Double> =
         analyticsDao.observeDepreciationTotalBetween(startTime, endTime).distinctUntilChanged()
 
-    fun observeTransactionsForDateRange(startTime: Long, endTime: Long): Flow<List<JournalWithLegs>> =
+    fun observeTransactionsForDateRange(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForDateRange(startTime, endTime).distinctUntilChanged()
 
-    fun observeDailyCashFlowBetween(startTime: Long, endTime: Long): Flow<List<DailyCashFlowTuple>> =
+    fun observeDailyCashFlowBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<DailyCashFlowTuple>> =
         analyticsDao.observeDailyCashFlowBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeTransactionsForAsset(assetId: Long): Flow<List<JournalWithLegs>> =
@@ -321,6 +337,7 @@ class TransactionRepository(
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao?.getAccountByName("Tax Withholding")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
                 ?: accountDao?.insertAccount(
@@ -419,6 +436,7 @@ class TransactionRepository(
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
+                ?: accountDao?.getAccountByName("Tax Withholding")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
                 ?: accountDao?.insertAccount(

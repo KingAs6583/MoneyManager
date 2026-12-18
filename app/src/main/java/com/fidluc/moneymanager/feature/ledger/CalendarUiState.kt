@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 @Immutable
 data class CalendarRecurringOccurrence(
@@ -60,7 +62,7 @@ data class CalendarHeaderUiState(
 
 @Immutable
 data class CalendarGridUiState(
-    val cells: List<CalendarDayCell> = emptyList(),
+    val cells: ImmutableList<CalendarDayCell> = persistentListOf(),
     val selectedDateKey: String? = null,
     val isLoading: Boolean = true
 )
@@ -69,9 +71,9 @@ data class CalendarGridUiState(
 data class CalendarDaySheetUiState(
     val dateKey: String = "",
     val dateMillis: Long = 0L,
-    val transactions: List<JournalWithLegs> = emptyList(),
+    val transactions: ImmutableList<JournalWithLegs> = persistentListOf(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
-    val recurringItems: List<CalendarRecurringOccurrence> = emptyList(),
-    val dueEvents: List<CalendarDueEvent> = emptyList(),
+    val recurringItems: ImmutableList<CalendarRecurringOccurrence> = persistentListOf(),
+    val dueEvents: ImmutableList<CalendarDueEvent> = persistentListOf(),
     val isLoading: Boolean = false
 )

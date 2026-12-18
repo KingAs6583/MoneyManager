@@ -455,9 +455,9 @@ fun TaxTemplateEditorScreen(
                             jsonError =
                                 if (parsed.isEmpty() && it.isNotBlank() && it.trim() != "[]") {
                                     "Invalid JSON format. Expected list of {\"upTo\": number, \"rate\": number}"
-                            } else {
+                                } else {
                                     null
-                            }
+                                }
                         },
                         jsonError = jsonError
                     )

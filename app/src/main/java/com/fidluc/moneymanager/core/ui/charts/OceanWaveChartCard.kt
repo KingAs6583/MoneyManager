@@ -110,7 +110,8 @@ fun OceanWaveChartCard(
     // Normalized touch drag X position (0f .. 1f)
     var dragProgress by remember(points) {
         val defaultProgress = if (initialSelectedIndex != null && points.isNotEmpty()) {
-            (initialSelectedIndex.coerceIn(0, points.lastIndex) / (points.size - 1).coerceAtLeast(1).toFloat())
+            (initialSelectedIndex.coerceIn(0, points.lastIndex) / (points.size - 1).coerceAtLeast(1)
+                .toFloat())
         } else 1f
         mutableFloatStateOf(defaultProgress)
     }

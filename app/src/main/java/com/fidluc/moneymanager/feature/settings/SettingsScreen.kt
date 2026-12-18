@@ -53,6 +53,7 @@ import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsNavigationItem
 import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
+import com.fidluc.moneymanager.core.ui.icons.AccessTime
 import com.fidluc.moneymanager.core.ui.icons.Archive
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.icons.Calculate
@@ -233,7 +234,7 @@ fun SettingsScreen(
                             title = "Inactivity Lock Timeout",
                             subtitle = "Lock after app is in background",
                             trailingText = securityPrefs.autoLockTimeout.title,
-                            icon = Icons.Default.Lock,
+                            icon = Icons.Filled.AccessTime,
                             onClick = { activeSheet = SettingsSheetType.AUTO_LOCK_TIMEOUT }
                         )
                     }

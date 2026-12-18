@@ -111,57 +111,59 @@ class AccountRepository(
      * Reactive stream providing a nested parent-child account/category tree.
      * Calculates the group total balance (parent balance + sum of all child sub-category balances).
      */
-    fun observeHierarchicalTree(targetType: AccountType? = null): Flow<List<AccountTreeNode>> = combine(
-        accountDao.observeAllActiveAccounts(),
-        accountDao.observeAllAccountBalances()
-    ) { entities, balances ->
-        val balanceMap = balances.associateBy { it.accountId }
+    fun observeHierarchicalTree(targetType: AccountType? = null): Flow<List<AccountTreeNode>> =
+        combine(
+            accountDao.observeAllActiveAccounts(),
+            accountDao.observeAllAccountBalances()
+        ) { entities, balances ->
+            val balanceMap = balances.associateBy { it.accountId }
 
-        val filteredEntities = if (targetType != null) {
-            entities.filter { it.type == targetType }
-        } else {
-            entities
-        }
-
-        val parents = filteredEntities.filter { it.parentId == null }
-        val childrenByParent = filteredEntities.filter { it.parentId != null }.groupBy { it.parentId }
-
-        parents.map { parent ->
-            val directBal = balanceMap[parent.id]?.currentBalance ?: 0.0
-            val childEntities = childrenByParent[parent.id] ?: emptyList()
-
-            val childNodes = childEntities.map { child ->
-                val childBal = balanceMap[child.id]?.currentBalance ?: 0.0
-                AccountTreeNode(
-                    accountId = child.id,
-                    name = child.name,
-                    type = child.type,
-                    subType = child.subType,
-                    parentId = child.parentId,
-                    directBalance = childBal,
-                    groupTotalBalance = childBal,
-                    includeInNetWorth = child.includeInNetWorth,
-                    displayPercentage = child.displayPercentage,
-                    children = emptyList()
-                )
+            val filteredEntities = if (targetType != null) {
+                entities.filter { it.type == targetType }
+            } else {
+                entities
             }
 
-            val totalGroupBal = directBal + childNodes.sumOf { it.directBalance }
+            val parents = filteredEntities.filter { it.parentId == null }
+            val childrenByParent =
+                filteredEntities.filter { it.parentId != null }.groupBy { it.parentId }
 
-            AccountTreeNode(
-                accountId = parent.id,
-                name = parent.name,
-                type = parent.type,
-                subType = parent.subType,
-                parentId = null,
-                directBalance = directBal,
-                groupTotalBalance = totalGroupBal,
-                includeInNetWorth = parent.includeInNetWorth,
-                displayPercentage = parent.displayPercentage,
-                children = childNodes
-            )
-        }
-    }.distinctUntilChanged().flowOn(ioDispatcher)
+            parents.map { parent ->
+                val directBal = balanceMap[parent.id]?.currentBalance ?: 0.0
+                val childEntities = childrenByParent[parent.id] ?: emptyList()
+
+                val childNodes = childEntities.map { child ->
+                    val childBal = balanceMap[child.id]?.currentBalance ?: 0.0
+                    AccountTreeNode(
+                        accountId = child.id,
+                        name = child.name,
+                        type = child.type,
+                        subType = child.subType,
+                        parentId = child.parentId,
+                        directBalance = childBal,
+                        groupTotalBalance = childBal,
+                        includeInNetWorth = child.includeInNetWorth,
+                        displayPercentage = child.displayPercentage,
+                        children = emptyList()
+                    )
+                }
+
+                val totalGroupBal = directBal + childNodes.sumOf { it.directBalance }
+
+                AccountTreeNode(
+                    accountId = parent.id,
+                    name = parent.name,
+                    type = parent.type,
+                    subType = parent.subType,
+                    parentId = null,
+                    directBalance = directBal,
+                    groupTotalBalance = totalGroupBal,
+                    includeInNetWorth = parent.includeInNetWorth,
+                    displayPercentage = parent.displayPercentage,
+                    children = childNodes
+                )
+            }
+        }.distinctUntilChanged().flowOn(ioDispatcher)
 
     fun observeNetWorth(): Flow<Double> =
         accountDao.observeNetWorth().distinctUntilChanged()
@@ -269,20 +271,20 @@ class AccountRepository(
 
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
         withContext(ioDispatcher) {
-        val existing = accountDao.getAccountById(8L)
-            ?: accountDao.getAccountByName("Advance / Estimated Tax")
-            ?: accountDao.getAccountByName("Advance Tax Paid")
-        if (existing != null) return@withContext existing
-        val newId = createAccount(
-            name = "Advance / Estimated Tax",
-            type = AccountType.ASSET,
-            subType = AccountSubType.RECEIVABLE,
-            currency = currency,
-            includeInNetWorth = true
-        )
-        accountDao.getAccountById(newId)
-            ?: error("Failed to retrieve created Advance / Estimated Tax account")
-    }
+            val existing = accountDao.getAccountById(8L)
+                ?: accountDao.getAccountByName("Advance / Estimated Tax")
+                ?: accountDao.getAccountByName("Advance Tax Paid")
+            if (existing != null) return@withContext existing
+            val newId = createAccount(
+                name = "Advance / Estimated Tax",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE,
+                currency = currency,
+                includeInNetWorth = true
+            )
+            accountDao.getAccountById(newId)
+                ?: error("Failed to retrieve created Advance / Estimated Tax account")
+        }
 
 }
 

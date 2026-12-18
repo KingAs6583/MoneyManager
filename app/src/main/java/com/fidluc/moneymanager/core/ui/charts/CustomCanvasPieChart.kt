@@ -91,7 +91,8 @@ fun CustomCanvasPieChart(
 ) {
     if (slices.isEmpty()) return
 
-    val totalValue = remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
+    val totalValue =
+        remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
     var selectedIndex by remember(selectedSliceIndex) { mutableStateOf(selectedSliceIndex) }
     LaunchedEffect(selectedSliceIndex) {
         selectedIndex = selectedSliceIndex
@@ -195,14 +196,15 @@ fun CustomCanvasPieChart(
 
                 // Base Pie Radius (Leave room for Leader Lines if enabled)
                 val maxRadius = minOf(centerX, centerY)
-                val baseRadius = if (showLeaderLines) maxRadius * 0.52f else maxRadius - explodedOffsetDp.toPx() - 10.dp.toPx()
+                val baseRadius =
+                    if (showLeaderLines) maxRadius * 0.52f else maxRadius - explodedOffsetDp.toPx() - 10.dp.toPx()
                 val progress = animProgress.value
 
                 var startAngle = -90f
 
                 slices.forEachIndexed { index, slice ->
                     val rawSweep = (slice.value / totalValue) * 360f
-                    
+
                     // Donut mode gets spacing; Solid Pie mode gets seamless full sweep + boundary lines
                     val spacing = if (isDonut) sliceSpacingDegrees else 0.4f
                     val sweepAngle = (rawSweep - spacing).coerceAtLeast(0.1f) * progress
@@ -228,7 +230,8 @@ fun CustomCanvasPieChart(
                         val innerRadius = baseRadius * donutHoleRatio
                         val strokeWidth = baseRadius - innerRadius
                         val donutRadius = innerRadius + (strokeWidth / 2f)
-                        val donutTopLeft = Offset(sliceCenter.x - donutRadius, sliceCenter.y - donutRadius)
+                        val donutTopLeft =
+                            Offset(sliceCenter.x - donutRadius, sliceCenter.y - donutRadius)
 
                         drawArc(
                             color = slice.color,
@@ -287,7 +290,8 @@ fun CustomCanvasPieChart(
 
                         val isRightSide = midCos >= 0
                         val horizontalLineLength = 22.dp.toPx()
-                        val p3X = if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
+                        val p3X =
+                            if (isRightSide) p2X + horizontalLineLength else p2X - horizontalLineLength
 
                         // Draw L-shaped path (P1 -> P2 -> P3)
                         leaderPath.reset()
@@ -315,7 +319,8 @@ fun CustomCanvasPieChart(
                         val textResult =
                             precomputedSliceLabels.getOrNull(index) ?: return@forEachIndexed
 
-                        val textX = if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
+                        val textX =
+                            if (isRightSide) p3X + 4.dp.toPx() else p3X - textResult.size.width - 4.dp.toPx()
                         val textY = p2Y - (textResult.size.height / 2f)
 
                         drawText(
@@ -340,14 +345,24 @@ fun CustomCanvasPieChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = activeSlice?.let { String.format(java.util.Locale.US, "%.0f", it.value) }
+                        text = activeSlice?.let {
+                            String.format(
+                                java.util.Locale.US,
+                                "%.0f",
+                                it.value
+                            )
+                        }
                             ?: String.format(java.util.Locale.US, "%.0f", totalValue),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = activeSlice?.color ?: MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = activeSlice?.let {
-                            String.format(java.util.Locale.US, "%.1f%%", (it.value / totalValue) * 100f)
+                            String.format(
+                                java.util.Locale.US,
+                                "%.1f%%",
+                                (it.value / totalValue) * 100f
+                            )
                         } ?: "100%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -380,7 +395,9 @@ fun CustomCanvasPieChart(
                                     selectedIndex
                                 )
                             },
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = 0.4f
+                        )
                         else Color.Transparent,
                         shape = RoundedCornerShape(8.dp)
                     ) {
@@ -405,7 +422,13 @@ fun CustomCanvasPieChart(
                                 )
                             }
                             Text(
-                                text = "${String.format(java.util.Locale.US, "%.0f", slice.value)} (${String.format(java.util.Locale.US, "%.1f", pct)}%)",
+                                text = "${
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%.0f",
+                                        slice.value
+                                    )
+                                } (${String.format(java.util.Locale.US, "%.1f", pct)}%)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )

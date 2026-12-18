@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -117,6 +118,7 @@ class LedgerViewModel(
                     limit = 100
                 )
             }
+
             else -> {
                 val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForDateRange(startTime, endTime)
@@ -226,7 +228,7 @@ class LedgerViewModel(
             rawTransactions
         }
         LedgerTransactionsUiState(
-            transactions = typeFilteredTransactions,
+            transactions = typeFilteredTransactions.toImmutableList(),
             accountMap = accMap,
             isLoading = false
         )

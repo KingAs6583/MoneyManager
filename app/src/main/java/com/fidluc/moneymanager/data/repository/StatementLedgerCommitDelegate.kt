@@ -194,12 +194,14 @@ internal class StatementLedgerCommitDelegate(
                     val signedCents = if (leg.entryType == EntryType.DEBIT) cents else -cents
                     existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                         .add(tx.journal.timestamp)
+                    val ledgerRef = ref.takeIf { it.startsWith("REF-") }?.removePrefix("REF-")
                     existingRefOrFp.add(
                         BankStatementParser.computeFingerprint(
                             accId,
                             tx.journal.timestamp,
                             leg.amount,
-                            tx.journal.description
+                            tx.journal.description,
+                            ledgerRef
                         )
                     )
                 }

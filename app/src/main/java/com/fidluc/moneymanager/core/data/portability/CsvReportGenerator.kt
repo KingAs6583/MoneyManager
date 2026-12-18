@@ -69,7 +69,13 @@ object CsvReportGenerator {
             sb.appendLine("No expenses recorded in this period,0,0.00")
         } else {
             for (exp in expenseCategories) {
-                sb.appendLine("\"${escapeCsv(exp.categoryName)}\",${exp.transactionCount},${formatAmount(exp.totalAmount)}")
+                sb.appendLine(
+                    "\"${escapeCsv(exp.categoryName)}\",${exp.transactionCount},${
+                        formatAmount(
+                            exp.totalAmount
+                        )
+                    }"
+                )
                 totalExpenses += exp.totalAmount
             }
         }
@@ -77,10 +83,19 @@ object CsvReportGenerator {
         sb.appendLine()
 
         val netSurplus = totalIncome - totalExpenses
-        val savingsRate = if (totalIncome > 0.0) (netSurplus / totalIncome * 100.0) else if (totalExpenses > 0.0) -100.0 else 0.0
+        val savingsRate =
+            if (totalIncome > 0.0) (netSurplus / totalIncome * 100.0) else if (totalExpenses > 0.0) -100.0 else 0.0
         sb.appendLine("3. SUMMARY & KEY PERFORMANCE INDICATORS")
         sb.appendLine("Net Operating Surplus / (Deficit),,\"${formatAmount(netSurplus)}\"")
-        sb.appendLine("Savings Rate (Net / Income),,\"${String.format(Locale.US, "%.1f", savingsRate)}%\"")
+        sb.appendLine(
+            "Savings Rate (Net / Income),,\"${
+                String.format(
+                    Locale.US,
+                    "%.1f",
+                    savingsRate
+                )
+            }%\""
+        )
         return sb.toString()
     }
 

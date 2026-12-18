@@ -42,7 +42,10 @@ class BackupCryptoHelperTest {
                 BackupCryptoHelper.decryptStream(oneByteReads(header), output, "test-password")
             }.exceptionOrNull()
 
-            assertTrue("Expected a header error, got: $failure", failure is IllegalArgumentException)
+            assertTrue(
+                "Expected a header error, got: $failure",
+                failure is IllegalArgumentException
+            )
             assertEquals(expectedMessage, failure?.message)
             assertEquals(0, output.size())
         }

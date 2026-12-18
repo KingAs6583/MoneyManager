@@ -49,6 +49,7 @@ import com.fidluc.moneymanager.feature.statements.IncomeStageConfirmInput
 import com.fidluc.moneymanager.feature.statements.TriageStageSummary
 import com.fidluc.moneymanager.feature.statements.UtilityStageConfirmInput
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.toImmutableList
 
 private val UTILITY_SUBCATEGORY_PRESETS = listOf(
     "Electricity",
@@ -221,7 +222,7 @@ internal fun IncomeTriageCard(
                                 }
                             IncomeStageConfirmInput(
                                 kind = group.kind,
-                                rows = chosen,
+                                rows = chosen.toImmutableList(),
                                 subCategoryName = subName,
                                 existingCategoryId = catId
                             )
@@ -416,7 +417,7 @@ internal fun UtilitiesTriageCard(
                                 it.name.equals(finalSub, ignoreCase = true)
                             }?.id
                             UtilityStageConfirmInput(
-                                rows = chosen,
+                                rows = chosen.toImmutableList(),
                                 subCategoryName = finalSub,
                                 existingCategoryId = existingId
                             )
@@ -466,9 +467,11 @@ internal fun TriageRowChecklist(
                     checked = checked,
                     onCheckedChange = { checkedMap[row.stagedId] = it }
                 )
-                Column(modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
+                ) {
                     Text(
                         text = row.description,
                         style = MaterialTheme.typography.bodySmall,

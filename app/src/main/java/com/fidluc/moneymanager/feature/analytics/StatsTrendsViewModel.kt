@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -92,7 +93,7 @@ class StatsTrendsViewModel(
                                 rateDelta
                             )
                         }",
-                        topMovers = movers
+                        topMovers = movers.toImmutableList()
                     )
                 }
             }
@@ -179,7 +180,7 @@ class StatsTrendsViewModel(
                     )
                     ExpandedTrendDetail(
                         key = key,
-                        topCategories = top3,
+                        topCategories = top3.toImmutableList(),
                         biggestPurchase = biggest
                     )
                 }

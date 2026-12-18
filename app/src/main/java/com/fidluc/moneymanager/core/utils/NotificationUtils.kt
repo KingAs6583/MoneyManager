@@ -32,7 +32,8 @@ object NotificationUtils {
                 enableVibration(true)
             }
 
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notificationManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
         }
     }
@@ -57,7 +58,10 @@ object NotificationUtils {
 
         // Verify runtime permission for API 33+ (POST_NOTIFICATIONS)
         if (!PermissionManager.hasNotificationPermission(context)) {
-            AppLogger.w("NotificationUtils", "Attempted to show notification without POST_NOTIFICATIONS permission.")
+            AppLogger.w(
+                "NotificationUtils",
+                "Attempted to show notification without POST_NOTIFICATIONS permission."
+            )
             return
         }
 
@@ -86,7 +90,10 @@ object NotificationUtils {
         try {
             with(NotificationManagerCompat.from(context)) {
                 notify(notificationId, builder.build())
-                AppLogger.d("NotificationUtils", "Notification shown successfully: ID=$notificationId")
+                AppLogger.d(
+                    "NotificationUtils",
+                    "Notification shown successfully: ID=$notificationId"
+                )
             }
         } catch (e: SecurityException) {
             AppLogger.e("NotificationUtils", "SecurityException when showing notification", e)

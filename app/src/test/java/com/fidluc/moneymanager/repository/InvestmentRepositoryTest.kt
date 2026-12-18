@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.repository
 
+import androidx.room.withTransaction
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -30,7 +32,11 @@ class InvestmentRepositoryTest : BaseDatabaseTest() {
             investmentTradeDao = investmentTradeDao,
             ledgerDao = ledgerDao,
             accountDao = accountDao,
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            transactionRunner = object : TransactionRunner {
+                override suspend fun <T> run(block: suspend () -> T): T =
+                    db.withTransaction { block() }
+            }
         )
     }
 
@@ -212,5 +218,28 @@ class InvestmentRepositoryTest : BaseDatabaseTest() {
         assertEquals("BTC", holdings[0].symbol)
         assertEquals("CRYPTO", holdings[0].assetType)
         assertEquals(0.5, holdings[0].totalQuantity, 0.001)
+    }
+
+    @Test
+    fun buySecurityFromBrokerageWallet_invalidBrokerAccount_rollsBackPosition() = runTest {
+        val initialAccounts = accountDao.getAllAccounts().size
+        val initialPositions = investmentDao.observeAllPositions().first().size
+
+        var failed = false
+        try {
+            investmentRepository.buySecurityFromBrokerageWallet(
+                brokerageAccountId = 999_999L,
+                symbol = "ROLLBACK",
+                name = "Rollback Corp",
+                quantity = 10.0,
+                buyPrice = 100.0
+            )
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertEquals(initialAccounts, accountDao.getAllAccounts().size)
+        assertEquals(initialPositions, investmentDao.observeAllPositions().first().size)
     }
 }

@@ -94,23 +94,31 @@ interface LedgerDao {
     fun observeJournalWithLegs(journalId: Long): Flow<JournalWithLegs?>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT * FROM journal_entries 
         WHERE is_voided = 0 
         ORDER BY timestamp DESC, id DESC 
         LIMIT :limit OFFSET :offset
-    """)
+    """
+    )
     fun observeRecentTransactions(limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id = :accountId AND j.is_voided = 0
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
-    """)
-    fun observeTransactionsForAccount(accountId: Long, limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>>
+    """
+    )
+    fun observeTransactionsForAccount(
+        accountId: Long,
+        limit: Int = 50,
+        offset: Int = 0
+    ): Flow<List<JournalWithLegs>>
 
     @Transaction
     @Query(
@@ -145,7 +153,8 @@ interface LedgerDao {
     suspend fun getOpeningBalanceTransactionForAccount(accountId: Long): JournalWithLegs?
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id IN (:accountIds) AND j.is_voided = 0
@@ -170,7 +179,8 @@ interface LedgerDao {
           AND j.is_voided = 0
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
-    """)
+    """
+    )
     fun observeTransactionsForAccountInRange(
         accountId: Long,
         startTime: Long,
@@ -179,7 +189,8 @@ interface LedgerDao {
         offset: Int = 0
     ): Flow<List<JournalWithLegs>>
 
-    @Query("""
+    @Query(
+        """
         SELECT COALESCE(SUM(l.amount), 0.0) FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE l.account_id = :accountId 
@@ -187,7 +198,8 @@ interface LedgerDao {
           AND j.timestamp >= :startTime 
           AND j.timestamp <= :endTime 
           AND j.is_voided = 0
-    """)
+    """
+    )
     fun observeAccountLegTotalInRange(
         accountId: Long,
         entryType: EntryType,
@@ -196,17 +208,20 @@ interface LedgerDao {
     ): Flow<Double>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT j.* FROM journal_entries j
         JOIN transactions_fts fts ON j.id = fts.rowid
         WHERE transactions_fts MATCH :query AND j.is_voided = 0
         ORDER BY j.timestamp DESC
         LIMIT :limit
-    """)
+    """
+    )
     fun searchTransactions(query: String, limit: Int = 50): Flow<List<JournalWithLegs>>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries le ON le.journal_id = j.id
         INNER JOIN accounts a ON le.account_id = a.id
@@ -216,7 +231,8 @@ interface LedgerDao {
           AND le.entry_type = 'DEBIT'
           AND j.source_type != 'DEPRECIATION'
         ORDER BY j.timestamp DESC
-    """)
+    """
+    )
     fun observeTransactionsForAsset(assetId: Long): Flow<List<JournalWithLegs>>
 
     /**
@@ -392,20 +408,27 @@ interface LedgerDao {
      * Transactions within a date range for Calendar view and detailed reports.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT * FROM journal_entries 
         WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
         ORDER BY timestamp DESC, id DESC
-    """)
+    """
+    )
     fun observeTransactionsForDateRange(startTime: Long, endTime: Long): Flow<List<JournalWithLegs>>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT * FROM journal_entries 
         WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
         ORDER BY timestamp ASC, id ASC
-    """)
-    suspend fun getTransactionsForDateRangeSync(startTime: Long, endTime: Long): List<JournalWithLegs>
+    """
+    )
+    suspend fun getTransactionsForDateRangeSync(
+        startTime: Long,
+        endTime: Long
+    ): List<JournalWithLegs>
 
     @Query(
         """

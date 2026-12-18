@@ -64,7 +64,10 @@ data class GoalEntity(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val progressPercentage: Double
-        get() = if (targetAmount > 0.0) ((savedAmount / targetAmount) * 100.0).coerceIn(0.0, 100.0) else 0.0
+        get() = if (targetAmount > 0.0) ((savedAmount / targetAmount) * 100.0).coerceIn(
+            0.0,
+            100.0
+        ) else 0.0
 
     val remainingAmount: Double
         get() = (targetAmount - savedAmount).coerceAtLeast(0.0)

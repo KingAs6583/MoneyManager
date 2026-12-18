@@ -27,6 +27,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.feature.statements.SandboxClassificationTarget
+import kotlinx.collections.immutable.toImmutableList
 
 @Composable
 internal fun ReadyCategoryBreakdownCard(
@@ -151,7 +152,7 @@ internal fun SandboxMultiSelectActionCard(
                                     } else {
                                         "Batch classify all selected transactions"
                                     },
-                                    stagedIds = selectedStagedIds.toList(),
+                                    stagedIds = selectedStagedIds.toImmutableList(),
                                     isExpense = majorityExpense,
                                     suggestedKeyword = suggestedKw
                                 )

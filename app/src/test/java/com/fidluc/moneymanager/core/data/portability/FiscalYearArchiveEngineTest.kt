@@ -488,7 +488,11 @@ class FiscalYearArchiveEngineTest {
         )
 
         val originalId = recordExpense(
-            JournalEntryEntity(timestamp = start - 1, description = "Voided order", isVoided = true),
+            JournalEntryEntity(
+                timestamp = start - 1,
+                description = "Voided order",
+                isVoided = true
+            ),
             amount = 70.0
         )
         val reversalId = recordExpense(
@@ -528,5 +532,53 @@ class FiscalYearArchiveEngineTest {
         )
         assertEquals(setOf(reversalId, inYearId), loaded.transactions.map { it.journalId }.toSet())
         assertEquals(200.0, loaded.totalExpense, 0.01)
+    }
+
+    @Test
+    fun exportLoadedArchiveToCsv_quotesArchiveTypeAndFiscalYearMetadata() = runTest {
+        val data = ArchiveLoadedData(
+            metadata = ArchiveMetadataInfo(
+                archiveType = "AUDIT, \"PRO\"",
+                fiscalYear = "FY 2024, \"25\"",
+                fyStartMillis = 0L,
+                fyEndMillis = 1L,
+                exportedAtMillis = 0L
+            ),
+            totalIncome = 1000.0,
+            totalExpense = 0.0,
+            accountBalances = emptyList(),
+            transactions = listOf(
+                ArchiveTransactionRow(
+                    journalId = 1L,
+                    timestamp = 1_700_000_000_000L,
+                    description = "Salary",
+                    amount = 1000.0,
+                    kind = "INCOME",
+                    routingLabel = "Bank",
+                    isVoided = false
+                )
+            )
+        )
+        val out = ByteArrayOutputStream()
+        FiscalYearArchiveEngine.exportLoadedArchiveToCsv(data, out)
+        val lines = out.toString(Charsets.UTF_8.name()).trim().lines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[1].startsWith("\"AUDIT, \"\"PRO\"\"\",\"FY 2024, \"\"25\"\"\","))
+    }
+
+    @Test
+    fun loadArchiveForReadOnlyView_invalidArchive_cleansUpTempFiles() = runTest {
+        var threw = false
+        try {
+            FiscalYearArchiveEngine.loadArchiveForReadOnlyView(
+                context = context,
+                inputStream = "NOT_A_SQLITE_FILE".byteInputStream()
+            )
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertTrue(!File(context.cacheDir, "audit_archive_raw.tmp").exists())
+        assertTrue(!File(context.cacheDir, "audit_archive_readonly.db").exists())
     }
 }

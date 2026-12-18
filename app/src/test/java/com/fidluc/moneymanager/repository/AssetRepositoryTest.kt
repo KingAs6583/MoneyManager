@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.repository
 
+import androidx.room.withTransaction
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -29,7 +31,11 @@ class AssetRepositoryTest : BaseDatabaseTest() {
             ledgerDao = ledgerDao,
             accountDao = accountDao,
             debtLoanDao = debtLoanDao,
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            transactionRunner = object : TransactionRunner {
+                override suspend fun <T> run(block: suspend () -> T): T =
+                    db.withTransaction { block() }
+            }
         )
     }
 
@@ -160,5 +166,36 @@ class AssetRepositoryTest : BaseDatabaseTest() {
         val acc2 = accountDao.getAccountById(asset2.accountId)
         assertEquals("Iphone 15", acc1!!.name)
         assertEquals("Iphone 15 (2)", acc2!!.name)
+    }
+
+    @Test
+    fun capitalizeAssetWithFinancing_invalidFundingAccount_rollsBackAssetAndAccount() = runTest {
+        val initialAccounts = accountDao.getAllAccounts().size
+        val initialAssets = assetDao.observeAssetsByStatus(
+            com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+        ).first().size
+
+        var failed = false
+        try {
+            assetRepository.capitalizeAssetWithFinancing(
+                assetName = "Rollback Laptop",
+                category = AssetCategory.ELECTRONICS,
+                purchaseCost = 50000.0,
+                usefulLifeMonths = 12,
+                downPaymentAmount = 50000.0,
+                downPaymentAccountId = 999_999L
+            )
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertEquals(initialAccounts, accountDao.getAllAccounts().size)
+        assertEquals(
+            initialAssets,
+            assetDao.observeAssetsByStatus(
+                com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+            ).first().size
+        )
     }
 }

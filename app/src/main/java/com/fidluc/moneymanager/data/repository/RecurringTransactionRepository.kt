@@ -25,13 +25,15 @@ class RecurringTransactionRepository(
     fun observeDueReminders(thresholdTimestamp: Long): Flow<List<RecurringTransactionEntity>> =
         recurringTransactionDao.observeDueReminders(thresholdTimestamp).distinctUntilChanged()
 
-    suspend fun getRecurringById(id: Long): RecurringTransactionEntity? = withContext(ioDispatcher) {
-        recurringTransactionDao.getRecurringById(id)
-    }
+    suspend fun getRecurringById(id: Long): RecurringTransactionEntity? =
+        withContext(ioDispatcher) {
+            recurringTransactionDao.getRecurringById(id)
+        }
 
-    suspend fun createRecurring(entry: RecurringTransactionEntity): Long = withContext(ioDispatcher) {
-        recurringTransactionDao.insertRecurring(entry)
-    }
+    suspend fun createRecurring(entry: RecurringTransactionEntity): Long =
+        withContext(ioDispatcher) {
+            recurringTransactionDao.insertRecurring(entry)
+        }
 
     suspend fun updateRecurring(entry: RecurringTransactionEntity) = withContext(ioDispatcher) {
         recurringTransactionDao.updateRecurring(entry.copy(updatedAt = System.currentTimeMillis()))
@@ -41,9 +43,14 @@ class RecurringTransactionRepository(
         recurringTransactionDao.deleteRecurring(entry)
     }
 
-    suspend fun markExecuted(id: Long, nextDueDate: Long, lastExecuted: Long) = withContext(ioDispatcher) {
-        recurringTransactionDao.markExecuted(id = id, nextDueDate = nextDueDate, lastExecuted = lastExecuted)
-    }
+    suspend fun markExecuted(id: Long, nextDueDate: Long, lastExecuted: Long) =
+        withContext(ioDispatcher) {
+            recurringTransactionDao.markExecuted(
+                id = id,
+                nextDueDate = nextDueDate,
+                lastExecuted = lastExecuted
+            )
+        }
 
     suspend fun setRecurringActive(id: Long, isActive: Boolean) = withContext(ioDispatcher) {
         recurringTransactionDao.setRecurringActive(id = id, isActive = isActive)

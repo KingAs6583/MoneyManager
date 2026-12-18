@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -123,7 +124,7 @@ class DebtLoanViewModel(
                             it.subType == AccountSubType.CASH
                 }
                 DebtLoanBankAccountsUiState(
-                    bankAccounts = liquidAccounts.ifEmpty { assetAccounts },
+                    bankAccounts = liquidAccounts.ifEmpty { assetAccounts }.toImmutableList(),
                     isLoading = false
                 )
             }.flowOn(Dispatchers.Default).stateIn(

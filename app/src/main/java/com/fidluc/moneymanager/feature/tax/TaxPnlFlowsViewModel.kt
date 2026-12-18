@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,8 +88,8 @@ class TaxPnlFlowsViewModel(
         activeFySpendingCategoriesFlow
     ) { income, spending ->
         TaxCategoryBreakdownUiState(
-            incomeCategories = income,
-            expenseCategories = spending,
+            incomeCategories = income.toImmutableList(),
+            expenseCategories = spending.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

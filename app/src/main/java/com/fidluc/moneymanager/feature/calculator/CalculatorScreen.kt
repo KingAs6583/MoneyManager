@@ -226,7 +226,12 @@ fun CalculatorScreen(
                                             }
                                     }
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp,
+                                        vertical = 8.dp
+                                    )
+                                ) {
                                     Text(
                                         text = item.expression,
                                         style = MaterialTheme.typography.labelSmall,

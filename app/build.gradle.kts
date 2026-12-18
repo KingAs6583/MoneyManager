@@ -97,7 +97,10 @@ android {
             excludes += "META-INF/ASL2.0"
         }
         jniLibs {
-            keepDebugSymbols += setOf("**/libandroidx.graphics.path.so", "**/libdatastore_shared_counter.so")
+            keepDebugSymbols += setOf(
+                "**/libandroidx.graphics.path.so",
+                "**/libdatastore_shared_counter.so"
+            )
         }
     }
 
@@ -160,6 +163,7 @@ dependencies {
 
     // Navigation & Serialization
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.collections.immutable)
 
     // Vico Chart
     implementation(libs.vico.compose)

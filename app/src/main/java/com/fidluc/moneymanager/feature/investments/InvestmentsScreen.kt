@@ -155,93 +155,93 @@ fun InvestmentsScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-            SecondaryTabRow(
-                selectedTabIndex = pagerState.currentPage,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = {},
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
+                SecondaryTabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = {},
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    tabs.forEachIndexed { index, title ->
+                        Tab(
+                            selected = pagerState.currentPage == index,
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                            text = {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        },
-                        text = {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 0,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    when (page) {
+                        0 -> {
+                            val overviewState by viewModel.overviewTabUiState.collectAsStateWithLifecycle()
+                            val portfolioMetrics by viewModel.portfolioMetricsState.collectAsStateWithLifecycle()
+                            InvestmentsOverviewTab(
+                                state = overviewState,
+                                portfolioMetrics = portfolioMetrics,
+                                onApproveDepreciation = { viewModel.approveDepreciation(it) },
+                                onSelectTab = { tabIndex ->
+                                    coroutineScope.launch { pagerState.animateScrollToPage(tabIndex) }
+                                }
                             )
                         }
-                    )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                        1 -> {
+                            val assetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
+                            InvestmentsAssetsTab(
+                                state = assetsState,
+                                searchQuery = searchQuery,
+                                onNavigateToAddMaintenance = onNavigateToAddMaintenance,
+                                onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
+                                onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
+                                onEditAsset = { onNavigateToEditAsset(it.assetId) }
+                            )
+                        }
 
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                when (page) {
-                    0 -> {
-                        val overviewState by viewModel.overviewTabUiState.collectAsStateWithLifecycle()
-                        val portfolioMetrics by viewModel.portfolioMetricsState.collectAsStateWithLifecycle()
-                        InvestmentsOverviewTab(
-                            state = overviewState,
-                            portfolioMetrics = portfolioMetrics,
-                            onApproveDepreciation = { viewModel.approveDepreciation(it) },
-                            onSelectTab = { tabIndex ->
-                                coroutineScope.launch { pagerState.animateScrollToPage(tabIndex) }
-                            }
-                        )
-                    }
+                        2 -> {
+                            val debtsState by viewModel.debtsTabUiState.collectAsStateWithLifecycle()
+                            InvestmentsDebtsTab(
+                                state = debtsState,
+                                searchQuery = searchQuery,
+                                onNavigateToAccountDetail = onNavigateToAccountDetail,
+                                onNavigateToDebtDetail = onNavigateToDebtDetail,
+                                onNavigateToCreateDebtLoan = { onNavigateToCreateDebtLoan("BORROWED_FROM_OTHER") }
+                            )
+                        }
 
-                    1 -> {
-                        val assetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
-                        InvestmentsAssetsTab(
-                            state = assetsState,
-                            searchQuery = searchQuery,
-                            onNavigateToAddMaintenance = onNavigateToAddMaintenance,
-                            onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
-                            onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
-                            onEditAsset = { onNavigateToEditAsset(it.assetId) }
-                        )
-                    }
-
-                    2 -> {
-                        val debtsState by viewModel.debtsTabUiState.collectAsStateWithLifecycle()
-                        InvestmentsDebtsTab(
-                            state = debtsState,
-                            searchQuery = searchQuery,
-                            onNavigateToAccountDetail = onNavigateToAccountDetail,
-                            onNavigateToDebtDetail = onNavigateToDebtDetail,
-                            onNavigateToCreateDebtLoan = { onNavigateToCreateDebtLoan("BORROWED_FROM_OTHER") }
-                        )
-                    }
-
-                    3 -> {
-                        InvestmentsPortfolioTab(
-                            viewModel = viewModel,
-                            searchQuery = searchQuery,
-                            onRequestRecordTrade = onNavigateToRecordTrade,
-                            onNavigateToCloseSwingTrade = onNavigateToCloseSwingTrade,
-                            onNavigateToStockDetail = onNavigateToStockDetail,
-                            onNavigateToTradingPnL = onNavigateToTradingPnL,
-                            onNavigateToAccountDetail = onNavigateToAccountDetail,
-                            onNavigateToEditTrade = onNavigateToEditTrade
-                        )
+                        3 -> {
+                            InvestmentsPortfolioTab(
+                                viewModel = viewModel,
+                                searchQuery = searchQuery,
+                                onRequestRecordTrade = onNavigateToRecordTrade,
+                                onNavigateToCloseSwingTrade = onNavigateToCloseSwingTrade,
+                                onNavigateToStockDetail = onNavigateToStockDetail,
+                                onNavigateToTradingPnL = onNavigateToTradingPnL,
+                                onNavigateToAccountDetail = onNavigateToAccountDetail,
+                                onNavigateToEditTrade = onNavigateToEditTrade
+                            )
+                        }
                     }
                 }
-            }
             }
 
             if (showSecuritySpeedDial) {

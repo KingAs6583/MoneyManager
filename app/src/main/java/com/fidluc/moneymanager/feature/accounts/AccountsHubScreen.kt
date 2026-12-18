@@ -130,199 +130,199 @@ fun AccountCategoryHubScreen(
     }
 
     AppScreenContainer(
-            topBar = {
-                var showOverflowMenu by remember { mutableStateOf(false) }
+        topBar = {
+            var showOverflowMenu by remember { mutableStateOf(false) }
 
-                val hubTitle = when (pagerState.currentPage) {
-                    0 -> "Accounts"
-                    1 -> "Categories"
-                    2 -> "Envelopes & Budgets"
-                    else -> "Accounts & Budgets"
-                }
+            val hubTitle = when (pagerState.currentPage) {
+                0 -> "Accounts"
+                1 -> "Categories"
+                2 -> "Envelopes & Budgets"
+                else -> "Accounts & Budgets"
+            }
 
-                RootHubTopBar(
-                    title = hubTitle,
-                    navigationIcon = {
-                        if (showBackButton) {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    },
-                    isSearchActive = isSearchActive,
-                    searchQuery = searchQuery,
-                    searchPlaceholder = when (pagerState.currentPage) {
-                        0 -> "Search accounts..."
-                        1 -> "Search categories..."
-                        2 -> "Search envelopes or goals..."
-                        else -> "Search accounts, categories..."
-                    },
-                    onSearchQueryChange = { viewModel.setSearchQuery(it) },
-                    onSearchActiveChange = { active ->
-                        isSearchActive = active
-                        if (!active) viewModel.setSearchQuery("")
-                    },
-                    showPrivacyToggle = true,
-                    actions = {
-                        InfoIconButton(
-                            topic = when (pagerState.currentPage) {
-                                0 -> HelpTopic.ACCOUNTS_HUB
-                                1 -> HelpTopic.CATEGORIES_HUB
-                                else -> HelpTopic.VIRTUAL_ENVELOPES
-                            },
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                        IconButton(onClick = { isSearchActive = true }) {
+            RootHubTopBar(
+                title = hubTitle,
+                navigationIcon = {
+                    if (showBackButton) {
+                        IconButton(onClick = onNavigateBack) {
                             Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search",
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More Options",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            TopBarOverflowMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
-                                TopBarOverflowMenuItem(
-                                    text = "Budget & Envelope Rules",
-                                    icon = Icons.Outlined.FilterList,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNavigateToEnvelopeRules()
-                                    }
-                                )
-                                TopBarOverflowMenuItem(
-                                    text = "Transfer Funds",
-                                    icon = Icons.Filled.SwapHoriz,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNavigateToTransfer()
-                                    }
-                                )
-                                TopBarOverflowMenuItem(
-                                    text = "Personal Lending & Debts",
-                                    icon = Icons.Outlined.Handshake,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNavigateToDebtLoans()
-                                    }
-                                )
-                            }
+                    }
+                },
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                searchPlaceholder = when (pagerState.currentPage) {
+                    0 -> "Search accounts..."
+                    1 -> "Search categories..."
+                    2 -> "Search envelopes or goals..."
+                    else -> "Search accounts, categories..."
+                },
+                onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                onSearchActiveChange = { active ->
+                    isSearchActive = active
+                    if (!active) viewModel.setSearchQuery("")
+                },
+                showPrivacyToggle = true,
+                actions = {
+                    InfoIconButton(
+                        topic = when (pagerState.currentPage) {
+                            0 -> HelpTopic.ACCOUNTS_HUB
+                            1 -> HelpTopic.CATEGORIES_HUB
+                            else -> HelpTopic.VIRTUAL_ENVELOPES
+                        },
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(onClick = { isSearchActive = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TopBarOverflowMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            TopBarOverflowMenuItem(
+                                text = "Budget & Envelope Rules",
+                                icon = Icons.Outlined.FilterList,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToEnvelopeRules()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Transfer Funds",
+                                icon = Icons.Filled.SwapHoriz,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToTransfer()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Personal Lending & Debts",
+                                icon = Icons.Outlined.Handshake,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToDebtLoans()
+                                }
+                            )
                         }
                     }
-                )
-            },
-            floatingActionButton = {
-                if (!isSearchActive) {
-                    if (pagerState.currentPage == 2) {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            AnimatedVisibility(visible = showEnvelopeSpeedDial) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = finColors.gold,
-                                        shadowElevation = 4.dp,
-                                        modifier = Modifier.clickable {
-                                            showEnvelopeSpeedDial = false
-                                            onNavigateToCreateGoal()
-                                        }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(
-                                                horizontal = 14.dp,
-                                                vertical = 8.dp
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "+ Goal",
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.Black,
-                                                fontSize = 12.sp
-                                            )
-                                        }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (!isSearchActive) {
+                if (pagerState.currentPage == 2) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AnimatedVisibility(visible = showEnvelopeSpeedDial) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = finColors.gold,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.clickable {
+                                        showEnvelopeSpeedDial = false
+                                        onNavigateToCreateGoal()
                                     }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = finColors.walletBlue,
-                                        shadowElevation = 4.dp,
-                                        modifier = Modifier.clickable {
-                                            showEnvelopeSpeedDial = false
-                                            onNavigateToCreateEnvelope()
-                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(
+                                            horizontal = 14.dp,
+                                            vertical = 8.dp
+                                        )
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(
-                                                horizontal = 14.dp,
-                                                vertical = 8.dp
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "+ Envelope",
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                fontSize = 12.sp
-                                            )
-                                        }
+                                        Text(
+                                            text = "+ Goal",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.Black,
+                                            fontSize = 12.sp
+                                        )
                                     }
                                 }
-                            }
 
-                            FloatingActionButton(
-                                onClick = { showEnvelopeSpeedDial = !showEnvelopeSpeedDial },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = CircleShape
-                            ) {
-                                Icon(
-                                    imageVector = if (showEnvelopeSpeedDial) Icons.Default.Close else Icons.Default.Add,
-                                    contentDescription = "Add Budget Item"
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = finColors.walletBlue,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.clickable {
+                                        showEnvelopeSpeedDial = false
+                                        onNavigateToCreateEnvelope()
+                                    }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(
+                                            horizontal = 14.dp,
+                                            vertical = 8.dp
+                                        )
+                                    ) {
+                                        Text(
+                                            text = "+ Envelope",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
                             }
                         }
-                    } else {
+
                         FloatingActionButton(
-                            onClick = {
-                                when (pagerState.currentPage) {
-                                    0 -> showAddAccountSheet = true
-                                    else -> onNavigateToCreateCategory(null)
-                                }
-                            },
+                            onClick = { showEnvelopeSpeedDial = !showEnvelopeSpeedDial },
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             shape = CircleShape
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = if (pagerState.currentPage == 0) "Add Account or Asset" else "Add Category"
+                                imageVector = if (showEnvelopeSpeedDial) Icons.Default.Close else Icons.Default.Add,
+                                contentDescription = "Add Budget Item"
                             )
                         }
                     }
+                } else {
+                    FloatingActionButton(
+                        onClick = {
+                            when (pagerState.currentPage) {
+                                0 -> showAddAccountSheet = true
+                                else -> onNavigateToCreateCategory(null)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = if (pagerState.currentPage == 0) "Add Account or Asset" else "Add Category"
+                        )
+                    }
                 }
-            },
+            }
+        },
         snackbarHostState = snackbarHostState,
         contentPadding = contentPadding,
-            modifier = modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(

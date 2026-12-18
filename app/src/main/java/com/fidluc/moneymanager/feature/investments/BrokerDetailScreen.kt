@@ -81,14 +81,14 @@ private enum class BrokerTradeWindow(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrokerDetailScreen(
+    modifier: Modifier = Modifier,
     viewModel: BrokerDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: (brokerId: Long) -> Unit,
     onNavigateToStockDetail: (symbol: String) -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditBroker: (brokerId: Long) -> Unit,
-    onNavigateToContractNote: (tradeId: Long) -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
     val holdings by viewModel.holdingsUiState.collectAsStateWithLifecycle()

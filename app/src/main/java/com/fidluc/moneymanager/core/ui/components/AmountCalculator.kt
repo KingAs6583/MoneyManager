@@ -85,11 +85,13 @@ object MathExpressionEvaluator {
                         val (termVal, isPercent) = parseTermWithPercent()
                         value += if (isPercent) value * (termVal / 100.0) else termVal
                     }
+
                     '-' -> {
                         next()
                         val (termVal, isPercent) = parseTermWithPercent()
                         value -= if (isPercent) value * (termVal / 100.0) else termVal
                     }
+
                     else -> return value
                 }
             }
@@ -112,6 +114,7 @@ object MathExpressionEvaluator {
                         value = (if (isPercent) value / 100.0 else value) * factorVal
                         isPercent = false
                     }
+
                     '/' -> {
                         next()
                         val (nextFactor, nextPercent) = parseFactorWithPercent()
@@ -120,6 +123,7 @@ object MathExpressionEvaluator {
                         value = (if (isPercent) value / 100.0 else value) / factorVal
                         isPercent = false
                     }
+
                     else -> return Pair(value, isPercent)
                 }
             }
@@ -138,8 +142,12 @@ object MathExpressionEvaluator {
 
         private fun parseFactor(): Double {
             if (!hasNext()) throw IllegalArgumentException("Unexpected end")
-            if (peek() == '+') { next(); return parseFactor() }
-            if (peek() == '-') { next(); return -parseFactor() }
+            if (peek() == '+') {
+                next(); return parseFactor()
+            }
+            if (peek() == '-') {
+                next(); return -parseFactor()
+            }
             if (peek() == '(') {
                 next()
                 val value = parseExpression()

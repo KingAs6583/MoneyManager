@@ -127,168 +127,169 @@ internal fun SecurityFundingSection(
                     }
                 }
             } else {
-            Text(
-                text = when {
-                    isOpeningBalance -> "Link to Demat / Vault Account (Zero cash deducted)"
-                    isFixedIncome -> "Deduct Principal From Brokerage / Vault"
-                    else -> "Deduct Funds From Brokerage Wallet"
-                },
-                style = MaterialTheme.typography.labelSmall
-            )
+                Text(
+                    text = when {
+                        isOpeningBalance -> "Link to Demat / Vault Account (Zero cash deducted)"
+                        isFixedIncome -> "Deduct Principal From Brokerage / Vault"
+                        else -> "Deduct Funds From Brokerage Wallet"
+                    },
+                    style = MaterialTheme.typography.labelSmall
+                )
 
-            if (brokerageAccounts.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    brokerageAccounts.forEach { acc ->
-                        val bal = brokerBalances[acc.id] ?: 0.0
-                        FilterChip(
-                            selected = selectedBrokerAccountId == acc.id,
-                            onClick = { onSelectBrokerAccount(acc.id) },
-                            label = {
-                                Text(
-                                    "${acc.name} (${formatter.format(bal)})",
-                                    fontSize = 12.sp
-                                )
-                            }
-                        )
-                    }
-                }
-            } else {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = finColors.gold.copy(alpha = 0.12f)),
-                    border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                if (brokerageAccounts.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = finColors.gold
-                            )
-                            Text(
-                                text = "No Demat Account Found",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                        brokerageAccounts.forEach { acc ->
+                            val bal = brokerBalances[acc.id] ?: 0.0
+                            FilterChip(
+                                selected = selectedBrokerAccountId == acc.id,
+                                onClick = { onSelectBrokerAccount(acc.id) },
+                                label = {
+                                    Text(
+                                        "${acc.name} (${formatter.format(bal)})",
+                                        fontSize = 12.sp
+                                    )
+                                }
                             )
                         }
-                        Text(
-                            text = "To organize holdings under a broker or demat account:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    }
+                } else {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = finColors.gold.copy(alpha = 0.12f)),
+                        border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            listOf(
-                                "Alpha Broker",
-                                "Prime Wealth",
-                                "Demat Vault"
-                            ).forEach { brokerPreset ->
-                                OutlinedButton(
-                                    onClick = { onCreateBrokerageAccount(brokerPreset) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(brokerPreset, fontSize = 11.sp, maxLines = 1)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = finColors.gold
+                                )
+                                Text(
+                                    text = "No Demat Account Found",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "To organize holdings under a broker or demat account:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "Alpha Broker",
+                                    "Prime Wealth",
+                                    "Demat Vault"
+                                ).forEach { brokerPreset ->
+                                    OutlinedButton(
+                                        onClick = { onCreateBrokerageAccount(brokerPreset) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(brokerPreset, fontSize = 11.sp, maxLines = 1)
+                                    }
                                 }
                             }
+                            MoneyManagerTextField(
+                                value = customBrokerName,
+                                onValueChange = onCustomBrokerNameChange,
+                                label = "Custom Broker Name",
+                                placeholder = "e.g. Alpha Broker, Prime Wealth",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    onCreateBrokerageAccount(customBrokerName.ifBlank { "Main Demat" })
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "+ Create Demat Account",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
-                        MoneyManagerTextField(
-                            value = customBrokerName,
-                            onValueChange = onCustomBrokerNameChange,
-                            label = "Custom Broker Name",
-                            placeholder = "e.g. Alpha Broker, Prime Wealth",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                    }
+                }
+
+                if (!isOpeningBalance) {
+                    if (!isFixedIncome) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MoneyManagerTextField(
+                                value = brokerageFeeText,
+                                onValueChange = onBrokerageFeeChange,
+                                label = "Brokerage Fee (${formatter.currencySymbol})",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            MoneyManagerTextField(
+                                value = taxesText,
+                                onValueChange = onTaxesChange,
+                                label = "STT & Taxes (${formatter.currencySymbol})",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    val totalRequired = remember(
+                        isFixedDeposit,
+                        quantityText,
+                        buyPriceText,
+                        brokerageFeeText,
+                        taxesText
+                    ) {
+                        val qty =
+                            if (isFixedDeposit) 1.0 else (quantityText.toDoubleOrNull() ?: 0.0)
+                        val buyP = buyPriceText.toDoubleOrNull() ?: 0.0
+                        val fees = brokerageFeeText.toDoubleOrNull() ?: 0.0
+                        val taxes = taxesText.toDoubleOrNull() ?: 0.0
+                        (qty * buyP) + fees + taxes
+                    }
+                    if (totalRequired > 0.0) {
+                        Text(
+                            text = "Total Outflow from Vault: ${formatter.format(totalRequired)}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = finColors.walletBlue
                         )
-                        Button(
-                            onClick = {
-                                onCreateBrokerageAccount(customBrokerName.ifBlank { "Main Demat" })
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        val selectedBal = selectedBrokerAccountId?.let { brokerBalances[it] } ?: 0.0
+                        if (selectedBrokerAccountId != null && selectedBal + 0.001 < totalRequired) {
                             Text(
-                                "+ Create Demat Account",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                text = "Warning: Wallet balance (${formatter.format(selectedBal)}) is lower than ${
+                                    formatter.format(
+                                        totalRequired
+                                    )
+                                }. Transfer funds from Bank first or enable Pre-existing (Opening Balance) so this wallet doesn't go negative.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.gold
                             )
                         }
                     }
                 }
-            }
-
-            if (!isOpeningBalance) {
-                if (!isFixedIncome) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MoneyManagerTextField(
-                            value = brokerageFeeText,
-                            onValueChange = onBrokerageFeeChange,
-                            label = "Brokerage Fee (${formatter.currencySymbol})",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
-                        )
-                        MoneyManagerTextField(
-                            value = taxesText,
-                            onValueChange = onTaxesChange,
-                            label = "STT & Taxes (${formatter.currencySymbol})",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                val totalRequired = remember(
-                    isFixedDeposit,
-                    quantityText,
-                    buyPriceText,
-                    brokerageFeeText,
-                    taxesText
-                ) {
-                    val qty = if (isFixedDeposit) 1.0 else (quantityText.toDoubleOrNull() ?: 0.0)
-                    val buyP = buyPriceText.toDoubleOrNull() ?: 0.0
-                    val fees = brokerageFeeText.toDoubleOrNull() ?: 0.0
-                    val taxes = taxesText.toDoubleOrNull() ?: 0.0
-                    (qty * buyP) + fees + taxes
-                }
-                if (totalRequired > 0.0) {
-                    Text(
-                        text = "Total Outflow from Vault: ${formatter.format(totalRequired)}",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = finColors.walletBlue
-                    )
-                    val selectedBal = selectedBrokerAccountId?.let { brokerBalances[it] } ?: 0.0
-                    if (selectedBrokerAccountId != null && selectedBal + 0.001 < totalRequired) {
-                        Text(
-                            text = "Warning: Wallet balance (${formatter.format(selectedBal)}) is lower than ${
-                                formatter.format(
-                                    totalRequired
-                                )
-                            }. Transfer funds from Bank first or enable Pre-existing (Opening Balance) so this wallet doesn't go negative.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = finColors.gold
-                        )
-                    }
-                }
-            }
             }
         }
     }

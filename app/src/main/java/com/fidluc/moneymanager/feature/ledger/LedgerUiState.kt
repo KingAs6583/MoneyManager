@@ -5,6 +5,8 @@ import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 enum class LedgerViewMode {
     DAY,
@@ -52,7 +54,7 @@ data class LedgerKpiUiState(
  */
 @Immutable
 data class LedgerTransactionsUiState(
-    val transactions: List<JournalWithLegs> = emptyList(),
+    val transactions: ImmutableList<JournalWithLegs> = persistentListOf(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val isLoading: Boolean = true
 )

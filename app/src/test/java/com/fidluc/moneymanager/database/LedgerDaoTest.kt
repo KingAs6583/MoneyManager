@@ -31,7 +31,11 @@ class LedgerDaoTest : BaseDatabaseTest() {
             AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH)
         )
         val food = accountDao.insertAccount(
-            AccountEntity(name = "Dining", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+            AccountEntity(
+                name = "Dining",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
         )
 
         val journal = JournalEntryEntity(
@@ -42,8 +46,18 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
         // Debits (100) != Credits (90)
         val unbalancedLegs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = food, amount = 100.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = cash, amount = 90.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = food,
+                amount = 100.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 90.0,
+                entryType = EntryType.CREDIT
+            )
         )
 
         try {
@@ -56,10 +70,34 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun compoundMultiLeggedTransaction_persistsAllLegsCorrectly() = runTest {
-        val bank = accountDao.insertAccount(AccountEntity(name = "Salary Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val pfAsset = accountDao.insertAccount(AccountEntity(name = "Provident Fund", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET))
-        val taxExpense = accountDao.insertAccount(AccountEntity(name = "Income Tax", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
-        val salaryIncome = accountDao.insertAccount(AccountEntity(name = "Monthly Salary", type = AccountType.INCOME, subType = AccountSubType.INCOME_CATEGORY))
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val pfAsset = accountDao.insertAccount(
+            AccountEntity(
+                name = "Provident Fund",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val taxExpense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Income Tax",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val salaryIncome = accountDao.insertAccount(
+            AccountEntity(
+                name = "Monthly Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
 
         // Compound Transaction:
         // Credit: Salary Income ₹100,000
@@ -75,10 +113,30 @@ class LedgerDaoTest : BaseDatabaseTest() {
         )
 
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = salaryIncome, amount = 100000.0, entryType = EntryType.CREDIT),
-            LedgerEntryEntity(journalId = 0, accountId = taxExpense, amount = 10000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = pfAsset, amount = 10000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = bank, amount = 80000.0, entryType = EntryType.DEBIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = salaryIncome,
+                amount = 100000.0,
+                entryType = EntryType.CREDIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = taxExpense,
+                amount = 10000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = pfAsset,
+                amount = 10000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = bank,
+                amount = 80000.0,
+                entryType = EntryType.DEBIT
+            )
         )
 
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
@@ -100,17 +158,50 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun deleteTransaction_cascadesCleanlyToLegsAndEnvelopeAllocations() = runTest {
-        val bank = accountDao.insertAccount(AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val expense = accountDao.insertAccount(AccountEntity(name = "Gadgets", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
-        val envelope = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Tech Fund", colorHex = "#3B82F6", iconName = "laptop"))
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gadgets",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envelope = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Tech Fund",
+                colorHex = "#3B82F6",
+                iconName = "laptop"
+            )
+        )
 
         val journal = JournalEntryEntity(timestamp = 2000L, description = "Headphones purchase")
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = expense, amount = 3000.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = bank, amount = 3000.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = expense,
+                amount = 3000.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = bank,
+                amount = 3000.0,
+                entryType = EntryType.CREDIT
+            )
         )
         val envAllocations = listOf(
-            EnvelopeTransactionEntity(envelopeId = envelope, amount = -3000.0, timestamp = 2000L, notes = "Headphones")
+            EnvelopeTransactionEntity(
+                envelopeId = envelope,
+                amount = -3000.0,
+                timestamp = 2000L,
+                notes = "Headphones"
+            )
         )
 
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs, envAllocations)
@@ -133,13 +224,36 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun voidTransaction_marksVoidedAndInsertsOffsettingReversal() = runTest {
-        val cash = accountDao.insertAccount(AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH))
-        val equity = accountDao.insertAccount(AccountEntity(name = "Opening Equity", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
 
-        val journal = JournalEntryEntity(timestamp = 1000L, description = "Accidental Double Deposit")
+        val journal =
+            JournalEntryEntity(timestamp = 1000L, description = "Accidental Double Deposit")
         val legs = listOf(
-            LedgerEntryEntity(journalId = 0, accountId = cash, amount = 500.0, entryType = EntryType.DEBIT),
-            LedgerEntryEntity(journalId = 0, accountId = equity, amount = 500.0, entryType = EntryType.CREDIT)
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = cash,
+                amount = 500.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = equity,
+                amount = 500.0,
+                entryType = EntryType.CREDIT
+            )
         )
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
 
@@ -166,14 +280,41 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
     @Test
     fun ftsSearch_matchesDescriptionReferenceNoAndNotes() = runTest {
-        val cash = accountDao.insertAccount(AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH))
-        val expense = accountDao.insertAccount(AccountEntity(name = "Coffee", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
+        val cash = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val expense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Coffee",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
 
         ledgerDao.insertBalancedTransaction(
-            JournalEntryEntity(timestamp = 1000L, description = "Blue Tokai Cold Brew", referenceNo = "REC-4412"),
+            JournalEntryEntity(
+                timestamp = 1000L,
+                description = "Blue Tokai Cold Brew",
+                referenceNo = "REC-4412"
+            ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expense, amount = 220.0, entryType = EntryType.DEBIT, notes = "With oat milk and vanilla"),
-                LedgerEntryEntity(journalId = 0, accountId = cash, amount = 220.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expense,
+                    amount = 220.0,
+                    entryType = EntryType.DEBIT,
+                    notes = "With oat milk and vanilla"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cash,
+                    amount = 220.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 

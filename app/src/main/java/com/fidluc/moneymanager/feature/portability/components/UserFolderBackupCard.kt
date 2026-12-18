@@ -69,9 +69,11 @@ fun UserFolderBackupCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
                         text = "Designated Workspace Folder",
                         style = MaterialTheme.typography.titleSmall,
@@ -107,9 +109,11 @@ fun UserFolderBackupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "Daily Offline Auto-Backup (Keep 5)",
                             style = MaterialTheme.typography.bodyMedium,
@@ -165,9 +169,11 @@ fun UserFolderBackupCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
                                 Text(
                                     text = item.fileName,
                                     style = MaterialTheme.typography.bodySmall,

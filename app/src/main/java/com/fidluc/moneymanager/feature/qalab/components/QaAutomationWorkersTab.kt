@@ -93,9 +93,11 @@ internal fun QaAutomationWorkersTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
                             Text(
                                 text = "Run Catch-Up After Jump",
                                 style = MaterialTheme.typography.bodyMedium,

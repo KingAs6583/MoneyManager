@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -244,7 +245,7 @@ class StatsHealthViewModel(
             totalAssets = nwSnapshot.totalAssets,
             totalLiabilities = nwSnapshot.totalLiabilities,
             liquidCash = nwSnapshot.liquidCash,
-            creditCards = creditCards,
+            creditCards = creditCards.toImmutableList(),
             healthScore = health.score,
             healthGrade = health.grade,
             healthStatusLabel = health.statusLabel,

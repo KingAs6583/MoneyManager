@@ -179,8 +179,18 @@ class AccountDetailViewModel(
         }
 
         combine(
-            transactionRepository.observeTransactionsForAccountInRange(accountId, startTime, endTime, limit = 100),
-            transactionRepository.observeAccountLegTotalInRange(accountId, EntryType.DEBIT, startTime, endTime),
+            transactionRepository.observeTransactionsForAccountInRange(
+                accountId,
+                startTime,
+                endTime,
+                limit = 100
+            ),
+            transactionRepository.observeAccountLegTotalInRange(
+                accountId,
+                EntryType.DEBIT,
+                startTime,
+                endTime
+            ),
             transactionRepository.observeAccountLegTotalInRange(
                 accountId,
                 EntryType.CREDIT,

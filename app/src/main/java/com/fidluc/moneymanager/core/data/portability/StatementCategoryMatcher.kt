@@ -329,9 +329,9 @@ object StatementCategoryMatcher {
             val matchedTransfer =
                 allTransferAccounts.firstOrNull { it.id == learnedMatch.categoryId }
                     ?: formalLoans.firstOrNull { it.id == learnedMatch.categoryId }
-                ?: brokerageAccounts.firstOrNull { it.id == learnedMatch.categoryId }
-                ?: primaryCashAccount?.takeIf { it.id == learnedMatch.categoryId }
-                ?: primaryBankAccount?.takeIf { it.id == learnedMatch.categoryId }
+                    ?: brokerageAccounts.firstOrNull { it.id == learnedMatch.categoryId }
+                    ?: primaryCashAccount?.takeIf { it.id == learnedMatch.categoryId }
+                    ?: primaryBankAccount?.takeIf { it.id == learnedMatch.categoryId }
             if (matchedTransfer != null) {
                 val prefix = if (
                     matchedTransfer.subType == AccountSubType.RECEIVABLE ||

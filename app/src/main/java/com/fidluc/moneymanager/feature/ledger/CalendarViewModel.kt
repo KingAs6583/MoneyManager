@@ -18,6 +18,8 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -213,7 +215,7 @@ class CalendarViewModel(
             cursor.add(Calendar.DAY_OF_MONTH, 1)
         }
         CalendarGridUiState(
-            cells = cells,
+            cells = cells.toImmutableList(),
             selectedDateKey = selectedKey,
             isLoading = false
         )
@@ -262,10 +264,10 @@ class CalendarViewModel(
             CalendarDaySheetUiState(
                 dateKey = dateKey,
                 dateMillis = dayMillis,
-                transactions = if (flags.showTransactions) txs else emptyList(),
+                transactions = if (flags.showTransactions) txs.toImmutableList() else persistentListOf(),
                 accountMap = accounts.associateBy { it.id },
-                recurringItems = recMap[dateKey] ?: emptyList(),
-                dueEvents = dueMap[dateKey] ?: emptyList(),
+                recurringItems = (recMap[dateKey] ?: emptyList()).toImmutableList(),
+                dueEvents = (dueMap[dateKey] ?: emptyList()).toImmutableList(),
                 isLoading = false
             )
         }

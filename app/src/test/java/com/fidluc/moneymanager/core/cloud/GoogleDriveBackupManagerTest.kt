@@ -111,7 +111,10 @@ class GoogleDriveBackupManagerTest {
             }
         }
 
-        assertTrue("Expected a staged file before the missing database was detected", stagedFileSeen)
+        assertTrue(
+            "Expected a staged file before the missing database was detected",
+            stagedFileSeen
+        )
         assertEquals("Cloud backup failed: Live database file does not exist", error)
         assertTrue(fixtureContext.cacheDir.list().orEmpty().isEmpty())
     }

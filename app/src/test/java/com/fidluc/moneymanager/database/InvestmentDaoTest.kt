@@ -23,7 +23,11 @@ class InvestmentDaoTest : BaseDatabaseTest() {
     @Test
     fun dualIntentSeparation_isolatesLongTermFromTradingPositions() = runTest {
         val brokerageAccountId = accountDao.insertAccount(
-            AccountEntity(name = "Zerodha", type = AccountType.ASSET, subType = AccountSubType.BROKERAGE)
+            AccountEntity(
+                name = "Zerodha",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            )
         )
 
         // 1. Long-Term Index ETF
@@ -78,7 +82,11 @@ class InvestmentDaoTest : BaseDatabaseTest() {
     @Test
     fun corporateActions_logsStockSplitsAndDividendsAccurately() = runTest {
         val brokerageAccountId = accountDao.insertAccount(
-            AccountEntity(name = "Groww", type = AccountType.ASSET, subType = AccountSubType.BROKERAGE)
+            AccountEntity(
+                name = "Groww",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            )
         )
 
         val posId = investmentDao.insertPosition(

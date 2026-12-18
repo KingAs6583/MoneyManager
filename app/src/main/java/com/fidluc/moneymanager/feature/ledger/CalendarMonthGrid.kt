@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,7 +80,7 @@ fun CalendarMonthGrid(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    val todayKey = SimpleDateFormat("yyyy-MM-dd", LocalLocale.current.platformLocale).format(Date())
 
     // Reconstruct Calendar from selected timestamp (or fallback parse of label)
     val cal = remember(selectedDateMillis, selectedMonthLabel) {
@@ -174,7 +175,11 @@ fun CalendarMonthGrid(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Income", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Income",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "+" + formatter.format(monthTotalIncome),
                             style = MaterialTheme.financialTypography.caption,
@@ -184,7 +189,11 @@ fun CalendarMonthGrid(
                     }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Expense", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Expense",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             text = "-" + formatter.format(monthTotalExpense),
                             style = MaterialTheme.financialTypography.caption,
@@ -194,9 +203,15 @@ fun CalendarMonthGrid(
                     }
 
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Net Flow", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = (if (monthNetFlow >= 0) "+" else "") + formatter.format(monthNetFlow),
+                            "Net Flow",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = (if (monthNetFlow >= 0) "+" else "") + formatter.format(
+                                monthNetFlow
+                            ),
                             style = MaterialTheme.financialTypography.caption,
                             fontWeight = FontWeight.Bold,
                             color = if (monthNetFlow >= 0) finColors.income else finColors.rose
@@ -246,7 +261,11 @@ fun CalendarMonthGrid(
                                 if (day.isCurrentMonth) {
                                     onSelectDate(day.dateKey)
                                 } else {
-                                    onSelectDateAndNavigate(day.year, day.monthIndex, day.dayOfMonth)
+                                    onSelectDateAndNavigate(
+                                        day.year,
+                                        day.monthIndex,
+                                        day.dayOfMonth
+                                    )
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -392,20 +411,44 @@ private fun buildCalendarGrid(
     for (i in (leadingDaysCount - 1) downTo 0) {
         val d = daysInPrevMonth - i
         val key = String.format(Locale.US, "%04d-%02d-%02d", prevYear, prevMonthIndex + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = prevYear, monthIndex = prevMonthIndex))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = false,
+                year = prevYear,
+                monthIndex = prevMonthIndex
+            )
+        )
     }
 
     // Days in current month
     for (d in 1..daysInMonth) {
         val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = true, year = year, monthIndex = month))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = true,
+                year = year,
+                monthIndex = month
+            )
+        )
     }
 
     // Trailing padding days to fill 7 columns
     val trailingCount = (7 - (list.size % 7)) % 7
     for (d in 1..trailingCount) {
         val key = String.format(Locale.US, "%04d-%02d-%02d", nextYear, nextMonthIndex + 1, d)
-        list.add(CalendarDay(dayOfMonth = d, dateKey = key, isCurrentMonth = false, year = nextYear, monthIndex = nextMonthIndex))
+        list.add(
+            CalendarDay(
+                dayOfMonth = d,
+                dateKey = key,
+                isCurrentMonth = false,
+                year = nextYear,
+                monthIndex = nextMonthIndex
+            )
+        )
     }
 
     return list

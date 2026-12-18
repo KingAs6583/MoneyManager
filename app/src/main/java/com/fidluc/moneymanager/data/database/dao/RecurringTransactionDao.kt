@@ -33,11 +33,13 @@ interface RecurringTransactionDao {
     @Query("SELECT * FROM recurring_transactions ORDER BY next_due_date ASC")
     fun observeAllRecurring(): Flow<List<RecurringTransactionEntity>>
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM recurring_transactions 
         WHERE is_active = 1 AND is_reminder_enabled = 1 AND next_due_date <= :thresholdTimestamp 
         ORDER BY next_due_date ASC
-    """)
+    """
+    )
     fun observeDueReminders(thresholdTimestamp: Long): Flow<List<RecurringTransactionEntity>>
 
     @Query(

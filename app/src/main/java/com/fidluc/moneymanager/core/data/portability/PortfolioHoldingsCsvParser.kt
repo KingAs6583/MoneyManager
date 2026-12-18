@@ -1,8 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
-import java.io.BufferedReader
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.util.Locale
 
 enum class HoldingImportMode(val label: String, val description: String) {
@@ -42,21 +40,6 @@ object PortfolioHoldingsCsvParser {
 
     fun parseTableSource(openStream: () -> InputStream): List<List<String>> {
         return StatementFileSource.readAllRows(openStream)
-    }
-
-    fun parseCsvTable(inputStream: InputStream): List<List<String>> {
-        val table = mutableListOf<List<String>>()
-        BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
-            var lineIndex = 0
-            reader.forEachLine { rawLine ->
-                val cleanedLine = if (lineIndex == 0) rawLine.removePrefix("\uFEFF") else rawLine
-                lineIndex++
-                if (cleanedLine.isNotBlank()) {
-                    table.add(splitCsvLine(cleanedLine))
-                }
-            }
-        }
-        return table
     }
 
     fun autoDetectMapping(headers: List<String>): PortfolioColumnMapping {

@@ -232,8 +232,10 @@ fun ScheduledRulesScreen(
                 items(uiState.rules, key = { it.id }) { rule ->
                     ScheduledRuleCard(
                         rule = rule,
-                        fromAccount = uiState.accountNameMap[rule.fromAccountId] ?: "Account #${rule.fromAccountId}",
-                        toAccount = uiState.accountNameMap[rule.toAccountId] ?: "Account #${rule.toAccountId}",
+                        fromAccount = uiState.accountNameMap[rule.fromAccountId]
+                            ?: "Account #${rule.fromAccountId}",
+                        toAccount = uiState.accountNameMap[rule.toAccountId]
+                            ?: "Account #${rule.toAccountId}",
                         dateFormatted = dateFormat.format(Date(rule.nextDueDate)),
                         onToggleActive = { viewModel.toggleActive(rule) },
                         onDelete = { rulePendingDelete = rule }

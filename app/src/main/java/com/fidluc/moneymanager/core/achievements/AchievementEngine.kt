@@ -553,6 +553,7 @@ class AchievementEngine(
                             calibrated.isNotEmpty() && envelopeBalances.none { it.currentBalance < 0.0 }
                         Pair(if (isUnlocked || envNonNeg) 1.0 else 0.0, 1.0)
                     }
+
                     AchievementBadge.DEBT_SLASHER -> Pair(settledCount.toDouble(), 1.0)
                     AchievementBadge.ZERO_DEBT_NIRVANA -> {
                         val isZeroDebt = settledCount > 0 && activeDebtCount == 0
@@ -565,10 +566,12 @@ class AchievementEngine(
                         }
                         Pair(if (isUnlocked) 1.0 else count.toDouble(), 1.0)
                     }
+
                     AchievementBadge.COMPOUNDER -> Pair(
                         if (isUnlocked || hasFixedIncome) 1.0 else 0.0,
                         1.0
                     )
+
                     AchievementBadge.LONG_TERM_BELIEVER -> Pair(
                         if (isUnlocked) 180.0 else maxHoldingDays,
                         180.0

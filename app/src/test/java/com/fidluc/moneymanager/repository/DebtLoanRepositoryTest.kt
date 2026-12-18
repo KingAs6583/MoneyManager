@@ -27,7 +27,8 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
             debtLoanDao = debtLoanDao,
             accountDao = accountDao,
             ledgerDao = ledgerDao,
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            database = db
         )
     }
 
@@ -132,5 +133,27 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
 
         val balance = debtLoanRepository.observeOutstandingBalance(loan.accountId).first()
         assertEquals(15000.0, balance, 0.001)
+    }
+
+    @Test
+    fun createLoanWithLedgerEntry_invalidBankAccount_rollsBackAccountAndDebt() = runTest {
+        val initialAccounts = accountDao.getAllAccounts().size
+        val initialDebts = debtLoanDao.getAllDebts().size
+
+        var failed = false
+        try {
+            debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = "Rollback Test Person",
+                debtType = DebtType.LENT_TO_OTHER,
+                amount = 2500.0,
+                bankAccountId = 999_999L
+            )
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertEquals(initialAccounts, accountDao.getAllAccounts().size)
+        assertEquals(initialDebts, debtLoanDao.getAllDebts().size)
     }
 }

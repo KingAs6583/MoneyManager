@@ -68,18 +68,22 @@ interface AssetDao {
      * Query pending depreciation schedule periods due on or before a given timestamp
      * that haven't been posted to the double-entry journal yet.
      */
-    @Query("""
+    @Query(
+        """
         SELECT * FROM depreciation_schedules 
         WHERE is_executed = 0 AND period_timestamp <= :upToTimestamp 
         ORDER BY period_timestamp ASC
-    """)
+    """
+    )
     fun observePendingSchedules(upToTimestamp: Long): Flow<List<DepreciationScheduleEntity>>
 
-    @Query("""
+    @Query(
+        """
         UPDATE depreciation_schedules 
         SET is_executed = 1, executed_journal_id = :journalId 
         WHERE id = :scheduleId
-    """)
+    """
+    )
     suspend fun markScheduleExecuted(scheduleId: Long, journalId: Long)
 
     @Query("UPDATE depreciation_schedules SET period_timestamp = period_timestamp - :shiftMs WHERE is_executed = 0")
@@ -99,7 +103,8 @@ interface AssetDao {
      * for all active capitalized assets directly in SQLite.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             a.id AS asset_id,
             a.asset_name AS name,
@@ -126,7 +131,8 @@ interface AssetDao {
         WHERE a.status = 'ACTIVE'
         GROUP BY a.id
         ORDER BY a.purchase_date DESC
-    """)
+    """
+    )
     fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>>
 
     /**
@@ -134,7 +140,8 @@ interface AssetDao {
      * Computes Total Cost of Ownership (TCO) maintenance component.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT COALESCE(SUM(le.amount), 0.0)
         FROM ledger_entries le
         JOIN journal_entries je ON le.journal_id = je.id
@@ -143,7 +150,8 @@ interface AssetDao {
           AND a.type = 'EXPENSE' 
           AND je.is_voided = 0
           AND le.entry_type = 'DEBIT'
-    """)
+    """
+    )
     fun observeAssetLifetimeMaintenanceCost(assetId: Long): Flow<Double>
 
     /**

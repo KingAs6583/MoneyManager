@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.analytics
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 enum class BreakdownDomain {
     EXPENSES,
@@ -26,7 +28,7 @@ data class CategoryBreakdownItem(
     val isNewInPeriod: Boolean = false,
     val formattedPercentage: String = "",
     val formattedDelta: String = "",
-    val sparklinePoints: List<Double> = emptyList(),
+    val sparklinePoints: ImmutableList<Double> = persistentListOf(),
     val scaledBudget: Double = 0.0,
     val budgetRatio: Float = 0f,
     val isOverBudget: Boolean = false
@@ -62,7 +64,7 @@ data class HealthScoreBreakdown(
 
 @Immutable
 data class NetWorthTrajectory(
-    val monthLabels: List<String> = emptyList(),
+    val monthLabels: ImmutableList<String> = persistentListOf(),
     val values: DoubleArray = DoubleArray(0),
     val delta6M: Double = 0.0
 ) {
@@ -88,7 +90,7 @@ data class StatsOverviewUiState(
     val totalAssets: Double = 0.0,
     val totalLiabilities: Double = 0.0,
     val liquidCash: Double = 0.0,
-    val creditCards: List<CreditCardUtilizationTuple> = emptyList(),
+    val creditCards: ImmutableList<CreditCardUtilizationTuple> = persistentListOf(),
 
     // Health Scorecard (Composite 0-100)
     val healthScore: Int = 0,
@@ -135,7 +137,7 @@ data class StatsBreakdownUiState(
     val dateSubtitle: String = "",
     val canGoNext: Boolean = false,
     val domain: BreakdownDomain = BreakdownDomain.EXPENSES,
-    val items: List<CategoryBreakdownItem> = emptyList(),
+    val items: ImmutableList<CategoryBreakdownItem> = persistentListOf(),
     val totalAmount: Double = 0.0,
     val selectedCategory: CategoryBreakdownItem? = null,
     val isLoading: Boolean = false,
@@ -193,7 +195,7 @@ data class PeriodComparisonUiState(
     val netDelta: Double = 0.0,
     val rateDeltaPp: Double = 0.0,
     val formattedRateDelta: String = "",
-    val topMovers: List<CategoryMoverItem> = emptyList()
+    val topMovers: ImmutableList<CategoryMoverItem> = persistentListOf()
 )
 
 /**
@@ -201,7 +203,7 @@ data class PeriodComparisonUiState(
  */
 @Immutable
 data class StatsTrendsUiState(
-    val trendPoints: List<MonthlyTrendPoint> = emptyList(),
+    val trendPoints: ImmutableList<MonthlyTrendPoint> = persistentListOf(),
     val bestSavingsMonthIndex: Int = -1,
     val worstSavingsMonthIndex: Int = -1,
     val avgMonthlySpend: Double = 0.0,
@@ -226,7 +228,7 @@ data class StatsTrendsUiState(
 @Immutable
 data class ExpandedTrendDetail(
     val key: String? = null,
-    val topCategories: List<CategoryBreakdownItem> = emptyList(),
+    val topCategories: ImmutableList<CategoryBreakdownItem> = persistentListOf(),
     val biggestPurchase: TopExpenseDriverTuple? = null
 )
 

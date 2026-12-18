@@ -172,8 +172,8 @@ fun App(
                 compactCardNumbers = compactCardNumbers,
                 wrapListItemText = wrapListItemText,
                 stealthModeEnabled = stealthModeEnabled
-        )
-    }
+            )
+        }
 
     MoneyManagerTheme(
         darkTheme = resolvedDarkTheme,
@@ -187,9 +187,9 @@ fun App(
         // Show bottom navigation bar only on top-level routes
         val isTopLevelRoute = currentDestination?.let { dest ->
             dest.hasRoute<AppRoutes.LedgerRoute>() ||
-                dest.hasRoute<AppRoutes.AccountCategoryHubRoute>() ||
-                dest.hasRoute<AppRoutes.InvestmentsRoute>() ||
-                dest.hasRoute<AppRoutes.SettingsRoute>() ||
+                    dest.hasRoute<AppRoutes.AccountCategoryHubRoute>() ||
+                    dest.hasRoute<AppRoutes.InvestmentsRoute>() ||
+                    dest.hasRoute<AppRoutes.SettingsRoute>() ||
                     dest.hasRoute<AppRoutes.DashboardRoute>()
         } ?: false
 

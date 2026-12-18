@@ -5,6 +5,7 @@ import com.fidluc.moneymanager.core.data.portability.ParsedHoldingRow
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
@@ -60,9 +61,12 @@ class InvestmentRepository(
         ledgerDao = ledgerDao,
         accountDao = accountDao,
         ioDispatcher = ioDispatcher
-    )
+    ),
+    private val transactionRunner: TransactionRunner? = null
 ) {
 
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        transactionRunner?.run(block) ?: block()
     private val positionMutationMutex = Mutex()
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
@@ -246,7 +250,13 @@ class InvestmentRepository(
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId) ?: return@withContext
         val updatedPnl = (newPrice - pos.averageBuyPrice) * pos.quantity
-        investmentDao.updatePosition(pos.copy(currentPrice = newPrice, unrealizedPnl = updatedPnl, updatedAt = System.currentTimeMillis()))
+        investmentDao.updatePosition(
+            pos.copy(
+                currentPrice = newPrice,
+                unrealizedPnl = updatedPnl,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun updatePriceForSymbol(symbol: String, newPrice: Double) = withContext(ioDispatcher) {
@@ -273,69 +283,73 @@ class InvestmentRepository(
         newAverageBuyPrice: Double? = null
     ) = withContext(ioDispatcher) {
         positionMutationMutex.withLock {
-            val cleanOld = oldSymbol.trim().uppercase()
-            val cleanNew = newSymbol.trim().uppercase()
-            require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
-            val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
-            val now = System.currentTimeMillis()
+            runInTransaction {
+                val cleanOld = oldSymbol.trim().uppercase()
+                val cleanNew = newSymbol.trim().uppercase()
+                require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+                val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
+                val now = System.currentTimeMillis()
 
-            val positions = investmentDao.getPositionsBySymbol(cleanOld)
-            positions.forEach { pos ->
-                val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
-                    newAverageBuyPrice
-                } else {
-                    pos.averageBuyPrice
-                }
-                val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
-                val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
-                investmentDao.updatePosition(
-                    pos.copy(
-                        symbol = cleanNew,
-                        name = stdName,
-                        assetType = newAssetType,
-                        averageBuyPrice = avg,
-                        currentPrice = curr,
-                        unrealizedPnl = pnl,
-                        updatedAt = now
-                    )
-                )
-            }
-
-            investmentTradeDao?.updateTradeMetadataForSymbol(
-                oldSymbol = cleanOld,
-                newSymbol = cleanNew,
-                newName = stdName,
-                newAssetType = newAssetType
-            )
-
-            if (cleanNew != cleanOld && accountDao != null) {
-                val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
-                if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
-                    accountDao.updateAccount(
-                        oldAcc.copy(
-                            name = "Portfolio: $cleanNew",
+                val positions = investmentDao.getPositionsBySymbol(cleanOld)
+                positions.forEach { pos ->
+                    val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
+                        newAverageBuyPrice
+                    } else {
+                        pos.averageBuyPrice
+                    }
+                    val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
+                    val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
+                    investmentDao.updatePosition(
+                        pos.copy(
+                            symbol = cleanNew,
+                            name = stdName,
+                            assetType = newAssetType,
+                            averageBuyPrice = avg,
+                            currentPrice = curr,
+                            unrealizedPnl = pnl,
                             updatedAt = now
                         )
                     )
+                }
+
+                investmentTradeDao?.updateTradeMetadataForSymbol(
+                    oldSymbol = cleanOld,
+                    newSymbol = cleanNew,
+                    newName = stdName,
+                    newAssetType = newAssetType
+                )
+
+                if (cleanNew != cleanOld && accountDao != null) {
+                    val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
+                    if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                        accountDao.updateAccount(
+                            oldAcc.copy(
+                                name = "Portfolio: $cleanNew",
+                                updatedAt = now
+                            )
+                        )
+                    }
                 }
             }
         }
     }
 
     suspend fun convertHoldingToSwingTrade(symbol: String): Int =
-        tradingEngine.convertHoldingToSwingTrade(symbol)
+        runInTransaction { tradingEngine.convertHoldingToSwingTrade(symbol) }
 
     suspend fun liquidateFixedIncomePosition(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis()
-    ): Long = fixedIncomeEngine.liquidateFixedIncomePosition(
-        positionId = positionId,
-        destinationBankAccountId = destinationBankAccountId,
-        finalSettlementAmount = finalSettlementAmount,
-        settlementDate = settlementDate
-    )
+    ): Long = runInTransaction {
+        fixedIncomeEngine.liquidateFixedIncomePosition(
+            positionId = positionId,
+            destinationBankAccountId = destinationBankAccountId,
+            finalSettlementAmount = finalSettlementAmount,
+            settlementDate = settlementDate
+        )
+    }
 
     suspend fun buySecurityFromBrokerageWallet(
         brokerageAccountId: Long,
@@ -359,29 +373,31 @@ class InvestmentRepository(
         isCumulative: Boolean = true,
         faceValue: Double = 0.0,
         payoutBankAccountId: Long? = null
-    ): Long = tradingEngine.buySecurityFromBrokerageWallet(
-        brokerageAccountId = brokerageAccountId,
-        symbol = symbol,
-        name = name,
-        assetType = assetType,
-        intentTag = intentTag,
-        quantity = quantity,
-        buyPrice = buyPrice,
-        currentPrice = currentPrice,
-        brokerageFee = brokerageFee,
-        taxes = taxes,
-        currency = currency,
-        notes = notes,
-        isOpeningBalance = isOpeningBalance,
-        purchaseDate = purchaseDate,
-        interestRate = interestRate,
-        maturityDate = maturityDate,
-        startDate = startDate,
-        compoundingFrequency = compoundingFrequency,
-        isCumulative = isCumulative,
-        faceValue = faceValue,
-        payoutBankAccountId = payoutBankAccountId
-    )
+    ): Long = runInTransaction {
+        tradingEngine.buySecurityFromBrokerageWallet(
+            brokerageAccountId = brokerageAccountId,
+            symbol = symbol,
+            name = name,
+            assetType = assetType,
+            intentTag = intentTag,
+            quantity = quantity,
+            buyPrice = buyPrice,
+            currentPrice = currentPrice,
+            brokerageFee = brokerageFee,
+            taxes = taxes,
+            currency = currency,
+            notes = notes,
+            isOpeningBalance = isOpeningBalance,
+            purchaseDate = purchaseDate,
+            interestRate = interestRate,
+            maturityDate = maturityDate,
+            startDate = startDate,
+            compoundingFrequency = compoundingFrequency,
+            isCumulative = isCumulative,
+            faceValue = faceValue,
+            payoutBankAccountId = payoutBankAccountId
+        )
+    }
 
     suspend fun importPortfolioHoldings(
         brokerageAccountId: Long,
@@ -389,13 +405,15 @@ class InvestmentRepository(
         mode: HoldingImportMode,
         intentTag: IntentTag = IntentTag.LONG_TERM,
         isOpeningBalance: Boolean = true
-    ): InvestmentTradingEngine.PortfolioImportResult = tradingEngine.importPortfolioHoldings(
-        brokerageAccountId = brokerageAccountId,
-        rows = rows,
-        mode = mode,
-        intentTag = intentTag,
-        isOpeningBalance = isOpeningBalance
-    )
+    ): InvestmentTradingEngine.PortfolioImportResult = runInTransaction {
+        tradingEngine.importPortfolioHoldings(
+            brokerageAccountId = brokerageAccountId,
+            rows = rows,
+            mode = mode,
+            intentTag = intentTag,
+            isOpeningBalance = isOpeningBalance
+        )
+    }
 
     suspend fun sellSecurityToBrokerageWallet(
         positionId: Long,
@@ -405,15 +423,17 @@ class InvestmentRepository(
         taxes: Double = 0.0,
         destinationAccountId: Long,
         saleDate: Long = System.currentTimeMillis()
-    ): Long = tradingEngine.sellSecurityToBrokerageWallet(
-        positionId = positionId,
-        sharesToSell = sharesToSell,
-        sellPrice = sellPrice,
-        brokerageFee = brokerageFee,
-        taxes = taxes,
-        destinationAccountId = destinationAccountId,
-        saleDate = saleDate
-    )
+    ): Long = runInTransaction {
+        tradingEngine.sellSecurityToBrokerageWallet(
+            positionId = positionId,
+            sharesToSell = sharesToSell,
+            sellPrice = sellPrice,
+            brokerageFee = brokerageFee,
+            taxes = taxes,
+            destinationAccountId = destinationAccountId,
+            saleDate = saleDate
+        )
+    }
 
     suspend fun recordTradeWithDoubleEntry(
         brokerAccountId: Long,
@@ -433,30 +453,32 @@ class InvestmentRepository(
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = "",
         sinkingFundAssetId: Long? = null
-    ): Long = tradingEngine.recordTradeWithDoubleEntry(
-        brokerAccountId = brokerAccountId,
-        symbol = symbol,
-        companyName = companyName,
-        assetType = assetType,
-        intentTag = intentTag,
-        tradeType = tradeType,
-        quantity = quantity,
-        price = price,
-        brokerageFee = brokerageFee,
-        stt = stt,
-        stampDuty = stampDuty,
-        exchangeCharges = exchangeCharges,
-        gst = gst,
-        dpCharges = dpCharges,
-        tradeDate = tradeDate,
-        notes = notes,
-        sinkingFundAssetId = sinkingFundAssetId
-    )
+    ): Long = runInTransaction {
+        tradingEngine.recordTradeWithDoubleEntry(
+            brokerAccountId = brokerAccountId,
+            symbol = symbol,
+            companyName = companyName,
+            assetType = assetType,
+            intentTag = intentTag,
+            tradeType = tradeType,
+            quantity = quantity,
+            price = price,
+            brokerageFee = brokerageFee,
+            stt = stt,
+            stampDuty = stampDuty,
+            exchangeCharges = exchangeCharges,
+            gst = gst,
+            dpCharges = dpCharges,
+            tradeDate = tradeDate,
+            notes = notes,
+            sinkingFundAssetId = sinkingFundAssetId
+        )
+    }
 
     suspend fun voidSecurityTrade(
         tradeId: Long,
         reason: String = "Voided by user"
-    ) = tradingEngine.voidTrade(tradeId = tradeId, reason = reason)
+    ) = runInTransaction { tradingEngine.voidTrade(tradeId = tradeId, reason = reason) }
 
     suspend fun editSecurityTrade(
         oldTradeId: Long,
@@ -477,26 +499,28 @@ class InvestmentRepository(
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = "",
         sinkingFundAssetId: Long? = null
-    ): Long = tradingEngine.replaceTrade(
-        oldTradeId = oldTradeId,
-        brokerAccountId = brokerAccountId,
-        symbol = symbol,
-        companyName = companyName,
-        assetType = assetType,
-        intentTag = intentTag,
-        tradeType = tradeType,
-        quantity = quantity,
-        price = price,
-        brokerageFee = brokerageFee,
-        stt = stt,
-        stampDuty = stampDuty,
-        exchangeCharges = exchangeCharges,
-        gst = gst,
-        dpCharges = dpCharges,
-        tradeDate = tradeDate,
-        notes = notes,
-        sinkingFundAssetId = sinkingFundAssetId
-    )
+    ): Long = runInTransaction {
+        tradingEngine.replaceTrade(
+            oldTradeId = oldTradeId,
+            brokerAccountId = brokerAccountId,
+            symbol = symbol,
+            companyName = companyName,
+            assetType = assetType,
+            intentTag = intentTag,
+            tradeType = tradeType,
+            quantity = quantity,
+            price = price,
+            brokerageFee = brokerageFee,
+            stt = stt,
+            stampDuty = stampDuty,
+            exchangeCharges = exchangeCharges,
+            gst = gst,
+            dpCharges = dpCharges,
+            tradeDate = tradeDate,
+            notes = notes,
+            sinkingFundAssetId = sinkingFundAssetId
+        )
+    }
 
     suspend fun recordOpenSwingTradeWithDoubleEntry(
         brokerAccountId: Long,
@@ -511,20 +535,22 @@ class InvestmentRepository(
         gst: Double = 0.0,
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = ""
-    ): Long = tradingEngine.recordOpenSwingTradeWithDoubleEntry(
-        brokerAccountId = brokerAccountId,
-        symbol = symbol,
-        companyName = companyName,
-        quantity = quantity,
-        entryPrice = entryPrice,
-        brokerageFee = brokerageFee,
-        stt = stt,
-        stampDuty = stampDuty,
-        exchangeCharges = exchangeCharges,
-        gst = gst,
-        tradeDate = tradeDate,
-        notes = notes
-    )
+    ): Long = runInTransaction {
+        tradingEngine.recordOpenSwingTradeWithDoubleEntry(
+            brokerAccountId = brokerAccountId,
+            symbol = symbol,
+            companyName = companyName,
+            quantity = quantity,
+            entryPrice = entryPrice,
+            brokerageFee = brokerageFee,
+            stt = stt,
+            stampDuty = stampDuty,
+            exchangeCharges = exchangeCharges,
+            gst = gst,
+            tradeDate = tradeDate,
+            notes = notes
+        )
+    }
 
     suspend fun closeSwingTradeWithDoubleEntry(
         tradeId: Long,
@@ -538,19 +564,21 @@ class InvestmentRepository(
         exitExchangeCharges: Double = 0.0,
         exitGst: Double = 0.0,
         exitDpCharges: Double = 0.0
-    ): Long = tradingEngine.closeSwingTradeWithDoubleEntry(
-        tradeId = tradeId,
-        exitPrice = exitPrice,
-        exitTimestamp = exitTimestamp,
-        exitBrokerage = exitBrokerage,
-        exitStt = exitStt,
-        exitOtherCharges = exitOtherCharges,
-        destinationAccountId = destinationAccountId,
-        exitQuantity = exitQuantity,
-        exitExchangeCharges = exitExchangeCharges,
-        exitGst = exitGst,
-        exitDpCharges = exitDpCharges
-    )
+    ): Long = runInTransaction {
+        tradingEngine.closeSwingTradeWithDoubleEntry(
+            tradeId = tradeId,
+            exitPrice = exitPrice,
+            exitTimestamp = exitTimestamp,
+            exitBrokerage = exitBrokerage,
+            exitStt = exitStt,
+            exitOtherCharges = exitOtherCharges,
+            destinationAccountId = destinationAccountId,
+            exitQuantity = exitQuantity,
+            exitExchangeCharges = exitExchangeCharges,
+            exitGst = exitGst,
+            exitDpCharges = exitDpCharges
+        )
+    }
 
     suspend fun recordCompletedSwingTradeWithDoubleEntry(
         brokerAccountId: Long,
@@ -563,18 +591,20 @@ class InvestmentRepository(
         exitTimestamp: Long = System.currentTimeMillis(),
         totalCharges: Double,
         notes: String = ""
-    ): Long = tradingEngine.recordCompletedSwingTradeWithDoubleEntry(
-        brokerAccountId = brokerAccountId,
-        symbol = symbol,
-        companyName = companyName,
-        quantity = quantity,
-        entryPrice = entryPrice,
-        exitPrice = exitPrice,
-        entryTimestamp = entryTimestamp,
-        exitTimestamp = exitTimestamp,
-        totalCharges = totalCharges,
-        notes = notes
-    )
+    ): Long = runInTransaction {
+        tradingEngine.recordCompletedSwingTradeWithDoubleEntry(
+            brokerAccountId = brokerAccountId,
+            symbol = symbol,
+            companyName = companyName,
+            quantity = quantity,
+            entryPrice = entryPrice,
+            exitPrice = exitPrice,
+            entryTimestamp = entryTimestamp,
+            exitTimestamp = exitTimestamp,
+            totalCharges = totalCharges,
+            notes = notes
+        )
+    }
 
     suspend fun recordDividendForSymbolWithDoubleEntry(
         symbol: String,
@@ -584,15 +614,17 @@ class InvestmentRepository(
         taxWithheld: Double = 0.0,
         dividendDate: Long = System.currentTimeMillis(),
         notes: String = ""
-    ): Long = corporateActionProcessor.recordDividendForSymbolWithDoubleEntry(
-        symbol = symbol,
-        brokerAccountId = brokerAccountId,
-        destinationBankAccountId = destinationBankAccountId,
-        grossAmount = grossAmount,
-        taxWithheld = taxWithheld,
-        dividendDate = dividendDate,
-        notes = notes
-    )
+    ): Long = runInTransaction {
+        corporateActionProcessor.recordDividendForSymbolWithDoubleEntry(
+            symbol = symbol,
+            brokerAccountId = brokerAccountId,
+            destinationBankAccountId = destinationBankAccountId,
+            grossAmount = grossAmount,
+            taxWithheld = taxWithheld,
+            dividendDate = dividendDate,
+            notes = notes
+        )
+    }
 
     suspend fun recordStockSplit(
         symbol: String,
@@ -602,14 +634,16 @@ class InvestmentRepository(
         splitDate: Long = System.currentTimeMillis(),
         notes: String = ""
     ): Long = positionMutationMutex.withLock {
-        corporateActionProcessor.recordStockSplit(
-            symbol = symbol,
-            brokerAccountId = brokerAccountId,
-            ratioNumerator = ratioNumerator,
-            ratioDenominator = ratioDenominator,
-            splitDate = splitDate,
-            notes = notes
-        )
+        runInTransaction {
+            corporateActionProcessor.recordStockSplit(
+                symbol = symbol,
+                brokerAccountId = brokerAccountId,
+                ratioNumerator = ratioNumerator,
+                ratioDenominator = ratioDenominator,
+                splitDate = splitDate,
+                notes = notes
+            )
+        }
     }
 
     suspend fun recordBonusShares(
@@ -620,13 +654,15 @@ class InvestmentRepository(
         bonusDate: Long = System.currentTimeMillis(),
         notes: String = ""
     ): Long = positionMutationMutex.withLock {
-        corporateActionProcessor.recordBonusShares(
-            symbol = symbol,
-            brokerAccountId = brokerAccountId,
-            bonusRatioNumerator = bonusRatioNumerator,
-            bonusRatioDenominator = bonusRatioDenominator,
-            bonusDate = bonusDate,
-            notes = notes
-        )
+        runInTransaction {
+            corporateActionProcessor.recordBonusShares(
+                symbol = symbol,
+                brokerAccountId = brokerAccountId,
+                bonusRatioNumerator = bonusRatioNumerator,
+                bonusRatioDenominator = bonusRatioDenominator,
+                bonusDate = bonusDate,
+                notes = notes
+            )
+        }
     }
 }
