@@ -16,13 +16,14 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,12 +46,8 @@ class BrokerDetailViewModel(
     private val transactionRepository: TransactionRepository
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
-
-    fun clearUserMessage() {
-        _userMessage.value = null
-    }
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     // Discrete Sliced StateFlow 1: Broker Wealth Summary
     val summaryUiState: StateFlow<BrokerSummaryUiState> = combine(
@@ -130,7 +127,7 @@ class BrokerDetailViewModel(
         viewModelScope.launch {
             try {
                 if (amount <= 0.0) {
-                    _userMessage.value = "Transfer amount must be greater than zero"
+                    _userMessage.trySend("Transfer amount must be greater than zero")
                     return@launch
                 }
                 val fromAcc = if (isDeposit) bankAccountId else brokerId
@@ -144,10 +141,11 @@ class BrokerDetailViewModel(
                     description = desc,
                     notes = notes
                 )
-                _userMessage.value =
+                _userMessage.trySend(
                     if (isDeposit) "Funds deposited successfully" else "Funds withdrawn successfully"
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Transfer failed"
+                _userMessage.trySend(e.message ?: "Transfer failed")
             }
         }
     }

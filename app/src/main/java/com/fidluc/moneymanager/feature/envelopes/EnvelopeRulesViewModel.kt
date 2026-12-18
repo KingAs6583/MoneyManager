@@ -12,11 +12,12 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,16 +70,16 @@ class EnvelopeRulesViewModel(
         initialValue = emptyList()
     )
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     fun deleteRule(rule: EnvelopeRuleEntity) {
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
-                _userMessage.value = "Rule deleted"
+                _userMessage.trySend("Rule deleted")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to delete rule"
+                _userMessage.trySend(e.message ?: "Failed to delete rule")
             }
         }
     }
@@ -88,13 +89,9 @@ class EnvelopeRulesViewModel(
             try {
                 envelopeRepository.updateRule(rule.copy(isActive = !rule.isActive))
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update rule"
+                _userMessage.trySend(e.message ?: "Failed to update rule")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

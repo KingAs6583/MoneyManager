@@ -59,17 +59,15 @@ fun ArchivedItemsScreen(
     onNavigateToEnvelopeDetail: (Long) -> Unit = {}
 ) {
     val archivedState by viewModel.archivedItemsState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Accounts, 1: Categories, 2: Envelopes
     var searchQuery by remember { mutableStateOf("") }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

@@ -88,10 +88,9 @@ fun TransactionDetailScreen(
     var showTopOverflowMenu by remember { mutableStateOf(false) }
     var showVoidConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

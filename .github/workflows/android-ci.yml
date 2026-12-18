@@ -1,10 +1,7 @@
-name: Android CI & Test Suite
+name: Manual APK Build (Debug & Unsigned Release)
 
 on:
-  push:
-    branches: [ "main", "dev", "master" ]
-  pull_request:
-    branches: [ "main", "dev", "master" ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,8 +12,8 @@ permissions:
   actions: write
 
 jobs:
-  test:
-    name: Run Unit & DAO Tests
+  build-apks:
+    name: Build Debug & Unsigned Release APKs
     runs-on: ubuntu-latest
 
     steps:

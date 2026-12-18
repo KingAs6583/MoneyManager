@@ -26,6 +26,8 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -102,7 +105,7 @@ class AccountCategoryHubViewModel(
     private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _searchQuery = MutableStateFlow("")
     private val _isLoading = MutableStateFlow(false)
     private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
@@ -112,7 +115,7 @@ class AccountCategoryHubViewModel(
         .distinctUntilChanged()
 
     val searchQuery: StateFlow<String> = _searchQuery
-    val userMessage: StateFlow<String?> = _userMessage
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     val activePhysicalAssets: StateFlow<List<AssetHoldingEntity>> =
@@ -262,9 +265,9 @@ class AccountCategoryHubViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Transferred successfully between envelopes"
+                _userMessage.trySend("Transferred successfully between envelopes")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Transfer failed"
+                _userMessage.trySend(e.message ?: "Transfer failed")
             }
         }
     }
@@ -278,7 +281,7 @@ class AccountCategoryHubViewModel(
             try {
                 val availablePool = envelopesUiState.value.unallocatedCash
                 if (amount > availablePool) {
-                    _userMessage.value = "Cannot allocate more than available unallocated cash"
+                    _userMessage.trySend("Cannot allocate more than available unallocated cash")
                     return@launch
                 }
                 envelopeRepository.allocateFunds(
@@ -286,9 +289,9 @@ class AccountCategoryHubViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Funds allocated to envelope"
+                _userMessage.trySend("Funds allocated to envelope")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Funding failed"
+                _userMessage.trySend(e.message ?: "Funding failed")
             }
         }
     }
@@ -362,10 +365,10 @@ class AccountCategoryHubViewModel(
                     )
                 }
 
-                _userMessage.value = "Account \"$name\" created successfully"
+                _userMessage.trySend("Account \"$name\" created successfully")
                 onSuccess?.invoke()
             } catch (e: IllegalArgumentException) {
-                _userMessage.value = e.message
+                e.message?.let { _userMessage.trySend(it) }
             }
         }
     }
@@ -421,11 +424,11 @@ class AccountCategoryHubViewModel(
                     )
                 }
 
-                _userMessage.value = "Account \"$standardizedName\" updated"
+                _userMessage.trySend("Account \"$standardizedName\" updated")
                 onSuccess?.invoke()
             }
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update account"
+                _userMessage.trySend(e.message ?: "Failed to update account")
             }
         }
     }
@@ -442,7 +445,7 @@ class AccountCategoryHubViewModel(
             val existing = accountRepository.getAccountById(accountId)
             if (existing != null) {
                 accountRepository.archiveAccount(existing)
-                _userMessage.value = "Account archived"
+                _userMessage.trySend("Account archived")
             }
         }
     }
@@ -482,14 +485,16 @@ class AccountCategoryHubViewModel(
                 } else {
                     0
                 }
-                _userMessage.value = if (movedCount > 0) {
-                    "Category \"$standardizedName\" created ($movedCount transactions moved)"
-                } else {
-                    "Category \"$standardizedName\" created successfully"
-                }
+                _userMessage.trySend(
+                    if (movedCount > 0) {
+                        "Category \"$standardizedName\" created ($movedCount transactions moved)"
+                    } else {
+                        "Category \"$standardizedName\" created successfully"
+                    }
+                )
                 onSuccess?.invoke()
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to create category"
+                _userMessage.trySend(e.message ?: "Failed to create category")
             }
         }
     }
@@ -520,11 +525,11 @@ class AccountCategoryHubViewModel(
                             defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
                         )
                     )
-                    _userMessage.value = "Category \"$standardizedName\" updated successfully"
+                    _userMessage.trySend("Category \"$standardizedName\" updated successfully")
                     onSuccess?.invoke()
                 }
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update category"
+                _userMessage.trySend(e.message ?: "Failed to update category")
             }
         }
     }
@@ -534,7 +539,7 @@ class AccountCategoryHubViewModel(
             val existing = accountRepository.getAccountById(categoryId)
             if (existing != null) {
                 accountRepository.archiveAccount(existing)
-                _userMessage.value = "Category archived"
+                _userMessage.trySend("Category archived")
             }
         }
     }
@@ -554,8 +559,7 @@ class AccountCategoryHubViewModel(
                 if (initialBalance > 0.0) {
                     val availablePool = envelopesUiState.value.unallocatedCash
                     if (initialBalance > availablePool) {
-                        _userMessage.value =
-                            "Initial allocation cannot exceed available unallocated cash"
+                        _userMessage.trySend("Initial allocation cannot exceed available unallocated cash")
                         return@launch
                     }
                 }
@@ -571,10 +575,10 @@ class AccountCategoryHubViewModel(
                     isProtected = isProtected,
                     initialBalance = initialBalance
                 )
-                _userMessage.value = "Virtual Envelope \"$standardizedName\" created successfully"
+                _userMessage.trySend("Virtual Envelope \"$standardizedName\" created successfully")
                 onSuccess?.invoke()
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to create envelope"
+                _userMessage.trySend(e.message ?: "Failed to create envelope")
             }
         }
     }
@@ -604,11 +608,11 @@ class AccountCategoryHubViewModel(
                             isProtected = isProtected
                         )
                     )
-                    _userMessage.value = "Envelope \"$standardizedName\" updated successfully"
+                    _userMessage.trySend("Envelope \"$standardizedName\" updated successfully")
                     onSuccess?.invoke()
                 }
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update envelope"
+                _userMessage.trySend(e.message ?: "Failed to update envelope")
             }
         }
     }
@@ -617,14 +621,10 @@ class AccountCategoryHubViewModel(
         return envelopeRepository.getEnvelopeById(envelopeId)
     }
 
-    fun clearUserMessage() {
-        _userMessage.value = null
-    }
-
     fun deleteGoal(goal: GoalEntity) {
         viewModelScope.launch {
             goalRepository?.deleteGoal(goal)
-            _userMessage.value = "Goal \"${goal.name}\" deleted"
+            _userMessage.trySend("Goal \"${goal.name}\" deleted")
         }
     }
 
@@ -644,7 +644,7 @@ class AccountCategoryHubViewModel(
                     isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && newSaved >= goal.targetAmount)
                 )
             )
-            _userMessage.value = "Updated progress for \"${goal.name}\""
+            _userMessage.trySend("Updated progress for \"${goal.name}\"")
         }
     }
 

@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
@@ -251,8 +252,16 @@ class DatabaseMergeEngineTest {
 
                 val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
                 assertEquals(2, allTx.size)
-                assertTrue(allTx.any { it.journal.id == jId && it.journal.description == "Lunch Updated" })
-                assertTrue(allTx.any { it.journal.description == "Coffee" })
+                val updatedLunch = allTx.first { it.journal.id == jId }
+                assertEquals("Lunch Updated", updatedLunch.journal.description)
+                assertEquals(2, updatedLunch.legs.size)
+                assertTrue(
+                    "Updated journal must replace stale debit/credit legs with 250.0",
+                    updatedLunch.legs.all { it.amount == 250.0 }
+                )
+
+                val importedCoffee = allTx.first { it.journal.description == "Coffee" }
+                assertEquals(2000L, importedCoffee.journal.updatedAt)
             } finally {
                 liveDb.close()
             }
@@ -296,5 +305,54 @@ class DatabaseMergeEngineTest {
         } finally {
             liveDb.close()
         }
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_passesForValidRoomDatabase() {
+        val validFile = tempFolder.newFile("valid_room.db")
+        val db = buildFileDb(validFile)
+        db.openHelper.writableDatabase
+        db.close()
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(validFile)
+        assertTrue("Expected valid Room schema to pass, but got: $reason", isValid)
+        assertEquals("OK", reason)
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_failsWhenRequiredTablesMissing() {
+        val partialFile = tempFolder.newFile("partial_tables.db")
+        SQLiteDatabase.openOrCreateDatabase(partialFile, null).use { sqlite ->
+            sqlite.execSQL("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT);")
+        }
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(partialFile)
+        assertFalse(isValid)
+        assertTrue(
+            "Expected missing tables error, got: $reason",
+            reason.contains("Missing required Room tables")
+        )
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_failsWhenRequiredColumnsMissing() {
+        val validFile = tempFolder.newFile("missing_col.db")
+        val db = buildFileDb(validFile)
+        db.openHelper.writableDatabase
+        db.close()
+
+        // Replace `merchant_rules` with a malformed version missing `normalized_pattern`
+        SQLiteDatabase.openDatabase(validFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { sqlite ->
+                sqlite.execSQL("DROP TABLE merchant_rules;")
+                sqlite.execSQL("CREATE TABLE merchant_rules (id INTEGER PRIMARY KEY, category_id INTEGER);")
+            }
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(validFile)
+        assertFalse(isValid)
+        assertTrue(
+            "Expected missing columns error for merchant_rules, got: $reason",
+            reason.contains("merchant_rules") && reason.contains("normalized_pattern")
+        )
     }
 }

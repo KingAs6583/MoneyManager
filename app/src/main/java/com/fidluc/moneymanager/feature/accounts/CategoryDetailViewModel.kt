@@ -17,6 +17,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -86,8 +88,8 @@ class CategoryDetailViewModel(
     private val envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val _selectedFilterAccountId = MutableStateFlow<Long?>(null)
     val selectedFilterAccountId: StateFlow<Long?> = _selectedFilterAccountId.asStateFlow()
@@ -353,9 +355,9 @@ class CategoryDetailViewModel(
                         isActive = true
                     )
                 )
-                _userMessage.value = "Envelope allocation rule saved."
+                _userMessage.trySend("Envelope allocation rule saved.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to save rule"
+                _userMessage.trySend(e.message ?: "Failed to save rule")
             }
         }
     }
@@ -364,15 +366,11 @@ class CategoryDetailViewModel(
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
-                _userMessage.value = "Allocation rule removed."
+                _userMessage.trySend("Allocation rule removed.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to delete rule"
+                _userMessage.trySend(e.message ?: "Failed to delete rule")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

@@ -134,7 +134,6 @@ fun LedgerScreen(
     val txState by viewModel.transactionsUiState.collectAsStateWithLifecycle()
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
     val selectedJournalIds by viewModel.selectedJournalIds.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -188,10 +187,9 @@ fun LedgerScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessage()
         }
     }
 

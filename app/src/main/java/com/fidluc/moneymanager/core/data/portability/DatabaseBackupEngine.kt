@@ -314,7 +314,7 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Validating SQLite integrity & schema...", 0.65f)
         if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("The selected file is not a valid SQLite database.")
         }
 
@@ -322,13 +322,13 @@ object DatabaseBackupEngine {
             workingSqliteFile
         )
         if (!isIntegrityValid) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException(
                 "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
             )
@@ -352,9 +352,9 @@ object DatabaseBackupEngine {
             if (shmFile.exists()) shmFile.delete()
 
             workingSqliteFile.copyTo(liveDbFile, overwrite = true)
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
 
-            if (safetySnapshotFile.exists()) safetySnapshotFile.delete()
+            if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
 
             onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
             restartApp(context, 750L)
@@ -369,7 +369,7 @@ object DatabaseBackupEngine {
             AppLogger.e(TAG, "Error during database swap; rolling back to safety snapshot", e)
             if (safetySnapshotFile.exists()) {
                 safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
-                safetySnapshotFile.delete()
+                secureWipeAndDelete(safetySnapshotFile)
                 MoneyManagerDatabase.resetInstance(context)
             }
             throw IllegalStateException(

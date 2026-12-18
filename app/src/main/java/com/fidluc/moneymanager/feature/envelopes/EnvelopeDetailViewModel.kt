@@ -13,13 +13,14 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -99,8 +100,8 @@ class EnvelopeDetailViewModel(
         initialValue = 0.0
     )
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     fun transferBetweenEnvelopes(
         fromEnvelopeId: Long,
@@ -116,16 +117,16 @@ class EnvelopeDetailViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Transferred successfully"
+                _userMessage.trySend("Transferred successfully")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Transfer failed"
+                _userMessage.trySend(e.message ?: "Transfer failed")
             }
         }
     }
 
     fun fundEnvelope(amount: Double, notes: String) {
         if (amount > unallocatedCash.value + 0.0001) {
-            _userMessage.value = "Amount exceeds available unallocated cash"
+            _userMessage.trySend("Amount exceeds available unallocated cash")
             return
         }
         viewModelScope.launch {
@@ -135,9 +136,9 @@ class EnvelopeDetailViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Funded envelope successfully"
+                _userMessage.trySend("Funded envelope successfully")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Funding failed"
+                _userMessage.trySend(e.message ?: "Funding failed")
             }
         }
     }
@@ -145,7 +146,7 @@ class EnvelopeDetailViewModel(
     fun releaseToPool(amount: Double, notes: String) {
         val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
         if (amount <= 0.0 || amount > currentBal + 0.0001) {
-            _userMessage.value = "Amount exceeds envelope balance"
+            _userMessage.trySend("Amount exceeds envelope balance")
             return
         }
         viewModelScope.launch {
@@ -155,9 +156,9 @@ class EnvelopeDetailViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Released funds to unallocated pool"
+                _userMessage.trySend("Released funds to unallocated pool")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Release failed"
+                _userMessage.trySend(e.message ?: "Release failed")
             }
         }
     }
@@ -168,17 +169,13 @@ class EnvelopeDetailViewModel(
                 val entity = envelopeRepository.getEnvelopeById(envelopeId)
                 if (entity != null) {
                     envelopeRepository.archiveEnvelope(entity)
-                    _userMessage.value = "Envelope archived"
+                    _userMessage.trySend("Envelope archived")
                     onSuccess()
                 }
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to archive envelope"
+                _userMessage.trySend(e.message ?: "Failed to archive envelope")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

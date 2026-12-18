@@ -56,7 +56,6 @@ fun CreateEnvelopeRuleScreen(
     val incomeCategories by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
     val existingRule by viewModel.existingRule.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -92,10 +91,9 @@ fun CreateEnvelopeRuleScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

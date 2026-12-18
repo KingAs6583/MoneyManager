@@ -467,8 +467,8 @@ object FiscalYearArchiveEngine {
         var totalExpense = 0.0
         db.rawQuery(
             """
-            SELECT COALESCE(SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0),
-                   COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0)
+            SELECT COALESCE(SUM(CASE WHEN a.type = 'INCOME' THEN CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0),
+                   COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' THEN CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0)
             FROM ledger_entries l
             INNER JOIN journal_entries j ON l.journal_id = j.id
             INNER JOIN accounts a ON l.account_id = a.id

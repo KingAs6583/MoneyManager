@@ -25,6 +25,8 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -93,8 +96,8 @@ class SettingsViewModel(
     private val _fyCloseProgress = MutableStateFlow(FyCloseProgressUiState())
     val fyCloseProgress: StateFlow<FyCloseProgressUiState> = _fyCloseProgress.asStateFlow()
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private data class DisplayRegionalTuple(
         val themeMode: ThemeMode,
@@ -197,15 +200,15 @@ class SettingsViewModel(
             if (enabled && biometricAuthManager != null) {
                 val status = biometricAuthManager.checkBiometricAvailability()
                 if (status == BiometricStatus.NONE_ENROLLED) {
-                    _userMessage.value = "Please set up a screen lock (PIN/Pattern/Fingerprint) in Android Settings first."
+                    _userMessage.trySend("Please set up a screen lock (PIN/Pattern/Fingerprint) in Android Settings first.")
                     return@launch
                 } else if (status == BiometricStatus.NO_HARDWARE || status == BiometricStatus.UNSUPPORTED) {
-                    _userMessage.value = "Biometric or device lock hardware is not available on this device."
+                    _userMessage.trySend("Biometric or device lock hardware is not available on this device.")
                     return@launch
                 }
             }
             appSettingsDataStore.setBiometricLockEnabled(enabled)
-            _userMessage.value = if (enabled) "Biometric app lock enabled" else "Biometric app lock disabled"
+            _userMessage.trySend(if (enabled) "Biometric app lock enabled" else "Biometric app lock disabled")
             achievementEngine?.emitEvent(AchievementEvent.BiometricChanged(enabled))
         }
     }
@@ -213,28 +216,28 @@ class SettingsViewModel(
     fun setAutoLockTimeout(timeout: AutoLockTimeout) {
         viewModelScope.launch {
             appSettingsDataStore.setAutoLockTimeout(timeout)
-            _userMessage.value = "Inactivity lock timeout set to ${timeout.title}"
+            _userMessage.trySend("Inactivity lock timeout set to ${timeout.title}")
         }
     }
 
     fun setPrivacyMode(mode: PrivacyScalerMode) {
         viewModelScope.launch {
             appSettingsDataStore.setPrivacyMode(mode)
-            _userMessage.value = "Default privacy scaler set to ${mode.name}"
+            _userMessage.trySend("Default privacy scaler set to ${mode.name}")
         }
     }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             appSettingsDataStore.setThemeMode(mode)
-            _userMessage.value = "Theme mode set to ${mode.title}"
+            _userMessage.trySend("Theme mode set to ${mode.title}")
         }
     }
 
     fun setFirstDayOfWeek(firstDay: FirstDayOfWeek) {
         viewModelScope.launch {
             appSettingsDataStore.setFirstDayOfWeek(firstDay)
-            _userMessage.value = "First day of week set to ${firstDay.title}"
+            _userMessage.trySend("First day of week set to ${firstDay.title}")
         }
     }
 
@@ -253,54 +256,59 @@ class SettingsViewModel(
     fun setFiscalYearStartMonth(month: FiscalYearStartMonth) {
         viewModelScope.launch {
             appSettingsDataStore.setFiscalYearStartMonth(month)
-            _userMessage.value = "Fiscal year start set to ${month.displayName}"
+            _userMessage.trySend("Fiscal year start set to ${month.displayName}")
         }
     }
 
     fun setNumberScaleSystem(system: NumberScaleSystem) {
         viewModelScope.launch {
             appSettingsDataStore.setNumberScaleSystem(system)
-            _userMessage.value = "Number format set to ${system.displayName}"
+            _userMessage.trySend("Number format set to ${system.displayName}")
         }
     }
 
     fun toggleCompactCardNumbers(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setCompactCardNumbers(enabled)
-            _userMessage.value =
+            _userMessage.trySend(
                 if (enabled) "Compact figures enabled on overview cards" else "Exact figures enabled on overview cards"
+            )
         }
     }
 
     fun toggleWrapListItemText(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setWrapListItemText(enabled)
-            _userMessage.value =
+            _userMessage.trySend(
                 if (enabled) "Multi-line description wrapping enabled" else "Single-line description ellipsis enabled"
+            )
         }
     }
 
     fun toggleStealthMode(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setStealthModeEnabled(enabled)
-            _userMessage.value =
+            _userMessage.trySend(
                 if (enabled) "Stealth scaling activated (accounts obfuscated)" else "Stealth scaling deactivated (full values shown)"
+            )
         }
     }
 
     fun toggleNotifications(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setNotificationsEnabled(enabled)
-            _userMessage.value =
+            _userMessage.trySend(
                 if (enabled) "Notifications and reminders enabled" else "Notifications and reminders disabled"
+            )
         }
     }
 
     fun toggleMilestoneCelebrations(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setMilestoneCelebrationsEnabled(enabled)
-            _userMessage.value =
+            _userMessage.trySend(
                 if (enabled) "Milestone celebration popups enabled" else "Milestone celebrations silenced"
+            )
         }
     }
 
@@ -310,10 +318,11 @@ class SettingsViewModel(
             val result = database.optimizeDatabase()
             _isOptimizingDatabase.value = false
             if (result.isSuccess) {
-                _userMessage.value = "Database successfully optimized and defragmented."
+                _userMessage.trySend("Database successfully optimized and defragmented.")
             } else {
-                _userMessage.value =
+                _userMessage.trySend(
                     "Optimization failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                )
             }
         }
     }
@@ -322,9 +331,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 accountRepository?.restoreAccount(account)
-                _userMessage.value = "Restored account \"${account.name}\""
+                _userMessage.trySend("Restored account \"${account.name}\"")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to restore account"
+                _userMessage.trySend(e.message ?: "Failed to restore account")
             }
         }
     }
@@ -333,9 +342,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 envelopeRepository?.restoreEnvelope(envelope)
-                _userMessage.value = "Restored envelope \"${envelope.name}\""
+                _userMessage.trySend("Restored envelope \"${envelope.name}\"")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to restore envelope"
+                _userMessage.trySend(e.message ?: "Failed to restore envelope")
             }
         }
     }
@@ -344,9 +353,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 database.resetToProductionDefaults()
-                _userMessage.value = "All data cleared and reset to clean defaults."
+                _userMessage.trySend("All data cleared and reset to clean defaults.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to reset data"
+                _userMessage.trySend(e.message ?: "Failed to reset data")
             }
         }
     }
@@ -364,18 +373,15 @@ class SettingsViewModel(
                     context = context.applicationContext,
                     database = database
                 )
-                _userMessage.value =
+                _userMessage.trySend(
                     "Transactions cleared & balances reset to 0. Safety backup saved: ${backup.fileName}"
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Reset aborted: failed to create safety backup."
+                _userMessage.trySend(e.message ?: "Reset aborted: failed to create safety backup.")
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

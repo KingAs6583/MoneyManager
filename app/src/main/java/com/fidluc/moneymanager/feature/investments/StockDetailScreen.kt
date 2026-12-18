@@ -76,7 +76,6 @@ fun StockDetailScreen(
     onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showUpdateLtpSheet by remember { mutableStateOf(false) }
@@ -90,10 +89,9 @@ fun StockDetailScreen(
         viewModel.convertedToSwingEvent.collect { onNavigateBack() }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessage()
         }
     }
 

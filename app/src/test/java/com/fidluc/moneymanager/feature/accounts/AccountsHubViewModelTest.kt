@@ -138,7 +138,7 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
                 migrateParentTransactions = true
             )
 
-            viewModel.userMessage.first { it != null }
+            viewModel.userMessage.first()
             assertEquals(0, viewModel.getDirectTransactionCount(utilitiesId))
             val tree =
                 accountRepository.observeHierarchicalTree(AccountType.EXPENSE).first { nodes ->

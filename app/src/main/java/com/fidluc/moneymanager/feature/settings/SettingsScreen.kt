@@ -102,7 +102,6 @@ fun SettingsScreen(
     val systemPrefs by viewModel.systemPrefsState.collectAsStateWithLifecycle()
     val isOptimizingDatabase by viewModel.isOptimizingDatabase.collectAsStateWithLifecycle()
     val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -113,10 +112,9 @@ fun SettingsScreen(
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearUserMessage()
         }
     }
 

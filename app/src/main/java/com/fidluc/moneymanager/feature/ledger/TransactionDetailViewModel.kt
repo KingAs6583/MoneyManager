@@ -14,14 +14,16 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,8 +33,7 @@ data class TransactionDetailUiState(
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
     val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
-    val isLoading: Boolean = true,
-    val userMessage: String? = null
+    val isLoading: Boolean = true
 )
 
 class TransactionDetailViewModel(
@@ -42,22 +43,21 @@ class TransactionDetailViewModel(
     envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     val uiState: StateFlow<TransactionDetailUiState> = combine(
         transactionRepository.observeTransactionById(journalId),
         accountRepository.observeAllActiveAccounts(),
         envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        envelopeRepository.observeActiveEnvelopes(),
-        _userMessage
-    ) { tx, accounts, envTxs, envelopes, msg ->
+        envelopeRepository.observeActiveEnvelopes()
+    ) { tx, accounts, envTxs, envelopes ->
         TransactionDetailUiState(
             transaction = tx,
             accountMap = accounts.associateBy { it.id },
             envelopeTransactions = envTxs,
             envelopeMap = envelopes.associateBy { it.id },
-            isLoading = false,
-            userMessage = msg
+            isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -73,10 +73,10 @@ class TransactionDetailViewModel(
             runCatching {
                 transactionRepository.voidTransaction(journalId, reason)
             }.onSuccess {
-                _userMessage.value = "Transaction successfully voided"
+                _userMessage.trySend("Transaction successfully voided")
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _userMessage.value = err.message ?: "Failed to void transaction"
+                _userMessage.trySend(err.message ?: "Failed to void transaction")
             }
         }
     }
@@ -86,16 +86,12 @@ class TransactionDetailViewModel(
             runCatching {
                 transactionRepository.deleteTransaction(journalId)
             }.onSuccess {
-                _userMessage.value = "Transaction deleted"
+                _userMessage.trySend("Transaction deleted")
                 _actionSuccessEvent.emit(Unit)
             }.onFailure { err ->
-                _userMessage.value = err.message ?: "Failed to delete transaction"
+                _userMessage.trySend(err.message ?: "Failed to delete transaction")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

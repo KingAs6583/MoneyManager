@@ -66,11 +66,9 @@ fun LiquidateAssetScreen(
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessage()
         }
     }
 

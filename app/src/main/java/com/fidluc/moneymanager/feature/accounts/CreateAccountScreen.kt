@@ -97,7 +97,6 @@ fun CreateAccountScreen(
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
     val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -157,14 +156,12 @@ fun CreateAccountScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             if (msg.contains("exists", ignoreCase = true)) {
                 nameError = msg
-                viewModel.clearUserMessage()
             } else {
                 snackbarHostState.showSnackbar(msg)
-                viewModel.clearUserMessage()
             }
         }
     }

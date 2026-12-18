@@ -3,14 +3,19 @@ package com.fidluc.moneymanager.core.data.portability
 import android.content.Context
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.areLegsBalanced
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.cleanupMergeSession
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.detachQuietly
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.parseAccountType
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.querySingleInt
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readBackupLedgerLegs
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.secureDeleteSessionFile
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.tableExists
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
-import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +23,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import kotlin.math.abs
 
 /**
  * Hot SQLite ATTACH diff-and-merge engine for combining an external backup archive
@@ -153,7 +157,12 @@ internal object DatabaseMergeEngine {
                 newAccountsCreated = accountReconcile.newAccountsCount
                 updatedAccountsCount = accountReconcile.updatedAccountsCount
 
-                updatedTransactionsCount = updateModifiedJournals(sdb, preview.isSameDevice)
+                updatedTransactionsCount = updateModifiedJournals(
+                    database = database,
+                    sdb = sdb,
+                    isSameDevice = preview.isSameDevice,
+                    backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
+                )
 
                 onProgress?.invoke("Analyzing missing transactions...", 0.85f)
                 val (missingJournalIds, skippedCount) = diffMissingJournalIds(
@@ -341,33 +350,6 @@ internal object DatabaseMergeEngine {
             updatedTransactionsCount = updatedTxCount,
             duplicateTransactionsCount = duplicateTxCount
         )
-    }
-
-    private fun tableExists(
-        sdb: SupportSQLiteDatabase,
-        dbAlias: String,
-        tableName: String
-    ): Boolean {
-        sdb.query(
-            "SELECT 1 FROM $dbAlias.sqlite_master WHERE type='table' AND name=? LIMIT 1;",
-            arrayOf(tableName)
-        ).use { c ->
-            return c.moveToFirst()
-        }
-    }
-
-    private fun querySingleInt(sdb: SupportSQLiteDatabase, sql: String): Int {
-        sdb.query(sql).use { c ->
-            return if (c.moveToFirst()) c.getInt(0) else 0
-        }
-    }
-
-    private fun detachQuietly(sdb: SupportSQLiteDatabase) {
-        try {
-            sdb.execSQL("DETACH DATABASE backup_db;")
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "Error detaching backup_db: ${e.message}")
-        }
     }
 
     private fun prepareCandidateSqlite(
@@ -581,11 +563,17 @@ internal object DatabaseMergeEngine {
         )
     }
 
-    private fun updateModifiedJournals(sdb: SupportSQLiteDatabase, isSameDevice: Boolean): Int {
+    private suspend fun updateModifiedJournals(
+        database: MoneyManagerDatabase,
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean,
+        backupToLiveAccountIdMap: Map<Long, Long>
+    ): Int {
         if (!isSameDevice) return 0
-        var updatedCount = 0
+        val modifiedRows = mutableListOf<ModifiedJournalRow>()
         val query = """
-            SELECT b.id, b.description, b.reference_no, b.is_voided, b.updated_at
+            SELECT b.id, b.timestamp, b.description, b.reference_no, b.source_type,
+                   b.is_voided, b.tax_amount, b.frictional_cost, b.updated_at
             FROM backup_db.journal_entries b
             INNER JOIN main.journal_entries m
               ON m.id = b.id AND m.created_at = b.created_at
@@ -593,24 +581,76 @@ internal object DatabaseMergeEngine {
         """.trimIndent()
         sdb.query(query).use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
+            val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
             val descIdx = cursor.getColumnIndexOrThrow("description")
             val refIdx = cursor.getColumnIndexOrThrow("reference_no")
+            val srcIdx = cursor.getColumnIndexOrThrow("source_type")
             val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
+            val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
+            val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
             val updIdx = cursor.getColumnIndexOrThrow("updated_at")
             while (cursor.moveToNext()) {
-                val id = cursor.getLong(idIdx)
-                val desc = cursor.getString(descIdx)
-                val refNo = if (!cursor.isNull(refIdx)) cursor.getString(refIdx) else ""
-                val isVoided = cursor.getInt(voidIdx)
-                val updatedAt = cursor.getLong(updIdx)
+                modifiedRows.add(
+                    ModifiedJournalRow(
+                        id = cursor.getLong(idIdx),
+                        timestamp = cursor.getLong(tsIdx),
+                        description = cursor.getString(descIdx),
+                        referenceNo = if (!cursor.isNull(refIdx)) cursor.getString(refIdx) else "",
+                        sourceType = if (!cursor.isNull(srcIdx)) cursor.getString(srcIdx) else SourceType.MANUAL.name,
+                        isVoided = cursor.getInt(voidIdx),
+                        taxAmount = cursor.getDouble(taxIdx),
+                        frictionalCost = cursor.getDouble(costIdx),
+                        updatedAt = cursor.getLong(updIdx)
+                    )
+                )
+            }
+        }
+        if (modifiedRows.isEmpty()) return 0
+
+        var updatedCount = 0
+        for (chunk in modifiedRows.chunked(MERGE_BATCH_SIZE)) {
+            val chunkIds = chunk.map { it.id }
+            val (chunkLegs, backupLegsCountMap) = readBackupLedgerLegs(
+                sdb = sdb,
+                journalIds = chunkIds,
+                backupToLiveAccountIdMap = backupToLiveAccountIdMap
+            )
+
+            for (row in chunk) {
+                val candidateLegs = chunkLegs[row.id] ?: emptyList()
+                val backupLegsCount = backupLegsCountMap[row.id] ?: 0
+                if (!areLegsBalanced(candidateLegs, backupLegsCount)) continue
+
                 sdb.execSQL(
-                    "UPDATE journal_entries SET description = ?, reference_no = ?, is_voided = ?, updated_at = ? WHERE id = ?",
-                    arrayOf<Any>(desc, refNo, isVoided, updatedAt, id)
+                    """
+                    UPDATE journal_entries
+                    SET timestamp = ?, description = ?, reference_no = ?, source_type = ?,
+                        is_voided = ?, tax_amount = ?, frictional_cost = ?, updated_at = ?
+                    WHERE id = ?
+                    """.trimIndent(),
+                    arrayOf<Any>(
+                        row.timestamp,
+                        row.description,
+                        row.referenceNo,
+                        row.sourceType,
+                        row.isVoided,
+                        row.taxAmount,
+                        row.frictionalCost,
+                        row.updatedAt,
+                        row.id
+                    )
+                )
+                sdb.execSQL(
+                    "DELETE FROM ledger_entries WHERE journal_id = ?;",
+                    arrayOf<Any>(row.id)
+                )
+                database.ledgerDao().insertLedgerEntries(
+                    candidateLegs.map { it.copy(journalId = row.id) }
                 )
                 try {
                     sdb.execSQL(
                         "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
-                        arrayOf<Any>(id, desc, refNo, "")
+                        arrayOf<Any>(row.id, row.description, row.referenceNo, "")
                     )
                 } catch (_: Exception) {
                 }
@@ -619,6 +659,18 @@ internal object DatabaseMergeEngine {
         }
         return updatedCount
     }
+
+    private data class ModifiedJournalRow(
+        val id: Long,
+        val timestamp: Long,
+        val description: String,
+        val referenceNo: String,
+        val sourceType: String,
+        val isVoided: Int,
+        val taxAmount: Double,
+        val frictionalCost: Double,
+        val updatedAt: Long
+    )
 
     private fun diffMissingJournalIds(
         sdb: SupportSQLiteDatabase,
@@ -680,7 +732,7 @@ internal object DatabaseMergeEngine {
 
             val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
             sdb.query(
-                "SELECT id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
+                "SELECT id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow("id")
@@ -692,6 +744,7 @@ internal object DatabaseMergeEngine {
                 val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
                 val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
                 val crAtIdx = cursor.getColumnIndexOrThrow("created_at")
+                val updAtIdx = cursor.getColumnIndexOrThrow("updated_at")
 
                 while (cursor.moveToNext()) {
                     val candId = cursor.getLong(idIdx)
@@ -700,6 +753,10 @@ internal object DatabaseMergeEngine {
                     } catch (_: Exception) {
                         SourceType.MANUAL
                     }
+                    val createdAt = cursor.getLong(crAtIdx)
+                    val rawUpdatedAt =
+                        if (!cursor.isNull(updAtIdx)) cursor.getLong(updAtIdx) else 0L
+                    val updatedAt = if (rawUpdatedAt > 0L) rawUpdatedAt else createdAt
                     chunkJournals[candId] = JournalEntryEntity(
                         id = 0,
                         timestamp = cursor.getLong(tsIdx),
@@ -712,71 +769,24 @@ internal object DatabaseMergeEngine {
                         linkedAssetId = null,
                         taxAmount = cursor.getDouble(taxIdx),
                         frictionalCost = cursor.getDouble(costIdx),
-                        createdAt = cursor.getLong(crAtIdx)
+                        createdAt = createdAt,
+                        updatedAt = updatedAt
                     )
                 }
             }
 
-            val chunkLegs = mutableMapOf<Long, MutableList<LedgerEntryEntity>>()
-            val backupLegsCountMap = mutableMapOf<Long, Int>()
-            sdb.query(
-                "SELECT id, journal_id, account_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
-                args
-            ).use { cursor ->
-                val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
-                val accIdx = cursor.getColumnIndexOrThrow("account_id")
-                val amtIdx = cursor.getColumnIndexOrThrow("amount")
-                val typeIdx = cursor.getColumnIndexOrThrow("entry_type")
-                val currIdx = cursor.getColumnIndexOrThrow("currency")
-                val rateIdx = cursor.getColumnIndexOrThrow("exchange_rate")
-                val notesIdx = cursor.getColumnIndexOrThrow("notes")
-
-                while (cursor.moveToNext()) {
-                    val jId = cursor.getLong(jIdIdx)
-                    backupLegsCountMap[jId] = (backupLegsCountMap[jId] ?: 0) + 1
-                    val liveAccId = backupToLiveAccountIdMap[cursor.getLong(accIdx)]
-                    if (liveAccId != null) {
-                        val eType = try {
-                            EntryType.valueOf(cursor.getString(typeIdx))
-                        } catch (_: Exception) {
-                            EntryType.DEBIT
-                        }
-                        chunkLegs.getOrPut(jId) { mutableListOf() }.add(
-                            LedgerEntryEntity(
-                                id = 0,
-                                journalId = 0,
-                                accountId = liveAccId,
-                                envelopeId = null,
-                                amount = cursor.getDouble(amtIdx),
-                                entryType = eType,
-                                currency = if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR",
-                                exchangeRate = if (!cursor.isNull(rateIdx)) cursor.getDouble(rateIdx) else 1.0,
-                                notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
-                            )
-                        )
-                    }
-                }
-            }
+            val (chunkLegs, backupLegsCountMap) = readBackupLedgerLegs(
+                sdb = sdb,
+                journalIds = chunk,
+                backupToLiveAccountIdMap = backupToLiveAccountIdMap
+            )
 
             for (candidateJournalId in chunk) {
                 val journal = chunkJournals[candidateJournalId] ?: continue
                 val candidateLegs = chunkLegs[candidateJournalId] ?: emptyList()
                 val backupLegsCount = backupLegsCountMap[candidateJournalId] ?: 0
 
-                var totalDebits = 0.0
-                var totalCredits = 0.0
-                for (leg in candidateLegs) {
-                    when (leg.entryType) {
-                        EntryType.DEBIT -> totalDebits += leg.amount
-                        EntryType.CREDIT -> totalCredits += leg.amount
-                    }
-                }
-
-                val isBalanced = candidateLegs.size == backupLegsCount &&
-                        candidateLegs.isNotEmpty() &&
-                        abs(totalDebits - totalCredits) < 0.0001
-
-                if (isBalanced) {
+                if (areLegsBalanced(candidateLegs, backupLegsCount)) {
                     val newJournalId = database.ledgerDao().insertJournalEntry(journal)
                     val legsWithJournalId = candidateLegs.map { it.copy(journalId = newJournalId) }
                     database.ledgerDao().insertLedgerEntries(legsWithJournalId)
@@ -792,33 +802,5 @@ internal object DatabaseMergeEngine {
             }
         }
         return transactionsImported
-    }
-
-    private fun parseAccountType(rawType: String): AccountType {
-        return try {
-            AccountType.valueOf(rawType)
-        } catch (_: Exception) {
-            AccountType.EXPENSE
-        }
-    }
-
-    private fun cleanupMergeSession(sdb: SupportSQLiteDatabase, workingSqliteFile: File) {
-        detachQuietly(sdb)
-        secureDeleteSessionFile(workingSqliteFile)
-    }
-
-    private fun secureDeleteSessionFile(workingSqliteFile: File) {
-        BackupSqliteValidator.walFileDelete(workingSqliteFile)
-        BackupCryptoHelper.secureWipeAndDelete(workingSqliteFile)
-        val wal = File("${workingSqliteFile.absolutePath}-wal")
-        val shm = File("${workingSqliteFile.absolutePath}-shm")
-        if (wal.exists()) {
-            BackupCryptoHelper.secureWipeAndDelete(wal)
-            BackupSqliteValidator.walFileDelete(wal)
-        }
-        if (shm.exists()) {
-            BackupCryptoHelper.secureWipeAndDelete(shm)
-            BackupSqliteValidator.walFileDelete(shm)
-        }
     }
 }

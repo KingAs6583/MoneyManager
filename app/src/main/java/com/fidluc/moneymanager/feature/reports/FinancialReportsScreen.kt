@@ -75,7 +75,6 @@ fun FinancialReportsScreen(
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
     val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val reportsInitialUri by viewModel.reportsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -105,10 +104,9 @@ fun FinancialReportsScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearUserMessage()
         }
     }
 

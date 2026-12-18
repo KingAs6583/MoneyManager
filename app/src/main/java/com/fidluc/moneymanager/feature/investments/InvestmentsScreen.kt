@@ -68,7 +68,6 @@ fun InvestmentsScreen(
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle(initialValue = null)
     val snackbarHostState = remember { SnackbarHostState() }
 
     var isSearchActive by remember { mutableStateOf(false) }
@@ -95,10 +94,9 @@ fun InvestmentsScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessage()
         }
     }
 

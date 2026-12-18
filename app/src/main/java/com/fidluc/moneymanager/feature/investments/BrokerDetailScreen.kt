@@ -96,7 +96,6 @@ fun BrokerDetailScreen(
     val trades by viewModel.tradesUiState.collectAsStateWithLifecycle()
     val ledger by viewModel.ledgerUiState.collectAsStateWithLifecycle()
     val bankAccounts by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -114,10 +113,9 @@ fun BrokerDetailScreen(
     )
     val pagerState = rememberPagerState(pageCount = { tabs.size })
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

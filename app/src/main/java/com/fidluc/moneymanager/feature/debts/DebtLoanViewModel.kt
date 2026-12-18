@@ -14,14 +14,15 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -42,8 +43,8 @@ class DebtLoanViewModel(
     assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     val counterpartyOptions: StateFlow<List<CounterpartyOption>> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
@@ -178,14 +179,16 @@ class DebtLoanViewModel(
                     openingRemainingAmount = openingRemainingAmount,
                     interestType = interestType
                 )
-                _userMessage.value = when (debtType) {
-                    DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
-                    DebtType.FORMAL_LOAN -> "Loan from $counterpartyName recorded."
-                    else -> "Borrowed from $counterpartyName recorded."
-                }
+                _userMessage.trySend(
+                    when (debtType) {
+                        DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
+                        DebtType.FORMAL_LOAN -> "Loan from $counterpartyName recorded."
+                        else -> "Borrowed from $counterpartyName recorded."
+                    }
+                )
                 onSuccess?.invoke()
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record loan"
+                _userMessage.trySend(e.message ?: "Failed to record loan")
             }
         }
     }
@@ -222,16 +225,12 @@ class DebtLoanViewModel(
                     assetId = assetId,
                     interestType = interestType
                 )
-                _userMessage.value = "Loan for $counterpartyName updated successfully."
+                _userMessage.trySend("Loan for $counterpartyName updated successfully.")
                 onSuccess?.invoke()
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update loan"
+                _userMessage.trySend(e.message ?: "Failed to update loan")
             }
         }
-    }
-
-    fun clearMessage() {
-        _userMessage.value = null
     }
 
     companion object {

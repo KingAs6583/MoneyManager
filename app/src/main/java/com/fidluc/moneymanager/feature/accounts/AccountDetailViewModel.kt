@@ -18,14 +18,16 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -114,8 +116,8 @@ class AccountDetailViewModel(
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val rangeFlow = combine(_calendar, _viewMode) { cal, mode ->
         Pair(cal, mode)
@@ -409,9 +411,9 @@ class AccountDetailViewModel(
                     description = notes.ifBlank { "Move to Envelope" },
                     notes = notes
                 )
-                _userMessage.value = "Funds transferred to envelope successfully."
+                _userMessage.trySend("Funds transferred to envelope successfully.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to transfer to envelope"
+                _userMessage.trySend(e.message ?: "Failed to transfer to envelope")
             }
         }
     }
@@ -430,15 +432,11 @@ class AccountDetailViewModel(
                     description = notes.ifBlank { "Account Transfer" },
                     notes = notes
                 )
-                _userMessage.value = "Transfer completed successfully."
+                _userMessage.trySend("Transfer completed successfully.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to complete transfer"
+                _userMessage.trySend(e.message ?: "Failed to complete transfer")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {
