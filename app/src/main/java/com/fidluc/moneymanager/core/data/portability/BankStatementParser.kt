@@ -347,7 +347,7 @@ object BankStatementParser {
         var duplicateCount = 0
 
         val primaryFormat =
-            SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = true }
+            SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
         val fallbackFormats = supportedDateFormats.map {
             SimpleDateFormat(it, Locale.US).apply { isLenient = false }
         }
@@ -576,6 +576,8 @@ object BankStatementParser {
      */
     fun sanitizeDescription(raw: String): String {
         val flattened = raw.replace(NEWLINE_REGEX, "")
+            .replace("\t", " ")
+            .replace("\r", " ")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
         if (flattened.isEmpty()) return "Imported Transaction"

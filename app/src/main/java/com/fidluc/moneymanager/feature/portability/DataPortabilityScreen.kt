@@ -73,7 +73,6 @@ fun DataPortabilityScreen(
     onNavigateBack: () -> Unit
 ) {
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val backupState by viewModel.backupUiState.collectAsStateWithLifecycle()
     val pendingMergePreview by viewModel.pendingMergePreview.collectAsStateWithLifecycle()
     val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
@@ -149,10 +148,9 @@ fun DataPortabilityScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

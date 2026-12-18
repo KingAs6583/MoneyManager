@@ -3,7 +3,7 @@
 **Target Hardware Baseline:** Lower-Budget / Entry-Level Android Devices (ARM Cortex-A53 /
 Cortex-A55 octa-core @ 1.6–2.0 GHz, 2 GB – 3 GB LPDDR4X RAM, eMMC 5.1 Flash Storage, 720p HD
 Display ~360x780 dp, System Font Scale 1.25x–1.5x).  
-**Branch:** `dev` | **Scope:** `431` main Kotlin files + `1` `:baselineprofile` Kotlin file
+**Branch:** `dev` | **Scope:** `487` main Kotlin files + `2` `:baselineprofile` Kotlin files
 (**Report-Only: ZERO source code changes**).  
 **Reusable Trigger Prompt:** See [AUDIT_PROMPT.md](file:///d:/Projects/MoneyManager/AUDIT_PROMPT.md)
 to re-run this exact audit on the full codebase or any single feature/file.
@@ -225,12 +225,20 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `RecordAdvanceTaxBottomSheet` and all Investment bottom sheets use scrollable body + pinned
       sticky action footer.
 - **Remaining Open Watchlist (Updated):**
-    - **Files > 850 lines**: **0** files across the entire codebase (`app/src/main` and
-      `baselineprofile/src`).
-      49 files remain in the `601–848` line watchlist (topped by `DebtLoanRepository.kt` at `848`,
-      `LedgerScreen.kt` at `845`, `TransactionRepository.kt` at `827`, `TaxRegimesViewModel.kt` at
-      `826`,
-      and `DatabaseMergeEngine.kt` at `824`).
+    - **Files > 850 lines**: **0** files across `app/src/main` and `baselineprofile/src`
+      (`DatabaseMergeEngine.kt` split into `DatabaseMergeHelpers.kt`;
+      `StatementPreviewCommitStep.kt` split into `StatementPreviewHeaderCard.kt`).
+    - **UX-D3 / UX-L2 (Verified Resolved)**: `GoogleDriveBackupCard.kt` now uses
+      `MoneyManagerAlertDialog`, and all 17 remaining `_userMessage` ViewModels now emit one-time
+      events via `Channel<String>(Channel.BUFFERED)`.
+    - **Security & Portability Hardening (Verified Resolved)**:
+      See [CODE_REVIEW_AUDIT.md](file:///d:/Projects/MoneyManager/CODE_REVIEW_AUDIT.md) for resolved
+      items in `BackupSqliteValidator.kt` (full 22-table/column schema check),
+      `DatabaseMergeEngine.kt` (same-device leg replacement & `updated_at` preservation),
+      `GoogleDriveBackupManager.kt` (fail-closed disconnected Drive),
+      `GoogleDriveSyncCoordinator.kt` (blank password & `finally` secure wipe),
+      `BackupCryptoHelper.kt` (`readFully` & `clearPassword`), `DatabaseBackupEngine.kt`
+      (`secureWipeAndDelete`), and `FiscalYearArchiveEngine.kt` (netted contra income/expense legs).
     - **Draw-Pass Gradient Allocations (`GC-A2`, P2)**: **RESOLVED** —
       [OceanWaveChartCard.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/OceanWaveChartCard.kt)
       and [SparklineComponent.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/SparklineComponent.kt)
@@ -243,9 +251,8 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `.distinctUntilChanged()`,
       and `BackupProgressUiState` carries `@Immutable`.
     - **Remaining Low-Priority Watchlist (P3)**:
-      60 `List<T>` properties across 9 `*UiState.kt` files (`GC-U1`) and 19 ViewModels using
-      `MutableStateFlow<String?>(null)` for `_userMessage` instead of `Channel<String>` (`UX-L2`).
+      `GC-U1` (deferred): 60 `List<T>` properties across 9 `@Immutable` `*UiState.kt` files.
     - **Verified Zero Occurrences**: `collectAsState()` without lifecycle (`0`),
-      `SharingStarted.Eagerly` (`0`), `::Pair` / `::Triple` `combine` wrappers (`0`), raw
-      `AlertDialog(` outside `MoneyManagerDialog.kt` (`0`), `LazyColumn`/`LazyRow` `items(...)`
-      without `key =` (`0`), files > 850 lines (`0`).
+      `SharingStarted.Eagerly` (`0`), `::Pair` / `::Triple` `combine` wrappers (`0`),
+      raw `AlertDialog(` outside `MoneyManagerDialog.kt` (`0`),
+      `LazyColumn`/`LazyRow` `items(...)` without `key =` (`0`), files > 850 lines (`0`).

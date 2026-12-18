@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -14,8 +15,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -138,7 +141,10 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
                 migrateParentTransactions = true
             )
 
-            viewModel.userMessage.first { it != null }
+            assertEquals(
+                "Category \"Electricity\" created (2 transactions moved)",
+                viewModel.userMessage.first()
+            )
             assertEquals(0, viewModel.getDirectTransactionCount(utilitiesId))
             val tree =
                 accountRepository.observeHierarchicalTree(AccountType.EXPENSE).first { nodes ->
@@ -149,5 +155,28 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
             assertEquals(1500.0, electricityNode.directBalance, 0.001)
             assertEquals(0.0, utilitiesNode.directBalance, 0.001)
             assertEquals(1500.0, utilitiesNode.groupTotalBalance, 0.001)
+        }
+
+    @Test
+    fun userMessage_buffersMultipleResultsAndDoesNotReplayConsumedMessages() =
+        runTest(testDispatcher) {
+            for (name in listOf("Groceries", "Utilities")) {
+                val saved = CompletableDeferred<Unit>()
+                viewModel.createCategory(name = name, type = AccountType.EXPENSE) {
+                    saved.complete(Unit)
+                }
+                saved.await()
+            }
+
+            // Both operations finished before any collector was attached.
+            assertEquals(
+                "Category \"Groceries\" created successfully",
+                viewModel.userMessage.first()
+            )
+            assertEquals(
+                "Category \"Utilities\" created successfully",
+                viewModel.userMessage.first()
+            )
+            assertNull(withTimeoutOrNull(100) { viewModel.userMessage.first() })
         }
 }

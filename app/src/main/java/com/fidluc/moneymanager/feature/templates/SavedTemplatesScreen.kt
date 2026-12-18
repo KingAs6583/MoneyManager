@@ -329,7 +329,8 @@ fun SavedTemplatesScreen(
                                 selected = false,
                                 onClick = {
                                     val current =
-                                        templatesUiState.bookingAmountInput.toDoubleOrNull() ?: 0.0
+                                        parseBookingAmountInput(templatesUiState.bookingAmountInput)
+                                            ?: 0.0
                                     val newAmt = current + increment
                                     viewModel.onUpdateBookingAmount(
                                         if (newAmt % 1.0 == 0.0) newAmt.toLong()
@@ -349,7 +350,8 @@ fun SavedTemplatesScreen(
 
                     if (template.hasTax) {
                         val bookingAmt =
-                            templatesUiState.bookingAmountInput.toDoubleOrNull() ?: template.amount
+                            parseBookingAmountInput(templatesUiState.bookingAmountInput)
+                                ?: template.amount
                         val isIncome = template.transactionType.equals("INCOME", ignoreCase = true)
                         val previewText = if (isIncome) {
                             val taxRate = template.taxRate.coerceAtLeast(0.0)

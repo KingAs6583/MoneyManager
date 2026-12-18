@@ -102,7 +102,6 @@ fun AccountCategoryHubScreen(
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     var isSearchActive by remember { mutableStateOf(false) }
     var showEnvelopeSpeedDial by remember { mutableStateOf(false) }
@@ -124,10 +123,9 @@ fun AccountCategoryHubScreen(
         showEnvelopeSpeedDial = false
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

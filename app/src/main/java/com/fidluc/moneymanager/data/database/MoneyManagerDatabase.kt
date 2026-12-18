@@ -236,12 +236,11 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
         }
 
         private fun buildDatabase(context: Context): MoneyManagerDatabase {
-            return Room.databaseBuilder(
+            val builder = Room.databaseBuilder(
                 context.applicationContext,
                 MoneyManagerDatabase::class.java,
                 DATABASE_NAME
             )
-                .fallbackToDestructiveMigration(dropAllTables = true)
                 .addMigrations(*DatabaseMigrations.ALL_MIGRATIONS)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
@@ -249,7 +248,10 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
                         DefaultDataSeeder.injectProductionDefaults(db)
                     }
                 })
-                .build()
+            if (BuildConfig.DEBUG) {
+                builder.fallbackToDestructiveMigration(dropAllTables = true)
+            }
+            return builder.build()
         }
 
         /**

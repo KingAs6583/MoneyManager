@@ -82,15 +82,13 @@ fun CategoryDetailScreen(
     val transactions by viewModel.transactionsUiState.collectAsStateWithLifecycle()
     val directTransactions by viewModel.directTransactionsUiState.collectAsStateWithLifecycle()
     val categoryAccountMap by viewModel.categoryAccountMap.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

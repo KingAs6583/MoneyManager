@@ -324,4 +324,209 @@ class FiscalYearArchiveEngineTest {
             }
             assertTrue("Smart Merge must block FY Audit Archive", mergeBlocked)
         }
+
+    @Test
+    fun loadArchiveForReadOnlyView_netsContraIncomeAndExpenseLegs() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val dbName = "test_contra_fy_archive.db"
+            context.deleteDatabase(dbName)
+            val archiveDb = Room.databaseBuilder(
+                context,
+                MoneyManagerDatabase::class.java,
+                dbName
+            ).allowMainThreadQueries().build()
+
+            try {
+                val accountDao = archiveDb.accountDao()
+                val ledgerDao = archiveDb.ledgerDao()
+                val bankId = accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val salaryId = accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Salary",
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY
+                    )
+                )
+                val expenseId = accountDao.insertAccount(
+                    AccountEntity(
+                        name = "Shopping",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                )
+
+                // Income 1000 - Income reversal 200 = 800 net income
+                ledgerDao.insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = 1_700_000_001_000L, description = "Salary"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 1000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = salaryId,
+                            amount = 1000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                ledgerDao.insertBalancedTransaction(
+                    JournalEntryEntity(
+                        timestamp = 1_700_000_002_000L,
+                        description = "Salary Reversal"
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = salaryId,
+                            amount = 200.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 200.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                // Expense 500 - Expense refund 150 = 350 net expense
+                ledgerDao.insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = 1_700_000_003_000L, description = "Order"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = expenseId,
+                            amount = 500.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 500.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                ledgerDao.insertBalancedTransaction(
+                    JournalEntryEntity(
+                        timestamp = 1_700_000_004_000L,
+                        description = "Order Refund"
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 150.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = expenseId,
+                            amount = 150.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                DatabaseBackupEngine.checkpointWal(archiveDb)
+                archiveDb.close()
+
+                val archiveBytes = context.getDatabasePath(dbName).readBytes()
+                val loaded = FiscalYearArchiveEngine.loadArchiveForReadOnlyView(
+                    context = context,
+                    inputStream = ByteArrayInputStream(archiveBytes),
+                    password = null
+                )
+
+                assertEquals(800.0, loaded.totalIncome, 0.01)
+                assertEquals(350.0, loaded.totalExpense, 0.01)
+            } finally {
+                context.deleteDatabase(dbName)
+            }
+        }
+
+    @Test
+    fun closeFiscalYearAndArchive_excludesCrossYearVoidingReversalFromExpenseTotal() = runTest {
+        val bankId = fileDb.accountDao().insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val expenseId = fileDb.accountDao().insertAccount(
+            AccountEntity(
+                name = "Shopping",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val start = 1_700_000_000_000L
+        val end = start + 10_000L
+
+        suspend fun recordExpense(
+            journal: JournalEntryEntity,
+            amount: Double,
+            debit: Long = expenseId,
+            credit: Long = bankId
+        ): Long = fileDb.ledgerDao().insertBalancedTransaction(
+            journal,
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0, accountId = debit, amount = amount, entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0, accountId = credit, amount = amount, entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val originalId = recordExpense(
+            JournalEntryEntity(timestamp = start - 1, description = "Voided order", isVoided = true),
+            amount = 70.0
+        )
+        val reversalId = recordExpense(
+            JournalEntryEntity(
+                timestamp = start,
+                description = "Void reversal",
+                reversalOfId = originalId
+            ),
+            amount = 70.0,
+            debit = bankId,
+            credit = expenseId
+        )
+        val inYearId = recordExpense(
+            JournalEntryEntity(timestamp = end, description = "In-year order"),
+            amount = 200.0
+        )
+        recordExpense(
+            JournalEntryEntity(timestamp = end + 1, description = "Next-year order"),
+            amount = 90.0
+        )
+
+        val archive = ByteArrayOutputStream()
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = start,
+            fyEndMillis = end,
+            exportOutputStream = archive,
+            pruneAfterExport = false
+        )
+
+        val loaded = FiscalYearArchiveEngine.loadArchiveForReadOnlyView(
+            context = context,
+            inputStream = ByteArrayInputStream(archive.toByteArray()),
+            password = null
+        )
+        assertEquals(setOf(reversalId, inYearId), loaded.transactions.map { it.journalId }.toSet())
+        assertEquals(200.0, loaded.totalExpense, 0.01)
+    }
 }

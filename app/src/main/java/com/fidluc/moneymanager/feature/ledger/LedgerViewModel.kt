@@ -14,6 +14,8 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -69,7 +72,7 @@ class LedgerViewModel(
 
     private val _selectedTransactionType = MutableStateFlow<String?>(null)
 
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _isSelectionMode = MutableStateFlow(false)
     val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
 
@@ -128,7 +131,7 @@ class LedgerViewModel(
         transactionRepository.observeDailyCashFlowBetween(startTime, endTime)
     }
 
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val firstDayOfWeekFlow =
         appSettingsDataStore?.firstDayOfWeekFlow ?: flowOf(FirstDayOfWeek.MONDAY)
@@ -328,9 +331,9 @@ class LedgerViewModel(
         viewModelScope.launch {
             try {
                 transactionRepository.voidTransaction(journalId, reason)
-                _userMessage.value = "Transaction voided and reversal entry posted."
+                _userMessage.trySend("Transaction voided and reversal entry posted.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to void transaction"
+                _userMessage.trySend(e.message ?: "Failed to void transaction")
             }
         }
     }
@@ -339,15 +342,11 @@ class LedgerViewModel(
         viewModelScope.launch {
             try {
                 transactionRepository.deleteTransaction(journalId)
-                _userMessage.value = "Transaction deleted."
+                _userMessage.trySend("Transaction deleted.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to delete transaction"
+                _userMessage.trySend(e.message ?: "Failed to delete transaction")
             }
         }
-    }
-
-    fun clearMessage() {
-        _userMessage.value = null
     }
 
     fun enterSelectionMode(initialJournalId: Long? = null) {
@@ -384,13 +383,15 @@ class LedgerViewModel(
             try {
                 val res = transactionRepository.voidTransactionsBulk(ids)
                 clearSelection()
-                _userMessage.value = if (res.skippedCount > 0) {
-                    "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
-                } else {
-                    "${res.affectedCount} transaction(s) voided."
-                }
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
+                    } else {
+                        "${res.affectedCount} transaction(s) voided."
+                    }
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to void selected transactions"
+                _userMessage.trySend(e.message ?: "Failed to void selected transactions")
             }
         }
     }
@@ -402,13 +403,15 @@ class LedgerViewModel(
             try {
                 val res = transactionRepository.deleteTransactionsBulk(ids)
                 clearSelection()
-                _userMessage.value = if (res.skippedCount > 0) {
-                    "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
-                } else {
-                    "${res.affectedCount} transaction(s) deleted."
-                }
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
+                    } else {
+                        "${res.affectedCount} transaction(s) deleted."
+                    }
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to delete selected transactions"
+                _userMessage.trySend(e.message ?: "Failed to delete selected transactions")
             }
         }
     }
@@ -424,13 +427,15 @@ class LedgerViewModel(
                     expectedType = expectedType
                 )
                 clearSelection()
-                _userMessage.value = if (res.skippedCount > 0) {
-                    "${res.affectedCount} updated, ${res.skippedCount} skipped."
-                } else {
-                    "${res.affectedCount} transaction(s) recategorized."
-                }
+                _userMessage.trySend(
+                    if (res.skippedCount > 0) {
+                        "${res.affectedCount} updated, ${res.skippedCount} skipped."
+                    } else {
+                        "${res.affectedCount} transaction(s) recategorized."
+                    }
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to recategorize transactions"
+                _userMessage.trySend(e.message ?: "Failed to recategorize transactions")
             }
         }
     }

@@ -114,6 +114,15 @@ internal fun UpdateLtpBottomSheet(
 @Composable
 internal fun EditHoldingBottomSheet(
     holding: AggregatedHolding,
+    assetTypes: List<String> = listOf(
+        "EQUITY",
+        "ETF",
+        "MUTUAL_FUND",
+        "CRYPTO",
+        "BOND",
+        "GOLD",
+        "COMMODITY"
+    ),
     onDismiss: () -> Unit,
     onSave: (
         newSymbol: String,
@@ -179,7 +188,14 @@ internal fun EditHoldingBottomSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("EQUITY", "ETF", "MUTUAL_FUND", "CRYPTO").forEach { type ->
+                    val displayAssetTypes = remember(assetTypes, holding.assetType) {
+                        if (holding.assetType.isNotBlank() && holding.assetType !in assetTypes) {
+                            assetTypes + holding.assetType
+                        } else {
+                            assetTypes
+                        }
+                    }
+                    displayAssetTypes.forEach { type ->
                         FilterChip(
                             selected = editAssetType == type,
                             onClick = { editAssetType = type },

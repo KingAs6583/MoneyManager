@@ -54,14 +54,11 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.feature.investments.components.BrokerBadgeCard
 import com.fidluc.moneymanager.feature.investments.components.CorporateActionCard
 import com.fidluc.moneymanager.feature.investments.components.EditHoldingBottomSheet
-import com.fidluc.moneymanager.feature.investments.components.RecordCorporateActionSheet
 import com.fidluc.moneymanager.feature.investments.components.StockHeroCard
 import com.fidluc.moneymanager.feature.investments.components.StockTradeHistoryCard
-import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
 import com.fidluc.moneymanager.feature.investments.components.UpdateLtpBottomSheet
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -73,27 +70,25 @@ fun StockDetailScreen(
     viewModel: StockDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: ((symbol: String, name: String, price: Double) -> Unit)? = null,
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null
+    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
+    onNavigateToCorporateAction: ((symbol: String) -> Unit)? = null,
+    onNavigateToContractNote: ((tradeId: Long) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showUpdateLtpSheet by remember { mutableStateOf(false) }
     var showEditHoldingSheet by remember { mutableStateOf(false) }
     var showConvertToSwingDialog by remember { mutableStateOf(false) }
     var ltpInputText by remember { mutableStateOf("") }
-    var showCorporateActionSheet by remember { mutableStateOf(false) }
-    var selectedTradeForContractNote by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.convertedToSwingEvent.collect { onNavigateBack() }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessage()
         }
     }
 
@@ -190,7 +185,9 @@ fun StockDetailScreen(
                                 icon = Icons.AutoMirrored.Filled.ListAlt,
                                 onClick = {
                                     showOverflowMenu = false
-                                    showCorporateActionSheet = true
+                                    onNavigateToCorporateAction?.invoke(
+                                        holding?.symbol ?: viewModel.symbol
+                                    )
                                 }
                             )
                             TopBarOverflowMenuItem(
@@ -350,14 +347,18 @@ fun StockDetailScreen(
                                 trade = trade,
                                 brokerName = bName,
                                 dateFormat = dateFormat,
-                                onClick = { selectedTradeForContractNote = trade }
+                                onClick = { onNavigateToContractNote?.invoke(trade.id) }
                             )
                         }
                     }
                 }
 
                 StockDetailBottomBar(
-                    onCorpActionClick = { showCorporateActionSheet = true },
+                    onCorpActionClick = {
+                        onNavigateToCorporateAction?.invoke(
+                            holding?.symbol ?: viewModel.symbol
+                        )
+                    },
                     onRecordTradeClick = {
                         onNavigateToRecordTrade?.invoke(
                             holding?.symbol ?: viewModel.symbol,
@@ -368,35 +369,6 @@ fun StockDetailScreen(
                 )
             }
         }
-    }
-
-    selectedTradeForContractNote?.let { trade ->
-        val bName = uiState.accountNameMap[trade.accountId] ?: "Demat #${trade.accountId}"
-        TradeContractNoteSheet(
-            trade = trade,
-            brokerName = bName,
-            onDismiss = { selectedTradeForContractNote = null },
-            onEditTrade = onNavigateToEditTrade?.let { editNav -> { selected -> editNav(selected.id) } }
-        )
-    }
-
-    if (showCorporateActionSheet) {
-        RecordCorporateActionSheet(
-            symbol = holding?.symbol ?: viewModel.symbol,
-            brokerAccounts = uiState.brokerAccounts,
-            bankAccounts = uiState.bankAccounts,
-            currentQuantity = holding?.totalQuantity ?: 0.0,
-            onDismiss = { showCorporateActionSheet = false },
-            onRecordDividend = { brokerId, bankId, gross, tax, notes ->
-                viewModel.recordDividend(brokerId, bankId, gross, tax, notes)
-            },
-            onRecordSplit = { brokerId, num, den, notes ->
-                viewModel.recordStockSplit(brokerId, num, den, notes)
-            },
-            onRecordBonus = { brokerId, num, den, notes ->
-                viewModel.recordBonusShares(brokerId, num, den, notes)
-            }
-        )
     }
 
     if (showUpdateLtpSheet) {

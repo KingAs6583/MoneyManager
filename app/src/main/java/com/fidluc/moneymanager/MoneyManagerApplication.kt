@@ -74,7 +74,8 @@ class MoneyManagerApplication : Application(), AppContainer {
             accountDao = database.accountDao(),
             investmentTradeDao = database.investmentTradeDao(),
             investmentDao = database.investmentDao(),
-            ledgerAnalyticsDao = database.ledgerAnalyticsDao()
+            ledgerAnalyticsDao = database.ledgerAnalyticsDao(),
+            database = database
         )
     }
 

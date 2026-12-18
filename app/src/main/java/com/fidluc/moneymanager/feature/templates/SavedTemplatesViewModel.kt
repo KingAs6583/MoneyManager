@@ -35,8 +35,7 @@ class SavedTemplatesViewModel(
         val pendingBookingTemplate: TransactionBookmarkEntity? = null,
         val bookingAmountInput: String = "",
         val isBooking: Boolean = false,
-        val userMessage: String? = null,
-        val localReordered: List<TransactionBookmarkEntity>? = null
+        val userMessage: String? = null
     )
 
     private val _interactiveState = MutableStateFlow(TemplateInteractiveState())
@@ -45,9 +44,8 @@ class SavedTemplatesViewModel(
         bookmarkRepository.observeAllBookmarks(),
         _interactiveState
     ) { bookmarks, interactive ->
-        val templates = interactive.localReordered ?: bookmarks
         TemplatesUiState(
-            templates = templates,
+            templates = bookmarks,
             pendingBookingTemplate = interactive.pendingBookingTemplate,
             bookingAmountInput = interactive.bookingAmountInput,
             isBooking = interactive.isBooking
@@ -111,7 +109,8 @@ class SavedTemplatesViewModel(
     fun onConfirmBooking() {
         val interactive = _interactiveState.value
         val template = interactive.pendingBookingTemplate ?: return
-        val amount = interactive.bookingAmountInput.toDoubleOrNull() ?: template.amount
+        val amount =
+            parseBookingAmountInput(interactive.bookingAmountInput) ?: template.amount
         if (amount <= 0.0) {
             _interactiveState.update { it.copy(userMessage = "Please enter an amount greater than 0") }
             return
@@ -181,3 +180,6 @@ class SavedTemplatesViewModel(
         }
     }
 }
+
+internal fun parseBookingAmountInput(input: String): Double? =
+    input.trim().replace(',', '.').toDoubleOrNull()

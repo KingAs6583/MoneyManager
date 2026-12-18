@@ -314,7 +314,7 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Validating SQLite integrity & schema...", 0.65f)
         if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("The selected file is not a valid SQLite database.")
         }
 
@@ -322,13 +322,13 @@ object DatabaseBackupEngine {
             workingSqliteFile
         )
         if (!isIntegrityValid) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {
-            workingSqliteFile.delete()
+            secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException(
                 "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
             )
@@ -338,44 +338,47 @@ object DatabaseBackupEngine {
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         val safetySnapshotFile = File(context.cacheDir, "pre_restore_safety_snapshot.db")
 
-        if (liveDbFile.exists()) {
-            checkpointWal(database)
-            liveDbFile.copyTo(safetySnapshotFile, overwrite = true)
-        }
-
-        onProgress?.invoke("Replacing active database...", 0.90f)
         try {
-            MoneyManagerDatabase.closeInstance()
-            val walFile = File("${liveDbFile.absolutePath}-wal")
-            val shmFile = File("${liveDbFile.absolutePath}-shm")
-            if (walFile.exists()) walFile.delete()
-            if (shmFile.exists()) shmFile.delete()
-
-            workingSqliteFile.copyTo(liveDbFile, overwrite = true)
-            workingSqliteFile.delete()
-
-            if (safetySnapshotFile.exists()) safetySnapshotFile.delete()
-
-            onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
-            restartApp(context, 750L)
-
-            return DatabaseRestoreResult(
-                isSuccess = true,
-                accountsCount = 0,
-                transactionsCount = 0,
-                message = "Database restored successfully. Restarting application..."
-            )
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Error during database swap; rolling back to safety snapshot", e)
-            if (safetySnapshotFile.exists()) {
-                safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
-                safetySnapshotFile.delete()
-                MoneyManagerDatabase.resetInstance(context)
+            if (liveDbFile.exists()) {
+                checkpointWal(database)
+                liveDbFile.copyTo(safetySnapshotFile, overwrite = true)
             }
-            throw IllegalStateException(
-                "Database restore failed: ${e.message}. Live state was rolled back.",
-                e
-            )
+
+            onProgress?.invoke("Replacing active database...", 0.90f)
+            try {
+                MoneyManagerDatabase.closeInstance()
+                val walFile = File("${liveDbFile.absolutePath}-wal")
+                val shmFile = File("${liveDbFile.absolutePath}-shm")
+                if (walFile.exists()) walFile.delete()
+                if (shmFile.exists()) shmFile.delete()
+
+                workingSqliteFile.copyTo(liveDbFile, overwrite = true)
+
+                if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
+
+                onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
+                restartApp(context, 750L)
+
+                return DatabaseRestoreResult(
+                    isSuccess = true,
+                    accountsCount = 0,
+                    transactionsCount = 0,
+                    message = "Database restored successfully. Restarting application..."
+                )
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Error during database swap; rolling back to safety snapshot", e)
+                if (safetySnapshotFile.exists()) {
+                    safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
+                    secureWipeAndDelete(safetySnapshotFile)
+                    MoneyManagerDatabase.resetInstance(context)
+                }
+                throw IllegalStateException(
+                    "Database restore failed: ${e.message}. Live state was rolled back.",
+                    e
+                )
+            }
+        } finally {
+            secureWipeAndDelete(workingSqliteFile)
         }
     }
 

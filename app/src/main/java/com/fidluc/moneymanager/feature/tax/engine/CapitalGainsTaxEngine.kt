@@ -64,18 +64,42 @@ object CapitalGainsTaxEngine {
             }
         }
 
-        // Net positive gains with Section 70/71 STCL set-off against LTCG
-        var netLtcg = equityLtcg.coerceAtLeast(0.0)
+        // Net positive gains with Section 70/71 LTCL and STCL set-off
+        var netEquityLtcg = equityLtcg
+        var netOtherLtcg = otherLtcg
+
+        // LTCL can offset LTCG across equity and other long-term assets
+        if (netEquityLtcg < 0.0 && netOtherLtcg > 0.0) {
+            val ltclAbs = kotlin.math.abs(netEquityLtcg)
+            val absorbed = kotlin.math.min(ltclAbs, netOtherLtcg)
+            netOtherLtcg -= absorbed
+            netEquityLtcg += absorbed
+        } else if (netOtherLtcg < 0.0 && netEquityLtcg > 0.0) {
+            val ltclAbs = kotlin.math.abs(netOtherLtcg)
+            val absorbed = kotlin.math.min(ltclAbs, netEquityLtcg)
+            netEquityLtcg -= absorbed
+            netOtherLtcg += absorbed
+        }
+
+        var netLtcg = netEquityLtcg.coerceAtLeast(0.0)
+        var netOtherLtcgPos = netOtherLtcg.coerceAtLeast(0.0)
         var netStcg = equityStcg
         if (netStcg < 0.0 && netLtcg > 0.0) {
             val stclAbs = kotlin.math.abs(netStcg)
-            netLtcg = (netLtcg - stclAbs).coerceAtLeast(0.0)
-            netStcg = 0.0
+            val absorbed = kotlin.math.min(stclAbs, netLtcg)
+            netLtcg -= absorbed
+            netStcg += absorbed
+        }
+        if (netStcg < 0.0 && netOtherLtcgPos > 0.0) {
+            val stclAbs = kotlin.math.abs(netStcg)
+            val absorbed = kotlin.math.min(stclAbs, netOtherLtcgPos)
+            netOtherLtcgPos -= absorbed
+            netStcg += absorbed
         }
 
         val positiveEquityStcg = netStcg.coerceAtLeast(0.0)
         val positiveEquityLtcg = netLtcg
-        val positiveOtherLtcg = otherLtcg.coerceAtLeast(0.0)
+        val positiveOtherLtcg = netOtherLtcgPos
 
         // Section 112A LTCG Exemption (configurable, defaults to ₹1,25,000)
         val exemptLtcg = positiveEquityLtcg.coerceAtMost(config.ltcgExemptionLimit)

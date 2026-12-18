@@ -65,7 +65,6 @@ fun CreateEnvelopeScreen(
     modifier: Modifier = Modifier,
     envelopeId: Long? = null
 ) {
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val envelopesUiState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
     val availableUnallocated = envelopesUiState.unallocatedCash
     val snackbarHostState = remember { SnackbarHostState() }
@@ -100,14 +99,12 @@ fun CreateEnvelopeScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             if (msg.contains("exists", ignoreCase = true)) {
                 nameError = msg
-                viewModel.clearUserMessage()
             } else {
                 snackbarHostState.showSnackbar(msg)
-                viewModel.clearUserMessage()
             }
         }
     }

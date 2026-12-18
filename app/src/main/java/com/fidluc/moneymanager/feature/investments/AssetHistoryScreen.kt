@@ -72,11 +72,9 @@ fun AssetHistoryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessage()
         }
     }
 

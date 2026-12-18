@@ -18,10 +18,10 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -48,15 +48,11 @@ class StockDetailViewModel(
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val _convertedToSwingEvent = Channel<Unit>(Channel.BUFFERED)
     val convertedToSwingEvent = _convertedToSwingEvent.receiveAsFlow()
-
-    fun clearMessage() {
-        _userMessage.value = null
-    }
 
     private val holdingFlow = _activeSymbol.flatMapLatest { activeSym ->
         combine(
@@ -123,9 +119,9 @@ class StockDetailViewModel(
             try {
                 val activeSym = _activeSymbol.value
                 investmentRepository.updatePriceForSymbol(activeSym, newPrice)
-                _userMessage.value = "Updated $activeSym price to $newPrice"
+                _userMessage.trySend("Updated $activeSym price to $newPrice")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update price"
+                _userMessage.trySend(e.message ?: "Failed to update price")
             }
         }
     }
@@ -150,9 +146,9 @@ class StockDetailViewModel(
                     newAverageBuyPrice = newAverageBuyPrice
                 )
                 _activeSymbol.value = cleanNew
-                _userMessage.value = "Updated $cleanNew holding details"
+                _userMessage.trySend("Updated $cleanNew holding details")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to update holding"
+                _userMessage.trySend(e.message ?: "Failed to update holding")
             }
         }
     }
@@ -164,7 +160,7 @@ class StockDetailViewModel(
                 investmentRepository.convertHoldingToSwingTrade(activeSym)
                 _convertedToSwingEvent.send(Unit)
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to convert holding to swing trade"
+                _userMessage.trySend(e.message ?: "Failed to convert holding to swing trade")
             }
         }
     }
@@ -179,7 +175,7 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordDividendForSymbolWithDoubleEntry(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     destinationBankAccountId = destinationBankAccountId,
                     grossAmount = grossAmount,
@@ -187,9 +183,9 @@ class StockDetailViewModel(
                     dividendDate = System.currentTimeMillis(),
                     notes = notes
                 )
-                _userMessage.value = "Dividend of $grossAmount recorded successfully."
+                _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record dividend"
+                _userMessage.trySend(e.message ?: "Failed to record dividend")
             }
         }
     }
@@ -203,17 +199,18 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordStockSplit(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
                     splitDate = System.currentTimeMillis(),
                     notes = notes
                 )
-                _userMessage.value =
+                _userMessage.trySend(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record stock split"
+                _userMessage.trySend(e.message ?: "Failed to record stock split")
             }
         }
     }
@@ -227,17 +224,18 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordBonusShares(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,
                     bonusDate = System.currentTimeMillis(),
                     notes = notes
                 )
-                _userMessage.value =
+                _userMessage.trySend(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record bonus shares"
+                _userMessage.trySend(e.message ?: "Failed to record bonus shares")
             }
         }
     }

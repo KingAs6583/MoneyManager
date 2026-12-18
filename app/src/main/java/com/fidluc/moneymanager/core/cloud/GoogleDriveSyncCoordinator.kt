@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.data.portability.BackupCryptoHelper
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import kotlinx.coroutines.CoroutineScope
@@ -110,9 +111,9 @@ class GoogleDriveSyncCoordinator(
                 )
             )
             try {
-                val isEncrypted = password != null
+                val isEncrypted = !password.isNullOrBlank()
                 val timeStamp =
-                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 val fileName = if (isEncrypted) {
                     "mmbackup_${timeStamp}.db.enc"
                 } else {
@@ -120,33 +121,40 @@ class GoogleDriveSyncCoordinator(
                 }
                 val tempFile = File(context.cacheDir, fileName)
 
-                FileOutputStream(tempFile).use { outStream ->
-                    dataPortabilityRepository.exportDatabaseToStream(
-                        context = context,
-                        outputStream = outStream,
-                        password = password,
-                        onProgress = { step, pct ->
-                            onProgressUpdate(
-                                BackupProgressUiState(
-                                    isProcessing = true,
-                                    currentStep = "Cloud: $step",
-                                    progress = pct * 0.5f
+                val result = try {
+                    FileOutputStream(tempFile).use { outStream ->
+                        dataPortabilityRepository.exportDatabaseToStream(
+                            context = context,
+                            outputStream = outStream,
+                            password = password,
+                            onProgress = { step, pct ->
+                                onProgressUpdate(
+                                    BackupProgressUiState(
+                                        isProcessing = true,
+                                        currentStep = "Cloud: $step",
+                                        progress = pct * 0.5f
+                                    )
                                 )
-                            )
-                        }
+                            }
+                        )
+                    }
+
+                    onProgressUpdate(
+                        BackupProgressUiState(
+                            isProcessing = true,
+                            currentStep = if (isEncrypted) {
+                                "Uploading encrypted database to Google Drive..."
+                            } else {
+                                "Uploading database to Google Drive..."
+                            },
+                            progress = 0.6f
+                        )
                     )
+
+                    manager.uploadBackup(file = tempFile, isEncrypted = isEncrypted)
+                } finally {
+                    BackupCryptoHelper.secureWipeAndDelete(tempFile)
                 }
-
-                onProgressUpdate(
-                    BackupProgressUiState(
-                        isProcessing = true,
-                        currentStep = "Uploading encrypted database to Google Drive...",
-                        progress = 0.6f
-                    )
-                )
-
-                val result = manager.uploadBackup(file = tempFile, isEncrypted = isEncrypted)
-                tempFile.delete()
 
                 if (result.isSuccess) {
                     onProgressUpdate(

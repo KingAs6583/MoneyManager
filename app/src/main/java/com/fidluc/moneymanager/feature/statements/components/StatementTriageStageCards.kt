@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -445,8 +446,14 @@ internal fun TriageRowChecklist(
 ) {
     val finColors = MaterialTheme.financialColors
     val privacy = LocalFinancialPrivacyFormatter.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        rows.take(12).forEach { row ->
+    androidx.compose.foundation.lazy.LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        items(rows.size) { index ->
+            val row = rows[index]
             val checked = checkedMap[row.stagedId] != false
             Row(
                 modifier = Modifier
@@ -484,13 +491,6 @@ internal fun TriageRowChecklist(
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-        }
-        if (rows.size > 12) {
-            Text(
-                text = "+ ${rows.size - 12} more matching row(s) included",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

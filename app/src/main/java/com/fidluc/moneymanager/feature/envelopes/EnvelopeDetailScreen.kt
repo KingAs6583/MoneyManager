@@ -83,7 +83,6 @@ fun EnvelopeDetailScreen(
     val incomeCategoriesMap by viewModel.incomeCategoriesMap.collectAsStateWithLifecycle()
     val allEnvelopes by viewModel.allEnvelopes.collectAsStateWithLifecycle()
     val unallocatedCash by viewModel.unallocatedCash.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -101,10 +100,9 @@ fun EnvelopeDetailScreen(
 
     var showArchiveConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearUserMessage()
         }
     }
 

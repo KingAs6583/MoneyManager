@@ -20,14 +20,16 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.accounts.AccountDetailViewMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -60,8 +62,8 @@ class PersonDebtDetailViewModel(
     private val transactionRepository: TransactionRepository
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
@@ -262,7 +264,7 @@ class PersonDebtDetailViewModel(
         val targetAccId = summary?.accountId ?: state.account?.id ?: return
         val targetDebtId = summary?.id ?: 0L
         if (targetDebtId <= 0L) {
-            _userMessage.value = "Unable to resolve debt record for repayment."
+            _userMessage.trySend("Unable to resolve debt record for repayment.")
             return
         }
         val debtType = summary?.debtType
@@ -278,9 +280,9 @@ class PersonDebtDetailViewModel(
                     bankAccountId = bankAccountId,
                     notes = notes
                 )
-                _userMessage.value = "Repayment recorded successfully."
+                _userMessage.trySend("Repayment recorded successfully.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record repayment"
+                _userMessage.trySend(e.message ?: "Failed to record repayment")
             }
         }
     }
@@ -293,7 +295,7 @@ class PersonDebtDetailViewModel(
         val summary = uiState.value.summary
         val targetDebtId = summary?.id ?: 0L
         if (targetDebtId <= 0L) {
-            _userMessage.value = "Unable to resolve debt record."
+            _userMessage.trySend("Unable to resolve debt record.")
             return
         }
         viewModelScope.launch {
@@ -304,13 +306,15 @@ class PersonDebtDetailViewModel(
                     bankAccountId = bankAccountId,
                     notes = notes
                 )
-                _userMessage.value = if (summary?.debtType == DebtType.LENT_TO_OTHER) {
-                    "Additional lending recorded."
-                } else {
-                    "Additional borrowing recorded."
-                }
+                _userMessage.trySend(
+                    if (summary?.debtType == DebtType.LENT_TO_OTHER) {
+                        "Additional lending recorded."
+                    } else {
+                        "Additional borrowing recorded."
+                    }
+                )
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record transaction"
+                _userMessage.trySend(e.message ?: "Failed to record transaction")
             }
         }
     }
@@ -321,9 +325,9 @@ class PersonDebtDetailViewModel(
         viewModelScope.launch {
             try {
                 debtLoanRepository.updateDebtStatus(targetDebtId, DebtStatus.ACTIVE)
-                _userMessage.value = "Account reopened."
+                _userMessage.trySend("Account reopened.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to reopen"
+                _userMessage.trySend(e.message ?: "Failed to reopen")
             }
         }
     }
@@ -357,18 +361,14 @@ class PersonDebtDetailViewModel(
         """.trimIndent()
     }
 
-    fun clearUserMessage() {
-        _userMessage.value = null
-    }
-
     fun extendDueDate(newDueDate: Long) {
         val summary = uiState.value.summary ?: return
         viewModelScope.launch {
             try {
                 debtLoanRepository.extendDueDate(summary.id, newDueDate)
-                _userMessage.value = "Due date updated"
+                _userMessage.trySend("Due date updated")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to extend due date"
+                _userMessage.trySend(e.message ?: "Failed to extend due date")
             }
         }
     }
@@ -382,9 +382,9 @@ class PersonDebtDetailViewModel(
                     amount = amount,
                     notes = notes
                 )
-                _userMessage.value = "Bad debt written off"
+                _userMessage.trySend("Bad debt written off")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to write off bad debt"
+                _userMessage.trySend(e.message ?: "Failed to write off bad debt")
             }
         }
     }
@@ -399,9 +399,9 @@ class PersonDebtDetailViewModel(
                     depositAccountId = depositAccountId,
                     notes = notes
                 )
-                _userMessage.value = "Bad debt recovery recorded"
+                _userMessage.trySend("Bad debt recovery recorded")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record recovery"
+                _userMessage.trySend(e.message ?: "Failed to record recovery")
             }
         }
     }

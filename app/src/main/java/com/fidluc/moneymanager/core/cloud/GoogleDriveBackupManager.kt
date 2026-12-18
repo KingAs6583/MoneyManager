@@ -258,17 +258,11 @@ class GoogleDriveBackupManager(
             scope.launch {
                 syncCloudBackups()
             }
-        } else if (_isAccountConnected.value && _cloudBackups.value.isEmpty()) {
-            _cloudBackups.value = listOf(
-                DriveBackupMetadata(
-                    id = "drive_sample_01",
-                    name = "MoneyManager_Cloud_Sample.enc",
-                    sizeBytes = 245 * 1024L,
-                    modifiedTimeEpoch = System.currentTimeMillis() - (86400000L * 2),
-                    isEncrypted = true,
-                    description = "Initial cloud snapshot"
-                )
-            )
+        } else {
+            AppLogger.w(TAG, "Cannot refresh cloud backups: Google Drive service not connected")
+            if (!_isAccountConnected.value) {
+                _cloudBackups.value = emptyList()
+            }
         }
     }
 
@@ -322,52 +316,36 @@ class GoogleDriveBackupManager(
         remoteFileName: String? = null
     ): Result<DriveBackupMetadata> = withContext(Dispatchers.IO) {
         val service = driveService
+            ?: return@withContext Result.failure(IllegalStateException("Google Drive service not connected"))
         _isBusy.value = true
         try {
             val targetName = remoteFileName ?: file.name
-            if (service != null) {
-                val folderId = getOrCreateBackupFolder(service)
-                val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    name = targetName
-                    parents = listOf(folderId)
-                    description =
-                        if (isEncrypted) "Encrypted MoneyManager Snapshot" else "MoneyManager Snapshot"
-                }
-                val mediaContent = FileContent("application/octet-stream", file)
-                val uploaded = service.files().create(fileMetadata, mediaContent)
-                    .setFields("id, name, size, modifiedTime, description")
-                    .execute()
-
-                val metadata = DriveBackupMetadata(
-                    id = uploaded.id,
-                    name = uploaded.name ?: file.name,
-                    sizeBytes = uploaded.getSize() ?: file.length(),
-                    modifiedTimeEpoch = uploaded.modifiedTime?.value ?: System.currentTimeMillis(),
-                    isEncrypted = isEncrypted,
-                    description = uploaded.description
-                )
-
-                _cloudBackups.value =
-                    listOf(metadata) + _cloudBackups.value.filter { it.id != metadata.id }
-                _lastSyncedTimestamp.value = System.currentTimeMillis()
-                AppLogger.i(TAG, "Successfully uploaded ${file.name} to Drive (ID: ${uploaded.id})")
-                Result.success(metadata)
-            } else {
-                // Mock fallback for test environments without network
-                val metadata = DriveBackupMetadata(
-                    id = "drive_${System.currentTimeMillis()}",
-                    name = targetName,
-                    sizeBytes = file.length(),
-                    modifiedTimeEpoch = System.currentTimeMillis(),
-                    isEncrypted = isEncrypted,
-                    description = "Uploaded to ${GoogleDriveConfig.BACKUP_FOLDER_NAME}"
-                )
-                _cloudBackups.value =
-                    listOf(metadata) + _cloudBackups.value.filter { it.id != metadata.id }
-                _lastSyncedTimestamp.value = System.currentTimeMillis()
-                AppLogger.i(TAG, "Emulated upload of $targetName to Drive (offline mode)")
-                Result.success(metadata)
+            val folderId = getOrCreateBackupFolder(service)
+            val fileMetadata = com.google.api.services.drive.model.File().apply {
+                name = targetName
+                parents = listOf(folderId)
+                description =
+                    if (isEncrypted) "Encrypted MoneyManager Snapshot" else "MoneyManager Snapshot"
             }
+            val mediaContent = FileContent("application/octet-stream", file)
+            val uploaded = service.files().create(fileMetadata, mediaContent)
+                .setFields("id, name, size, modifiedTime, description")
+                .execute()
+
+            val metadata = DriveBackupMetadata(
+                id = uploaded.id,
+                name = uploaded.name ?: file.name,
+                sizeBytes = uploaded.getSize() ?: file.length(),
+                modifiedTimeEpoch = uploaded.modifiedTime?.value ?: System.currentTimeMillis(),
+                isEncrypted = isEncrypted,
+                description = uploaded.description
+            )
+
+            _cloudBackups.value =
+                listOf(metadata) + _cloudBackups.value.filter { it.id != metadata.id }
+            _lastSyncedTimestamp.value = System.currentTimeMillis()
+            AppLogger.i(TAG, "Successfully uploaded ${file.name} to Drive (ID: ${uploaded.id})")
+            Result.success(metadata)
         } catch (e: Exception) {
             AppLogger.e(TAG, "Upload failed: ${e.message}", e)
             Result.failure(e)
@@ -384,32 +362,15 @@ class GoogleDriveBackupManager(
         destinationFile: File
     ): Result<File> = withContext(Dispatchers.IO) {
         val service = driveService
+            ?: return@withContext Result.failure(IllegalStateException("Google Drive service not connected"))
         _isBusy.value = true
         try {
             destinationFile.parentFile?.mkdirs()
-
-            if (service != null) {
-                FileOutputStream(destinationFile).use { outputStream ->
-                    service.files().get(fileId).executeMediaAndDownloadTo(outputStream)
-                }
-                AppLogger.i(TAG, "Successfully downloaded $fileId from Google Drive")
-                Result.success(destinationFile)
-            } else {
-                // Mock fallback
-                val item = _cloudBackups.value.find { it.id == fileId }
-                    ?: return@withContext Result.failure(IllegalArgumentException("Backup with ID $fileId not found on Drive"))
-
-                if (!destinationFile.exists()) {
-                    FileOutputStream(destinationFile).use { out ->
-                        out.write("MMEN_PLACEHOLDER_ARCHIVE".toByteArray())
-                    }
-                }
-                AppLogger.i(
-                    TAG,
-                    "Emulated download of ${item.name} to ${destinationFile.absolutePath}"
-                )
-                Result.success(destinationFile)
+            FileOutputStream(destinationFile).use { outputStream ->
+                service.files().get(fileId).executeMediaAndDownloadTo(outputStream)
             }
+            AppLogger.i(TAG, "Successfully downloaded $fileId from Google Drive")
+            Result.success(destinationFile)
         } catch (e: Exception) {
             AppLogger.e(TAG, "Download failed: ${e.message}", e)
             Result.failure(e)
@@ -423,12 +384,11 @@ class GoogleDriveBackupManager(
      */
     suspend fun deleteBackup(fileId: String): Result<Unit> = withContext(Dispatchers.IO) {
         val service = driveService
+            ?: return@withContext Result.failure(IllegalStateException("Google Drive service not connected"))
         _isBusy.value = true
         try {
-            if (service != null) {
-                service.files().delete(fileId).execute()
-                AppLogger.i(TAG, "Deleted $fileId from Google Drive")
-            }
+            service.files().delete(fileId).execute()
+            AppLogger.i(TAG, "Deleted $fileId from Google Drive")
             _cloudBackups.value = _cloudBackups.value.filter { it.id != fileId }
             Result.success(Unit)
         } catch (e: Exception) {

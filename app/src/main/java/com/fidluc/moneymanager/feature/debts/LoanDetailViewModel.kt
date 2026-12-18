@@ -18,16 +18,16 @@ import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -54,8 +54,8 @@ class LoanDetailViewModel(
     private val assetRepository: AssetRepository
 ) : ViewModel() {
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val summaryFlow: Flow<DebtLoanSummaryTuple?> = debtLoanRepository
         .observeDebtLoanSummaries()
@@ -157,15 +157,11 @@ class LoanDetailViewModel(
                     bankAccountId = bankAccountId,
                     notes = notes
                 )
-                _userMessage.value = "EMI repayment recorded successfully."
+                _userMessage.trySend("EMI repayment recorded successfully.")
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to record EMI repayment"
+                _userMessage.trySend(e.message ?: "Failed to record EMI repayment")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

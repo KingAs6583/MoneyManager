@@ -1,11 +1,14 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -147,6 +150,20 @@ class DatabaseMergeEngineTest {
                         )
                     )
                 )
+                val envelopeId = liveDb.envelopeDao().insertEnvelope(
+                    EnvelopeEntity(name = "Food Budget")
+                )
+                liveDb.ledgerDao().insertEnvelopeTransactions(
+                    listOf(
+                        EnvelopeTransactionEntity(
+                            envelopeId = envelopeId,
+                            journalEntryId = jId,
+                            amount = -100.0,
+                            timestamp = 5000L,
+                            notes = "Old lunch allocation"
+                        )
+                    )
+                )
 
                 // Seed backup DB from same device at export_version = 2 with renamed account + edited tx + 1 new tx
                 backupDb.exportMetadataDao().upsertMetadata(
@@ -197,6 +214,20 @@ class DatabaseMergeEngineTest {
                             accountId = bBankId,
                             amount = 250.0,
                             entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                val bEnvelopeId = backupDb.envelopeDao().insertEnvelope(
+                    EnvelopeEntity(id = envelopeId, name = "Food Budget")
+                )
+                backupDb.ledgerDao().insertEnvelopeTransactions(
+                    listOf(
+                        EnvelopeTransactionEntity(
+                            envelopeId = bEnvelopeId,
+                            journalEntryId = jId,
+                            amount = -250.0,
+                            timestamp = 5000L,
+                            notes = "Updated lunch allocation"
                         )
                     )
                 )
@@ -251,8 +282,20 @@ class DatabaseMergeEngineTest {
 
                 val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
                 assertEquals(2, allTx.size)
-                assertTrue(allTx.any { it.journal.id == jId && it.journal.description == "Lunch Updated" })
-                assertTrue(allTx.any { it.journal.description == "Coffee" })
+                val updatedLunch = allTx.first { it.journal.id == jId }
+                assertEquals("Lunch Updated", updatedLunch.journal.description)
+                assertEquals(2, updatedLunch.legs.size)
+                assertTrue(
+                    "Updated journal must replace stale debit/credit legs with 250.0",
+                    updatedLunch.legs.all { it.amount == 250.0 }
+                )
+                val updatedEnvelopeTx = liveDb.ledgerDao().getEnvelopeTransactionsByJournalId(jId)
+                assertEquals(1, updatedEnvelopeTx.size)
+                assertEquals(-250.0, updatedEnvelopeTx.first().amount, 0.001)
+                assertEquals("Updated lunch allocation", updatedEnvelopeTx.first().notes)
+
+                val importedCoffee = allTx.first { it.journal.description == "Coffee" }
+                assertEquals(2000L, importedCoffee.journal.updatedAt)
             } finally {
                 liveDb.close()
             }
@@ -293,6 +336,335 @@ class DatabaseMergeEngineTest {
 
             DatabaseMergeEngine.cancelPreparedMerge(preview)
             assertFalse(File(preview.sessionFilePath).exists())
+        } finally {
+            liveDb.close()
+        }
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_passesForValidRoomDatabase() {
+        val validFile = tempFolder.newFile("valid_room.db")
+        val db = buildFileDb(validFile)
+        db.openHelper.writableDatabase
+        db.close()
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(validFile)
+        assertTrue("Expected valid Room schema to pass, but got: $reason", isValid)
+        assertEquals("OK", reason)
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_failsWhenRequiredTablesMissing() {
+        val partialFile = tempFolder.newFile("partial_tables.db")
+        SQLiteDatabase.openOrCreateDatabase(partialFile, null).use { sqlite ->
+            sqlite.execSQL("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT);")
+        }
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(partialFile)
+        assertFalse(isValid)
+        assertTrue(
+            "Expected missing tables error, got: $reason",
+            reason.contains("Missing required Room tables")
+        )
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_failsWhenRequiredColumnsMissing() {
+        val validFile = tempFolder.newFile("missing_col.db")
+        val db = buildFileDb(validFile)
+        db.openHelper.writableDatabase
+        db.close()
+
+        // Replace `merchant_rules` with a malformed version missing `normalized_pattern`
+        SQLiteDatabase.openDatabase(validFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { sqlite ->
+                sqlite.execSQL("DROP TABLE merchant_rules;")
+                sqlite.execSQL("CREATE TABLE merchant_rules (id INTEGER PRIMARY KEY, category_id INTEGER);")
+            }
+
+        val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(validFile)
+        assertFalse(isValid)
+        assertTrue(
+            "Expected missing columns error for merchant_rules, got: $reason",
+            reason.contains("merchant_rules") && reason.contains("normalized_pattern")
+        )
+    }
+
+    @Test
+    fun commitMerge_sameDevice_skipsModifiedJournalWithUnresolvedEnvelopeReference() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveFile = tempFolder.newFile("live_unresolved_env.db")
+        val backupFile = tempFolder.newFile("unresolved_env_merge.db")
+        val liveDb = buildFileDb(liveFile)
+        val backupDb = buildFileDb(backupFile)
+        try {
+            val bankId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val catId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val liveEnvId = liveDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(name = "Food Budget")
+            )
+            val jId = liveDb.ledgerDao().insertJournalEntry(
+                JournalEntryEntity(
+                    timestamp = 5000L,
+                    description = "Lunch",
+                    createdAt = 1000L,
+                    updatedAt = 1000L
+                )
+            )
+            liveDb.ledgerDao().insertLedgerEntries(
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = catId,
+                        envelopeId = liveEnvId,
+                        amount = 100.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bankId,
+                        amount = 100.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            liveDb.ledgerDao().insertEnvelopeTransactions(
+                listOf(
+                    EnvelopeTransactionEntity(
+                        envelopeId = liveEnvId,
+                        journalEntryId = jId,
+                        amount = -100.0,
+                        timestamp = 5000L,
+                        notes = "Original"
+                    )
+                )
+            )
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 2L,
+                    exportedAt = 2000L
+                )
+            )
+            val bBankId = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = bankId,
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val bCatId = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = catId,
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val missingEnvId = backupDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(id = liveEnvId + 99L, name = "Deleted Envelope")
+            )
+            backupDb.ledgerDao().insertJournalEntry(
+                JournalEntryEntity(
+                    id = jId,
+                    timestamp = 5000L,
+                    description = "Lunch Updated",
+                    createdAt = 1000L,
+                    updatedAt = 2000L
+                )
+            )
+            backupDb.ledgerDao().insertLedgerEntries(
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bCatId,
+                        envelopeId = missingEnvId,
+                        amount = 250.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bBankId,
+                        amount = 250.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            backupDb.ledgerDao().insertEnvelopeTransactions(
+                listOf(
+                    EnvelopeTransactionEntity(
+                        envelopeId = missingEnvId,
+                        journalEntryId = jId,
+                        amount = -250.0,
+                        timestamp = 5000L,
+                        notes = "Missing env"
+                    )
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            assertTrue(result.isSuccess)
+            assertEquals(0, result.updatedTransactionsCount)
+
+            val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
+            val liveJournal = allTx.first { it.journal.id == jId }
+            assertEquals("Lunch", liveJournal.journal.description)
+            assertEquals(1000L, liveJournal.journal.updatedAt)
+            assertEquals(100.0, liveJournal.legs.first().amount, 0.01)
+
+            val liveEnvTxs = liveDb.ledgerDao().getEnvelopeTransactionsByJournalId(jId)
+            assertEquals(1, liveEnvTxs.size)
+            assertEquals(-100.0, liveEnvTxs.first().amount, 0.01)
+            assertEquals("Original", liveEnvTxs.first().notes)
+        } finally {
+            liveDb.close()
+        }
+    }
+
+    @Test
+    fun commitMerge_sameDevice_importsMissingJournalEnvelopeTransactions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveFile = tempFolder.newFile("live_missing_journal_env.db")
+        val backupFile = tempFolder.newFile("missing_journal_env.db")
+        val liveDb = buildFileDb(liveFile)
+        val backupDb = buildFileDb(backupFile)
+        try {
+            val bankId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val catId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val envId = liveDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(name = "Food Budget")
+            )
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 2L,
+                    exportedAt = 2000L
+                )
+            )
+            val bBankId = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = bankId,
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val bCatId = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = catId,
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val bEnvId = backupDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(id = envId, name = "Food Budget")
+            )
+            val backupJId = backupDb.ledgerDao().insertJournalEntry(
+                JournalEntryEntity(
+                    id = 42L,
+                    timestamp = 6000L,
+                    description = "Dinner",
+                    createdAt = 2000L,
+                    updatedAt = 2000L
+                )
+            )
+            backupDb.ledgerDao().insertLedgerEntries(
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = backupJId,
+                        accountId = bCatId,
+                        envelopeId = bEnvId,
+                        amount = 300.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = backupJId,
+                        accountId = bBankId,
+                        amount = 300.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            backupDb.ledgerDao().insertEnvelopeTransactions(
+                listOf(
+                    EnvelopeTransactionEntity(
+                        envelopeId = bEnvId,
+                        journalEntryId = backupJId,
+                        amount = -300.0,
+                        timestamp = 6000L,
+                        notes = "Dinner envelope"
+                    )
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            assertTrue(result.isSuccess)
+            assertEquals(1, result.importedTransactionsCount)
+
+            val allJournals = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
+            assertEquals(1, allJournals.size)
+            val liveJId = allJournals.first().journal.id
+            val importedEnvTxs = liveDb.ledgerDao().getEnvelopeTransactionsByJournalId(liveJId)
+            assertEquals(1, importedEnvTxs.size)
+            assertEquals(envId, importedEnvTxs.first().envelopeId)
+            assertEquals(-300.0, importedEnvTxs.first().amount, 0.01)
+            assertEquals("Dinner envelope", importedEnvTxs.first().notes)
         } finally {
             liveDb.close()
         }

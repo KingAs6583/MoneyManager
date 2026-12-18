@@ -1,8 +1,10 @@
 package com.fidluc.moneymanager.data.repository
 
+import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toSentenceCase
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.BulkActionResult
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
@@ -46,8 +48,17 @@ class TransactionRepository(
     private val investmentTradeDao: InvestmentTradeDao? = null,
     private val investmentDao: InvestmentDao? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val ledgerAnalyticsDao: LedgerAnalyticsDao? = null
+    private val ledgerAnalyticsDao: LedgerAnalyticsDao? = null,
+    private val database: MoneyManagerDatabase? = null
 ) {
+
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T {
+        return if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+    }
 
     private val analyticsDao: LedgerAnalyticsDao
         get() = checkNotNull(ledgerAnalyticsDao) {
@@ -309,7 +320,6 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountById(9L)?.id
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
@@ -408,7 +418,6 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountById(9L)?.id
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
@@ -684,34 +693,38 @@ class TransactionRepository(
      * Formal void / reversal of an existing transaction for audit compliance.
      */
     suspend fun voidTransaction(journalId: Long, reason: String): Long = withContext(ioDispatcher) {
-        val trade = investmentTradeDao?.getTradeByJournalId(journalId)
-        if (trade != null && trade.tradeStatus != TradeStatus.CANCELLED) {
-            TradeReversalAndEditEngine.validateTradeEditable(trade)
-            val iDao = investmentDao
-            if (iDao != null) {
-                TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
+        runInTransaction {
+            val trade = investmentTradeDao?.getTradeByJournalId(journalId)
+            if (trade != null && trade.tradeStatus != TradeStatus.CANCELLED) {
+                TradeReversalAndEditEngine.validateTradeEditable(trade)
+                val iDao = investmentDao
+                if (iDao != null) {
+                    TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
+                }
+                investmentTradeDao.updateTrade(trade.copy(tradeStatus = TradeStatus.CANCELLED))
             }
-            investmentTradeDao.updateTrade(trade.copy(tradeStatus = TradeStatus.CANCELLED))
+            ledgerDao.voidTransaction(journalId, reason)
         }
-        ledgerDao.voidTransaction(journalId, reason)
     }
 
     /**
      * Hard delete of an existing transaction with atomic cascade to legs and envelope allocations.
      */
     suspend fun deleteTransaction(journalId: Long) = withContext(ioDispatcher) {
-        val trade = investmentTradeDao?.getTradeByJournalId(journalId)
-        if (trade != null) {
-            if (trade.tradeStatus != TradeStatus.CANCELLED) {
-                TradeReversalAndEditEngine.validateTradeEditable(trade)
-                val iDao = investmentDao
-                if (iDao != null) {
-                    TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
+        runInTransaction {
+            val trade = investmentTradeDao?.getTradeByJournalId(journalId)
+            if (trade != null) {
+                if (trade.tradeStatus != TradeStatus.CANCELLED) {
+                    TradeReversalAndEditEngine.validateTradeEditable(trade)
+                    val iDao = investmentDao
+                    if (iDao != null) {
+                        TradeReversalAndEditEngine.reversePositionForTrade(trade, iDao)
+                    }
                 }
+                investmentTradeDao.deleteTrade(trade)
             }
-            investmentTradeDao.deleteTrade(trade)
+            ledgerDao.deleteTransaction(journalId)
         }
-        ledgerDao.deleteTransaction(journalId)
     }
 
     /**

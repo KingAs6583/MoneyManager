@@ -12,10 +12,13 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,8 +48,8 @@ class CreateEnvelopeRuleViewModel(
     private val _existingRule = MutableStateFlow<EnvelopeRuleEntity?>(null)
     val existingRule: StateFlow<EnvelopeRuleEntity?> = _existingRule.asStateFlow()
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     init {
         if (initialRuleId != null && initialRuleId > 0) {
@@ -68,11 +71,11 @@ class CreateEnvelopeRuleViewModel(
         viewModelScope.launch {
             try {
                 if (allocationValue <= 0.0) {
-                    _userMessage.value = "Allocation value must be strictly positive."
+                    _userMessage.trySend("Allocation value must be strictly positive.")
                     return@launch
                 }
                 if (ruleType == RuleType.PERCENTAGE && allocationValue > 100.0) {
-                    _userMessage.value = "Percentage cannot exceed 100%."
+                    _userMessage.trySend("Percentage cannot exceed 100%.")
                     return@launch
                 }
 
@@ -88,7 +91,7 @@ class CreateEnvelopeRuleViewModel(
                             spilloverEnvelopeId = spilloverEnvelopeId
                         )
                     )
-                    _userMessage.value = "Rule updated successfully"
+                    _userMessage.trySend("Rule updated successfully")
                 } else {
                     envelopeRepository.saveRule(
                         EnvelopeRuleEntity(
@@ -101,17 +104,13 @@ class CreateEnvelopeRuleViewModel(
                             isActive = true
                         )
                     )
-                    _userMessage.value = "Rule created successfully"
+                    _userMessage.trySend("Rule created successfully")
                 }
                 onSuccess()
             } catch (e: Exception) {
-                _userMessage.value = e.message ?: "Failed to save rule"
+                _userMessage.trySend(e.message ?: "Failed to save rule")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     companion object {

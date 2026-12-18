@@ -115,4 +115,34 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
 
         assertFalse("File must be deleted after secure wipe", sensitiveFile.exists())
     }
+
+    @Test
+    fun decryptStream_handlesChunkedShortReadsAcrossHeader() {
+        val plaintext =
+            "SQLite format 3\u0000_chunked_header_payload_verification".toByteArray(Charsets.UTF_8)
+        val encryptedOut = ByteArrayOutputStream()
+        BackupCryptoHelper.encryptStream(
+            sourceStream = ByteArrayInputStream(plaintext),
+            destStream = encryptedOut,
+            password = "ChunkedPassword@99"
+        )
+
+        // Simulate a SAF/network stream that returns at most 2 bytes per read() call
+        val chunkedStream = object : java.io.FilterInputStream(
+            ByteArrayInputStream(encryptedOut.toByteArray())
+        ) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                return super.read(b, off, minOf(len, 2))
+            }
+        }
+
+        val decryptedOut = ByteArrayOutputStream()
+        BackupCryptoHelper.decryptStream(
+            inputStream = chunkedStream,
+            outputStream = decryptedOut,
+            password = "ChunkedPassword@99"
+        )
+
+        assertTrue(plaintext.contentEquals(decryptedOut.toByteArray()))
+    }
 }

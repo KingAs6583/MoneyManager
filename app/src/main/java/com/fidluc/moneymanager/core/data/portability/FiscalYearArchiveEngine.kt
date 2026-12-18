@@ -291,8 +291,23 @@ object FiscalYearArchiveEngine {
                     )
                 )
                 db.execSQL(
-                    "DELETE FROM journal_entries WHERE timestamp < ? OR timestamp > ?;",
+                    "DELETE FROM ledger_entries WHERE journal_id IN (SELECT id FROM journal_entries WHERE timestamp < ? OR timestamp > ?);",
                     arrayOf<Any>(fyStartMillis, fyEndMillis)
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM journal_entries
+                    WHERE (timestamp < ? OR timestamp > ?)
+                      AND NOT (
+                          is_voided = 1
+                          AND id IN (
+                              SELECT reversal_of_id FROM journal_entries
+                              WHERE timestamp BETWEEN ? AND ?
+                                AND reversal_of_id IS NOT NULL
+                          )
+                      );
+                    """.trimIndent(),
+                    arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
                 )
                 db.execSQL("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild');")
                 db.execSQL("VACUUM;")
@@ -389,10 +404,12 @@ object FiscalYearArchiveEngine {
         outputStream.bufferedWriter().use { writer ->
             writer.appendLine("ArchiveType,FiscalYear,Date,Description,Type,Routing,Amount,Voided")
             for (row in data.transactions) {
-                val safeDesc = "\"${row.description.replace("\"", "\"\"")}\""
-                val safeRouting = "\"${row.routingLabel.replace("\"", "\"\"")}\""
+                val safeArchiveType = CsvReportGenerator.escapeCsv(data.metadata.archiveType)
+                val safeFiscalYear = CsvReportGenerator.escapeCsv(data.metadata.fiscalYear)
+                val safeDesc = "\"${CsvReportGenerator.escapeCsv(row.description)}\""
+                val safeRouting = "\"${CsvReportGenerator.escapeCsv(row.routingLabel)}\""
                 writer.appendLine(
-                    "${data.metadata.archiveType},${data.metadata.fiscalYear},${
+                    "$safeArchiveType,$safeFiscalYear,${
                         dateFmt.format(
                             Date(
                                 row.timestamp
@@ -467,12 +484,17 @@ object FiscalYearArchiveEngine {
         var totalExpense = 0.0
         db.rawQuery(
             """
-            SELECT COALESCE(SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0),
-                   COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0)
+            SELECT COALESCE(SUM(CASE WHEN a.type = 'INCOME' THEN CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0),
+                   COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' THEN CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0)
             FROM ledger_entries l
             INNER JOIN journal_entries j ON l.journal_id = j.id
             INNER JOIN accounts a ON l.account_id = a.id
             WHERE j.is_voided = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM journal_entries orig
+                  WHERE orig.id = j.reversal_of_id
+                    AND orig.is_voided = 1
+              )
             """.trimIndent(),
             null
         ).use { c ->

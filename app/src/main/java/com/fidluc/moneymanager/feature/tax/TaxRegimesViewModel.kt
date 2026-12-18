@@ -304,11 +304,13 @@ class TaxRegimesViewModel(
 
     val capitalGainsUiState: StateFlow<CapitalGainsUiState> = combine(
         sharedCapitalGainsSummaryFlow,
-        activeFyTradesFlow
-    ) { summary, trades ->
+        activeFyTradesFlow,
+        activeTaxProfile
+    ) { summary, trades, profile ->
         CapitalGainsUiState(
             summary = summary,
             totalClosedTradesCount = trades.count { it.tradeStatus.name == "CLOSED" },
+            ltcgExemptionLimit = profile.ltcgAnnualExemption,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

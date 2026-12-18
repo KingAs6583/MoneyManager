@@ -76,7 +76,6 @@ fun CreateCategoryScreen(
 ) {
     val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
     val activeAssets by viewModel.activePhysicalAssets.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
@@ -130,14 +129,12 @@ fun CreateCategoryScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             if (msg.contains("exists", ignoreCase = true)) {
                 nameError = msg
-                viewModel.clearUserMessage()
             } else {
                 snackbarHostState.showSnackbar(msg)
-                viewModel.clearUserMessage()
             }
         }
     }

@@ -64,7 +64,6 @@ fun CreateDebtLoanScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val isEditMode = debtLoanId != null && debtLoanId > 0L
 
@@ -222,11 +221,10 @@ fun CreateDebtLoanScreen(
         }
     }
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
             isSubmitting = false
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessage()
         }
     }
 

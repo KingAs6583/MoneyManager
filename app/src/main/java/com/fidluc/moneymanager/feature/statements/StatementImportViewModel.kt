@@ -831,7 +831,14 @@ class StatementImportViewModel(
     fun commitImportedTransactions(onlyCategorized: Boolean = false) =
         actionsDelegate.commitImportedTransactions(onlyCategorized)
 
-    fun resetSandbox() = actionsDelegate.resetSandbox()
+    fun resetSandbox() {
+        actionsDelegate.resetSandbox()
+    }
+
+    override fun onCleared() {
+        rawDescriptionMap.clear()
+        super.onCleared()
+    }
 
     fun createCategoryInline(
         name: String,

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.Restore
@@ -241,6 +242,36 @@ private fun AutoBackupToggleRow(
     isBusy: Boolean,
     onAutoBackupToggle: (Boolean) -> Unit
 ) {
+    var showUnencryptedWarningDialog by remember { mutableStateOf(false) }
+
+    if (showUnencryptedWarningDialog) {
+        MoneyManagerAlertDialog(
+            onDismissRequest = { showUnencryptedWarningDialog = false },
+            title = { Text("Enable Unencrypted Auto-Backup?") },
+            text = {
+                Text(
+                    "Scheduled daily Google Drive backups run in the background without prompting for a password, so they upload unencrypted .db snapshots. " +
+                            "For password-protected AES-256 backups, use manual \"Backup to Drive\"."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnencryptedWarningDialog = false
+                        onAutoBackupToggle(true)
+                    }
+                ) {
+                    Text("Enable Anyway")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnencryptedWarningDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -251,14 +282,31 @@ private fun AutoBackupToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "Daily Auto-Backup",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "Daily Auto-Backup",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Text(
+                        "Unencrypted",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        fontSize = 10.sp
+                    )
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
-                "Syncs a fresh snapshot to Drive every 24h when charging and connected",
+                "Syncs an unencrypted snapshot to Drive every 24h when charging and connected",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 15.sp
@@ -267,7 +315,13 @@ private fun AutoBackupToggleRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = isAutoBackupEnabled,
-            onCheckedChange = onAutoBackupToggle,
+            onCheckedChange = { checked ->
+                if (checked && !isAutoBackupEnabled) {
+                    showUnencryptedWarningDialog = true
+                } else {
+                    onAutoBackupToggle(checked)
+                }
+            },
             enabled = !isBusy
         )
     }

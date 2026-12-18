@@ -73,7 +73,7 @@ internal object BackupCryptoHelper {
         onProgress: ((Float) -> Unit)? = null
     ) {
         val magic = ByteArray(4)
-        if (inputStream.read(magic) != 4 || !magic.contentEquals(ENCRYPTED_MAGIC)) {
+        if (readFully(inputStream, magic) != 4 || !magic.contentEquals(ENCRYPTED_MAGIC)) {
             throw IllegalArgumentException("Not an encrypted Money Manager backup (missing MMEN signature).")
         }
 
@@ -83,12 +83,12 @@ internal object BackupCryptoHelper {
         }
 
         val salt = ByteArray(SALT_LENGTH_BYTES)
-        if (inputStream.read(salt) != SALT_LENGTH_BYTES) {
+        if (readFully(inputStream, salt) != SALT_LENGTH_BYTES) {
             throw IllegalArgumentException("Corrupted backup: salt is truncated.")
         }
 
         val iv = ByteArray(GCM_IV_LENGTH_BYTES)
-        if (inputStream.read(iv) != GCM_IV_LENGTH_BYTES) {
+        if (readFully(inputStream, iv) != GCM_IV_LENGTH_BYTES) {
             throw IllegalArgumentException("Corrupted backup: IV is truncated.")
         }
 
@@ -128,8 +128,22 @@ internal object BackupCryptoHelper {
     private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
-        val secretKey = factory.generateSecret(spec)
-        return SecretKeySpec(secretKey.encoded, "AES")
+        return try {
+            val secretKey = factory.generateSecret(spec)
+            SecretKeySpec(secretKey.encoded, "AES")
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun readFully(inputStream: InputStream, buffer: ByteArray): Int {
+        var offset = 0
+        while (offset < buffer.size) {
+            val read = inputStream.read(buffer, offset, buffer.size - offset)
+            if (read == -1) break
+            offset += read
+        }
+        return offset
     }
 
     fun copyStream(
@@ -155,7 +169,7 @@ internal object BackupCryptoHelper {
     fun isStreamEncrypted(inputStream: InputStream): Boolean {
         return try {
             val magic = ByteArray(4)
-            inputStream.read(magic) == 4 && magic.contentEquals(ENCRYPTED_MAGIC)
+            readFully(inputStream, magic) == 4 && magic.contentEquals(ENCRYPTED_MAGIC)
         } catch (_: Exception) {
             false
         }

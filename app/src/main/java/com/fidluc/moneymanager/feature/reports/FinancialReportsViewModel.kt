@@ -15,6 +15,8 @@ import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,11 +67,11 @@ class FinancialReportsViewModel(
 
     private val _reportsConfig = MutableStateFlow(ReportsConfig())
     private val _isExporting = MutableStateFlow(false)
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
 
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
     val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
 
     fun clearLastExportedFile() {
@@ -128,9 +131,8 @@ class FinancialReportsViewModel(
         resolvedRangeFlow,
         appSettingsDataStore.currencySymbolFlow,
         previewFlow,
-        _isExporting,
-        _userMessage
-    ) { (config, fyMonth, range), currency, previewState, exporting, message ->
+        _isExporting
+    ) { (config, fyMonth, range), currency, previewState, exporting ->
         FinancialReportsUiState(
             selectedReportType = config.selectedReportType,
             selectedDatePreset = config.selectedDatePreset,
@@ -142,8 +144,7 @@ class FinancialReportsViewModel(
             currencySymbol = currency,
             preview = previewState.summary,
             isLoadingPreview = previewState.isLoading,
-            isExporting = exporting,
-            userMessage = message
+            isExporting = exporting
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -174,10 +175,6 @@ class FinancialReportsViewModel(
                 customEndDate = normalizedEnd
             )
         }
-    }
-
-    fun clearUserMessage() {
-        _userMessage.value = null
     }
 
     fun exportReportToUri(uri: Uri) {
@@ -211,8 +208,9 @@ class FinancialReportsViewModel(
                         mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         canOpenDirectly = true
                     )
-                    _userMessage.value =
+                    _userMessage.trySend(
                         "Fiscal-Year Workbook (.xlsx) exported ($exportedCount transactions)."
+                    )
                 } else {
                     val csvContent = when (state.selectedReportType) {
                         ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
@@ -262,11 +260,12 @@ class FinancialReportsViewModel(
                         mimeType = "text/csv",
                         canOpenDirectly = true
                     )
-                    _userMessage.value =
+                    _userMessage.trySend(
                         "${state.selectedReportType.displayName} exported successfully."
+                    )
                 }
             } catch (e: Exception) {
-                _userMessage.value = "Export failed: ${e.localizedMessage ?: "Unknown error"}"
+                _userMessage.trySend("Export failed: ${e.localizedMessage ?: "Unknown error"}")
             } finally {
                 _isExporting.value = false
             }

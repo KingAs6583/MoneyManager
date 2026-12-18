@@ -27,6 +27,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -60,8 +62,8 @@ class InvestmentsViewModel(
         }
     }
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -77,7 +79,7 @@ class InvestmentsViewModel(
     val portfolioTradingDelegate = PortfolioTradingDelegate(
         investmentRepository = investmentRepository,
         coroutineScope = viewModelScope,
-        onMessage = { _userMessage.value = it }
+        onMessage = { _userMessage.trySend(it) }
     )
 
     private val stateHolder = InvestmentsPortfolioStateHolder(
@@ -97,7 +99,7 @@ class InvestmentsViewModel(
         transactionRepository = transactionRepository,
         envelopeRepository = envelopeRepository,
         coroutineScope = viewModelScope,
-        onMessage = { _userMessage.value = it }
+        onMessage = { _userMessage.trySend(it) }
     )
 
     private val tradeDelegate = InvestmentsTradeDelegate(
@@ -105,7 +107,7 @@ class InvestmentsViewModel(
         accountRepository = accountRepository,
         portfolioTradingDelegate = portfolioTradingDelegate,
         coroutineScope = viewModelScope,
-        onMessage = { _userMessage.value = it },
+        onMessage = { _userMessage.trySend(it) },
         onTradeRecorded = { triggerAchievementCheck(it) }
     )
 
@@ -343,10 +345,6 @@ class InvestmentsViewModel(
         assetDelegate.observeAssetWithSchedules(assetId)
 
     fun observeSinkingFundBasket(assetId: Long) = assetDelegate.observeSinkingFundBasket(assetId)
-
-    fun clearMessage() {
-        _userMessage.value = null
-    }
 
     companion object {
         fun Factory(

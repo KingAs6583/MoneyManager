@@ -206,9 +206,9 @@ internal class StatementLedgerCommitDelegate(
                 accountWindows[accId] = AccountLedgerDupWindow(existingRefOrFp, existingSignedCents)
             }
 
-            val handledIds = ArrayList<Long>(page.size)
             for (chunk in page.chunked(100)) {
                 database.withTransaction {
+                    val chunkHandledIds = ArrayList<Long>(chunk.size)
                     for (row in chunk) {
                         val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
                         val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
@@ -243,7 +243,7 @@ internal class StatementLedgerCommitDelegate(
                             row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE &&
                                     accWindow.existingSignedCents[signedCents]?.any { abs(it - row.timestamp) <= oneDayMs } == true
                         if (isRefOrFpDup || isConfirmedExactDup) {
-                            handledIds.add(row.id)
+                            chunkHandledIds.add(row.id)
                             continue
                         }
                         if (roundedDebit > 0.0) {
@@ -314,7 +314,11 @@ internal class StatementLedgerCommitDelegate(
                                     )
                                 )
                                 database.ledgerDao().insertBalancedTransaction(capJournal, capLegs)
-                                handledIds.add(row.id)
+                                if (refNo.startsWith("REF-")) accWindow.existingRefOrFp.add(refNo)
+                                accWindow.existingRefOrFp.add(row.fingerprint)
+                                accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
+                                    .add(row.timestamp)
+                                chunkHandledIds.add(row.id)
                                 movedCount++
                                 continue
                             }
@@ -424,7 +428,7 @@ internal class StatementLedgerCommitDelegate(
                                 )
                             }
                             database.ledgerDao().insertBalancedTransaction(journal, legs)
-                            handledIds.add(row.id)
+                            chunkHandledIds.add(row.id)
                             movedCount++
                         } else if (roundedCredit > 0.0) {
                             val catId =
@@ -456,7 +460,7 @@ internal class StatementLedgerCommitDelegate(
                                 )
                             )
                             database.ledgerDao().insertBalancedTransaction(journal, legs)
-                            handledIds.add(row.id)
+                            chunkHandledIds.add(row.id)
                             movedCount++
                         }
 
@@ -465,10 +469,10 @@ internal class StatementLedgerCommitDelegate(
                         accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                             .add(row.timestamp)
                     }
+                    if (chunkHandledIds.isNotEmpty()) {
+                        database.stagedImportDao().markMoved(chunkHandledIds, now)
+                    }
                 }
-            }
-            if (handledIds.isNotEmpty()) {
-                database.stagedImportDao().markMoved(handledIds, now)
             }
         }
         movedCount

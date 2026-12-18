@@ -52,7 +52,7 @@ class GoogleDriveAutoBackupWorker(
             )
 
             // 2. Upload to Google Drive folder
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
             val uploadResult = googleDriveBackupManager.uploadBackup(
                 file = snapshot.file,
                 isEncrypted = false,

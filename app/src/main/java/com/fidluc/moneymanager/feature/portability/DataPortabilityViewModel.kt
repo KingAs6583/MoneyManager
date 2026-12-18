@@ -30,6 +30,7 @@ import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -71,8 +72,8 @@ class DataPortabilityViewModel(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _userMessage = MutableStateFlow<String?>(null)
-    val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
     val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
@@ -233,10 +234,6 @@ class DataPortabilityViewModel(
         initialValue = PortabilityBackupUiState()
     )
 
-    fun clearUserMessage() {
-        _userMessage.value = null
-    }
-
     fun setEncryptionEnabled(enabled: Boolean) {
         _isEncryptionEnabled.value = enabled
     }
@@ -291,7 +288,7 @@ class DataPortabilityViewModel(
                     currentStep = successMsg,
                     progress = 1.0f
                 )
-                _userMessage.value = successMsg
+                _userMessage.trySend(successMsg)
             } catch (e: Exception) {
                 val errorMsg = e.localizedMessage ?: "Operation failed"
                 _backupProgress.value = BackupProgressUiState(
@@ -299,7 +296,7 @@ class DataPortabilityViewModel(
                     isError = true,
                     errorMessage = errorMsg
                 )
-                _userMessage.value = onError(errorMsg)
+                _userMessage.trySend(onError(errorMsg))
             }
         }
     }
@@ -523,9 +520,9 @@ class DataPortabilityViewModel(
             val deleted = dataPortabilityRepository.deleteLocalBackup(appContext, fileName)
             if (deleted) {
                 loadLocalBackups()
-                _userMessage.value = "Backup $fileName deleted."
+                _userMessage.trySend("Backup $fileName deleted.")
             } else {
-                _userMessage.value = "Failed to delete backup $fileName."
+                _userMessage.trySend("Failed to delete backup $fileName.")
             }
         }
     }
@@ -544,7 +541,7 @@ class DataPortabilityViewModel(
             scope = viewModelScope,
             onResolutionRequired = onResolutionRequired,
             onDirectlyAuthorized = onDirectlyAuthorized,
-            onError = { _userMessage.value = it }
+            onError = { _userMessage.trySend(it) }
         )
     }
 
@@ -553,10 +550,11 @@ class DataPortabilityViewModel(
             scope = viewModelScope,
             intent = intent,
             onSuccess = {
-                _userMessage.value =
+                _userMessage.trySend(
                     "Google Drive connected. Tap 'Backup Now to Drive' to save your snapshot."
+                )
             },
-            onError = { _userMessage.value = it }
+            onError = { _userMessage.trySend(it) }
         )
     }
 
@@ -591,8 +589,8 @@ class DataPortabilityViewModel(
             scope = viewModelScope,
             password = password,
             onProgressUpdate = { _backupProgress.value = it },
-            onSuccess = { _userMessage.value = it },
-            onError = { _userMessage.value = it }
+            onSuccess = { _userMessage.trySend(it) },
+            onError = { _userMessage.trySend(it) }
         )
     }
 
@@ -608,11 +606,11 @@ class DataPortabilityViewModel(
             onSuccess = { msg ->
                 viewModelScope.launch {
                     appConfigDataStore?.setOnboardingCompleted(true)
-                    _userMessage.value = msg
+                    _userMessage.trySend(msg)
                     _restartRequiredEvent.trySend(Unit)
                 }
             },
-            onError = { _userMessage.value = it }
+            onError = { _userMessage.trySend(it) }
         )
     }
 
@@ -620,8 +618,8 @@ class DataPortabilityViewModel(
         driveSyncCoordinator.deleteFromCloud(
             scope = viewModelScope,
             item = item,
-            onSuccess = { _userMessage.value = it },
-            onError = { _userMessage.value = it }
+            onSuccess = { _userMessage.trySend(it) },
+            onError = { _userMessage.trySend(it) }
         )
     }
 
@@ -633,11 +631,13 @@ class DataPortabilityViewModel(
             appSettingsDataStore.setUserWorkspaceFolder(treeUri.toString(), displayPath)
             _userFolderBackups.value =
                 UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
-            _userMessage.value = if (created) {
-                "Workspace ready at $displayPath (Backups, Reports, Statements)"
-            } else {
-                "Selected folder is not writable. Please choose another folder."
-            }
+            _userMessage.trySend(
+                if (created) {
+                    "Workspace ready at $displayPath (Backups, Reports, Statements)"
+                } else {
+                    "Selected folder is not writable. Please choose another folder."
+                }
+            )
         }
     }
 
@@ -665,7 +665,7 @@ class DataPortabilityViewModel(
             val rawUri = appSettingsDataStore.userWorkspaceTreeUriFlow.first()
             val treeUri = rawUri?.let(Uri::parse)
             if (treeUri == null) {
-                _userMessage.value = "Please choose a workspace folder first."
+                _userMessage.trySend("Please choose a workspace folder first.")
                 return@launch
             }
             _isLoading.value = true
@@ -684,10 +684,11 @@ class DataPortabilityViewModel(
                     appSettingsDataStore.setLastLocalAutoBackupTs(System.currentTimeMillis())
                     _userFolderBackups.value =
                         UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
-                    _userMessage.value = "Saved backup to $fileName"
+                    _userMessage.trySend("Saved backup to $fileName")
                 } else {
-                    _userMessage.value =
+                    _userMessage.trySend(
                         "Folder backup failed: ${writeResult.exceptionOrNull()?.message}"
+                    )
                 }
             } finally {
                 _isLoading.value = false

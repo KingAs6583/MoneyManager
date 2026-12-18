@@ -49,7 +49,6 @@ import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.feature.investments.HoldingFilter
@@ -69,7 +68,9 @@ fun InvestmentsPortfolioTab(
     onNavigateToStockDetail: (symbol: String) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null
+    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {},
+    onNavigateToLiquidateFixedIncome: (holdingId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -103,8 +104,7 @@ fun InvestmentsPortfolioTab(
     } else emptyList()
 
     var selectedHoldingForPriceUpdate by remember { mutableStateOf<AggregatedHolding?>(null) }
-    var selectedTradeForContractNote by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
-    var selectedHoldingForLiquidation by remember { mutableStateOf<AggregatedHolding?>(null) }
+    // Modal Sheet states (keep only lightweight pickers/dialogs)
     var holdingFilter by remember { mutableStateOf(HoldingFilter.ALL) }
     var holdingSort by remember { mutableStateOf(HoldingSort.VALUE_DESC) }
     var swingSubFilter by remember { mutableStateOf<TradeStatus?>(null) }
@@ -439,7 +439,7 @@ fun InvestmentsPortfolioTab(
                     holdingSort = entries[(holdingSort.ordinal + 1) % entries.size]
                 },
                 onNavigateToStockDetail = onNavigateToStockDetail,
-                onSelectLiquidate = { selectedHoldingForLiquidation = it },
+                onSelectLiquidate = { onNavigateToLiquidateFixedIncome(it.positionId) },
                 onSelectUpdatePrice = { selectedHoldingForPriceUpdate = it },
                 onRequestRecordTrade = onRequestRecordTrade
             )
@@ -456,7 +456,7 @@ fun InvestmentsPortfolioTab(
                     holdingSort = entries[(holdingSort.ordinal + 1) % entries.size]
                 },
                 onNavigateToStockDetail = onNavigateToStockDetail,
-                onSelectLiquidate = { selectedHoldingForLiquidation = it },
+                onSelectLiquidate = { onNavigateToLiquidateFixedIncome(it.positionId) },
                 onSelectUpdatePrice = { selectedHoldingForPriceUpdate = it },
                 onRequestRecordTrade = onRequestRecordTrade
             )
@@ -465,7 +465,7 @@ fun InvestmentsPortfolioTab(
                 fixedIncomeHoldings = fixedIncomeHoldings,
                 searchQuery = searchQuery,
                 onNavigateToStockDetail = onNavigateToStockDetail,
-                onSelectLiquidate = { selectedHoldingForLiquidation = it },
+                onSelectLiquidate = { onNavigateToLiquidateFixedIncome(it.positionId) },
                 onSelectUpdatePrice = { selectedHoldingForPriceUpdate = it },
                 onRequestRecordTrade = onRequestRecordTrade
             )
@@ -477,7 +477,7 @@ fun InvestmentsPortfolioTab(
                 swingSubFilter = swingSubFilter,
                 accountNameMap = accountNameMap,
                 onFilterChange = { swingSubFilter = it },
-                onSelectContractNote = { selectedTradeForContractNote = it },
+                onSelectContractNote = { onNavigateToContractNote(it.id) },
                 onNavigateToCloseSwingTrade = onNavigateToCloseSwingTrade,
                 onRequestRecordTrade = onRequestRecordTrade
             )
@@ -491,38 +491,11 @@ fun InvestmentsPortfolioTab(
                 accountNameMap = accountNameMap,
                 formatter = formatter,
                 onWindowChange = { orderWindow = it },
-                onSelectContractNote = { selectedTradeForContractNote = it },
+                onSelectContractNote = { onNavigateToContractNote(it.id) },
                 onNavigateToTradingPnL = onNavigateToTradingPnL,
                 onRequestRecordTrade = onRequestRecordTrade
             )
         }
-    }
-
-    selectedTradeForContractNote?.let { trade ->
-        val bName = accountNameMap[trade.accountId] ?: "Demat #${trade.accountId}"
-        TradeContractNoteSheet(
-            trade = trade,
-            brokerName = bName,
-            onDismiss = { selectedTradeForContractNote = null },
-            onNavigateToTradingPnL = onNavigateToTradingPnL,
-            onEditTrade = onNavigateToEditTrade?.let { editNav ->
-                { selected -> editNav(selected.id) }
-            }
-        )
-    }
-
-    selectedHoldingForLiquidation?.let { holding ->
-        // Lazily collect bankAccounts only when liquidation sheet is actually opened
-        val bankAccounts by viewModel.bankAccountsState.collectAsStateWithLifecycle()
-        LiquidateFixedIncomeDialog(
-            holding = holding,
-            bankAccounts = bankAccounts,
-            onDismiss = { selectedHoldingForLiquidation = null },
-            onConfirm = { posId, bankId, amount ->
-                viewModel.liquidateFixedIncomePosition(posId, bankId, amount)
-                selectedHoldingForLiquidation = null
-            }
-        )
     }
 
     selectedHoldingForPriceUpdate?.let { holding ->
