@@ -59,4 +59,46 @@ class CapitalGainsTaxEngineTest {
         // Net equity LTCG = 200_000 - 25_000 = 175_000; exempt = 125_000; taxable = 50_000; 12.5% = 6_250
         assertEquals(6_250.0, summary.ltcgTax, 0.01)
     }
+
+    @Test
+    fun otherLtcl_reducesEquityLtcgBeforeApplyingExemption() {
+        val summary = CapitalGainsTaxEngine.computeCapitalGains(
+            listOf(closedTrade("GOLD", -50_000.0, 800L), closedTrade("EQUITY", 200_000.0, 400L))
+        )
+
+        assertEquals(125_000.0, summary.exemptLtcg, 0.01)
+        assertEquals(25_000.0, summary.taxableLtcg, 0.01)
+        assertEquals(3_125.0, summary.ltcgTax, 0.01)
+    }
+
+    @Test
+    fun remainingEquityStcl_offsetsOtherLtcgAfterExhaustingEquityLtcg() {
+        val summary = CapitalGainsTaxEngine.computeCapitalGains(
+            listOf(
+                closedTrade("EQUITY", -90_000.0, 100L),
+                closedTrade("EQUITY", 40_000.0, 400L),
+                closedTrade("GOLD", 100_000.0, 800L)
+            )
+        )
+
+        assertEquals(0.0, summary.exemptLtcg, 0.01)
+        assertEquals(0.0, summary.stcgTax, 0.01)
+        assertEquals(50_000.0, summary.taxableLtcg, 0.01)
+        assertEquals(6_250.0, summary.ltcgTax, 0.01)
+    }
+
+    @Test
+    fun excessLtcl_doesNotReduceEquityShortTermTax() {
+        val summary = CapitalGainsTaxEngine.computeCapitalGains(
+            listOf(
+                closedTrade("EQUITY", 20_000.0, 100L),
+                closedTrade("EQUITY", 30_000.0, 400L),
+                closedTrade("GOLD", -80_000.0, 800L)
+            )
+        )
+
+        assertEquals(0.0, summary.taxableLtcg, 0.01)
+        assertEquals(0.0, summary.ltcgTax, 0.01)
+        assertEquals(20_000.0 * TaxPolicyConfig().stcgRate, summary.stcgTax, 0.01)
+    }
 }
