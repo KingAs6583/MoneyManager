@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.portability
 
-import kotlinx.collections.immutable.toImmutableList
-
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
@@ -30,6 +28,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow

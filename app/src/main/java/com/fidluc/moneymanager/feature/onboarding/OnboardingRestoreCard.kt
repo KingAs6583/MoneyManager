@@ -146,9 +146,11 @@ fun OnboardingRestoreCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = latest.fileName,
                             style = MaterialTheme.typography.bodySmall,

@@ -23,12 +23,22 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
     @Test
     fun allocationsAndSpending_computeCorrectBalancesInSQLite() = runTest {
         val rentEnvId = envelopeDao.insertEnvelope(
-            EnvelopeEntity(name = "Rent & Utilities", colorHex = "#EF4444", iconName = "home", targetMonthlyBudget = 15000.0)
+            EnvelopeEntity(
+                name = "Rent & Utilities",
+                colorHex = "#EF4444",
+                iconName = "home",
+                targetMonthlyBudget = 15000.0
+            )
         )
 
         // 1. Allocate ₹15,000 on salary day
         envelopeDao.insertEnvelopeTransaction(
-            EnvelopeTransactionEntity(envelopeId = rentEnvId, amount = 15000.0, timestamp = 1000L, notes = "Salary allocation")
+            EnvelopeTransactionEntity(
+                envelopeId = rentEnvId,
+                amount = 15000.0,
+                timestamp = 1000L,
+                notes = "Salary allocation"
+            )
         )
 
         var balanceTuple = envelopeDao.observeEnvelopeBalanceById(rentEnvId).first()
@@ -39,7 +49,12 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
         // 2. Pay Rent ₹12,000
         envelopeDao.insertEnvelopeTransaction(
-            EnvelopeTransactionEntity(envelopeId = rentEnvId, amount = -12000.0, timestamp = 2000L, notes = "Rent to landlord")
+            EnvelopeTransactionEntity(
+                envelopeId = rentEnvId,
+                amount = -12000.0,
+                timestamp = 2000L,
+                notes = "Rent to landlord"
+            )
         )
 
         balanceTuple = envelopeDao.observeEnvelopeBalanceById(rentEnvId).first()
@@ -51,7 +66,12 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
     @Test
     fun overspending_allowsNegativeBalanceForRolloverAlert() = runTest {
         val diningEnvId = envelopeDao.insertEnvelope(
-            EnvelopeEntity(name = "Dining Out", colorHex = "#F59E0B", iconName = "restaurant", targetMonthlyBudget = 1000.0)
+            EnvelopeEntity(
+                name = "Dining Out",
+                colorHex = "#F59E0B",
+                iconName = "restaurant",
+                targetMonthlyBudget = 1000.0
+            )
         )
 
         // Allocate only ₹500
@@ -61,7 +81,12 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
         // Spend ₹700 (exceeds balance by ₹200)
         envelopeDao.insertEnvelopeTransaction(
-            EnvelopeTransactionEntity(envelopeId = diningEnvId, amount = -700.0, timestamp = 2000L, notes = "Team lunch")
+            EnvelopeTransactionEntity(
+                envelopeId = diningEnvId,
+                amount = -700.0,
+                timestamp = 2000L,
+                notes = "Team lunch"
+            )
         )
 
         // Balance drops negative to -200.0 per grill-me decision
@@ -73,8 +98,20 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
     @Test
     fun interEnvelopeTransfer_movesFundsAtomicallyBetweenBuckets() = runTest {
-        val groceriesId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Groceries", colorHex = "#10B981", iconName = "cart"))
-        val bufferId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Buffer Fund", colorHex = "#6366F1", iconName = "shield"))
+        val groceriesId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Groceries",
+                colorHex = "#10B981",
+                iconName = "cart"
+            )
+        )
+        val bufferId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Buffer Fund",
+                colorHex = "#6366F1",
+                iconName = "shield"
+            )
+        )
 
         // Fund buffer with ₹5,000
         envelopeDao.insertEnvelopeTransaction(
@@ -99,8 +136,22 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
     @Test
     fun archivingEnvelope_excludesItFromActiveBalances() = runTest {
-        val activeId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Active", colorHex = "#10B981", iconName = "check", isArchived = false))
-        val archivedId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Old Holiday", colorHex = "#9CA3AF", iconName = "archive", isArchived = true))
+        val activeId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Active",
+                colorHex = "#10B981",
+                iconName = "check",
+                isArchived = false
+            )
+        )
+        val archivedId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Old Holiday",
+                colorHex = "#9CA3AF",
+                iconName = "archive",
+                isArchived = true
+            )
+        )
 
         val activeEnvelopes = envelopeDao.observeAllActiveEnvelopes().first()
         assertEquals(1, activeEnvelopes.size)
@@ -120,7 +171,13 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
                 subType = AccountSubType.INCOME_CATEGORY
             )
         )
-        val emergencyId = envelopeDao.insertEnvelope(EnvelopeEntity(name = "Emergency", colorHex = "#EF4444", iconName = "alert"))
+        val emergencyId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Emergency",
+                colorHex = "#EF4444",
+                iconName = "alert"
+            )
+        )
 
         val ruleId = envelopeDao.insertEnvelopeRule(
             EnvelopeRuleEntity(

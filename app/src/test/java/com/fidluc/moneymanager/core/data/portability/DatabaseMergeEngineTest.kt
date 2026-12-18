@@ -684,34 +684,74 @@ class DatabaseMergeEngineTest {
             val backupDb = buildFileDb(backupFile)
             try {
                 liveDb.exportMetadataDao().upsertMetadata(
-                    ExportMetadataEntity(id = 1, deviceId = "device-A", exportVersion = 1L, exportedAt = 1000L)
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 1L,
+                        exportedAt = 1000L
+                    )
                 )
                 backupDb.exportMetadataDao().upsertMetadata(
-                    ExportMetadataEntity(id = 1, deviceId = "device-A", exportVersion = 2L, exportedAt = 5000L)
+                    ExportMetadataEntity(
+                        id = 1,
+                        deviceId = "device-A",
+                        exportVersion = 2L,
+                        exportedAt = 5000L
+                    )
                 )
 
                 val lBank = liveDb.accountDao().insertAccount(
-                    AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
                 )
                 val lFood = liveDb.accountDao().insertAccount(
-                    AccountEntity(name = "Food", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+                    AccountEntity(
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
                 )
                 val unrelatedLiveId = liveDb.ledgerDao().insertBalancedTransaction(
                     JournalEntryEntity(timestamp = 1000L, description = "Unrelated Live Row"),
                     listOf(
-                        LedgerEntryEntity(journalId = 0, accountId = lFood, amount = 50.0, entryType = EntryType.DEBIT),
-                        LedgerEntryEntity(journalId = 0, accountId = lBank, amount = 50.0, entryType = EntryType.CREDIT)
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = lFood,
+                            amount = 50.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = lBank,
+                            amount = 50.0,
+                            entryType = EntryType.CREDIT
+                        )
                     )
                 )
 
                 val bBank = backupDb.accountDao().insertAccount(
-                    AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
                 )
                 val bFood = backupDb.accountDao().insertAccount(
-                    AccountEntity(name = "Food", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+                    AccountEntity(
+                        name = "Food",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
                 )
                 val bAsset = backupDb.accountDao().insertAccount(
-                    AccountEntity(name = "Asset", type = AccountType.ASSET, subType = AccountSubType.PHYSICAL_ASSET)
+                    AccountEntity(
+                        name = "Asset",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.PHYSICAL_ASSET
+                    )
                 )
                 val assetId = backupDb.assetDao().insertAsset(
                     AssetHoldingEntity(
@@ -733,8 +773,18 @@ class DatabaseMergeEngineTest {
                         linkedAssetId = assetId
                     ),
                     listOf(
-                        LedgerEntryEntity(journalId = 0, accountId = bAsset, amount = 500.0, entryType = EntryType.DEBIT),
-                        LedgerEntryEntity(journalId = 0, accountId = bBank, amount = 500.0, entryType = EntryType.CREDIT)
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bAsset,
+                            amount = 500.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bBank,
+                            amount = 500.0,
+                            entryType = EntryType.CREDIT
+                        )
                     )
                 )
                 // Reversal journal pointing to bOrigId
@@ -745,8 +795,18 @@ class DatabaseMergeEngineTest {
                         reversalOfId = bOrigId
                     ),
                     listOf(
-                        LedgerEntryEntity(journalId = 0, accountId = bBank, amount = 100.0, entryType = EntryType.DEBIT),
-                        LedgerEntryEntity(journalId = 0, accountId = bFood, amount = 100.0, entryType = EntryType.CREDIT)
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bBank,
+                            amount = 100.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bFood,
+                            amount = 100.0,
+                            entryType = EntryType.CREDIT
+                        )
                     )
                 )
                 DatabaseBackupEngine.checkpointWal(backupDb)
@@ -760,7 +820,8 @@ class DatabaseMergeEngineTest {
                 assertEquals(1, result.importedTransactionsCount)
 
                 val allTx = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
-                val importedReversal = allTx.first { it.journal.description == "Reversal Entry" }.journal
+                val importedReversal =
+                    allTx.first { it.journal.description == "Reversal Entry" }.journal
                 assertNull(
                     "Reversal must NOT link to unrelated live journal with colliding ID",
                     importedReversal.reversalOfId

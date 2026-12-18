@@ -172,9 +172,11 @@ fun InvestmentsOverviewTab(
                             }
                         }
                         if (physicalPct > 0) {
-                            Box(modifier = Modifier
-                                .weight(physicalPct.toFloat())
-                                .fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(physicalPct.toFloat())
+                                    .fillMaxSize()
+                            ) {
                                 Surface(
                                     color = finColors.gold,
                                     modifier = Modifier.fillMaxSize()
@@ -182,9 +184,11 @@ fun InvestmentsOverviewTab(
                             }
                         }
                         if (portfolioPct > 0) {
-                            Box(modifier = Modifier
-                                .weight(portfolioPct.toFloat())
-                                .fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(portfolioPct.toFloat())
+                                    .fillMaxSize()
+                            ) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.fillMaxSize()

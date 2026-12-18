@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.investments
 
-import kotlinx.collections.immutable.toImmutableList
-
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
@@ -11,6 +9,7 @@ import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -212,7 +211,11 @@ internal object InvestmentsMappers {
             netDebt = totalDebt - totalLent,
             totalAssets = totalAssets,
             creditCards = filteredCards.toImmutableList(),
-            borrowedDebts = sortDebtsByUrgency(filteredBorrowed, now, sevenDaysMillis).toImmutableList(),
+            borrowedDebts = sortDebtsByUrgency(
+                filteredBorrowed,
+                now,
+                sevenDaysMillis
+            ).toImmutableList(),
             lentDebts = sortDebtsByUrgency(filteredLent, now, sevenDaysMillis).toImmutableList(),
             settledDebts = filteredSettled.toImmutableList(),
             liabilityAccounts = filteredBankLoans.toImmutableList(),

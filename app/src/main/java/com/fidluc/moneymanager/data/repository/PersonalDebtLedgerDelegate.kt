@@ -38,50 +38,50 @@ internal class PersonalDebtLedgerDelegate(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-        require(amount > 0.0) { "Write-off amount must be greater than zero" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
-        require(debt.debtType == DebtType.LENT_TO_OTHER) {
-            "Only lent receivables can be written off as bad debt"
-        }
+            require(amount > 0.0) { "Write-off amount must be greater than zero" }
+            val debt = debtLoanDao.getDebtLoanById(debtId)
+                ?: throw IllegalArgumentException("Debt record not found: $debtId")
+            require(debt.debtType == DebtType.LENT_TO_OTHER) {
+                "Only lent receivables can be written off as bad debt"
+            }
 
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        val badDebtExpenseId = SystemCategoryProvisioner.ensureSystemCategory(
-            accountDao = accountDao,
-            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
-            childName = "Bad Debt / Write-Off",
-            type = AccountType.EXPENSE,
-            subType = AccountSubType.EXPENSE_CATEGORY
-        )
-
-        val now = System.currentTimeMillis()
-        val cleanNotes =
-            notes.trim().ifBlank { "Written off as bad debt (${debt.counterpartyName})" }
-        val journal = JournalEntryEntity(
-            timestamp = now,
-            description = "Bad Debt Write-Off: ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = badDebtExpenseId,
-                amount = roundedAmount,
-                entryType = EntryType.DEBIT,
-                notes = cleanNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = debt.accountId,
-                amount = roundedAmount,
-                entryType = EntryType.CREDIT,
-                notes = cleanNotes
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            val badDebtExpenseId = SystemCategoryProvisioner.ensureSystemCategory(
+                accountDao = accountDao,
+                parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                childName = "Bad Debt / Write-Off",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
             )
-        )
 
-        val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-        debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
-        journalId
+            val now = System.currentTimeMillis()
+            val cleanNotes =
+                notes.trim().ifBlank { "Written off as bad debt (${debt.counterpartyName})" }
+            val journal = JournalEntryEntity(
+                timestamp = now,
+                description = "Bad Debt Write-Off: ${debt.counterpartyName}",
+                sourceType = SourceType.MANUAL
+            )
+            val legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = badDebtExpenseId,
+                    amount = roundedAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = cleanNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = debt.accountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.CREDIT,
+                    notes = cleanNotes
+                )
+            )
+
+            val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
+            debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+            journalId
         }
     }
 
@@ -140,65 +140,65 @@ internal class PersonalDebtLedgerDelegate(
         dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        require(roundedAmount > 0.0) { "Amount must be positive: $roundedAmount" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            require(roundedAmount > 0.0) { "Amount must be positive: $roundedAmount" }
+            val debt = debtLoanDao.getDebtLoanById(debtId)
+                ?: throw IllegalArgumentException("Debt record not found: $debtId")
 
-        val isLent = debt.debtType == DebtType.LENT_TO_OTHER
-        val cleanNotes = notes.trim().ifBlank {
-            if (isLent) "Additional lending to ${debt.counterpartyName}" else "Additional borrowing from ${debt.counterpartyName}"
-        }
-        val journal = JournalEntryEntity(
-            timestamp = timestamp,
-            description = if (isLent) "Lent to ${debt.counterpartyName}" else "Borrowed from ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = if (isLent) {
-            listOf(
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = debt.accountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.DEBIT,
-                    notes = cleanNotes
-                ),
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = bankAccountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.CREDIT,
-                    notes = cleanNotes
+            val isLent = debt.debtType == DebtType.LENT_TO_OTHER
+            val cleanNotes = notes.trim().ifBlank {
+                if (isLent) "Additional lending to ${debt.counterpartyName}" else "Additional borrowing from ${debt.counterpartyName}"
+            }
+            val journal = JournalEntryEntity(
+                timestamp = timestamp,
+                description = if (isLent) "Lent to ${debt.counterpartyName}" else "Borrowed from ${debt.counterpartyName}",
+                sourceType = SourceType.MANUAL
+            )
+            val legs = if (isLent) {
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = debt.accountId,
+                        amount = roundedAmount,
+                        entryType = EntryType.DEBIT,
+                        notes = cleanNotes
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankAccountId,
+                        amount = roundedAmount,
+                        entryType = EntryType.CREDIT,
+                        notes = cleanNotes
+                    )
+                )
+            } else {
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankAccountId,
+                        amount = roundedAmount,
+                        entryType = EntryType.DEBIT,
+                        notes = cleanNotes
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = debt.accountId,
+                        amount = roundedAmount,
+                        entryType = EntryType.CREDIT,
+                        notes = cleanNotes
+                    )
+                )
+            }
+            val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
+            debtLoanDao.updateDebtLoan(
+                debt.copy(
+                    principalAmount = FinancialMathUtils.roundFiat(debt.principalAmount + roundedAmount),
+                    dueDate = dueDate ?: debt.dueDate,
+                    status = DebtStatus.ACTIVE,
+                    updatedAt = System.currentTimeMillis()
                 )
             )
-        } else {
-            listOf(
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = bankAccountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.DEBIT,
-                    notes = cleanNotes
-                ),
-                LedgerEntryEntity(
-                    journalId = 0,
-                    accountId = debt.accountId,
-                    amount = roundedAmount,
-                    entryType = EntryType.CREDIT,
-                    notes = cleanNotes
-                )
-            )
-        }
-        val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-        debtLoanDao.updateDebtLoan(
-            debt.copy(
-                principalAmount = FinancialMathUtils.roundFiat(debt.principalAmount + roundedAmount),
-                dueDate = dueDate ?: debt.dueDate,
-                status = DebtStatus.ACTIVE,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
-        journalId
+            journalId
         }
     }
 
@@ -230,114 +230,121 @@ internal class PersonalDebtLedgerDelegate(
         ) -> Long
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
-        val normalizedName = counterpartyName.toStandardizedName()
-        require(normalizedName.isNotBlank()) { "Person name is required." }
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
+            val normalizedName = counterpartyName.toStandardizedName()
+            require(normalizedName.isNotBlank()) { "Person name is required." }
 
-        val allPersonal = debtLoanDao.getAllDebts().filter {
-            it.debtType != DebtType.FORMAL_LOAN &&
-                    it.counterpartyName.trim().equals(normalizedName, ignoreCase = true)
-        }
-        val lentRecord = allPersonal.firstOrNull { it.debtType == DebtType.LENT_TO_OTHER }
-        val borrowedRecord = allPersonal.firstOrNull { it.debtType == DebtType.BORROWED_FROM_OTHER }
-
-        when (action) {
-            DebtLoanRepository.PersonalIouAction.RECEIVE -> {
-                val target = lentRecord
-                    ?: throw IllegalArgumentException("No Receivable (Lent) record found for $normalizedName")
-                onRecordRepayment(
-                    target.id, target.accountId, DebtType.LENT_TO_OTHER,
-                    roundedAmount, bankAccountId, notes, timestamp
-                )
+            val allPersonal = debtLoanDao.getAllDebts().filter {
+                it.debtType != DebtType.FORMAL_LOAN &&
+                        it.counterpartyName.trim().equals(normalizedName, ignoreCase = true)
             }
+            val lentRecord = allPersonal.firstOrNull { it.debtType == DebtType.LENT_TO_OTHER }
+            val borrowedRecord =
+                allPersonal.firstOrNull { it.debtType == DebtType.BORROWED_FROM_OTHER }
 
-            DebtLoanRepository.PersonalIouAction.PAY_BACK -> {
-                val target = borrowedRecord
-                    ?: throw IllegalArgumentException("No Payable (Borrowed) record found for $normalizedName")
-                onRecordRepayment(
-                    target.id, target.accountId, DebtType.BORROWED_FROM_OTHER,
-                    roundedAmount, bankAccountId, notes, timestamp
-                )
-            }
-
-            DebtLoanRepository.PersonalIouAction.LEND -> {
-                var remaining = roundedAmount
-                var lastJournalId = 0L
-
-                if (borrowedRecord != null && borrowedRecord.status == DebtStatus.ACTIVE) {
-                    val payableBalance = FinancialMathUtils.roundFiat(
-                        debtLoanDao.getOutstandingBalance(borrowedRecord.accountId)
+            when (action) {
+                DebtLoanRepository.PersonalIouAction.RECEIVE -> {
+                    val target = lentRecord
+                        ?: throw IllegalArgumentException("No Receivable (Lent) record found for $normalizedName")
+                    onRecordRepayment(
+                        target.id, target.accountId, DebtType.LENT_TO_OTHER,
+                        roundedAmount, bankAccountId, notes, timestamp
                     )
-                    if (payableBalance > 0.005) {
-                        val offset = FinancialMathUtils.roundFiat(minOf(remaining, payableBalance))
-                        lastJournalId = onRecordRepayment(
-                            borrowedRecord.id,
-                            borrowedRecord.accountId,
-                            DebtType.BORROWED_FROM_OTHER,
-                            offset,
-                            bankAccountId,
-                            notes.ifBlank { "Offset against Payable ($normalizedName)" },
-                            timestamp
-                        )
-                        remaining = FinancialMathUtils.roundFiat(remaining - offset)
-                    }
                 }
 
-                if (remaining > 0.005) {
-                    lastJournalId = if (lentRecord != null) {
-                        recordAdditionalPersonalPrincipal(
-                            lentRecord.id, remaining, bankAccountId, notes, timestamp, dueDate
-                        )
-                    } else {
-                        onCreateNewPersonalDebt(
-                            DebtType.LENT_TO_OTHER, normalizedName, remaining,
-                            bankAccountId, timestamp, dueDate, notes
-                        )
-                    }
-                }
-                lastJournalId
-            }
-
-            DebtLoanRepository.PersonalIouAction.BORROW -> {
-                var remaining = roundedAmount
-                var lastJournalId = 0L
-
-                if (lentRecord != null && lentRecord.status == DebtStatus.ACTIVE) {
-                    val receivableBalance = FinancialMathUtils.roundFiat(
-                        debtLoanDao.getOutstandingBalance(lentRecord.accountId)
+                DebtLoanRepository.PersonalIouAction.PAY_BACK -> {
+                    val target = borrowedRecord
+                        ?: throw IllegalArgumentException("No Payable (Borrowed) record found for $normalizedName")
+                    onRecordRepayment(
+                        target.id, target.accountId, DebtType.BORROWED_FROM_OTHER,
+                        roundedAmount, bankAccountId, notes, timestamp
                     )
-                    if (receivableBalance > 0.005) {
-                        val offset =
-                            FinancialMathUtils.roundFiat(minOf(remaining, receivableBalance))
-                        lastJournalId = onRecordRepayment(
-                            lentRecord.id,
-                            lentRecord.accountId,
-                            DebtType.LENT_TO_OTHER,
-                            offset,
-                            bankAccountId,
-                            notes.ifBlank { "Offset against Receivable ($normalizedName)" },
-                            timestamp
-                        )
-                        remaining = FinancialMathUtils.roundFiat(remaining - offset)
-                    }
                 }
 
-                if (remaining > 0.005) {
-                    lastJournalId = if (borrowedRecord != null) {
-                        recordAdditionalPersonalPrincipal(
-                            borrowedRecord.id, remaining, bankAccountId, notes, timestamp, dueDate
+                DebtLoanRepository.PersonalIouAction.LEND -> {
+                    var remaining = roundedAmount
+                    var lastJournalId = 0L
+
+                    if (borrowedRecord != null && borrowedRecord.status == DebtStatus.ACTIVE) {
+                        val payableBalance = FinancialMathUtils.roundFiat(
+                            debtLoanDao.getOutstandingBalance(borrowedRecord.accountId)
                         )
-                    } else {
-                        onCreateNewPersonalDebt(
-                            DebtType.BORROWED_FROM_OTHER, normalizedName, remaining,
-                            bankAccountId, timestamp, dueDate, notes
-                        )
+                        if (payableBalance > 0.005) {
+                            val offset =
+                                FinancialMathUtils.roundFiat(minOf(remaining, payableBalance))
+                            lastJournalId = onRecordRepayment(
+                                borrowedRecord.id,
+                                borrowedRecord.accountId,
+                                DebtType.BORROWED_FROM_OTHER,
+                                offset,
+                                bankAccountId,
+                                notes.ifBlank { "Offset against Payable ($normalizedName)" },
+                                timestamp
+                            )
+                            remaining = FinancialMathUtils.roundFiat(remaining - offset)
+                        }
                     }
+
+                    if (remaining > 0.005) {
+                        lastJournalId = if (lentRecord != null) {
+                            recordAdditionalPersonalPrincipal(
+                                lentRecord.id, remaining, bankAccountId, notes, timestamp, dueDate
+                            )
+                        } else {
+                            onCreateNewPersonalDebt(
+                                DebtType.LENT_TO_OTHER, normalizedName, remaining,
+                                bankAccountId, timestamp, dueDate, notes
+                            )
+                        }
+                    }
+                    lastJournalId
                 }
-                lastJournalId
+
+                DebtLoanRepository.PersonalIouAction.BORROW -> {
+                    var remaining = roundedAmount
+                    var lastJournalId = 0L
+
+                    if (lentRecord != null && lentRecord.status == DebtStatus.ACTIVE) {
+                        val receivableBalance = FinancialMathUtils.roundFiat(
+                            debtLoanDao.getOutstandingBalance(lentRecord.accountId)
+                        )
+                        if (receivableBalance > 0.005) {
+                            val offset =
+                                FinancialMathUtils.roundFiat(minOf(remaining, receivableBalance))
+                            lastJournalId = onRecordRepayment(
+                                lentRecord.id,
+                                lentRecord.accountId,
+                                DebtType.LENT_TO_OTHER,
+                                offset,
+                                bankAccountId,
+                                notes.ifBlank { "Offset against Receivable ($normalizedName)" },
+                                timestamp
+                            )
+                            remaining = FinancialMathUtils.roundFiat(remaining - offset)
+                        }
+                    }
+
+                    if (remaining > 0.005) {
+                        lastJournalId = if (borrowedRecord != null) {
+                            recordAdditionalPersonalPrincipal(
+                                borrowedRecord.id,
+                                remaining,
+                                bankAccountId,
+                                notes,
+                                timestamp,
+                                dueDate
+                            )
+                        } else {
+                            onCreateNewPersonalDebt(
+                                DebtType.BORROWED_FROM_OTHER, normalizedName, remaining,
+                                bankAccountId, timestamp, dueDate, notes
+                            )
+                        }
+                    }
+                    lastJournalId
+                }
             }
-        }
         }
     }
 }

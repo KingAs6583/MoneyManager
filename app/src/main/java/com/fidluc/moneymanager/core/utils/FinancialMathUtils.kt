@@ -100,7 +100,10 @@ object FinancialMathUtils {
         return try {
             val parser = FinancialExpressionParser(sanitized)
             val result = parser.parseExpression()
-            if (parser.hasNext() || result.isInfinite() || result.isNaN()) null else roundTo(result, 2)
+            if (parser.hasNext() || result.isInfinite() || result.isNaN()) null else roundTo(
+                result,
+                2
+            )
         } catch (_: Exception) {
             null
         }
@@ -128,6 +131,7 @@ object FinancialMathUtils {
                             value + term
                         }
                     }
+
                     '-' -> {
                         next()
                         lastWasPercent = false
@@ -138,6 +142,7 @@ object FinancialMathUtils {
                             value - term
                         }
                     }
+
                     else -> return value
                 }
             }
@@ -153,6 +158,7 @@ object FinancialMathUtils {
                         lastWasPercent = false
                         value *= parseFactor()
                     }
+
                     '/' -> {
                         next()
                         lastWasPercent = false
@@ -160,6 +166,7 @@ object FinancialMathUtils {
                         if (divisor == 0.0) throw ArithmeticException("Divide by zero")
                         value /= divisor
                     }
+
                     else -> return value
                 }
             }
@@ -168,8 +175,12 @@ object FinancialMathUtils {
 
         private fun parseFactor(): Double {
             if (!hasNext()) throw IllegalArgumentException("Unexpected end")
-            if (peek() == '+') { next(); return parseFactor() }
-            if (peek() == '-') { next(); return -parseFactor() }
+            if (peek() == '+') {
+                next(); return parseFactor()
+            }
+            if (peek() == '-') {
+                next(); return -parseFactor()
+            }
             if (peek() == '(') {
                 next()
                 val value = parseExpression()

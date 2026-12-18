@@ -42,7 +42,10 @@ interface DebtLoanDao {
     fun observeDebtsByStatus(status: DebtStatus = DebtStatus.ACTIVE): Flow<List<DebtLoanEntity>>
 
     @Query("SELECT * FROM debt_loans WHERE debt_type = :debtType AND status = :status ORDER BY start_date DESC")
-    fun observeDebtsByType(debtType: DebtType, status: DebtStatus = DebtStatus.ACTIVE): Flow<List<DebtLoanEntity>>
+    fun observeDebtsByType(
+        debtType: DebtType,
+        status: DebtStatus = DebtStatus.ACTIVE
+    ): Flow<List<DebtLoanEntity>>
 
     @Query("UPDATE debt_loans SET status = :status, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateDebtStatus(
@@ -56,7 +59,8 @@ interface DebtLoanDao {
      * directly from the double-entry ledger.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT COALESCE(
             SUM(
                 CASE 
@@ -72,11 +76,13 @@ interface DebtLoanDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
-    """)
+    """
+    )
     fun observeOutstandingBalance(accountId: Long): Flow<Double>
 
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT COALESCE(
             SUM(
                 CASE 
@@ -92,14 +98,16 @@ interface DebtLoanDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
-    """)
+    """
+    )
     suspend fun getOutstandingBalance(accountId: Long): Double
 
     /**
      * Native balance aggregation for all personal debts and loans directly from the ledger.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             d.id,
             d.account_id,
@@ -134,7 +142,8 @@ interface DebtLoanDao {
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         GROUP BY d.id
         ORDER BY d.start_date DESC
-    """)
+    """
+    )
     fun observeDebtLoanSummaries(): Flow<List<DebtLoanSummaryTuple>>
 
     @Query("SELECT * FROM debt_loans ORDER BY start_date DESC")

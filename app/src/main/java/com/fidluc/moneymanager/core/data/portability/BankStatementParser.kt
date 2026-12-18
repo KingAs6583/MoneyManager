@@ -710,9 +710,21 @@ object BankStatementParser {
     ): String {
         val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
         val normalized = if (refPart != null) {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${String.format(Locale.US, "%.2f", amount)}|${description.trim().lowercase(Locale.ROOT)}|$refPart"
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}|$refPart"
         } else {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${String.format(Locale.US, "%.2f", amount)}|${description.trim().lowercase(Locale.ROOT)}"
+            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    amount
+                )
+            }|${description.trim().lowercase(Locale.ROOT)}"
         }
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))

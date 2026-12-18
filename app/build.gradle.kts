@@ -97,7 +97,10 @@ android {
             excludes += "META-INF/ASL2.0"
         }
         jniLibs {
-            keepDebugSymbols += setOf("**/libandroidx.graphics.path.so", "**/libdatastore_shared_counter.so")
+            keepDebugSymbols += setOf(
+                "**/libandroidx.graphics.path.so",
+                "**/libdatastore_shared_counter.so"
+            )
         }
     }
 

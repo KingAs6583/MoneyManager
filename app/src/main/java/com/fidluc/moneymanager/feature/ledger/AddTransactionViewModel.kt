@@ -131,7 +131,7 @@ class AddTransactionViewModel(
                 accounts.filter { account ->
                     !account.isInternalSecurityAccount() && (
                             (account.type == AccountType.ASSET && (account.subType == AccountSubType.BANK || account.subType == AccountSubType.CASH || account.subType == AccountSubType.BROKERAGE)) ||
-                            (account.type == AccountType.LIABILITY && account.subType == AccountSubType.CREDIT_CARD)
+                                    (account.type == AccountType.LIABILITY && account.subType == AccountSubType.CREDIT_CARD)
                             )
                 }.sortedWith(
                     compareBy<AccountEntity> {

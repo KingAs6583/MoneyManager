@@ -28,7 +28,11 @@ import androidx.room.PrimaryKey
         )
     ],
     indices = [
-        Index(value = ["asset_id", "period_index"], unique = true, name = "index_deprec_asset_period"),
+        Index(
+            value = ["asset_id", "period_index"],
+            unique = true,
+            name = "index_deprec_asset_period"
+        ),
         Index(value = ["period_timestamp"], name = "index_deprec_timestamp"),
         Index(value = ["is_executed"], name = "index_deprec_executed"),
         Index(value = ["executed_journal_id"], name = "index_deprec_journal")

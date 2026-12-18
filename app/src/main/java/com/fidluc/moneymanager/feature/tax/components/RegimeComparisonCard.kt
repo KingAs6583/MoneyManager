@@ -305,9 +305,11 @@ private fun RegimeSubCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 4.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp)
+                ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,

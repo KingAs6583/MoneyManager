@@ -77,9 +77,11 @@ fun TradeContractNoteScreen(
             )
         }
     ) { innerPadding ->
-        Column(modifier = Modifier
-            .padding(innerPadding)
-            .imePadding()) {
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .imePadding()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

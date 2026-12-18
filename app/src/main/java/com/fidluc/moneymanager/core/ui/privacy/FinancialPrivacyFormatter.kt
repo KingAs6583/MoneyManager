@@ -15,10 +15,13 @@ import kotlin.math.abs
 enum class PrivacyScalerMode {
     /** Full, exact financial values (e.g., ₹1,24,500.00). */
     NORMAL,
+
     /** Values scaled down 10x for subtle privacy (e.g., ₹12,450.00). */
     SCALE_10X,
+
     /** Values scaled down 100x (e.g., ₹1,245.00). */
     SCALE_100X,
+
     /** Fully masked bullets concealing numerical data (e.g., ₹ ••••••). */
     MASKED
 }
@@ -83,16 +86,19 @@ data class FinancialPrivacyFormatter(
                 val formatted = decimalFormat.format(abs(amount))
                 if (amount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.SCALE_10X -> {
                 val scaled = amount / 10.0
                 val formatted = decimalFormat.format(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.SCALE_100X -> {
                 val scaled = amount / 100.0
                 val formatted = decimalFormat.format(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
+
             PrivacyScalerMode.MASKED -> {
                 "$currencySymbol ••••••"
             }

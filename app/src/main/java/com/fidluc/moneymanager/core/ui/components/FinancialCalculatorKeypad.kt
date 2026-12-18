@@ -91,63 +91,63 @@ fun FinancialCalculatorKeypad(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-        // Amount Live Preview Display Bar (if enabled)
-        if (showPreviewDisplay) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // Amount Live Preview Display Bar (if enabled)
+            if (showPreviewDisplay) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = expression.ifBlank { "0" },
-                            style = MaterialTheme.financialTypography.medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (unclosedBrackets > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "($unclosedBrackets unclosed bracket${if (unclosedBrackets > 1) "s" else ""})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
+                                text = expression.ifBlank { "0" },
+                                style = MaterialTheme.financialTypography.medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else if (evaluatedAmount != null && expression.any { it in "+-×*÷/%" }) {
-                            val formatter = LocalFinancialPrivacyFormatter.current
-                            val formattedAmount = if (evaluatedAmount < 0.0) {
-                                "-${formatter.currencySymbol}${
-                                    String.format(
-                                        java.util.Locale.US,
-                                        "%.2f",
-                                        -evaluatedAmount
-                                    )
-                                }"
-                            } else {
-                                "${formatter.currencySymbol}${
-                                    String.format(
-                                        java.util.Locale.US,
-                                        "%.2f",
-                                        evaluatedAmount
-                                    )
-                                }"
+                            if (unclosedBrackets > 0) {
+                                Text(
+                                    text = "($unclosedBrackets unclosed bracket${if (unclosedBrackets > 1) "s" else ""})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else if (evaluatedAmount != null && expression.any { it in "+-×*÷/%" }) {
+                                val formatter = LocalFinancialPrivacyFormatter.current
+                                val formattedAmount = if (evaluatedAmount < 0.0) {
+                                    "-${formatter.currencySymbol}${
+                                        String.format(
+                                            java.util.Locale.US,
+                                            "%.2f",
+                                            -evaluatedAmount
+                                        )
+                                    }"
+                                } else {
+                                    "${formatter.currencySymbol}${
+                                        String.format(
+                                            java.util.Locale.US,
+                                            "%.2f",
+                                            evaluatedAmount
+                                        )
+                                    }"
+                                }
+                                Text(
+                                    text = "= $formattedAmount",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                            Text(
-                                text = "= $formattedAmount",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }
             }
-        }
 
             val sepRegex = remember { Regex("[+×÷\\-%()]") }
             val openOpRegex = remember { Regex("[+×÷\\-(]") }
@@ -155,353 +155,394 @@ fun FinancialCalculatorKeypad(
             val percentValidRegex = remember { Regex("[0-9)]") }
             val opRegex = remember { Regex("[+×÷\\-]") }
 
-        // Keypad Grid Handlers
-        val handleDigit: (String) -> Unit = { digit ->
-            if (justEvaluated) {
-                justEvaluated = false
-                onExpressionChange(digit)
-            } else {
-                val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
-                if (lastSegment == "0") {
-                    onExpressionChange(expression.dropLast(1) + digit)
-                } else if (expression.isNotEmpty() && expression.last() == ')') {
-                    onExpressionChange("${expression}×$digit")
+            // Keypad Grid Handlers
+            val handleDigit: (String) -> Unit = { digit ->
+                if (justEvaluated) {
+                    justEvaluated = false
+                    onExpressionChange(digit)
                 } else {
-                    onExpressionChange(expression + digit)
-                }
-            }
-        }
-
-        val handleZero: () -> Unit = {
-            if (justEvaluated) {
-                justEvaluated = false
-                onExpressionChange("0")
-            } else if (expression.isNotEmpty() && expression.last() == ')') {
-                onExpressionChange("${expression}×0")
-            } else {
-                val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
-                if (lastSegment != "0") {
-                    onExpressionChange(expression + "0")
-                }
-            }
-        }
-
-        val handleDoubleZero: () -> Unit = {
-            if (justEvaluated) {
-                justEvaluated = false
-                onExpressionChange("0")
-            } else if (expression.isNotEmpty() && expression.last() == ')') {
-                onExpressionChange("${expression}×0")
-            } else {
-                val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
-                if (lastSegment.isNotEmpty() && lastSegment != "0") {
-                    onExpressionChange(expression + "00")
-                } else if (lastSegment.isEmpty()) {
-                    onExpressionChange(expression + "0")
-                }
-            }
-        }
-
-        val handleDot: () -> Unit = {
-            if (justEvaluated) {
-                justEvaluated = false
-                onExpressionChange("0.")
-            } else if (expression.isNotEmpty() && expression.last() == ')') {
-                onExpressionChange("${expression}×0.")
-            } else {
-                val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
-                if (!lastSegment.contains(".")) {
-                    if (expression.isEmpty() || expression.last().toString()
-                            .matches(openOpRegex)
-                    ) {
-                        onExpressionChange(expression + "0.")
+                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    if (lastSegment == "0") {
+                        onExpressionChange(expression.dropLast(1) + digit)
+                    } else if (expression.isNotEmpty() && expression.last() == ')') {
+                        onExpressionChange("${expression}×$digit")
                     } else {
-                        onExpressionChange("$expression.")
+                        onExpressionChange(expression + digit)
                     }
                 }
             }
-        }
 
-        val handleOpenBracket: () -> Unit = {
-            if (justEvaluated) {
-                justEvaluated = false
-                onExpressionChange("(")
-            } else if (expression.isEmpty() || expression.last().toString()
-                    .matches(openOpRegex)
-            ) {
-                onExpressionChange("$expression(")
-            } else {
-                onExpressionChange("${expression}×(")
-            }
-        }
-
-        val handleCloseBracket: () -> Unit = {
-            justEvaluated = false
-            val unclosed = MathExpressionEvaluator.getUnclosedBracketCount(expression)
-            if (unclosed > 0 && expression.isNotEmpty() && expression.last().toString()
-                    .matches(closeValidRegex)
-            ) {
-                onExpressionChange("$expression)")
-            }
-        }
-
-        val handlePercent: () -> Unit = {
-            justEvaluated = false
-            if (expression.isNotEmpty() && expression.last().toString()
-                    .matches(percentValidRegex)
-            ) {
-                onExpressionChange("$expression%")
-            }
-        }
-
-        val handleOperator: (String) -> Unit = { op ->
-            justEvaluated = false
-            if (expression.isEmpty()) {
-                if (op == "-") onExpressionChange("-")
-            } else {
-                var baseExp = expression
-                if (baseExp.endsWith(".")) {
-                    baseExp = baseExp.dropLast(1)
+            val handleZero: () -> Unit = {
+                if (justEvaluated) {
+                    justEvaluated = false
+                    onExpressionChange("0")
+                } else if (expression.isNotEmpty() && expression.last() == ')') {
+                    onExpressionChange("${expression}×0")
+                } else {
+                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    if (lastSegment != "0") {
+                        onExpressionChange(expression + "0")
+                    }
                 }
-                if (baseExp.isEmpty()) {
+            }
+
+            val handleDoubleZero: () -> Unit = {
+                if (justEvaluated) {
+                    justEvaluated = false
+                    onExpressionChange("0")
+                } else if (expression.isNotEmpty() && expression.last() == ')') {
+                    onExpressionChange("${expression}×0")
+                } else {
+                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    if (lastSegment.isNotEmpty() && lastSegment != "0") {
+                        onExpressionChange(expression + "00")
+                    } else if (lastSegment.isEmpty()) {
+                        onExpressionChange(expression + "0")
+                    }
+                }
+            }
+
+            val handleDot: () -> Unit = {
+                if (justEvaluated) {
+                    justEvaluated = false
+                    onExpressionChange("0.")
+                } else if (expression.isNotEmpty() && expression.last() == ')') {
+                    onExpressionChange("${expression}×0.")
+                } else {
+                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    if (!lastSegment.contains(".")) {
+                        if (expression.isEmpty() || expression.last().toString()
+                                .matches(openOpRegex)
+                        ) {
+                            onExpressionChange(expression + "0.")
+                        } else {
+                            onExpressionChange("$expression.")
+                        }
+                    }
+                }
+            }
+
+            val handleOpenBracket: () -> Unit = {
+                if (justEvaluated) {
+                    justEvaluated = false
+                    onExpressionChange("(")
+                } else if (expression.isEmpty() || expression.last().toString()
+                        .matches(openOpRegex)
+                ) {
+                    onExpressionChange("$expression(")
+                } else {
+                    onExpressionChange("${expression}×(")
+                }
+            }
+
+            val handleCloseBracket: () -> Unit = {
+                justEvaluated = false
+                val unclosed = MathExpressionEvaluator.getUnclosedBracketCount(expression)
+                if (unclosed > 0 && expression.isNotEmpty() && expression.last().toString()
+                        .matches(closeValidRegex)
+                ) {
+                    onExpressionChange("$expression)")
+                }
+            }
+
+            val handlePercent: () -> Unit = {
+                justEvaluated = false
+                if (expression.isNotEmpty() && expression.last().toString()
+                        .matches(percentValidRegex)
+                ) {
+                    onExpressionChange("$expression%")
+                }
+            }
+
+            val handleOperator: (String) -> Unit = { op ->
+                justEvaluated = false
+                if (expression.isEmpty()) {
                     if (op == "-") onExpressionChange("-")
                 } else {
-                    val lastChar = baseExp.last().toString()
-                    if (lastChar == "(" && op == "-") {
-                        onExpressionChange("$baseExp-")
-                    } else if (lastChar.matches(opRegex)) {
-                        onExpressionChange(baseExp.dropLast(1) + op)
-                    } else if (lastChar != "(") {
-                        onExpressionChange(baseExp + op)
+                    var baseExp = expression
+                    if (baseExp.endsWith(".")) {
+                        baseExp = baseExp.dropLast(1)
                     }
-                }
-            }
-        }
-
-        val handleBackspace: () -> Unit = {
-            justEvaluated = false
-            if (expression.isNotEmpty()) {
-                onExpressionChange(expression.dropLast(1))
-            }
-        }
-
-        val handleClear: () -> Unit = {
-            justEvaluated = false
-            onExpressionChange("")
-        }
-
-        val handleEquals: () -> Unit = {
-            val expToEval = if (unclosedBrackets > 0) {
-                expression + ")".repeat(unclosedBrackets)
-            } else {
-                expression
-            }
-            val result = MathExpressionEvaluator.evaluate(expToEval)
-            if (result != null) {
-                val formatted = if (result % 1.0 == 0.0) {
-                    result.toLong().toString()
-                } else {
-                    String.format(java.util.Locale.US, "%.2f", result)
-                }
-                onEqualsEvaluated?.invoke(expToEval, result)
-                onExpressionChange(formatted)
-                justEvaluated = true
-            }
-        }
-
-        // Row 1 (Function Row): C, (, ), %, ⌫
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KeypadButton(
-                text = "C",
-                onClick = { handleClear() },
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f)
-            )
-            KeypadButton(
-                text = "(",
-                onClick = { handleOpenBracket() },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-            KeypadButton(
-                text = ")",
-                onClick = { handleCloseBracket() },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-            KeypadButton(
-                text = "%",
-                onClick = { handlePercent() },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-            KeypadButton(
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Backspace,
-                        contentDescription = "Backspace",
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                onClick = { handleBackspace() },
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Row 2: 7, 8, 9, ÷
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KeypadButton(text = "7", onClick = { handleDigit("7") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "8", onClick = { handleDigit("8") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "9", onClick = { handleDigit("9") }, modifier = Modifier.weight(1f))
-            KeypadButton(
-                text = "÷",
-                onClick = { handleOperator("÷") },
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Row 3: 4, 5, 6, ×
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KeypadButton(text = "4", onClick = { handleDigit("4") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "5", onClick = { handleDigit("5") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "6", onClick = { handleDigit("6") }, modifier = Modifier.weight(1f))
-            KeypadButton(
-                text = "×",
-                onClick = { handleOperator("×") },
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Row 4: 1, 2, 3, -
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KeypadButton(text = "1", onClick = { handleDigit("1") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "2", onClick = { handleDigit("2") }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "3", onClick = { handleDigit("3") }, modifier = Modifier.weight(1f))
-            KeypadButton(
-                text = "-",
-                onClick = { handleOperator("-") },
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Row 5: 00, 0, ., +
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KeypadButton(text = "00", onClick = { handleDoubleZero() }, modifier = Modifier.weight(1f))
-            KeypadButton(text = "0", onClick = { handleZero() }, modifier = Modifier.weight(1f))
-            KeypadButton(text = ".", onClick = { handleDot() }, modifier = Modifier.weight(1f))
-            KeypadButton(
-                text = "+",
-                onClick = { handleOperator("+") },
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Row 6: '=', 'Use / Save' Action Button
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            KeypadButton(
-                text = "=",
-                onClick = { handleEquals() },
-                containerColor = actionButtonColor.copy(alpha = 0.2f),
-                contentColor = actionButtonColor,
-                modifier = Modifier.weight(1f)
-            )
-
-            val canConfirmOrClose = isEvaluatedValid || unclosedBrackets > 0
-
-            Surface(
-                onClick = {
-                    if (unclosedBrackets > 0) {
-                        val closedExp = expression + ")".repeat(unclosedBrackets)
-                        onExpressionChange(closedExp)
-                        val result = MathExpressionEvaluator.evaluate(closedExp)
-                        if (result != null && result > 0.0) {
-                            onEqualsEvaluated?.invoke(closedExp, result)
-                        }
-                    } else if (isEvaluatedValid) {
-                        onSaveTransaction()
-                    }
-                },
-                enabled = canConfirmOrClose,
-                shape = RoundedCornerShape(14.dp),
-                color = if (canConfirmOrClose) actionButtonColor else MaterialTheme.colorScheme.outline.copy(
-                    alpha = 0.25f
-                ),
-                modifier = Modifier
-                    .weight(3f)
-                    .height(buttonHeight)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Confirm",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val formatter = LocalFinancialPrivacyFormatter.current
-                    val defaultText = if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
-                        val formattedAmount = "${formatter.currencySymbol}${
-                            String.format(
-                                java.util.Locale.US,
-                                "%.2f",
-                                evaluatedAmount
-                            )
-                        }"
-                        "Use $formattedAmount"
-                    } else if (unclosedBrackets > 0) {
-                        "Close Brackets"
+                    if (baseExp.isEmpty()) {
+                        if (op == "-") onExpressionChange("-")
                     } else {
-                        "Use Amount"
+                        val lastChar = baseExp.last().toString()
+                        if (lastChar == "(" && op == "-") {
+                            onExpressionChange("$baseExp-")
+                        } else if (lastChar.matches(opRegex)) {
+                            onExpressionChange(baseExp.dropLast(1) + op)
+                        } else if (lastChar != "(") {
+                            onExpressionChange(baseExp + op)
+                        }
                     }
-                    Text(
-                        text = actionButtonText ?: defaultText,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 15.sp
-                    )
+                }
+            }
+
+            val handleBackspace: () -> Unit = {
+                justEvaluated = false
+                if (expression.isNotEmpty()) {
+                    onExpressionChange(expression.dropLast(1))
+                }
+            }
+
+            val handleClear: () -> Unit = {
+                justEvaluated = false
+                onExpressionChange("")
+            }
+
+            val handleEquals: () -> Unit = {
+                val expToEval = if (unclosedBrackets > 0) {
+                    expression + ")".repeat(unclosedBrackets)
+                } else {
+                    expression
+                }
+                val result = MathExpressionEvaluator.evaluate(expToEval)
+                if (result != null) {
+                    val formatted = if (result % 1.0 == 0.0) {
+                        result.toLong().toString()
+                    } else {
+                        String.format(java.util.Locale.US, "%.2f", result)
+                    }
+                    onEqualsEvaluated?.invoke(expToEval, result)
+                    onExpressionChange(formatted)
+                    justEvaluated = true
+                }
+            }
+
+            // Row 1 (Function Row): C, (, ), %, ⌫
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeypadButton(
+                    text = "C",
+                    onClick = { handleClear() },
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "(",
+                    onClick = { handleOpenBracket() },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = ")",
+                    onClick = { handleCloseBracket() },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "%",
+                    onClick = { handlePercent() },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Filled.Backspace,
+                            contentDescription = "Backspace",
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onClick = { handleBackspace() },
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Row 2: 7, 8, 9, ÷
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeypadButton(
+                    text = "7",
+                    onClick = { handleDigit("7") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "8",
+                    onClick = { handleDigit("8") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "9",
+                    onClick = { handleDigit("9") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "÷",
+                    onClick = { handleOperator("÷") },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Row 3: 4, 5, 6, ×
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeypadButton(
+                    text = "4",
+                    onClick = { handleDigit("4") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "5",
+                    onClick = { handleDigit("5") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "6",
+                    onClick = { handleDigit("6") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "×",
+                    onClick = { handleOperator("×") },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Row 4: 1, 2, 3, -
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeypadButton(
+                    text = "1",
+                    onClick = { handleDigit("1") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "2",
+                    onClick = { handleDigit("2") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "3",
+                    onClick = { handleDigit("3") },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(
+                    text = "-",
+                    onClick = { handleOperator("-") },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Row 5: 00, 0, ., +
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeypadButton(
+                    text = "00",
+                    onClick = { handleDoubleZero() },
+                    modifier = Modifier.weight(1f)
+                )
+                KeypadButton(text = "0", onClick = { handleZero() }, modifier = Modifier.weight(1f))
+                KeypadButton(text = ".", onClick = { handleDot() }, modifier = Modifier.weight(1f))
+                KeypadButton(
+                    text = "+",
+                    onClick = { handleOperator("+") },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Row 6: '=', 'Use / Save' Action Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KeypadButton(
+                    text = "=",
+                    onClick = { handleEquals() },
+                    containerColor = actionButtonColor.copy(alpha = 0.2f),
+                    contentColor = actionButtonColor,
+                    modifier = Modifier.weight(1f)
+                )
+
+                val canConfirmOrClose = isEvaluatedValid || unclosedBrackets > 0
+
+                Surface(
+                    onClick = {
+                        if (unclosedBrackets > 0) {
+                            val closedExp = expression + ")".repeat(unclosedBrackets)
+                            onExpressionChange(closedExp)
+                            val result = MathExpressionEvaluator.evaluate(closedExp)
+                            if (result != null && result > 0.0) {
+                                onEqualsEvaluated?.invoke(closedExp, result)
+                            }
+                        } else if (isEvaluatedValid) {
+                            onSaveTransaction()
+                        }
+                    },
+                    enabled = canConfirmOrClose,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (canConfirmOrClose) actionButtonColor else MaterialTheme.colorScheme.outline.copy(
+                        alpha = 0.25f
+                    ),
+                    modifier = Modifier
+                        .weight(3f)
+                        .height(buttonHeight)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Confirm",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val formatter = LocalFinancialPrivacyFormatter.current
+                        val defaultText =
+                            if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
+                                val formattedAmount = "${formatter.currencySymbol}${
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%.2f",
+                                        evaluatedAmount
+                                    )
+                                }"
+                                "Use $formattedAmount"
+                            } else if (unclosedBrackets > 0) {
+                                "Close Brackets"
+                            } else {
+                                "Use Amount"
+                            }
+                        Text(
+                            text = actionButtonText ?: defaultText,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
             }
         }
     }
-}
 }
 
 @Composable

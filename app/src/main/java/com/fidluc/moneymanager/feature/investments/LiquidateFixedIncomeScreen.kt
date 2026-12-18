@@ -88,7 +88,11 @@ fun LiquidateFixedIncomeScreen(
             )
         }
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding).imePadding()) {
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .imePadding()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

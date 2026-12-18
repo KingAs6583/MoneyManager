@@ -25,10 +25,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
     @Test
     fun importBatch_atomicRollbackWipesAllImportedEntriesAndUpdatesStatus() = runTest {
         val bankId = accountDao.insertAccount(
-            AccountEntity(name = "Import Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+            AccountEntity(
+                name = "Import Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
         )
         val expenseId = accountDao.insertAccount(
-            AccountEntity(name = "Import Expense", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+            AccountEntity(
+                name = "Import Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
         )
 
         // 1. Record an import batch
@@ -53,8 +61,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
                 importBatchId = batchId
             ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 350.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankId, amount = 350.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 350.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 350.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -66,8 +84,18 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
                 importBatchId = batchId
             ),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 1200.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = bankId, amount = 1200.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 1200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1200.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 

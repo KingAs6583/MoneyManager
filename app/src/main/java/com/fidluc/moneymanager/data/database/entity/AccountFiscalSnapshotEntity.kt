@@ -27,7 +27,11 @@ import androidx.room.PrimaryKey
         )
     ],
     indices = [
-        Index(value = ["account_id", "fiscal_year"], unique = true, name = "index_snapshot_account_fy")
+        Index(
+            value = ["account_id", "fiscal_year"],
+            unique = true,
+            name = "index_snapshot_account_fy"
+        )
     ]
 )
 data class AccountFiscalSnapshotEntity(

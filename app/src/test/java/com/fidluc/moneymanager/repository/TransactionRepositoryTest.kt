@@ -364,10 +364,18 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
     @Test
     fun recordIncome_resolvesSeededTaxWithholdingAccountByName() = runTest {
         val bank = accountDao.insertAccount(
-            AccountEntity(name = "HDFC Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
         )
         val salary = accountDao.insertAccount(
-            AccountEntity(name = "Salary", type = AccountType.INCOME, subType = AccountSubType.INCOME_CATEGORY)
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
         )
         val taxWithholding = accountDao.insertAccount(
             AccountEntity(

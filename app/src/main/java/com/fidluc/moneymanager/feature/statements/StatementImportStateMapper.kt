@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.statements
 
-import kotlinx.collections.immutable.toImmutableList
-
 import android.net.Uri
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
@@ -20,6 +18,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class WizardState(

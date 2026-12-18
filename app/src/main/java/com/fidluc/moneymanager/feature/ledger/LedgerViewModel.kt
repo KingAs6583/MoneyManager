@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import kotlinx.collections.immutable.toImmutableList
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -13,6 +11,7 @@ import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -119,6 +118,7 @@ class LedgerViewModel(
                     limit = 100
                 )
             }
+
             else -> {
                 val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForDateRange(startTime, endTime)

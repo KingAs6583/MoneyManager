@@ -54,11 +54,13 @@ interface InvestmentDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCorporateAction(action: CorporateActionEntity): Long
 
-    @Query("""
+    @Query(
+        """
         SELECT * FROM corporate_actions 
         WHERE position_id = :positionId 
         ORDER BY timestamp DESC
-    """)
+    """
+    )
     fun observeCorporateActions(positionId: Long): Flow<List<CorporateActionEntity>>
 
     @Transaction

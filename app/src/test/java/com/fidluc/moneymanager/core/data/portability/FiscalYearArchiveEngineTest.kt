@@ -488,7 +488,11 @@ class FiscalYearArchiveEngineTest {
         )
 
         val originalId = recordExpense(
-            JournalEntryEntity(timestamp = start - 1, description = "Voided order", isVoided = true),
+            JournalEntryEntity(
+                timestamp = start - 1,
+                description = "Voided order",
+                isVoided = true
+            ),
             amount = 70.0
         )
         val reversalId = recordExpense(

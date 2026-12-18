@@ -260,13 +260,13 @@ fun CreateGoalScreen(
                     val initialSaved = savedText.toDoubleOrNull() ?: 0.0
                     val goal =
                         (initialGoal ?: GoalEntity(name = trimmedName, targetAmount = target)).copy(
-                        name = trimmedName,
-                        targetAmount = target,
-                        savedAmount = initialSaved,
-                        targetDate = targetDate,
-                        envelopeId = selectedEnvelope?.id,
-                        notes = notes.trim()
-                    )
+                            name = trimmedName,
+                            targetAmount = target,
+                            savedAmount = initialSaved,
+                            targetDate = targetDate,
+                            envelopeId = selectedEnvelope?.id,
+                            notes = notes.trim()
+                        )
 
                     if (onConfirmGoal != null) {
                         coroutineScope.launch {

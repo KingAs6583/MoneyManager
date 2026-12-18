@@ -28,10 +28,12 @@ interface ImportBatchDao {
     @Query("SELECT * FROM import_batches ORDER BY imported_at DESC")
     fun observeAllBatches(): Flow<List<ImportBatchEntity>>
 
-    @Query("""
+    @Query(
+        """
         DELETE FROM transactions_fts 
         WHERE rowid IN (SELECT id FROM journal_entries WHERE import_batch_id = :batchId)
-    """)
+    """
+    )
     suspend fun deleteFtsForBatch(batchId: Long)
 
     @Query("DELETE FROM journal_entries WHERE import_batch_id = :batchId")

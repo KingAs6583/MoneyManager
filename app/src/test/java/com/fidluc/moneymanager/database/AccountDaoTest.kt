@@ -23,15 +23,29 @@ class AccountDaoTest : BaseDatabaseTest() {
     fun categoryAndSubcategoryHierarchy_queriesCorrectlyByParentId() = runTest {
         // Parent Category: Food & Dining
         val parentFoodId = accountDao.insertAccount(
-            AccountEntity(name = "Food & Dining", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY)
+            AccountEntity(
+                name = "Food & Dining",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
         )
 
         // Subcategories
         val groceriesId = accountDao.insertAccount(
-            AccountEntity(name = "Groceries", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY, parentId = parentFoodId)
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                parentId = parentFoodId
+            )
         )
         val restaurantsId = accountDao.insertAccount(
-            AccountEntity(name = "Restaurants", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY, parentId = parentFoodId)
+            AccountEntity(
+                name = "Restaurants",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                parentId = parentFoodId
+            )
         )
 
         val subAccounts = accountDao.observeSubAccounts(parentFoodId).first()
@@ -42,18 +56,58 @@ class AccountDaoTest : BaseDatabaseTest() {
 
     @Test
     fun fiveAccountTypes_respectCorrectDebitAndCreditBalanceSigns() = runTest {
-        val assetId = accountDao.insertAccount(AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val liabilityId = accountDao.insertAccount(AccountEntity(name = "Credit Card", type = AccountType.LIABILITY, subType = AccountSubType.CREDIT_CARD))
-        val equityId = accountDao.insertAccount(AccountEntity(name = "Capital", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
-        val incomeId = accountDao.insertAccount(AccountEntity(name = "Salary", type = AccountType.INCOME, subType = AccountSubType.INCOME_CATEGORY))
-        val expenseId = accountDao.insertAccount(AccountEntity(name = "Rent", type = AccountType.EXPENSE, subType = AccountSubType.EXPENSE_CATEGORY))
+        val assetId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val liabilityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Credit Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val equityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Capital",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+        val incomeId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val expenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Rent",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
 
         // 1. Initial funding: Debit Asset 50,000, Credit Equity 50,000
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 1000L, description = "Owner Capital"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = assetId, amount = 50000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = equityId, amount = 50000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetId,
+                    amount = 50000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 50000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -61,8 +115,18 @@ class AccountDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 2000L, description = "Salary"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = assetId, amount = 30000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = incomeId, amount = 30000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetId,
+                    amount = 30000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = incomeId,
+                    amount = 30000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -70,8 +134,18 @@ class AccountDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 3000L, description = "Rent"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 15000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = assetId, amount = 15000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 15000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetId,
+                    amount = 15000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -79,8 +153,18 @@ class AccountDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 4000L, description = "Card purchase"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = expenseId, amount = 5000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = liabilityId, amount = 5000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = liabilityId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -104,17 +188,51 @@ class AccountDaoTest : BaseDatabaseTest() {
 
     @Test
     fun contraEntries_selfTransfersLeaveNetWorthUnchanged() = runTest {
-        val hdfcBank = accountDao.insertAccount(AccountEntity(name = "HDFC Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val sbiBank = accountDao.insertAccount(AccountEntity(name = "SBI Bank", type = AccountType.ASSET, subType = AccountSubType.BANK))
-        val cashWallet = accountDao.insertAccount(AccountEntity(name = "Cash Wallet", type = AccountType.ASSET, subType = AccountSubType.CASH))
-        val equity = accountDao.insertAccount(AccountEntity(name = "Opening Equity", type = AccountType.EQUITY, subType = AccountSubType.CAPITAL))
+        val hdfcBank = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val sbiBank = accountDao.insertAccount(
+            AccountEntity(
+                name = "SBI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val cashWallet = accountDao.insertAccount(
+            AccountEntity(
+                name = "Cash Wallet",
+                type = AccountType.ASSET,
+                subType = AccountSubType.CASH
+            )
+        )
+        val equity = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
 
         // Initial funding of HDFC: ₹50,000
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 1000L, description = "Initial Deposit"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = hdfcBank, amount = 50000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = equity, amount = 50000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = hdfcBank,
+                    amount = 50000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equity,
+                    amount = 50000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -125,8 +243,18 @@ class AccountDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 2000L, description = "Self Transfer to SBI"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = sbiBank, amount = 20000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = hdfcBank, amount = 20000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = sbiBank,
+                    amount = 20000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = hdfcBank,
+                    amount = 20000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 
@@ -134,8 +262,18 @@ class AccountDaoTest : BaseDatabaseTest() {
         ledgerDao.insertBalancedTransaction(
             JournalEntryEntity(timestamp = 3000L, description = "ATM Cash Withdrawal"),
             listOf(
-                LedgerEntryEntity(journalId = 0, accountId = cashWallet, amount = 5000.0, entryType = EntryType.DEBIT),
-                LedgerEntryEntity(journalId = 0, accountId = sbiBank, amount = 5000.0, entryType = EntryType.CREDIT)
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cashWallet,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = sbiBank,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
             )
         )
 

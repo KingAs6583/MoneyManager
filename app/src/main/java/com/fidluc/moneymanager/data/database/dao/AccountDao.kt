@@ -64,7 +64,8 @@ interface AccountDao {
      * - Liabilities, Equity & Income increase with CREDIT, decrease with DEBIT
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             a.id AS account_id,
             a.name AS account_name,
@@ -94,14 +95,16 @@ interface AccountDao {
         WHERE a.is_active = 1
         GROUP BY a.id
         ORDER BY a.type ASC, a.name ASC
-    """)
+    """
+    )
     fun observeAllAccountBalances(): Flow<List<AccountBalanceTuple>>
 
     /**
      * Native balance calculation for a single specific account.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             a.id AS account_id,
             a.name AS account_name,
@@ -130,14 +133,16 @@ interface AccountDao {
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.id = :accountId
         GROUP BY a.id
-    """)
+    """
+    )
     fun observeAccountBalanceById(accountId: Long): Flow<AccountBalanceTuple?>
 
     /**
      * Offline net worth calculation: Total Assets minus Total Liabilities.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             COALESCE(
                 SUM(
@@ -158,7 +163,8 @@ interface AccountDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         WHERE a.is_active = 1 AND a.type IN ('ASSET', 'LIABILITY') AND a.include_in_net_worth = 1
-    """)
+    """
+    )
     fun observeNetWorth(): Flow<Double>
 
     /**
@@ -204,7 +210,8 @@ interface AccountDao {
      * Credit card utilization query: calculates current borrowed balance against credit limit.
      */
     @Transaction
-    @Query("""
+    @Query(
+        """
         SELECT 
             a.id AS account_id,
             a.name AS account_name,
@@ -226,7 +233,8 @@ interface AccountDao {
         WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD'
         GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
         ORDER BY a.name ASC
-    """)
+    """
+    )
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
 
     @Transaction

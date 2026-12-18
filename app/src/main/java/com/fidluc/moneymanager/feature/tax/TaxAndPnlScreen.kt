@@ -469,9 +469,11 @@ fun TaxAndPnlScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = if (isComparisonPicker) "Compare Against Profile" else "Select Tax Profile",
                             style = MaterialTheme.typography.titleLarge,

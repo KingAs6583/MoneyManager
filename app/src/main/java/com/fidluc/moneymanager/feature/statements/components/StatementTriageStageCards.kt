@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.statements.components
 
-import kotlinx.collections.immutable.toImmutableList
-
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +49,7 @@ import com.fidluc.moneymanager.feature.statements.IncomeStageConfirmInput
 import com.fidluc.moneymanager.feature.statements.TriageStageSummary
 import com.fidluc.moneymanager.feature.statements.UtilityStageConfirmInput
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.toImmutableList
 
 private val UTILITY_SUBCATEGORY_PRESETS = listOf(
     "Electricity",
@@ -468,9 +467,11 @@ internal fun TriageRowChecklist(
                     checked = checked,
                     onCheckedChange = { checkedMap[row.stagedId] = it }
                 )
-                Column(modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
+                ) {
                     Text(
                         text = row.description,
                         style = MaterialTheme.typography.bodySmall,

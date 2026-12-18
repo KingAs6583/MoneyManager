@@ -1,8 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
-import java.io.BufferedReader
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.util.Locale
 
 enum class HoldingImportMode(val label: String, val description: String) {

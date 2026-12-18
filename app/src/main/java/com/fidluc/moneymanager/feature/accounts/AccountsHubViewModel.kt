@@ -390,43 +390,43 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
-            val existing = accountRepository.getAccountById(accountId)
-            if (existing != null) {
-                val standardizedName = name.toStandardizedName()
-                accountRepository.updateAccount(
-                    existing.copy(
-                        name = standardizedName,
-                        type = type,
-                        subType = subType,
-                        creditLimit = creditLimit,
-                        billingCycleDay = billingCycleDay,
-                        paymentDueDay = paymentDueDay,
-                        notes = notes.trim(),
-                        includeInNetWorth = includeInNetWorth,
-                        displayPercentage = displayPercentage,
-                        defaultEnvelopeId = defaultEnvelopeId
+                val existing = accountRepository.getAccountById(accountId)
+                if (existing != null) {
+                    val standardizedName = name.toStandardizedName()
+                    accountRepository.updateAccount(
+                        existing.copy(
+                            name = standardizedName,
+                            type = type,
+                            subType = subType,
+                            creditLimit = creditLimit,
+                            billingCycleDay = billingCycleDay,
+                            paymentDueDay = paymentDueDay,
+                            notes = notes.trim(),
+                            includeInNetWorth = includeInNetWorth,
+                            displayPercentage = displayPercentage,
+                            defaultEnvelopeId = defaultEnvelopeId
+                        )
                     )
-                )
 
-                if (initialBalance != null) {
-                    val accounts =
-                        accountRepository.observeAccountsByType(AccountType.EQUITY).first()
-                    val equityId = accounts.firstOrNull {
-                        it.name.contains("Opening Balances Equity", ignoreCase = true)
-                    }?.id ?: accounts.firstOrNull()?.id ?: 1L
+                    if (initialBalance != null) {
+                        val accounts =
+                            accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                        val equityId = accounts.firstOrNull {
+                            it.name.contains("Opening Balances Equity", ignoreCase = true)
+                        }?.id ?: accounts.firstOrNull()?.id ?: 1L
 
-                    transactionRepository.setOrUpdateOpeningBalance(
-                        accountId = accountId,
-                        amount = initialBalance,
-                        openingEquityAccountId = equityId,
-                        accountName = standardizedName,
-                        accountType = type
-                    )
+                        transactionRepository.setOrUpdateOpeningBalance(
+                            accountId = accountId,
+                            amount = initialBalance,
+                            openingEquityAccountId = equityId,
+                            accountName = standardizedName,
+                            accountType = type
+                        )
+                    }
+
+                    _userMessage.trySend("Account \"$standardizedName\" updated")
+                    onSuccess?.invoke()
                 }
-
-                _userMessage.trySend("Account \"$standardizedName\" updated")
-                onSuccess?.invoke()
-            }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update account")
             }

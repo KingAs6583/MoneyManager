@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.statements.components
 
-import kotlinx.collections.immutable.toImmutableList
-
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +27,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.feature.statements.SandboxClassificationTarget
+import kotlinx.collections.immutable.toImmutableList
 
 @Composable
 internal fun ReadyCategoryBreakdownCard(

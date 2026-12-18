@@ -235,145 +235,145 @@ fun DataPortabilityScreen(
 
             Box(modifier = Modifier.weight(1f)) {
                 BackupRestoreTabContent(
-                uiState = backupState,
-                lastSyncedTimestamp = backupState.lastDriveSyncTimestamp,
-                onQuickBackupClick = {
-                    if (backupState.isEncryptionEnabled) {
-                        passwordPromptPurpose = "QUICK_BACKUP"
-                        showPasswordPromptDialog = true
-                    } else {
-                        viewModel.createQuickDatabaseBackup(password = null)
-                    }
-                },
-                onExportDbClick = {
-                    val timestamp =
-                        SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                    val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
-                    val defaultName = "money_manager_db_$timestamp.$ext"
-                    context.securityManager.suppressNextAutoLock()
-                    exportDbLauncher.launch(
-                        CreateDocumentInFolderRequest(
-                            defaultName,
-                            backupsInitialUri
-                        )
-                    )
-                },
-                onExportFyDbClick = {
-                    val timestamp =
-                        SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                    val fyLabelClean = backupState.fiscalYearLabel.replace(" ", "_")
-                    val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
-                    val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
-                    context.securityManager.suppressNextAutoLock()
-                    exportDbLauncher.launch(
-                        CreateDocumentInFolderRequest(
-                            defaultName,
-                            backupsInitialUri
-                        )
-                    )
-                },
-                onRestoreDbClick = {
-                    context.securityManager.suppressNextAutoLock()
-                    restoreDbLauncher.launch(backupsInitialUri)
-                },
-                onRestoreLocalClick = { backupItem ->
-                    pendingRestoreDbFile = backupItem.file
-                    pendingRestoreDbUri = null
-                    showDbRestoreModeSheet = true
-                },
-                onShareLocalClick = { backupItem ->
-                    val intent = viewModel.createShareIntent(backupItem.file)
-                    context.securityManager.suppressNextAutoLock()
-                    context.startActivity(Intent.createChooser(intent, "Share Database Backup"))
-                },
-                onDeleteLocalClick = { backupItem ->
-                    targetDeleteFileName = backupItem.fileName
-                    showDeleteConfirmDialog = true
-                },
-                onRefreshBackupsClick = {
-                    viewModel.loadLocalBackups()
-                },
-                onEncryptionToggle = {
-                    viewModel.setEncryptionEnabled(it)
-                },
-                onConnectGoogleDriveClick = {
-                    viewModel.startGoogleDriveAuthorization(
-                        onResolutionRequired = { pendingIntent ->
-                            context.securityManager.suppressNextAutoLock()
-                            googleAuthLauncher.launch(
-                                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                            )
+                    uiState = backupState,
+                    lastSyncedTimestamp = backupState.lastDriveSyncTimestamp,
+                    onQuickBackupClick = {
+                        if (backupState.isEncryptionEnabled) {
+                            passwordPromptPurpose = "QUICK_BACKUP"
+                            showPasswordPromptDialog = true
+                        } else {
+                            viewModel.createQuickDatabaseBackup(password = null)
                         }
-                    )
-                },
-                onDisconnectGoogleDriveClick = {
-                    viewModel.disconnectGoogleDrive()
-                },
-                onBackupToGoogleDriveClick = {
-                    if (backupState.isEncryptionEnabled) {
-                        passwordPromptPurpose = "DRIVE_BACKUP"
-                        showPasswordPromptDialog = true
-                    } else {
-                        viewModel.backupToGoogleDrive(password = null)
-                    }
-                },
-                onRestoreGoogleDriveClick = { driveItem ->
-                    pendingDriveBackupItem = driveItem
-                    if (driveItem.isEncrypted) {
-                        passwordPromptPurpose = "DRIVE_RESTORE"
-                        showPasswordPromptDialog = true
-                    } else {
-                        pendingRestoreTitle = "Confirm Cloud Database Restore"
+                    },
+                    onExportDbClick = {
+                        val timestamp =
+                            SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                        val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                        val defaultName = "money_manager_db_$timestamp.$ext"
+                        context.securityManager.suppressNextAutoLock()
+                        exportDbLauncher.launch(
+                            CreateDocumentInFolderRequest(
+                                defaultName,
+                                backupsInitialUri
+                            )
+                        )
+                    },
+                    onExportFyDbClick = {
+                        val timestamp =
+                            SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                        val fyLabelClean = backupState.fiscalYearLabel.replace(" ", "_")
+                        val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                        val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
+                        context.securityManager.suppressNextAutoLock()
+                        exportDbLauncher.launch(
+                            CreateDocumentInFolderRequest(
+                                defaultName,
+                                backupsInitialUri
+                            )
+                        )
+                    },
+                    onRestoreDbClick = {
+                        context.securityManager.suppressNextAutoLock()
+                        restoreDbLauncher.launch(backupsInitialUri)
+                    },
+                    onRestoreLocalClick = { backupItem ->
+                        pendingRestoreDbFile = backupItem.file
+                        pendingRestoreDbUri = null
+                        showDbRestoreModeSheet = true
+                    },
+                    onShareLocalClick = { backupItem ->
+                        val intent = viewModel.createShareIntent(backupItem.file)
+                        context.securityManager.suppressNextAutoLock()
+                        context.startActivity(Intent.createChooser(intent, "Share Database Backup"))
+                    },
+                    onDeleteLocalClick = { backupItem ->
+                        targetDeleteFileName = backupItem.fileName
+                        showDeleteConfirmDialog = true
+                    },
+                    onRefreshBackupsClick = {
+                        viewModel.loadLocalBackups()
+                    },
+                    onEncryptionToggle = {
+                        viewModel.setEncryptionEnabled(it)
+                    },
+                    onConnectGoogleDriveClick = {
+                        viewModel.startGoogleDriveAuthorization(
+                            onResolutionRequired = { pendingIntent ->
+                                context.securityManager.suppressNextAutoLock()
+                                googleAuthLauncher.launch(
+                                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                                )
+                            }
+                        )
+                    },
+                    onDisconnectGoogleDriveClick = {
+                        viewModel.disconnectGoogleDrive()
+                    },
+                    onBackupToGoogleDriveClick = {
+                        if (backupState.isEncryptionEnabled) {
+                            passwordPromptPurpose = "DRIVE_BACKUP"
+                            showPasswordPromptDialog = true
+                        } else {
+                            viewModel.backupToGoogleDrive(password = null)
+                        }
+                    },
+                    onRestoreGoogleDriveClick = { driveItem ->
+                        pendingDriveBackupItem = driveItem
+                        if (driveItem.isEncrypted) {
+                            passwordPromptPurpose = "DRIVE_RESTORE"
+                            showPasswordPromptDialog = true
+                        } else {
+                            pendingRestoreTitle = "Confirm Cloud Database Restore"
+                            pendingRestoreMessage =
+                                "Restoring '${driveItem.name}' from Google Drive will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
+                            pendingRestoreAction = {
+                                viewModel.restoreFromGoogleDrive(driveItem, password = null)
+                                pendingDriveBackupItem = null
+                            }
+                            showRestoreConfirmDialog = true
+                        }
+                    },
+                    onDeleteGoogleDriveClick = { driveItem ->
+                        pendingDriveBackupItem = driveItem
+                        pendingRestoreTitle = "Delete Cloud Backup"
                         pendingRestoreMessage =
-                            "Restoring '${driveItem.name}' from Google Drive will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
+                            "Permanently delete '${driveItem.name}' from Google Drive? This cannot be undone."
                         pendingRestoreAction = {
-                            viewModel.restoreFromGoogleDrive(driveItem, password = null)
+                            viewModel.deleteFromGoogleDrive(driveItem)
                             pendingDriveBackupItem = null
                         }
                         showRestoreConfirmDialog = true
+                    },
+                    onRefreshGoogleDriveClick = {
+                        viewModel.refreshGoogleDriveBackups()
+                    },
+                    onAutoDriveBackupToggle = { enabled ->
+                        viewModel.setAutoDriveBackupEnabled(enabled)
+                    },
+                    onChooseWorkspaceFolderClick = {
+                        context.securityManager.suppressNextAutoLock()
+                        workspaceFolderLauncher.launch(backupsInitialUri)
+                    },
+                    onToggleLocalAutoBackup = { enabled ->
+                        viewModel.setLocalAutoBackupEnabled(enabled)
+                    },
+                    onBackupToUserFolderNowClick = {
+                        if (backupState.isEncryptionEnabled) {
+                            passwordPromptPurpose = "USER_FOLDER_BACKUP"
+                            showPasswordPromptDialog = true
+                        } else {
+                            viewModel.backupToUserFolderNow(password = null)
+                        }
+                    },
+                    onRefreshUserFolderBackupsClick = {
+                        viewModel.refreshUserFolderBackups()
+                    },
+                    onRestoreUserFolderBackupClick = { item ->
+                        pendingRestoreDbUri = item.uri
+                        pendingRestoreDbFile = null
+                        showDbRestoreModeSheet = true
                     }
-                },
-                onDeleteGoogleDriveClick = { driveItem ->
-                    pendingDriveBackupItem = driveItem
-                    pendingRestoreTitle = "Delete Cloud Backup"
-                    pendingRestoreMessage =
-                        "Permanently delete '${driveItem.name}' from Google Drive? This cannot be undone."
-                    pendingRestoreAction = {
-                        viewModel.deleteFromGoogleDrive(driveItem)
-                        pendingDriveBackupItem = null
-                    }
-                    showRestoreConfirmDialog = true
-                },
-                onRefreshGoogleDriveClick = {
-                    viewModel.refreshGoogleDriveBackups()
-                },
-                onAutoDriveBackupToggle = { enabled ->
-                    viewModel.setAutoDriveBackupEnabled(enabled)
-                },
-                onChooseWorkspaceFolderClick = {
-                    context.securityManager.suppressNextAutoLock()
-                    workspaceFolderLauncher.launch(backupsInitialUri)
-                },
-                onToggleLocalAutoBackup = { enabled ->
-                    viewModel.setLocalAutoBackupEnabled(enabled)
-                },
-                onBackupToUserFolderNowClick = {
-                    if (backupState.isEncryptionEnabled) {
-                        passwordPromptPurpose = "USER_FOLDER_BACKUP"
-                        showPasswordPromptDialog = true
-                    } else {
-                        viewModel.backupToUserFolderNow(password = null)
-                    }
-                },
-                onRefreshUserFolderBackupsClick = {
-                    viewModel.refreshUserFolderBackups()
-                },
-                onRestoreUserFolderBackupClick = { item ->
-                    pendingRestoreDbUri = item.uri
-                    pendingRestoreDbFile = null
-                    showDbRestoreModeSheet = true
-                }
-            )
+                )
             }
         }
     }

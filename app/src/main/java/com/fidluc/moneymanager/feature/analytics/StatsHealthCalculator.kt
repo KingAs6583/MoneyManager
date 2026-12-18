@@ -1,12 +1,11 @@
 package com.fidluc.moneymanager.feature.analytics
 
-import kotlinx.collections.immutable.toImmutableList
-
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
+import kotlinx.collections.immutable.toImmutableList
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.abs

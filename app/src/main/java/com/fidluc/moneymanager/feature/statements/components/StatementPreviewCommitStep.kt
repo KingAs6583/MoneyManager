@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.statements.components
 
-import kotlinx.collections.immutable.persistentListOf
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -57,6 +55,7 @@ import com.fidluc.moneymanager.feature.statements.SandboxDescriptionGroup
 import com.fidluc.moneymanager.feature.statements.SandboxRowFilter
 import com.fidluc.moneymanager.feature.statements.SandboxTab
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.persistentListOf
 import java.util.Date
 import kotlin.math.abs
 

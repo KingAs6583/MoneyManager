@@ -1,7 +1,5 @@
 package com.fidluc.moneymanager.feature.tax
 
-import kotlinx.collections.immutable.toImmutableList
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -27,7 +25,6 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxEngine
 import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
 import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
-import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine
 import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
@@ -39,6 +36,7 @@ import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxAssessment
 import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
 import com.fidluc.moneymanager.feature.tax.engine.toTaxAssessmentResult
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -190,6 +188,7 @@ class TaxRegimesViewModel(
             }
         }
     }
+
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage = _userMessage.receiveAsFlow()
 

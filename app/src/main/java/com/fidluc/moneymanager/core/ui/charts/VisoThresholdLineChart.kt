@@ -60,7 +60,10 @@ fun VisoThresholdLineChart(
         style = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp),
         margins = Insets(start = 6.dp),
         padding = Insets(start = 8.dp, top = 2.dp, end = 8.dp, bottom = 4.dp),
-        background = rememberShapeComponent(thresholdFill, RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)),
+        background = rememberShapeComponent(
+            thresholdFill,
+            RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)
+        ),
     )
 
     val horizontalThresholdDecoration = remember(thresholdValue, thresholdLabel) {

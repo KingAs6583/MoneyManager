@@ -252,6 +252,7 @@ class CreateTemplateViewModel(
             toAccountId = if (toValid) current.toAccountId else null
         )
     }
+
     fun onFromAccountChange(id: Long) = _uiState.update { it.copy(fromAccountId = id) }
     fun onToAccountChange(id: Long) = _uiState.update { it.copy(toAccountId = id) }
     fun onEnvelopeChange(id: Long?) = _uiState.update { it.copy(envelopeId = id) }

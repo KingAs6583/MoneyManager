@@ -158,7 +158,8 @@ fun VisoHorizontalBarChart(
                                     color = if (activeSeg.color != Color.Unspecified) activeSeg.color else MaterialTheme.colorScheme.primary,
                                 )
                             } else {
-                                val totalVal = rowData.segments.sumOf { it.value.toDouble() }.toFloat()
+                                val totalVal =
+                                    rowData.segments.sumOf { it.value.toDouble() }.toFloat()
                                 Text(
                                     text = "Total: ${totalVal.toInt()}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -171,7 +172,8 @@ fun VisoHorizontalBarChart(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Horizontal Row Bar Canvas
-                    val totalRowValue = rowData.segments.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f)
+                    val totalRowValue =
+                        rowData.segments.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f)
 
                     Box(
                         modifier = Modifier
@@ -223,12 +225,14 @@ fun VisoHorizontalBarChart(
                                     defaultPalette.getOrElse(segIdx) { Color.Gray }
                                 }
 
-                                val isSelected = (selectedSegment?.first == rowIdx && selectedSegment?.second == segIdx)
-                                val drawColor = if (selectedSegment?.first == rowIdx && !isSelected) {
-                                    segColor.copy(alpha = 0.45f)
-                                } else {
-                                    segColor
-                                }
+                                val isSelected =
+                                    (selectedSegment?.first == rowIdx && selectedSegment?.second == segIdx)
+                                val drawColor =
+                                    if (selectedSegment?.first == rowIdx && !isSelected) {
+                                        segColor.copy(alpha = 0.45f)
+                                    } else {
+                                        segColor
+                                    }
 
                                 val isFirst = (segIdx == 0)
                                 val isLast = (segIdx == rowData.segments.lastIndex)
@@ -282,7 +286,10 @@ fun VisoHorizontalBarChart(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     allSegmentLabels.forEachIndexed { index, seg ->
-                        val color = if (seg.color != Color.Unspecified) seg.color else defaultPalette.getOrElse(index) { Color.Gray }
+                        val color =
+                            if (seg.color != Color.Unspecified) seg.color else defaultPalette.getOrElse(
+                                index
+                            ) { Color.Gray }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,

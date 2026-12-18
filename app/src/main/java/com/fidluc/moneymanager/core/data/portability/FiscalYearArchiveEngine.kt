@@ -404,7 +404,8 @@ object FiscalYearArchiveEngine {
         outputStream.bufferedWriter().use { writer ->
             writer.appendLine("ArchiveType,FiscalYear,Date,Description,Type,Routing,Amount,Voided")
             for (row in data.transactions) {
-                val safeArchiveType = "\"${CsvReportGenerator.escapeCsv(data.metadata.archiveType)}\""
+                val safeArchiveType =
+                    "\"${CsvReportGenerator.escapeCsv(data.metadata.archiveType)}\""
                 val safeFiscalYear = "\"${CsvReportGenerator.escapeCsv(data.metadata.fiscalYear)}\""
                 val safeDesc = "\"${CsvReportGenerator.escapeCsv(row.description)}\""
                 val safeRouting = "\"${CsvReportGenerator.escapeCsv(row.routingLabel)}\""

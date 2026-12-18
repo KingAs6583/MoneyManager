@@ -34,9 +34,10 @@ class TransactionBookmarkRepository(
         bookmarkDao.getBookmarkById(id)
     }
 
-    suspend fun createBookmark(bookmark: TransactionBookmarkEntity): Long = withContext(ioDispatcher) {
-        bookmarkDao.insertBookmark(bookmark)
-    }
+    suspend fun createBookmark(bookmark: TransactionBookmarkEntity): Long =
+        withContext(ioDispatcher) {
+            bookmarkDao.insertBookmark(bookmark)
+        }
 
     suspend fun updateBookmark(bookmark: TransactionBookmarkEntity) = withContext(ioDispatcher) {
         bookmarkDao.updateBookmark(bookmark.copy(updatedAt = System.currentTimeMillis()))
@@ -159,6 +160,7 @@ class TransactionBookmarkRepository(
                     )
                 }
             }
+
             "TRANSFER" -> {
                 if (hasTax) {
                     listOf(
@@ -203,6 +205,7 @@ class TransactionBookmarkRepository(
                     )
                 }
             }
+
             else -> { // "EXPENSE"
                 if (hasTax) {
                     listOf(

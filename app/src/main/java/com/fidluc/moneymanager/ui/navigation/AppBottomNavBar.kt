@@ -74,7 +74,8 @@ fun AppBottomNavBar(
             )
     ) {
         TOP_LEVEL_DESTINATIONS.forEach { destination ->
-            val isSelected = currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
+            val isSelected =
+                currentDestination?.hierarchy?.any { it.hasRoute(destination.route::class) } == true
 
             NavigationBarItem(
                 selected = isSelected && destination.enabled,

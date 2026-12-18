@@ -197,7 +197,7 @@ fun SparklineComponent(
         val targetDotIndex = selectedIndex ?: (count - 1)
         if (showEndDot && targetDotIndex in 0 until count) {
             val endPoint = Offset(coordsX[targetDotIndex], coordsY[targetDotIndex])
-            
+
             // Outer subtle halo
             drawCircle(
                 color = effectiveColor.copy(alpha = 0.25f),
