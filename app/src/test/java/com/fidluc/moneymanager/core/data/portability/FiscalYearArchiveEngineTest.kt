@@ -454,4 +454,79 @@ class FiscalYearArchiveEngineTest {
                 context.deleteDatabase(dbName)
             }
         }
+
+    @Test
+    fun closeFiscalYearAndArchive_excludesCrossYearVoidingReversalFromExpenseTotal() = runTest {
+        val bankId = fileDb.accountDao().insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val expenseId = fileDb.accountDao().insertAccount(
+            AccountEntity(
+                name = "Shopping",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val start = 1_700_000_000_000L
+        val end = start + 10_000L
+
+        suspend fun recordExpense(
+            journal: JournalEntryEntity,
+            amount: Double,
+            debit: Long = expenseId,
+            credit: Long = bankId
+        ): Long = fileDb.ledgerDao().insertBalancedTransaction(
+            journal,
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0, accountId = debit, amount = amount, entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0, accountId = credit, amount = amount, entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val originalId = recordExpense(
+            JournalEntryEntity(timestamp = start - 1, description = "Voided order", isVoided = true),
+            amount = 70.0
+        )
+        val reversalId = recordExpense(
+            JournalEntryEntity(
+                timestamp = start,
+                description = "Void reversal",
+                reversalOfId = originalId
+            ),
+            amount = 70.0,
+            debit = bankId,
+            credit = expenseId
+        )
+        val inYearId = recordExpense(
+            JournalEntryEntity(timestamp = end, description = "In-year order"),
+            amount = 200.0
+        )
+        recordExpense(
+            JournalEntryEntity(timestamp = end + 1, description = "Next-year order"),
+            amount = 90.0
+        )
+
+        val archive = ByteArrayOutputStream()
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = start,
+            fyEndMillis = end,
+            exportOutputStream = archive,
+            pruneAfterExport = false
+        )
+
+        val loaded = FiscalYearArchiveEngine.loadArchiveForReadOnlyView(
+            context = context,
+            inputStream = ByteArrayInputStream(archive.toByteArray()),
+            password = null
+        )
+        assertEquals(setOf(reversalId, inYearId), loaded.transactions.map { it.journalId }.toSet())
+        assertEquals(200.0, loaded.totalExpense, 0.01)
+    }
 }

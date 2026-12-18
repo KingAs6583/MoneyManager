@@ -139,13 +139,13 @@ class DatabaseMergeEngineTest {
                         LedgerEntryEntity(
                             journalId = jId,
                             accountId = catId,
-                            amount = 250.0,
+                            amount = 100.0,
                             entryType = EntryType.DEBIT
                         ),
                         LedgerEntryEntity(
                             journalId = jId,
                             accountId = bankId,
-                            amount = 250.0,
+                            amount = 100.0,
                             entryType = EntryType.CREDIT
                         )
                     )
@@ -197,6 +197,8 @@ class DatabaseMergeEngineTest {
                         id = jId,
                         timestamp = 5000L,
                         description = "Lunch Updated",
+                        taxAmount = 12.0,
+                        frictionalCost = 3.0,
                         createdAt = 1000L,
                         updatedAt = 2000L
                     )
@@ -235,8 +237,8 @@ class DatabaseMergeEngineTest {
                     JournalEntryEntity(
                         timestamp = 6000L,
                         description = "Coffee",
-                        createdAt = 2000L,
-                        updatedAt = 2000L
+                        createdAt = 1500L,
+                        updatedAt = 1900L
                     )
                 )
                 backupDb.ledgerDao().insertLedgerEntries(
@@ -284,6 +286,9 @@ class DatabaseMergeEngineTest {
                 assertEquals(2, allTx.size)
                 val updatedLunch = allTx.first { it.journal.id == jId }
                 assertEquals("Lunch Updated", updatedLunch.journal.description)
+                assertEquals(2000L, updatedLunch.journal.updatedAt)
+                assertEquals(12.0, updatedLunch.journal.taxAmount, 0.001)
+                assertEquals(3.0, updatedLunch.journal.frictionalCost, 0.001)
                 assertEquals(2, updatedLunch.legs.size)
                 assertTrue(
                     "Updated journal must replace stale debit/credit legs with 250.0",
@@ -295,7 +300,8 @@ class DatabaseMergeEngineTest {
                 assertEquals("Updated lunch allocation", updatedEnvelopeTx.first().notes)
 
                 val importedCoffee = allTx.first { it.journal.description == "Coffee" }
-                assertEquals(2000L, importedCoffee.journal.updatedAt)
+                assertEquals(1500L, importedCoffee.journal.createdAt)
+                assertEquals(1900L, importedCoffee.journal.updatedAt)
             } finally {
                 liveDb.close()
             }
@@ -388,5 +394,36 @@ class DatabaseMergeEngineTest {
             "Expected missing columns error for merchant_rules, got: $reason",
             reason.contains("merchant_rules") && reason.contains("normalized_pattern")
         )
+    }
+
+    @Test
+    fun verifyDatabaseIntegrity_onlyExportMetadataIsOptionalForArchives() {
+        val archiveFile = tempFolder.newFile("archive_schema.db")
+        val db = buildFileDb(archiveFile)
+        try {
+            db.openHelper.writableDatabase
+        } finally {
+            db.close()
+        }
+        SQLiteDatabase.openDatabase(archiveFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { it.execSQL("DROP TABLE export_metadata") }
+
+        val (validBackup, backupReason) = BackupSqliteValidator.verifyDatabaseIntegrity(archiveFile)
+        assertFalse(validBackup)
+        assertTrue(backupReason.contains("export_metadata"))
+
+        val (validArchive, archiveReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+            archiveFile,
+            requireExportMetadata = false
+        )
+        assertTrue(archiveReason, validArchive)
+
+        SQLiteDatabase.openDatabase(archiveFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { it.execSQL("DROP TABLE merchant_rules") }
+
+        val (validIncompleteArchive, incompleteReason) =
+            BackupSqliteValidator.verifyDatabaseIntegrity(archiveFile, requireExportMetadata = false)
+        assertFalse(validIncompleteArchive)
+        assertTrue(incompleteReason.contains("merchant_rules"))
     }
 }

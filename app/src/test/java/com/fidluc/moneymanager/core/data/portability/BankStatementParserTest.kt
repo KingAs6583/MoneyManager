@@ -370,4 +370,20 @@ class BankStatementParserTest {
             existingFingerprints = emptySet()
         )
     }
+
+    @Test
+    fun sanitizeDescription_normalizesTabsAndStandaloneCarriageReturns() {
+        assertEquals(
+            "Card Payment-Coffee Shop",
+            BankStatementParser.sanitizeDescription("\tCard\tPayment/123456/Coffee\rShop\r")
+        )
+    }
+
+    @Test
+    fun sanitizeDescription_quotesFormulaAfterNormalizingControlWhitespace() {
+        assertEquals(
+            "'=SUM(A1:A2) + 1",
+            BankStatementParser.sanitizeDescription("\t\r=SUM(A1:A2)\t+\r1")
+        )
+    }
 }
