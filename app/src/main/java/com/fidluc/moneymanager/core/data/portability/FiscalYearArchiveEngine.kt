@@ -291,8 +291,23 @@ object FiscalYearArchiveEngine {
                     )
                 )
                 db.execSQL(
-                    "DELETE FROM journal_entries WHERE timestamp < ? OR timestamp > ?;",
+                    "DELETE FROM ledger_entries WHERE journal_id IN (SELECT id FROM journal_entries WHERE timestamp < ? OR timestamp > ?);",
                     arrayOf<Any>(fyStartMillis, fyEndMillis)
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM journal_entries
+                    WHERE (timestamp < ? OR timestamp > ?)
+                      AND NOT (
+                          is_voided = 1
+                          AND id IN (
+                              SELECT reversal_of_id FROM journal_entries
+                              WHERE timestamp BETWEEN ? AND ?
+                                AND reversal_of_id IS NOT NULL
+                          )
+                      );
+                    """.trimIndent(),
+                    arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
                 )
                 db.execSQL("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild');")
                 db.execSQL("VACUUM;")
@@ -473,6 +488,11 @@ object FiscalYearArchiveEngine {
             INNER JOIN journal_entries j ON l.journal_id = j.id
             INNER JOIN accounts a ON l.account_id = a.id
             WHERE j.is_voided = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM journal_entries orig
+                  WHERE orig.id = j.reversal_of_id
+                    AND orig.is_voided = 1
+              )
             """.trimIndent(),
             null
         ).use { c ->

@@ -79,7 +79,7 @@ fun CalendarMonthGrid(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
     // Reconstruct Calendar from selected timestamp (or fallback parse of label)
     val cal = remember(selectedDateMillis, selectedMonthLabel) {

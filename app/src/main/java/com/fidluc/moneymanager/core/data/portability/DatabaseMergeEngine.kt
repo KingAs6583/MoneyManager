@@ -8,7 +8,9 @@ import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.cleanu
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.detachQuietly
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.parseAccountType
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.querySingleInt
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readBackupEnvelopeTransactions
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readBackupLedgerLegs
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readLiveEnvelopeIds
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.secureDeleteSessionFile
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.tableExists
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -93,7 +95,8 @@ internal object DatabaseMergeEngine {
             }
 
             val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
-                workingSqliteFile
+                file = workingSqliteFile,
+                requireExportMetadata = false
             )
             if (!isIntegrityValid) {
                 throw IllegalArgumentException("Database verification failed: $integrityReason")
@@ -176,6 +179,7 @@ internal object DatabaseMergeEngine {
                     database = database,
                     sdb = sdb,
                     missingJournalIds = missingJournalIds,
+                    isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
                 )
             }
@@ -571,9 +575,11 @@ internal object DatabaseMergeEngine {
     ): Int {
         if (!isSameDevice) return 0
         val modifiedRows = mutableListOf<ModifiedJournalRow>()
+        val unsupportedLinkedJournalIds = mutableListOf<Long>()
         val query = """
             SELECT b.id, b.timestamp, b.description, b.reference_no, b.source_type,
-                   b.is_voided, b.tax_amount, b.frictional_cost, b.updated_at
+                   b.is_voided, b.tax_amount, b.frictional_cost, b.updated_at,
+                   b.linked_asset_id AS b_linked_asset_id, m.linked_asset_id AS m_linked_asset_id
             FROM backup_db.journal_entries b
             INNER JOIN main.journal_entries m
               ON m.id = b.id AND m.created_at = b.created_at
@@ -589,10 +595,16 @@ internal object DatabaseMergeEngine {
             val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
             val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
             val updIdx = cursor.getColumnIndexOrThrow("updated_at")
+            val bLinkedIdx = cursor.getColumnIndexOrThrow("b_linked_asset_id")
+            val mLinkedIdx = cursor.getColumnIndexOrThrow("m_linked_asset_id")
             while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIdx)
+                if (!cursor.isNull(bLinkedIdx) || !cursor.isNull(mLinkedIdx)) {
+                    unsupportedLinkedJournalIds.add(id)
+                }
                 modifiedRows.add(
                     ModifiedJournalRow(
-                        id = cursor.getLong(idIdx),
+                        id = id,
                         timestamp = cursor.getLong(tsIdx),
                         description = cursor.getString(descIdx),
                         referenceNo = if (!cursor.isNull(refIdx)) cursor.getString(refIdx) else "",
@@ -605,15 +617,32 @@ internal object DatabaseMergeEngine {
                 )
             }
         }
+        if (unsupportedLinkedJournalIds.isNotEmpty()) {
+            throw IllegalStateException(
+                "Cannot merge modified linked-asset journal(s) (${
+                    unsupportedLinkedJournalIds.joinToString(
+                        ", "
+                    )
+                }): asset capitalization and depreciation schedules must be updated via full restore."
+            )
+        }
         if (modifiedRows.isEmpty()) return 0
 
         var updatedCount = 0
+        val liveEnvelopeIds = readLiveEnvelopeIds(sdb)
         for (chunk in modifiedRows.chunked(MERGE_BATCH_SIZE)) {
             val chunkIds = chunk.map { it.id }
             val (chunkLegs, backupLegsCountMap) = readBackupLedgerLegs(
                 sdb = sdb,
                 journalIds = chunkIds,
-                backupToLiveAccountIdMap = backupToLiveAccountIdMap
+                backupToLiveAccountIdMap = backupToLiveAccountIdMap,
+                isSameDevice = true,
+                liveEnvelopeIds = liveEnvelopeIds
+            )
+            val chunkEnvelopes = readBackupEnvelopeTransactions(
+                sdb = sdb,
+                journalIds = chunkIds,
+                liveEnvelopeIds = liveEnvelopeIds
             )
 
             for (row in chunk) {
@@ -647,6 +676,13 @@ internal object DatabaseMergeEngine {
                 database.ledgerDao().insertLedgerEntries(
                     candidateLegs.map { it.copy(journalId = row.id) }
                 )
+                database.ledgerDao().deleteEnvelopeTransactionsByJournalId(row.id)
+                val candidateEnvelopes = chunkEnvelopes[row.id].orEmpty()
+                if (candidateEnvelopes.isNotEmpty()) {
+                    database.ledgerDao().insertEnvelopeTransactions(
+                        candidateEnvelopes.map { it.copy(journalEntryId = row.id) }
+                    )
+                }
                 try {
                     sdb.execSQL(
                         "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
@@ -723,9 +759,11 @@ internal object DatabaseMergeEngine {
         database: MoneyManagerDatabase,
         sdb: SupportSQLiteDatabase,
         missingJournalIds: List<Long>,
+        isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>
     ): Int {
         var transactionsImported = 0
+        val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(sdb) else emptySet()
         for (chunk in missingJournalIds.chunked(MERGE_BATCH_SIZE)) {
             val placeholders = chunk.joinToString(",") { "?" }
             val args = chunk.map { it.toString() }.toTypedArray()
@@ -778,7 +816,9 @@ internal object DatabaseMergeEngine {
             val (chunkLegs, backupLegsCountMap) = readBackupLedgerLegs(
                 sdb = sdb,
                 journalIds = chunk,
-                backupToLiveAccountIdMap = backupToLiveAccountIdMap
+                backupToLiveAccountIdMap = backupToLiveAccountIdMap,
+                isSameDevice = isSameDevice,
+                liveEnvelopeIds = liveEnvelopeIds
             )
 
             for (candidateJournalId in chunk) {

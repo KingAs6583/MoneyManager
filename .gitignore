@@ -45,3 +45,5 @@ brag-output*/
 .agent/skills/**
 
 inspection_results/
+
+.env*

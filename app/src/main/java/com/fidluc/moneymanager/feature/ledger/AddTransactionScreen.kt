@@ -162,7 +162,30 @@ fun AddTransactionScreen(
     // Split Expense State (collapsed by default; creation mode only)
     var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
     var splitMode by remember { mutableStateOf(SplitMode.EQUAL) }
-    var splitParticipants by remember { mutableStateOf<List<SplitParticipantUi>>(emptyList()) }
+    var splitParticipants by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<List<SplitParticipantUi>, String>(
+            save = { list ->
+                list.flatMap {
+                    listOf(
+                        it.name,
+                        it.netBalance.toString(),
+                        it.exactShareText
+                    )
+                }
+            },
+            restore = { flat ->
+                flat.chunked(3).mapNotNull { chunk ->
+                    if (chunk.size == 3) {
+                        SplitParticipantUi(
+                            name = chunk[0],
+                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
+                            exactShareText = chunk[2]
+                        )
+                    } else null
+                }
+            }
+        )
+    ) { mutableStateOf<List<SplitParticipantUi>>(emptyList()) }
     var showSplitFriendPicker by remember { mutableStateOf(false) }
 
     // Account & Category selections (null by default - blank default requirement)

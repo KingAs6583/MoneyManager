@@ -444,7 +444,7 @@ class AddTransactionViewModel(
         notes: String,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 transactionRepository.recordTransfer(
                     amount = amount,

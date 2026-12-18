@@ -175,7 +175,7 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordDividendForSymbolWithDoubleEntry(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     destinationBankAccountId = destinationBankAccountId,
                     grossAmount = grossAmount,
@@ -199,7 +199,7 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordStockSplit(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
@@ -224,7 +224,7 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 investmentRepository.recordBonusShares(
-                    symbol = symbol,
+                    symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,

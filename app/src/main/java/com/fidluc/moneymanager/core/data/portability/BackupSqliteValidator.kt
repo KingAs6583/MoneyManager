@@ -178,7 +178,10 @@ internal object BackupSqliteValidator {
         }
     }
 
-    fun verifyDatabaseIntegrity(file: File): Pair<Boolean, String> {
+    fun verifyDatabaseIntegrity(
+        file: File,
+        requireExportMetadata: Boolean = true
+    ): Pair<Boolean, String> {
         return try {
             // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
             val testDb = SQLiteDatabase.openDatabase(
@@ -208,8 +211,14 @@ internal object BackupSqliteValidator {
                 }
                 AppLogger.d(TAG, "Candidate database contains tables: $tableNames")
 
+                val requiredSchema = if (requireExportMetadata) {
+                    REQUIRED_TABLE_COLUMNS
+                } else {
+                    REQUIRED_TABLE_COLUMNS - "export_metadata"
+                }
+
                 val missingTables =
-                    REQUIRED_TABLE_COLUMNS.keys.filterNot { tableNames.contains(it) }
+                    requiredSchema.keys.filterNot { tableNames.contains(it) }
                 if (missingTables.isNotEmpty()) {
                     AppLogger.w(
                         TAG,
@@ -221,7 +230,7 @@ internal object BackupSqliteValidator {
                     )
                 }
 
-                for ((tableName, requiredColumns) in REQUIRED_TABLE_COLUMNS) {
+                for ((tableName, requiredColumns) in requiredSchema) {
                     val actualColumns = readTableColumns(db, tableName)
                     val missingColumns = requiredColumns - actualColumns
                     if (missingColumns.isNotEmpty()) {

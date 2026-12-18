@@ -292,7 +292,7 @@ fun CreateRecurringTransactionScreen(
 
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
                     val freq = when (selectedFrequencyIndex) {
                         0 -> RecurrenceFrequency.DAILY
                         1 -> RecurrenceFrequency.WEEKLY
@@ -342,6 +342,9 @@ fun CreateRecurringTransactionScreen(
             items = fromItems,
             onItemSelected = {
                 selectedFromAccount = it
+                if (selectedTypeIndex == 2 && selectedToAccount?.id == it.id) {
+                    selectedToAccount = null
+                }
                 showFromAccountSheet = false
             },
             onDismiss = { showFromAccountSheet = false },

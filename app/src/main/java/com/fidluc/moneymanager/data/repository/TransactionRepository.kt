@@ -309,7 +309,6 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountById(9L)?.id
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
@@ -408,7 +407,6 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountById(9L)?.id
                 ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
                 ?: accountDao?.getAccountByName("TDS Receivable")?.id
                 ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id

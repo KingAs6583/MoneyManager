@@ -44,7 +44,6 @@ import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
-import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.components.TradeContractNoteSheet
 import com.fidluc.moneymanager.feature.investments.components.TradeFilterMode
 import com.fidluc.moneymanager.feature.investments.components.TradingAnalyticsData
@@ -117,7 +116,7 @@ fun TradingHistoryScreen(
                 when (selectedFilter) {
                     TradeFilterMode.ALL -> true
                     TradeFilterMode.CLOSED_ONLY -> trade.tradeStatus == TradeStatus.CLOSED &&
-                            (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
+                            trade.intentTag == IntentTag.TRADING
 
                     TradeFilterMode.OPEN_SWINGS -> trade.tradeStatus == TradeStatus.OPEN
                 }

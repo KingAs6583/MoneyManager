@@ -65,6 +65,7 @@ data class RegimeComparisonUiState(
 data class CapitalGainsUiState(
     val summary: CapitalGainsSummary = CapitalGainsSummary(),
     val totalClosedTradesCount: Int = 0,
+    val ltcgExemptionLimit: Double = 125_000.0,
     val isLoading: Boolean = false
 )
 

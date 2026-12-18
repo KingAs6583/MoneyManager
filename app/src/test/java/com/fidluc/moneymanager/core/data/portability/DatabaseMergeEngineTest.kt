@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -148,6 +150,20 @@ class DatabaseMergeEngineTest {
                         )
                     )
                 )
+                val envelopeId = liveDb.envelopeDao().insertEnvelope(
+                    EnvelopeEntity(name = "Food Budget")
+                )
+                liveDb.ledgerDao().insertEnvelopeTransactions(
+                    listOf(
+                        EnvelopeTransactionEntity(
+                            envelopeId = envelopeId,
+                            journalEntryId = jId,
+                            amount = -100.0,
+                            timestamp = 5000L,
+                            notes = "Old lunch allocation"
+                        )
+                    )
+                )
 
                 // Seed backup DB from same device at export_version = 2 with renamed account + edited tx + 1 new tx
                 backupDb.exportMetadataDao().upsertMetadata(
@@ -198,6 +214,20 @@ class DatabaseMergeEngineTest {
                             accountId = bBankId,
                             amount = 250.0,
                             entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                val bEnvelopeId = backupDb.envelopeDao().insertEnvelope(
+                    EnvelopeEntity(id = envelopeId, name = "Food Budget")
+                )
+                backupDb.ledgerDao().insertEnvelopeTransactions(
+                    listOf(
+                        EnvelopeTransactionEntity(
+                            envelopeId = bEnvelopeId,
+                            journalEntryId = jId,
+                            amount = -250.0,
+                            timestamp = 5000L,
+                            notes = "Updated lunch allocation"
                         )
                     )
                 )
@@ -259,6 +289,10 @@ class DatabaseMergeEngineTest {
                     "Updated journal must replace stale debit/credit legs with 250.0",
                     updatedLunch.legs.all { it.amount == 250.0 }
                 )
+                val updatedEnvelopeTx = liveDb.ledgerDao().getEnvelopeTransactionsByJournalId(jId)
+                assertEquals(1, updatedEnvelopeTx.size)
+                assertEquals(-250.0, updatedEnvelopeTx.first().amount, 0.001)
+                assertEquals("Updated lunch allocation", updatedEnvelopeTx.first().notes)
 
                 val importedCoffee = allTx.first { it.journal.description == "Coffee" }
                 assertEquals(2000L, importedCoffee.journal.updatedAt)

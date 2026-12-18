@@ -576,6 +576,8 @@ object BankStatementParser {
      */
     fun sanitizeDescription(raw: String): String {
         val flattened = raw.replace(NEWLINE_REGEX, "")
+            .replace("\t", " ")
+            .replace("\r", " ")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
         if (flattened.isEmpty()) return "Imported Transaction"

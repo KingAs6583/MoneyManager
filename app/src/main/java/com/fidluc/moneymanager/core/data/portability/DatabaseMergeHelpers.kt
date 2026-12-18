@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.core.data.portability
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -46,18 +47,21 @@ internal object DatabaseMergeHelpers {
     fun readBackupLedgerLegs(
         sdb: SupportSQLiteDatabase,
         journalIds: List<Long>,
-        backupToLiveAccountIdMap: Map<Long, Long>
+        backupToLiveAccountIdMap: Map<Long, Long>,
+        isSameDevice: Boolean = false,
+        liveEnvelopeIds: Set<Long> = emptySet()
     ): Pair<Map<Long, MutableList<LedgerEntryEntity>>, Map<Long, Int>> {
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
         val chunkLegs = mutableMapOf<Long, MutableList<LedgerEntryEntity>>()
         val backupLegsCountMap = mutableMapOf<Long, Int>()
         sdb.query(
-            "SELECT id, journal_id, account_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
+            "SELECT id, journal_id, account_id, envelope_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
             args
         ).use { cursor ->
             val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
             val accIdx = cursor.getColumnIndexOrThrow("account_id")
+            val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
             val amtIdx = cursor.getColumnIndexOrThrow("amount")
             val typeIdx = cursor.getColumnIndexOrThrow("entry_type")
             val currIdx = cursor.getColumnIndexOrThrow("currency")
@@ -74,12 +78,17 @@ internal object DatabaseMergeHelpers {
                     } catch (_: Exception) {
                         EntryType.DEBIT
                     }
+                    val resolvedEnvelopeId = if (isSameDevice && !cursor.isNull(envIdx)) {
+                        cursor.getLong(envIdx).takeIf { it in liveEnvelopeIds }
+                    } else {
+                        null
+                    }
                     chunkLegs.getOrPut(jId) { mutableListOf() }.add(
                         LedgerEntryEntity(
                             id = 0,
                             journalId = 0,
                             accountId = liveAccId,
-                            envelopeId = null,
+                            envelopeId = resolvedEnvelopeId,
                             amount = cursor.getDouble(amtIdx),
                             entryType = eType,
                             currency = if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR",
@@ -91,6 +100,65 @@ internal object DatabaseMergeHelpers {
             }
         }
         return Pair(chunkLegs, backupLegsCountMap)
+    }
+
+    fun readLiveEnvelopeIds(sdb: SupportSQLiteDatabase): Set<Long> {
+        if (!tableExists(sdb, "main", "envelopes")) return emptySet()
+        val ids = HashSet<Long>()
+        sdb.query("SELECT id FROM main.envelopes;").use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0))
+            }
+        }
+        return ids
+    }
+
+    fun readBackupEnvelopeTransactions(
+        sdb: SupportSQLiteDatabase,
+        journalIds: List<Long>,
+        liveEnvelopeIds: Set<Long>
+    ): Map<Long, MutableList<EnvelopeTransactionEntity>> {
+        if (journalIds.isEmpty() || liveEnvelopeIds.isEmpty()) return emptyMap()
+        if (!tableExists(sdb, "backup_db", "envelope_transactions")) return emptyMap()
+
+        val placeholders = journalIds.joinToString(",") { "?" }
+        val args = journalIds.map { it.toString() }.toTypedArray()
+        val result = mutableMapOf<Long, MutableList<EnvelopeTransactionEntity>>()
+        sdb.query(
+            "SELECT envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes FROM backup_db.envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+            args
+        ).use { cursor ->
+            val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
+            val jIdIdx = cursor.getColumnIndexOrThrow("journal_entry_id")
+            val amtIdx = cursor.getColumnIndexOrThrow("amount")
+            val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
+            val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
+            val notesIdx = cursor.getColumnIndexOrThrow("notes")
+
+            while (cursor.moveToNext()) {
+                if (cursor.isNull(jIdIdx)) continue
+                val jId = cursor.getLong(jIdIdx)
+                val envelopeId = cursor.getLong(envIdx)
+                if (envelopeId !in liveEnvelopeIds) continue
+
+                val rawTransferTo =
+                    if (!cursor.isNull(transferIdx)) cursor.getLong(transferIdx) else null
+                val transferToId = rawTransferTo?.takeIf { it in liveEnvelopeIds }
+
+                result.getOrPut(jId) { mutableListOf() }.add(
+                    EnvelopeTransactionEntity(
+                        id = 0,
+                        envelopeId = envelopeId,
+                        journalEntryId = null,
+                        amount = cursor.getDouble(amtIdx),
+                        transferToEnvelopeId = transferToId,
+                        timestamp = cursor.getLong(tsIdx),
+                        notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
+                    )
+                )
+            }
+        }
+        return result
     }
 
     fun areLegsBalanced(
