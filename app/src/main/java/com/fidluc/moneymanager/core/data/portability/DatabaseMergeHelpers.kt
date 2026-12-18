@@ -237,7 +237,6 @@ internal object DatabaseMergeHelpers {
     }
 
     fun secureDeleteSessionFile(workingSqliteFile: File) {
-        BackupSqliteValidator.walFileDelete(workingSqliteFile)
         BackupCryptoHelper.secureWipeAndDelete(workingSqliteFile)
         val wal = File("${workingSqliteFile.absolutePath}-wal")
         val shm = File("${workingSqliteFile.absolutePath}-shm")

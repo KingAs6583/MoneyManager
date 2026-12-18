@@ -8,6 +8,8 @@ import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
 import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
 import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
 import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 enum class TaxpayerType {
     SALARIED,
@@ -74,14 +76,14 @@ data class CapitalGainsUiState(
  */
 @Immutable
 data class AdvanceTaxUiState(
-    val milestones: List<AdvanceTaxMilestone> = emptyList(),
+    val milestones: ImmutableList<AdvanceTaxMilestone> = persistentListOf(),
     val totalTaxLiability: Double = 0.0,
     val tdsWithheld: Double = 0.0,
     val advanceTaxPaid: Double = 0.0,
     val netTaxPayableOrRefund: Double = 0.0,
     val nextDueMilestone: AdvanceTaxMilestone? = null,
     val daysUntilNextDue: Int = 0,
-    val recentPayments: List<TopExpenseDriverTuple> = emptyList(),
+    val recentPayments: ImmutableList<TopExpenseDriverTuple> = persistentListOf(),
     val showAdvanceTaxNotice: Boolean = true,
     val isLoading: Boolean = false
 )
@@ -91,8 +93,8 @@ data class AdvanceTaxUiState(
  */
 @Immutable
 data class TaxCategoryBreakdownUiState(
-    val incomeCategories: List<CategorySpendingTuple> = emptyList(),
-    val expenseCategories: List<CategorySpendingTuple> = emptyList(),
+    val incomeCategories: ImmutableList<CategorySpendingTuple> = persistentListOf(),
+    val expenseCategories: ImmutableList<CategorySpendingTuple> = persistentListOf(),
     val isLoading: Boolean = false
 )
 

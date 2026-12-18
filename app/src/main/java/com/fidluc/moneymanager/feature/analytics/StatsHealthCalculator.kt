@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import kotlinx.collections.immutable.toImmutableList
+
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
@@ -74,7 +76,7 @@ internal object StatsHealthCalculator {
         }
 
         return NetWorthTrajectory(
-            monthLabels = labels,
+            monthLabels = labels.toImmutableList(),
             values = values,
             delta6M = values[n - 1] - values[0]
         )
@@ -235,7 +237,7 @@ internal object StatsHealthCalculator {
                 isNewInPeriod = isNew,
                 formattedPercentage = formattedPct,
                 formattedDelta = formattedDelta,
-                sparklinePoints = sparklineByCategory[cat.categoryId].orEmpty(),
+                sparklinePoints = sparklineByCategory[cat.categoryId].orEmpty().toImmutableList(),
                 scaledBudget = scaledBudget,
                 budgetRatio = budgetRatio,
                 isOverBudget = scaledBudget > 0.0 && cat.totalAmount > scaledBudget
@@ -406,7 +408,7 @@ internal object StatsHealthCalculator {
             if (latest != null && meanPointSr != null) latest.savingsRate - meanPointSr else null
 
         return StatsTrendsUiState(
-            trendPoints = points,
+            trendPoints = points.toImmutableList(),
             bestSavingsMonthIndex = bestIdx,
             worstSavingsMonthIndex = worstIdx,
             avgMonthlySpend = avgSpend,

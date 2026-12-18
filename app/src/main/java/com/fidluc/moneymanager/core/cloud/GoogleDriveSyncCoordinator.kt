@@ -214,13 +214,12 @@ class GoogleDriveSyncCoordinator(
                     progress = 0.1f
                 )
             )
+            val tempFile =
+                File(context.cacheDir, "temp_cloud_restore_${System.currentTimeMillis()}.db")
             try {
-                val tempFile =
-                    File(context.cacheDir, "temp_cloud_restore_${System.currentTimeMillis()}.db")
                 val downloadResult = manager.downloadBackup(item.id, tempFile)
 
                 if (downloadResult.isFailure) {
-                    tempFile.delete()
                     val err = downloadResult.exceptionOrNull()?.localizedMessage
                         ?: "Failed to download backup"
                     onProgressUpdate(
@@ -259,7 +258,6 @@ class GoogleDriveSyncCoordinator(
                     )
                 }
 
-                tempFile.delete()
                 onProgressUpdate(
                     BackupProgressUiState(
                         isProcessing = false,
@@ -280,6 +278,8 @@ class GoogleDriveSyncCoordinator(
                     )
                 )
                 onError("Cloud restore failed: $err")
+            } finally {
+                BackupCryptoHelper.secureWipeAndDelete(tempFile)
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import com.fidluc.moneymanager.core.ui.icons.AccessTime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -233,7 +234,7 @@ fun SettingsScreen(
                             title = "Inactivity Lock Timeout",
                             subtitle = "Lock after app is in background",
                             trailingText = securityPrefs.autoLockTimeout.title,
-                            icon = Icons.Default.Lock,
+                            icon = Icons.Filled.AccessTime,
                             onClick = { activeSheet = SettingsSheetType.AUTO_LOCK_TIMEOUT }
                         )
                     }

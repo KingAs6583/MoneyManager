@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.statements.components
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -151,7 +153,7 @@ internal fun SandboxMultiSelectActionCard(
                                     } else {
                                         "Batch classify all selected transactions"
                                     },
-                                    stagedIds = selectedStagedIds.toList(),
+                                    stagedIds = selectedStagedIds.toImmutableList(),
                                     isExpense = majorityExpense,
                                     suggestedKeyword = suggestedKw
                                 )

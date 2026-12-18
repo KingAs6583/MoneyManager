@@ -370,7 +370,6 @@ object FiscalYearArchiveEngine {
             } else {
                 tempRaw.copyTo(targetDb, overwrite = true)
             }
-            tempRaw.delete()
 
             if (!BackupSqliteValidator.isSQLiteHeaderValid(targetDb)) {
                 throw IllegalArgumentException("Selected file is not a valid SQLite database.")
@@ -384,9 +383,10 @@ object FiscalYearArchiveEngine {
                 readArchiveContents(db)
             }
         } catch (e: Exception) {
-            tempRaw.delete()
             BackupCryptoHelper.secureWipeAndDelete(targetDb)
             throw e
+        } finally {
+            BackupCryptoHelper.secureWipeAndDelete(tempRaw)
         }
     }
 
@@ -404,8 +404,8 @@ object FiscalYearArchiveEngine {
         outputStream.bufferedWriter().use { writer ->
             writer.appendLine("ArchiveType,FiscalYear,Date,Description,Type,Routing,Amount,Voided")
             for (row in data.transactions) {
-                val safeArchiveType = CsvReportGenerator.escapeCsv(data.metadata.archiveType)
-                val safeFiscalYear = CsvReportGenerator.escapeCsv(data.metadata.fiscalYear)
+                val safeArchiveType = "\"${CsvReportGenerator.escapeCsv(data.metadata.archiveType)}\""
+                val safeFiscalYear = "\"${CsvReportGenerator.escapeCsv(data.metadata.fiscalYear)}\""
                 val safeDesc = "\"${CsvReportGenerator.escapeCsv(row.description)}\""
                 val safeRouting = "\"${CsvReportGenerator.escapeCsv(row.routingLabel)}\""
                 writer.appendLine(

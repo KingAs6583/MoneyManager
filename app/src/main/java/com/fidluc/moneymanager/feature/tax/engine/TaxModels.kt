@@ -66,15 +66,6 @@ data class TaxDeductions(
 
     val totalAllowable: Double
         get() = totalAllowable(TaxPolicyConfig())
-
-    /**
-     * Uncapped deductions for international profiles where Indian Chapter VI-A statutory caps do not apply.
-     */
-    fun totalUncapped(): Double {
-        return (section80C + section80D + section80CCD1B + section24b + section80TTA + otherDeductions.coerceAtLeast(
-            0.0
-        )).coerceAtLeast(0.0)
-    }
 }
 
 /**

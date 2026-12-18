@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager
 
 import android.app.Application
+import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
@@ -10,6 +11,7 @@ import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricSecurityManager
 import com.fidluc.moneymanager.core.utils.StrictModeConfig
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
@@ -83,12 +85,20 @@ class MoneyManagerApplication : Application(), AppContainer {
         EnvelopeRepository(database.envelopeDao())
     }
 
+    private val transactionRunner: TransactionRunner by lazy {
+        object : TransactionRunner {
+            override suspend fun <T> run(block: suspend () -> T): T =
+                database.withTransaction { block() }
+        }
+    }
+
     override val assetRepository: AssetRepository by lazy {
         AssetRepository(
-            database.assetDao(),
-            database.ledgerDao(),
-            database.accountDao(),
-            database.debtLoanDao()
+            assetDao = database.assetDao(),
+            ledgerDao = database.ledgerDao(),
+            accountDao = database.accountDao(),
+            debtLoanDao = database.debtLoanDao(),
+            transactionRunner = transactionRunner
         )
     }
 
@@ -103,10 +113,11 @@ class MoneyManagerApplication : Application(), AppContainer {
 
     override val investmentRepository: InvestmentRepository by lazy {
         InvestmentRepository(
-            database.investmentDao(),
-            database.investmentTradeDao(),
-            database.ledgerDao(),
-            database.accountDao()
+            investmentDao = database.investmentDao(),
+            investmentTradeDao = database.investmentTradeDao(),
+            ledgerDao = database.ledgerDao(),
+            accountDao = database.accountDao(),
+            transactionRunner = transactionRunner
         )
     }
 

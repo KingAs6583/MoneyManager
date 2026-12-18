@@ -14,18 +14,20 @@ import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.domain.statements.IncomeTriageKind
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 @Immutable
 data class IncomeStageConfirmInput(
     val kind: IncomeTriageKind,
-    val rows: List<ParsedStatementRow>,
+    val rows: ImmutableList<ParsedStatementRow>,
     val subCategoryName: String,
     val existingCategoryId: Long?
 )
 
 @Immutable
 data class UtilityStageConfirmInput(
-    val rows: List<ParsedStatementRow>,
+    val rows: ImmutableList<ParsedStatementRow>,
     val subCategoryName: String,
     val existingCategoryId: Long?
 )
@@ -45,7 +47,7 @@ enum class SandboxTab(val label: String) {
 data class SandboxClassificationTarget(
     val title: String,
     val subtitle: String,
-    val stagedIds: List<Long>,
+    val stagedIds: ImmutableList<Long>,
     val isExpense: Boolean,
     val suggestedKeyword: String,
     val accountName: String = "",
@@ -68,8 +70,8 @@ data class SandboxDescriptionGroup(
     val totalDebit: Double,
     val totalCredit: Double,
     val isMajorityExpense: Boolean,
-    val stagedIds: List<Long>,
-    val rows: List<StagedSandboxRowTuple>
+    val stagedIds: ImmutableList<Long>,
+    val rows: ImmutableList<StagedSandboxRowTuple>
 )
 
 enum class SandboxRowFilter(val label: String) {
@@ -96,14 +98,14 @@ data class StatementImportUiState(
     val selectedFallbackCategoryId: Long? = null,
     val selectedFallbackIncomeCategoryId: Long? = null,
     val columnMapping: StatementColumnMapping = StatementColumnMapping(),
-    val sampleRows: List<List<String>> = emptyList(),
+    val sampleRows: ImmutableList<List<String>> = persistentListOf(),
     val importPreview: StatementImportPreview? = null,
-    val activeAccounts: List<AccountEntity> = emptyList(),
-    val expenseCategories: List<AccountEntity> = emptyList(),
-    val incomeCategories: List<AccountEntity> = emptyList(),
-    val assetAccounts: List<AccountEntity> = emptyList(),
-    val liabilityAccounts: List<AccountEntity> = emptyList(),
-    val capitalAssets: List<AssetHoldingEntity> = emptyList(),
+    val activeAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val expenseCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val incomeCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val assetAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val liabilityAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val capitalAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
     val currencySymbol: String = "₹",
     val isLoading: Boolean = false,
     val userMessage: String? = null,
@@ -129,23 +131,23 @@ data class StatementImportUiState(
     val errorMessage: String? = null,
     val activeTriageStage: TriageStage = TriageStage.CHARGES,
     val triageSummary: TriageStageSummary = TriageStageSummary(),
-    val formalLoanSummaries: List<DebtLoanSummaryTuple> = emptyList(),
-    val merchantRules: List<MerchantRuleEntity> = emptyList(),
+    val formalLoanSummaries: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
+    val merchantRules: ImmutableList<MerchantRuleEntity> = persistentListOf(),
     val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
-    val sandboxAccountSummaries: List<SandboxAccountSummaryTuple> = emptyList(),
-    val pagedSandboxRows: List<StagedSandboxRowTuple> = emptyList(),
+    val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
+    val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val sandboxPageLimit: Int = 60,
     val hasMoreSandboxRows: Boolean = false,
     val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
-    val readyCategoryBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
+    val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = false,
-    val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
+    val uncategorizedGroups: ImmutableList<SandboxDescriptionGroup> = persistentListOf()
 ) {
     val detectedStatementKind: StatementKind get() = columnMapping.statementKind
 }

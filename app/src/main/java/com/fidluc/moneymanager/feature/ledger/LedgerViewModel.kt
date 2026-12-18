@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -226,7 +228,7 @@ class LedgerViewModel(
             rawTransactions
         }
         LedgerTransactionsUiState(
-            transactions = typeFilteredTransactions,
+            transactions = typeFilteredTransactions.toImmutableList(),
             accountMap = accMap,
             isLoading = false
         )

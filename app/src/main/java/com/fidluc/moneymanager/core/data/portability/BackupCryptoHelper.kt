@@ -27,6 +27,7 @@ internal object BackupCryptoHelper {
     private const val GCM_IV_LENGTH_BYTES = 12
     private const val GCM_TAG_LENGTH_BITS = 128
     const val BUFFER_SIZE = 64 * 1024 // 64 KB streaming buffer
+    private val secureRandom = SecureRandom()
 
     fun encryptStream(
         sourceStream: InputStream,
@@ -35,8 +36,8 @@ internal object BackupCryptoHelper {
         totalBytes: Long = 0L,
         onProgress: ((Float) -> Unit)? = null
     ) {
-        val salt = ByteArray(SALT_LENGTH_BYTES).apply { SecureRandom().nextBytes(this) }
-        val iv = ByteArray(GCM_IV_LENGTH_BYTES).apply { SecureRandom().nextBytes(this) }
+        val salt = ByteArray(SALT_LENGTH_BYTES).apply { secureRandom.nextBytes(this) }
+        val iv = ByteArray(GCM_IV_LENGTH_BYTES).apply { secureRandom.nextBytes(this) }
         val key = deriveKey(password, salt)
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

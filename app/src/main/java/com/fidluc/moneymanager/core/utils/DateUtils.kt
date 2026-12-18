@@ -55,42 +55,6 @@ object DateUtils {
     }
 
     /**
-     * Formats timestamp into short date (e.g. "24 Oct").
-     */
-    fun formatShortDate(timestampMillis: Long): String {
-        return formatDate(timestampMillis, SHORT_DATE_FORMAT)
-    }
-
-    /**
-     * Formats timestamp into Month Year (e.g. "October 2026").
-     */
-    fun formatMonthYear(timestampMillis: Long): String {
-        return formatDate(timestampMillis, MONTH_YEAR_FORMAT)
-    }
-
-    /**
-     * Parses a date string into epoch milliseconds (Long) using the given pattern.
-     */
-    fun parseDate(dateStr: String, pattern: String = DEFAULT_DATE_FORMAT): Long {
-        return try {
-            val map = formatters.get() ?: mutableMapOf()
-            val formatter = map.getOrPut(pattern) {
-                SimpleDateFormat(pattern, Locale.getDefault())
-            }
-            val date = formatter.parse(dateStr)
-            date?.time ?: 0L
-        } catch (e: Exception) {
-            AppLogger.e("DateUtils", "Error parsing date string: $dateStr", e)
-            0L
-        }
-    }
-
-    /**
-     * Returns current epoch milliseconds.
-     */
-    fun getCurrentTimestamp(): Long = System.currentTimeMillis()
-
-    /**
      * Calculates human-readable relative date badge for transactions without heavy allocations.
      */
     fun formatRelativeDate(timestamp: Long): String {

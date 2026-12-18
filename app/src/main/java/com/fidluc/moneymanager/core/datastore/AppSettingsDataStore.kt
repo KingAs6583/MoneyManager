@@ -25,15 +25,6 @@ class AppSettingsDataStore(context: Context) {
     private val dataStore = context.settingsDataStore
     private val syncPrefs = context.getSharedPreferences("settings_sync", Context.MODE_PRIVATE)
 
-    fun isDarkThemeSync(systemDefault: Boolean): Boolean {
-        val themeMode = getThemeModeSync()
-        return when (themeMode) {
-            ThemeMode.SYSTEM -> systemDefault
-            ThemeMode.LIGHT -> false
-            ThemeMode.DARK -> true
-        }
-    }
-
     fun getThemeModeSync(): ThemeMode {
         val saved = syncPrefs.getString("theme_mode", null)
         if (saved != null) return ThemeMode.fromName(saved)
@@ -42,11 +33,6 @@ class AppSettingsDataStore(context: Context) {
         } else {
             ThemeMode.SYSTEM
         }
-    }
-
-    fun getAutoLockTimeoutSync(): AutoLockTimeout {
-        val millis = syncPrefs.getLong("auto_lock_timeout_ms", 0L)
-        return AutoLockTimeout.fromMillis(millis)
     }
 
     companion object {
@@ -430,12 +416,6 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setLocalAutoBackupEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[LOCAL_AUTO_BACKUP_ENABLED_KEY] = enabled
-        }
-    }
-
-    suspend fun setLocalAutoBackupEncrypted(encrypted: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[LOCAL_AUTO_BACKUP_ENCRYPTED_KEY] = encrypted
         }
     }
 

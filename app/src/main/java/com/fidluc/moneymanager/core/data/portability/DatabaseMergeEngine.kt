@@ -867,11 +867,19 @@ internal object DatabaseMergeEngine {
                     val rawReversalId = rawReversalOfIds[candidateJournalId]
                     val resolvedReversalId = if (rawReversalId != null) {
                         backupToLiveJournalIdMap[rawReversalId] ?: if (isSameDevice) {
-                            val existsInMain = querySingleInt(
-                                sdb,
-                                "SELECT COUNT(*) FROM main.journal_entries WHERE id = $rawReversalId;"
-                            ) > 0
-                            if (existsInMain) rawReversalId else null
+                            val existsMatchingInMain = sdb.query(
+                                """
+                                SELECT COUNT(*) FROM main.journal_entries m
+                                INNER JOIN backup_db.journal_entries b ON b.id = ?
+                                WHERE m.id = ?
+                                  AND m.timestamp = b.timestamp
+                                  AND m.description = b.description
+                                  AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                                  AND ABS(m.frictional_cost - b.frictional_cost) < 0.001;
+                                """.trimIndent(),
+                                arrayOf(rawReversalId.toString(), rawReversalId.toString())
+                            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+                            if (existsMatchingInMain) rawReversalId else null
                         } else null
                     } else null
                     val journal = baseJournal.copy(reversalOfId = resolvedReversalId)

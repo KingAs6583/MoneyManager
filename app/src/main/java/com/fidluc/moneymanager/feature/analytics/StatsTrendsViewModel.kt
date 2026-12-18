@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -92,7 +94,7 @@ class StatsTrendsViewModel(
                                 rateDelta
                             )
                         }",
-                        topMovers = movers
+                        topMovers = movers.toImmutableList()
                     )
                 }
             }
@@ -179,7 +181,7 @@ class StatsTrendsViewModel(
                     )
                     ExpandedTrendDetail(
                         key = key,
-                        topCategories = top3,
+                        topCategories = top3.toImmutableList(),
                         biggestPurchase = biggest
                     )
                 }

@@ -42,16 +42,6 @@ object FinancialMathUtils {
     }
 
     /**
-     * Formats unit asset quantity (e.g. gold grams, stock lots, crypto units) up to 4 decimal places.
-     * Uses a thread-local DecimalFormat to eliminate lock contention on hot calculation paths.
-     */
-    fun formatUnits(units: Double): String {
-        val rounded = roundTo(units, 4)
-        val formatter = cryptoOrUnitFormatThreadLocal.get() ?: DecimalFormat("#,##0.0000")
-        return formatter.format(rounded)
-    }
-
-    /**
      * Result of GST computation.
      */
     data class GstBreakdown(

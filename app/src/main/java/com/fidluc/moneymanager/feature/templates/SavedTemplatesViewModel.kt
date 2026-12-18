@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.templates
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -45,7 +47,7 @@ class SavedTemplatesViewModel(
         _interactiveState
     ) { bookmarks, interactive ->
         TemplatesUiState(
-            templates = bookmarks,
+            templates = bookmarks.toImmutableList(),
             pendingBookingTemplate = interactive.pendingBookingTemplate,
             bookingAmountInput = interactive.bookingAmountInput,
             isBooking = interactive.isBooking

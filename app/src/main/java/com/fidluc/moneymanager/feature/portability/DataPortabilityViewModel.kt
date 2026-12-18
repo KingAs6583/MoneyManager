@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.portability
 
+import kotlinx.collections.immutable.toImmutableList
+
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
@@ -213,20 +215,20 @@ class DataPortabilityViewModel(
             categoryCount = categoryAccounts,
             transactionCount = tuple.txCount,
             lastBackupTimestamp = latestBackupTs,
-            localBackups = backups,
+            localBackups = backups.toImmutableList(),
             backupProgress = progress,
             isEncryptionEnabled = isEnc,
             fiscalYearLabel = fyLabel,
             isDriveConnected = driveState.isConnected,
             driveAccountEmail = driveState.accountEmail,
             isDriveBusy = driveState.isBusy,
-            driveBackups = driveState.backups,
+            driveBackups = driveState.backups.toImmutableList(),
             isAutoDriveBackupEnabled = tuple.autoBackupEnabled,
             lastDriveSyncTimestamp = driveState.lastSyncTs,
             userWorkspaceDisplayPath = folderState.displayPath,
             isLocalAutoBackupEnabled = folderState.autoEnabled,
             lastLocalAutoBackupTimestamp = folderState.lastAutoTs,
-            userFolderBackups = folderState.backups
+            userFolderBackups = folderState.backups.toImmutableList()
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,

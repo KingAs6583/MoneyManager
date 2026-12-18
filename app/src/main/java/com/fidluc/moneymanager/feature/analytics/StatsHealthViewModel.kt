@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -244,7 +246,7 @@ class StatsHealthViewModel(
             totalAssets = nwSnapshot.totalAssets,
             totalLiabilities = nwSnapshot.totalLiabilities,
             liquidCash = nwSnapshot.liquidCash,
-            creditCards = creditCards,
+            creditCards = creditCards.toImmutableList(),
             healthScore = health.score,
             healthGrade = health.grade,
             healthStatusLabel = health.statusLabel,

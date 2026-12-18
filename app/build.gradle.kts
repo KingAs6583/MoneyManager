@@ -160,6 +160,7 @@ dependencies {
 
     // Navigation & Serialization
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.collections.immutable)
 
     // Vico Chart
     implementation(libs.vico.compose)

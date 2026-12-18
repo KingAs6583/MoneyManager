@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -203,7 +205,7 @@ class StatsSplitViewModel(
                     dateSubtitle = boundary.dateSubtitle,
                     canGoNext = boundary.canGoNext,
                     domain = domain,
-                    items = items,
+                    items = items.toImmutableList(),
                     totalAmount = activeTotal,
                     selectedCategory = _selectedCategory.value,
                     monthlyIncome = monthlyIncome,

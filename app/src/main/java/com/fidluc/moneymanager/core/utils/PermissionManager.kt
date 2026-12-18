@@ -18,14 +18,4 @@ object PermissionManager {
             Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED // Below API 33, notification permission is granted by default
     }
-
-    /**
-     * Checks if camera permission is granted.
-     */
-    fun hasCameraPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
-    }
 }

@@ -360,5 +360,36 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         val bankBal3 = accountDao.observeAccountBalanceById(bank).first()
         assertEquals(0.0, bankBal3!!.currentBalance, 0.001)
     }
+
+    @Test
+    fun recordIncome_resolvesSeededTaxWithholdingAccountByName() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(name = "HDFC Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val salary = accountDao.insertAccount(
+            AccountEntity(name = "Salary", type = AccountType.INCOME, subType = AccountSubType.INCOME_CATEGORY)
+        )
+        val taxWithholding = accountDao.insertAccount(
+            AccountEntity(
+                name = "Tax Withholding",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+
+        val journalId = transactionRepository.recordIncome(
+            amount = 10000.0,
+            toAccountId = bank,
+            categoryAccountId = salary,
+            description = "Monthly Salary",
+            taxAmount = 1000.0,
+            frictionalCost = 0.0,
+            timestamp = 1_700_000_000_000L
+        )
+
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+        assertTrue(legs.any { it.accountId == taxWithholding && it.amount == 1000.0 })
+        org.junit.Assert.assertNull(accountDao.getAccountByName("Tax Withholding / Receivable"))
+    }
 }
 

@@ -9,6 +9,8 @@ import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /**
  * Sliced UI State for Overview Tab (Hero card, wealth breakdown, pending depreciation approvals)
@@ -20,8 +22,8 @@ data class InvestmentsOverviewTabUiState(
     val totalLiabilities: Double = 0.0,
     val totalLiquidCash: Double = 0.0,
     val totalPortfolioValue: Double = 0.0,
-    val capitalizedAssets: List<AssetBookValueTuple> = emptyList(),
-    val pendingDepreciationReviews: List<DepreciationScheduleEntity> = emptyList(),
+    val capitalizedAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val pendingDepreciationReviews: ImmutableList<DepreciationScheduleEntity> = persistentListOf(),
     val totalPhysicalAssetValue: Double = 0.0,
     val isLoading: Boolean = false
 )
@@ -31,19 +33,19 @@ data class InvestmentsOverviewTabUiState(
  */
 @Immutable
 data class CapitalAssetsTabUiState(
-    val capitalizedAssets: List<AssetBookValueTuple> = emptyList(),
-    val goldAssets: List<AssetBookValueTuple> = emptyList(),
-    val realEstateAssets: List<AssetBookValueTuple> = emptyList(),
-    val vehicleAssets: List<AssetBookValueTuple> = emptyList(),
-    val electronicsAssets: List<AssetBookValueTuple> = emptyList(),
-    val otherAssets: List<AssetBookValueTuple> = emptyList(),
+    val capitalizedAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val goldAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val realEstateAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val vehicleAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val electronicsAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
+    val otherAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
     val totalGoldValue: Double = 0.0,
     val totalRealEstateValue: Double = 0.0,
     val totalVehicleValue: Double = 0.0,
     val totalElectronicsValue: Double = 0.0,
     val totalOtherValue: Double = 0.0,
-    val assetAccounts: List<AccountTreeNode> = emptyList(),
-    val disposedAssets: List<AssetHoldingEntity> = emptyList(),
+    val assetAccounts: ImmutableList<AccountTreeNode> = persistentListOf(),
+    val disposedAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
     val isLoading: Boolean = false
 )
 
@@ -74,12 +76,12 @@ data class DebtsTabUiState(
     val totalReceivables: Double = 0.0,
     val netDebt: Double = 0.0,
     val totalAssets: Double = 0.0,
-    val creditCards: List<CreditCardUtilizationTuple> = emptyList(),
-    val borrowedDebts: List<DebtLoanSummaryTuple> = emptyList(),
-    val lentDebts: List<DebtLoanSummaryTuple> = emptyList(),
-    val settledDebts: List<DebtLoanSummaryTuple> = emptyList(),
-    val liabilityAccounts: List<AccountTreeNode> = emptyList(),
-    val urgentObligations: List<UrgentObligationItem> = emptyList(),
+    val creditCards: ImmutableList<CreditCardUtilizationTuple> = persistentListOf(),
+    val borrowedDebts: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
+    val lentDebts: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
+    val settledDebts: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
+    val liabilityAccounts: ImmutableList<AccountTreeNode> = persistentListOf(),
+    val urgentObligations: ImmutableList<UrgentObligationItem> = persistentListOf(),
     val isLoading: Boolean = false
 )
 
@@ -131,11 +133,11 @@ enum class HoldingSort(val label: String) {
  */
 @Immutable
 data class InvestmentsAuxiliaryUiState(
-    val bankAccounts: List<AccountEntity> = emptyList(),
-    val brokerageAccounts: List<AccountEntity> = emptyList(),
-    val loanAccounts: List<AccountEntity> = emptyList(),
-    val assetAccounts: List<AccountEntity> = emptyList(),
-    val envelopes: List<EnvelopeEntity> = emptyList(),
-    val physicalAssets: List<AssetHoldingEntity> = emptyList(),
+    val bankAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val brokerageAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val loanAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val assetAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val envelopes: ImmutableList<EnvelopeEntity> = persistentListOf(),
+    val physicalAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
     val brokerBalances: Map<Long, Double> = emptyMap()
 )

@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.data.repository
 
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
@@ -24,14 +25,19 @@ internal class PersonalDebtLedgerDelegate(
     private val debtLoanDao: DebtLoanDao,
     private val accountDao: AccountDao,
     private val ledgerDao: LedgerDao,
-    private val ioDispatcher: CoroutineDispatcher
+    private val ioDispatcher: CoroutineDispatcher,
+    private val transactionRunner: TransactionRunner? = null
 ) {
+
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        transactionRunner?.run(block) ?: block()
 
     suspend fun writeOffBadDebt(
         debtId: Long,
         amount: Double,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         require(amount > 0.0) { "Write-off amount must be greater than zero" }
         val debt = debtLoanDao.getDebtLoanById(debtId)
             ?: throw IllegalArgumentException("Debt record not found: $debtId")
@@ -76,6 +82,7 @@ internal class PersonalDebtLedgerDelegate(
         val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
         debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
         journalId
+        }
     }
 
     suspend fun recoverBadDebt(
@@ -132,6 +139,7 @@ internal class PersonalDebtLedgerDelegate(
         timestamp: Long = System.currentTimeMillis(),
         dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Amount must be positive: $roundedAmount" }
         val debt = debtLoanDao.getDebtLoanById(debtId)
@@ -191,6 +199,7 @@ internal class PersonalDebtLedgerDelegate(
             )
         )
         journalId
+        }
     }
 
     suspend fun recordPersonalIouWithNetting(
@@ -220,6 +229,7 @@ internal class PersonalDebtLedgerDelegate(
             notes: String
         ) -> Long
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
         val normalizedName = counterpartyName.toStandardizedName()
@@ -327,6 +337,7 @@ internal class PersonalDebtLedgerDelegate(
                 }
                 lastJournalId
             }
+        }
         }
     }
 }

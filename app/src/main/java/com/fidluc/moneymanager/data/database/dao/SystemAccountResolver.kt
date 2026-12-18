@@ -28,24 +28,6 @@ object SystemAccountResolver {
             )
     }
 
-    suspend fun getOrCreateTdsReceivableAccount(accountDao: AccountDao): AccountEntity {
-        val existing = accountDao.getAccountById(9L)
-            ?: accountDao.getAccountByName("Tax Withholding / Receivable")
-            ?: accountDao.getAccountByName("TDS Receivable")
-            ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")
-        if (existing != null) return existing
-        val newId = accountDao.insertAccount(
-            AccountEntity(
-                name = "Tax Withholding / Receivable",
-                type = AccountType.ASSET,
-                subType = AccountSubType.RECEIVABLE,
-                includeInNetWorth = true
-            )
-        )
-        return accountDao.getAccountById(newId)
-            ?: error("Failed to retrieve created Tax Withholding / Receivable account")
-    }
-
     suspend fun getOrCreateTdsReceivableAccountId(accountDao: AccountDao): Long {
         return accountDao.getAccountById(9L)?.id
             ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id

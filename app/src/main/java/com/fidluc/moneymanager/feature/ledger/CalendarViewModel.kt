@@ -1,5 +1,8 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -213,7 +216,7 @@ class CalendarViewModel(
             cursor.add(Calendar.DAY_OF_MONTH, 1)
         }
         CalendarGridUiState(
-            cells = cells,
+            cells = cells.toImmutableList(),
             selectedDateKey = selectedKey,
             isLoading = false
         )
@@ -262,10 +265,10 @@ class CalendarViewModel(
             CalendarDaySheetUiState(
                 dateKey = dateKey,
                 dateMillis = dayMillis,
-                transactions = if (flags.showTransactions) txs else emptyList(),
+                transactions = if (flags.showTransactions) txs.toImmutableList() else persistentListOf(),
                 accountMap = accounts.associateBy { it.id },
-                recurringItems = recMap[dateKey] ?: emptyList(),
-                dueEvents = dueMap[dateKey] ?: emptyList(),
+                recurringItems = (recMap[dateKey] ?: emptyList()).toImmutableList(),
+                dueEvents = (dueMap[dateKey] ?: emptyList()).toImmutableList(),
                 isLoading = false
             )
         }

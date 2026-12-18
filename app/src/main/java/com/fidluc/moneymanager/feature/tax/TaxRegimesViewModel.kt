@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.tax
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -583,14 +585,14 @@ class TaxRegimesViewModel(
             ?: (liability - prepaid.tdsWithheld - prepaid.advanceTaxPaid)
 
         AdvanceTaxUiState(
-            milestones = milestones,
+            milestones = milestones.toImmutableList(),
             totalTaxLiability = liability,
             tdsWithheld = prepaid.tdsWithheld,
             advanceTaxPaid = prepaid.advanceTaxPaid,
             netTaxPayableOrRefund = netPayableOrRefund,
             nextDueMilestone = nextDue,
             daysUntilNextDue = daysUntil,
-            recentPayments = recentPayments,
+            recentPayments = recentPayments.toImmutableList(),
             showAdvanceTaxNotice = taxpayerType == TaxpayerType.BUSINESS || netPayableOrRefund >= profile.advanceTaxThreshold,
             isLoading = false
         )
@@ -765,33 +767,6 @@ class TaxRegimesViewModel(
         defaultWithholdingRate = 0.0,
         withholdingTaxName = "Withholding"
     )
-
-    private fun fallbackBenchmarkProfile(active: TaxProfileModel): TaxProfileModel =
-        TaxProfileModel(
-            id = "universal_flat_15",
-            displayName = "Flat 15% Universal Benchmark",
-            countryCode = "GLOBAL",
-            currencyCode = active.currencyCode,
-            isCustom = false,
-            isDefault = false,
-            fiscalYearStartMonth = active.fiscalYearStartMonth,
-            standardDeduction = 0.0,
-            brackets = listOf(TaxBracketModel(1.7976931348623157E308, 15.0)),
-            zeroTaxRebateLimit = 0.0,
-            cessOrSurtaxPct = 0.0,
-            equityHoldingPeriodDays = 365,
-            otherAssetHoldingPeriodDays = 365,
-            stcgRate = 0.15,
-            ltcgRate = 0.15,
-            ltcgAnnualExemption = 0.0,
-            advanceTaxThreshold = 0.0,
-            advanceTaxSchedule = emptyList(),
-            defaultIndirectTaxRate = 0.0,
-            defaultIndirectTaxMode = "EXCLUSIVE",
-            indirectTaxName = "Tax",
-            defaultWithholdingRate = 0.0,
-            withholdingTaxName = "Withholding"
-        )
 
     private data class AssessmentIncomeSnapshot(
         val grossOperating: Double,

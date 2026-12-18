@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.statements.components
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -221,7 +223,7 @@ internal fun IncomeTriageCard(
                                 }
                             IncomeStageConfirmInput(
                                 kind = group.kind,
-                                rows = chosen,
+                                rows = chosen.toImmutableList(),
                                 subCategoryName = subName,
                                 existingCategoryId = catId
                             )
@@ -416,7 +418,7 @@ internal fun UtilitiesTriageCard(
                                 it.name.equals(finalSub, ignoreCase = true)
                             }?.id
                             UtilityStageConfirmInput(
-                                rows = chosen,
+                                rows = chosen.toImmutableList(),
                                 subCategoryName = finalSub,
                                 existingCategoryId = existingId
                             )

@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.tax
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -87,8 +89,8 @@ class TaxPnlFlowsViewModel(
         activeFySpendingCategoriesFlow
     ) { income, spending ->
         TaxCategoryBreakdownUiState(
-            incomeCategories = income,
-            expenseCategories = spending,
+            incomeCategories = income.toImmutableList(),
+            expenseCategories = spending.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

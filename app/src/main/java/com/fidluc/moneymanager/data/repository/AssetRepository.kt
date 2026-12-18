@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
@@ -38,8 +39,12 @@ class AssetRepository(
     private val ledgerDao: LedgerDao? = null,
     private val accountDao: AccountDao? = null,
     private val debtLoanDao: DebtLoanDao? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val transactionRunner: TransactionRunner? = null
 ) {
+
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        transactionRunner?.run(block) ?: block()
 
     fun observeActiveAssets(): Flow<List<AssetHoldingEntity>> =
         assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).distinctUntilChanged()
@@ -102,6 +107,7 @@ class AssetRepository(
         includeInNetWorth: Boolean = true,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         val unitRate = if (quantity > 0.0) purchaseCost / quantity else purchaseCost
         val assetId = assetDao.insertAsset(
             AssetHoldingEntity(
@@ -141,6 +147,7 @@ class AssetRepository(
         }
 
         assetId
+        }
     }
 
     suspend fun markScheduleExecuted(scheduleId: Long, journalId: Long) =
@@ -217,6 +224,7 @@ class AssetRepository(
     }
 
     suspend fun updateAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
+        runInTransaction {
         val existing = assetDao.getAssetById(asset.id)
         val stdName = asset.assetName.toStandardizedName()
         val roundedNewCost =
@@ -304,6 +312,7 @@ class AssetRepository(
                 )
             )
         }
+        }
     }
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
@@ -347,6 +356,7 @@ class AssetRepository(
         loanAccountId: Long? = null,
         loanCounterpartyName: String = ""
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         val accDao = accountDao
             ?: throw IllegalStateException("AccountDao required for capitalized asset creation")
 
@@ -545,6 +555,7 @@ class AssetRepository(
         }
 
         assetId
+        }
     }
 
     /**
@@ -561,6 +572,7 @@ class AssetRepository(
         destinationAccountId: Long? = null,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        runInTransaction {
         val asset = assetDao.getAssetById(assetId)
             ?: throw IllegalArgumentException("Asset not found: $assetId")
         val accDao =
@@ -693,5 +705,6 @@ class AssetRepository(
         )
 
         journalId
+        }
     }
 }

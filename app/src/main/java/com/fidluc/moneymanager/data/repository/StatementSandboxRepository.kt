@@ -63,6 +63,9 @@ class StatementSandboxRepository(
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
+                val ledgerRef = tx.journal.referenceNo
+                    .takeIf { it.startsWith("REF-") }
+                    ?.removePrefix("REF-")
                 ExistingLedgerCandidate(
                     journalId = tx.journal.id,
                     timestamp = tx.journal.timestamp,
@@ -72,7 +75,8 @@ class StatementSandboxRepository(
                         accountId,
                         tx.journal.timestamp,
                         amount,
-                        tx.journal.description
+                        tx.journal.description,
+                        ledgerRef
                     ),
                     isDebit = isDebit,
                     referenceNo = tx.journal.referenceNo
@@ -91,11 +95,15 @@ class StatementSandboxRepository(
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
+                val ledgerRef = tx.journal.referenceNo
+                    .takeIf { it.startsWith("REF-") }
+                    ?.removePrefix("REF-")
                 val fp = BankStatementParser.computeFingerprint(
                     accountId,
                     tx.journal.timestamp,
                     amount,
-                    tx.journal.description
+                    tx.journal.description,
+                    ledgerRef
                 )
                 candidates.add(
                     ExistingLedgerCandidate(

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
@@ -47,11 +48,25 @@ class DebtLoanRepository(
         }
     }
 
+    private suspend fun <T> runInTransactionWithResult(block: suspend () -> T): T {
+        return if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+    }
+
+    private val transactionRunner = object : TransactionRunner {
+        override suspend fun <T> run(block: suspend () -> T): T =
+            runInTransactionWithResult(block)
+    }
+
     private val personalDelegate = PersonalDebtLedgerDelegate(
         debtLoanDao = debtLoanDao,
         accountDao = accountDao,
         ledgerDao = ledgerDao,
-        ioDispatcher = ioDispatcher
+        ioDispatcher = ioDispatcher,
+        transactionRunner = transactionRunner
     )
 
     fun observeActiveDebts(): Flow<List<DebtLoanEntity>> =
@@ -91,6 +106,7 @@ class DebtLoanRepository(
         openingRemainingAmount: Double? = null,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING
     ): Long = withContext(ioDispatcher) {
+        runInTransactionWithResult {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount >= 0.0) { "Loan amount cannot be negative: $amount" }
         val nameTrimmed = counterpartyName.toStandardizedName()
@@ -291,6 +307,7 @@ class DebtLoanRepository(
         }
 
         debtId
+        }
     }
 
     suspend fun extendDueDate(debtId: Long, newDueDate: Long) = withContext(ioDispatcher) {
@@ -316,10 +333,11 @@ class DebtLoanRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
+        runInTransactionWithResult {
         val roundedRepayment = FinancialMathUtils.roundFiat(repaymentAmount)
         require(roundedRepayment > 0.0) { "Repayment amount must be positive: $repaymentAmount" }
 
-        val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext 0L
+        val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@runInTransactionWithResult 0L
         val description = if (debtType == DebtType.LENT_TO_OTHER) {
             "Repayment from ${debt.counterpartyName}"
         } else {
@@ -381,6 +399,7 @@ class DebtLoanRepository(
         }
 
         journalId
+        }
     }
 
     /**
@@ -401,6 +420,7 @@ class DebtLoanRepository(
         foreclosureCharges: Double = 0.0,
         foreclosureExpenseAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
+        runInTransactionWithResult {
         val roundedPrincipal = FinancialMathUtils.roundFiat(principalAmount)
         val roundedInterest = FinancialMathUtils.roundFiat(interestAmount)
         val roundedCharges = FinancialMathUtils.roundFiat(foreclosureCharges)
@@ -408,7 +428,7 @@ class DebtLoanRepository(
             FinancialMathUtils.roundFiat(roundedPrincipal + roundedInterest + roundedCharges)
         require(totalPayment > 0.0) { "Total payment must be positive: $totalPayment" }
 
-        val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext 0L
+        val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@runInTransactionWithResult 0L
         val description = if (roundedCharges > 0.0) {
             "Prepayment / Foreclosure to ${debt.counterpartyName}"
         } else {
@@ -533,6 +553,7 @@ class DebtLoanRepository(
         }
 
         journalId
+        }
     }
 
     suspend fun updateDebtStatus(debtId: Long, status: DebtStatus) = withContext(ioDispatcher) {
@@ -562,6 +583,7 @@ class DebtLoanRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
+        runInTransactionWithResult {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
         val normalizedName = counterpartyName.toStandardizedName()
@@ -655,6 +677,7 @@ class DebtLoanRepository(
             )
         }
         journalId
+        }
     }
 
     suspend fun updateDebtLoanDetails(
@@ -736,6 +759,7 @@ class DebtLoanRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
+        runInTransactionWithResult {
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Top-up amount must be positive: $roundedAmount" }
         val debt = debtLoanDao.getDebtLoanById(debtId)
@@ -773,6 +797,7 @@ class DebtLoanRepository(
             )
         )
         journalId
+        }
     }
 
     /**

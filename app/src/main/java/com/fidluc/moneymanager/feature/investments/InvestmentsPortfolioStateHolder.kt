@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.investments
 
+import kotlinx.collections.immutable.toImmutableList
+
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
@@ -166,8 +168,8 @@ internal class InvestmentsPortfolioStateHolder(
             totalLiabilities = nwData.totalLiabilities,
             totalLiquidCash = liquidCash,
             totalPortfolioValue = inv.totalVal,
-            capitalizedAssets = ast.assets,
-            pendingDepreciationReviews = ast.pending,
+            capitalizedAssets = ast.assets.toImmutableList(),
+            pendingDepreciationReviews = ast.pending.toImmutableList(),
             totalPhysicalAssetValue = physicalInNetWorth,
             isLoading = false
         )
@@ -268,12 +270,12 @@ internal class InvestmentsPortfolioStateHolder(
     val auxiliaryUiState: StateFlow<InvestmentsAuxiliaryUiState> = auxiliaryFlow
         .map { aux ->
             InvestmentsAuxiliaryUiState(
-                bankAccounts = aux.bankAccounts,
-                brokerageAccounts = aux.brokerageAccounts,
-                loanAccounts = aux.loanAccounts,
-                assetAccounts = aux.assetAccounts,
-                envelopes = aux.envelopes,
-                physicalAssets = aux.physicalAssets,
+                bankAccounts = aux.bankAccounts.toImmutableList(),
+                brokerageAccounts = aux.brokerageAccounts.toImmutableList(),
+                loanAccounts = aux.loanAccounts.toImmutableList(),
+                assetAccounts = aux.assetAccounts.toImmutableList(),
+                envelopes = aux.envelopes.toImmutableList(),
+                physicalAssets = aux.physicalAssets.toImmutableList(),
                 brokerBalances = aux.brokerBalances
             )
         }.flowOn(Dispatchers.Default)

@@ -386,4 +386,50 @@ class BankStatementParserTest {
             BankStatementParser.sanitizeDescription("\t\r=SUM(A1:A2)\t+\r1")
         )
     }
+
+    @Test
+    fun parseStatementSource_rejectsInvalidStrictDates_withoutSubstitutingCurrentTime() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            31/02/2024,INVALID FEB DATE,100.00,
+            15/02/2024,VALID FEB DATE,200.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(1, preview.invalidDateCount)
+        assertEquals(1, preview.validRows.size)
+        assertEquals("VALID FEB DATE", preview.validRows[0].description)
+        assertEquals("15 Feb 2024", preview.validRows[0].formattedDate)
+    }
+
+    @Test
+    fun parseStatementSource_preservesDistinctFingerprintsForDifferentReferencesAfterTabNormalization() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            10/08/2024,SHOP${'\t'}PURCHASE/111111,500.00,
+            10/08/2024,SHOP PURCHASE/222222,500.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        assertEquals(0, preview.duplicateCount)
+        assertEquals("SHOP PURCHASE", preview.validRows[0].description)
+        assertEquals("SHOP PURCHASE", preview.validRows[1].description)
+        org.junit.Assert.assertNotEquals(
+            preview.validRows[0].fingerprint,
+            preview.validRows[1].fingerprint
+        )
+    }
 }

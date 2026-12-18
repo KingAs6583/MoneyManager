@@ -105,7 +105,8 @@ data class StatementImportPreview(
     val totalInflow: Double,
     val totalOutflow: Double,
     val duplicateCount: Int,
-    val newRowsCount: Int
+    val newRowsCount: Int,
+    val invalidDateCount: Int = 0
 )
 
 /**

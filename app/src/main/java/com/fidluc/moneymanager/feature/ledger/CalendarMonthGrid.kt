@@ -47,6 +47,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.platform.LocalLocale
 
 private data class CalendarDay(
     val dayOfMonth: Int,
@@ -79,7 +80,7 @@ fun CalendarMonthGrid(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    val todayKey = SimpleDateFormat("yyyy-MM-dd", LocalLocale.current.platformLocale).format(Date())
 
     // Reconstruct Calendar from selected timestamp (or fallback parse of label)
     val cal = remember(selectedDateMillis, selectedMonthLabel) {

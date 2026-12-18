@@ -312,11 +312,15 @@ class DataPortabilityRepository(
                 .first()
             for (tx in page) {
                 val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
+                val ledgerRef = tx.journal.referenceNo
+                    .takeIf { it.startsWith("REF-") }
+                    ?.removePrefix("REF-")
                 val fp = BankStatementParser.computeFingerprint(
                     accountId,
                     tx.journal.timestamp,
                     amount,
-                    tx.journal.description
+                    tx.journal.description,
+                    ledgerRef
                 )
                 set.add(fp)
             }

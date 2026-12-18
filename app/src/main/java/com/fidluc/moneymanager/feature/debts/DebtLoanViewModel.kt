@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.debts
 
+import kotlinx.collections.immutable.toImmutableList
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -123,7 +125,7 @@ class DebtLoanViewModel(
                             it.subType == AccountSubType.CASH
                 }
                 DebtLoanBankAccountsUiState(
-                    bankAccounts = liquidAccounts.ifEmpty { assetAccounts },
+                    bankAccounts = liquidAccounts.ifEmpty { assetAccounts }.toImmutableList(),
                     isLoading = false
                 )
             }.flowOn(Dispatchers.Default).stateIn(

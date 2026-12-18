@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.statements.components
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -629,7 +631,7 @@ fun StatementPreviewCommitStep(
                                 SandboxClassificationTarget(
                                     title = row.description,
                                     subtitle = "$dateText · $amt",
-                                    stagedIds = listOf(row.id),
+                                    stagedIds = persistentListOf(row.id),
                                     isExpense = isExp,
                                     suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
                                         row.description
@@ -687,7 +689,7 @@ fun StatementPreviewCommitStep(
                             SandboxClassificationTarget(
                                 title = row.description,
                                 subtitle = "$dateText · $amt",
-                                stagedIds = listOf(row.id),
+                                stagedIds = persistentListOf(row.id),
                                 isExpense = isExp,
                                 suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
                                     row.description

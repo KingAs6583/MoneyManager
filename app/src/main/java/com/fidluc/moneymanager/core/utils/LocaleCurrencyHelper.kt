@@ -83,7 +83,6 @@ object LocaleCurrencyHelper {
     /**
      * Resolves the best available user locale with country or formatting context.
      */
-    @Suppress("DEPRECATION")
     fun resolveUserLocale(): Locale {
         val country = resolveCountryCode()
         val defaultLocale = Locale.getDefault()
@@ -92,7 +91,12 @@ object LocaleCurrencyHelper {
             return defaultLocale
         }
 
-        return Locale(defaultLocale.language.ifBlank { "en" }, country)
+        return runCatching {
+            Locale.Builder()
+                .setLanguage(defaultLocale.language.ifBlank { "en" })
+                .setRegion(country)
+                .build()
+        }.getOrElse { defaultLocale }
     }
 
     /**

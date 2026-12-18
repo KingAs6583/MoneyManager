@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.investments
 
+import kotlinx.collections.immutable.toImmutableList
+
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
@@ -75,19 +77,19 @@ internal object InvestmentsMappers {
             }
         }
         return CapitalAssetsTabUiState(
-            capitalizedAssets = filtered,
-            goldAssets = gold,
-            realEstateAssets = realEstate,
-            vehicleAssets = vehicles,
-            electronicsAssets = electronics,
-            otherAssets = other,
+            capitalizedAssets = filtered.toImmutableList(),
+            goldAssets = gold.toImmutableList(),
+            realEstateAssets = realEstate.toImmutableList(),
+            vehicleAssets = vehicles.toImmutableList(),
+            electronicsAssets = electronics.toImmutableList(),
+            otherAssets = other.toImmutableList(),
             totalGoldValue = goldVal,
             totalRealEstateValue = realEstateVal,
             totalVehicleValue = vehicleVal,
             totalElectronicsValue = electronicsVal,
             totalOtherValue = otherVal,
-            assetAccounts = assetNodes,
-            disposedAssets = filteredDisposed,
+            assetAccounts = assetNodes.toImmutableList(),
+            disposedAssets = filteredDisposed.toImmutableList(),
             isLoading = false
         )
     }
@@ -209,12 +211,12 @@ internal object InvestmentsMappers {
             totalReceivables = totalLent,
             netDebt = totalDebt - totalLent,
             totalAssets = totalAssets,
-            creditCards = filteredCards,
-            borrowedDebts = sortDebtsByUrgency(filteredBorrowed, now, sevenDaysMillis),
-            lentDebts = sortDebtsByUrgency(filteredLent, now, sevenDaysMillis),
-            settledDebts = filteredSettled,
-            liabilityAccounts = filteredBankLoans,
-            urgentObligations = sortedUrgent,
+            creditCards = filteredCards.toImmutableList(),
+            borrowedDebts = sortDebtsByUrgency(filteredBorrowed, now, sevenDaysMillis).toImmutableList(),
+            lentDebts = sortDebtsByUrgency(filteredLent, now, sevenDaysMillis).toImmutableList(),
+            settledDebts = filteredSettled.toImmutableList(),
+            liabilityAccounts = filteredBankLoans.toImmutableList(),
+            urgentObligations = sortedUrgent.toImmutableList(),
             isLoading = false
         )
     }

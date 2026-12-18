@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.statements
 
+import kotlinx.collections.immutable.toImmutableList
+
 import android.net.Uri
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
@@ -207,14 +209,14 @@ internal fun buildStatementImportUiState(
         selectedFallbackIncomeCategoryId = wizard.selectedFallbackIncomeCategoryId
             ?: incomeCats.firstOrNull()?.id,
         columnMapping = effectiveMapping,
-        sampleRows = wizard.sampleRows,
+        sampleRows = wizard.sampleRows.toImmutableList(),
         importPreview = livePreview,
-        activeAccounts = assetAccounts,
-        expenseCategories = expenseCats,
-        incomeCategories = incomeCats,
-        assetAccounts = transferAssets,
-        liabilityAccounts = liabilities,
-        capitalAssets = capitalAssets,
+        activeAccounts = assetAccounts.toImmutableList(),
+        expenseCategories = expenseCats.toImmutableList(),
+        incomeCategories = incomeCats.toImmutableList(),
+        assetAccounts = transferAssets.toImmutableList(),
+        liabilityAccounts = liabilities.toImmutableList(),
+        capitalAssets = capitalAssets.toImmutableList(),
         currencySymbol = currency,
         isLoading = false,
         userMessage = null,
@@ -240,23 +242,23 @@ internal fun buildStatementImportUiState(
         errorMessage = wizard.errorMessage,
         activeTriageStage = effectiveTriageStage,
         triageSummary = triageSummary,
-        formalLoanSummaries = aux.loanSummaries,
-        merchantRules = aux.merchantRules,
+        formalLoanSummaries = aux.loanSummaries.toImmutableList(),
+        merchantRules = aux.merchantRules.toImmutableList(),
         activeSubScreen = wizard.activeSubScreen,
         activeSandboxTab = effectiveSandboxTab,
         sandboxAccountFilterId = wizard.sandboxAccountFilterId,
-        sandboxAccountSummaries = stagedData.accountSummaries,
-        pagedSandboxRows = visiblePagedRows,
+        sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
+        pagedSandboxRows = visiblePagedRows.toImmutableList(),
         sandboxPageLimit = wizard.sandboxPageLimit,
         hasMoreSandboxRows = hasMoreRows,
         ledgerTitleMode = wizard.ledgerTitleMode,
         includeRawInNotesForClassified = wizard.includeRawInNotesForClassified,
         includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
         classificationTarget = wizard.classificationTarget,
-        readyCategoryBreakdown = stagedData.readyBreakdown,
+        readyCategoryBreakdown = stagedData.readyBreakdown.toImmutableList(),
         readyCategoryFilterId = wizard.readyCategoryFilterId,
         groupByCleanDescription = wizard.groupByCleanDescription,
-        uncategorizedGroups = stagedData.uncategorizedGroups
+        uncategorizedGroups = stagedData.uncategorizedGroups.toImmutableList()
     )
 }
 
@@ -306,8 +308,8 @@ internal fun buildSandboxDescriptionGroups(
             totalDebit = debitSum,
             totalCredit = creditSum,
             isMajorityExpense = expCount * 2 >= list.size,
-            stagedIds = ids,
-            rows = list
+            stagedIds = ids.toImmutableList(),
+            rows = list.toImmutableList()
         )
     }.sortedWith(
         compareByDescending<SandboxDescriptionGroup> { it.rowCount }
