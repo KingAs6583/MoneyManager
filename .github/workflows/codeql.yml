@@ -2,9 +2,9 @@ name: "CodeQL Security & Quality Analysis"
 
 on:
   push:
-    branches: [ "main", "dev", "master" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "main", "dev", "master" ]
+    branches: [ "main", "dev" ]
   schedule:
     - cron: '30 3 * * 1'
   workflow_dispatch:
@@ -54,7 +54,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Android App for CodeQL
-        run: ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --no-configuration-cache --no-daemon
+        run: ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --rerun-tasks --no-build-cache --no-configuration-cache --no-daemon
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3

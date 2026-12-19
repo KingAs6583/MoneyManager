@@ -28,7 +28,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,16 +35,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Modern minimalist-style Contract Note BottomSheet detailing trade execution and itemized statutory fees.
@@ -62,7 +60,7 @@ fun TradeContractNoteScreen(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
 
     Scaffold(
         modifier = modifier,
@@ -150,10 +148,10 @@ fun TradeContractNoteScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = dateFormat.format(
-                                Date(
-                                    trade.exitTimestamp ?: trade.tradeTimestamp
-                                )
+                            text = DateUtils.formatDateWithTime(
+                                trade.exitTimestamp ?: trade.tradeTimestamp,
+                                dateFormatPattern,
+                                "hh:mm a"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -179,11 +177,19 @@ fun TradeContractNoteScreen(
                     if (trade.tradeStatus == TradeStatus.CLOSED && trade.exitTimestamp != null && trade.exitTimestamp > trade.tradeTimestamp) {
                         ContractNoteRow(
                             label = "Acquisition Date",
-                            value = dateFormat.format(Date(trade.tradeTimestamp))
+                            value = DateUtils.formatDateWithTime(
+                                trade.tradeTimestamp,
+                                dateFormatPattern,
+                                "hh:mm a"
+                            )
                         )
                         ContractNoteRow(
                             label = "Execution Date",
-                            value = dateFormat.format(Date(trade.exitTimestamp))
+                            value = DateUtils.formatDateWithTime(
+                                trade.exitTimestamp,
+                                dateFormatPattern,
+                                "hh:mm a"
+                            )
                         )
                     }
                     ContractNoteRow(

@@ -96,6 +96,7 @@ object StatementCategoryMatcher {
 
     private val refDigitsRegex = Regex("\\b\\d{4,}\\b")
     private val multiSpaceRegex = Regex("\\s+")
+    private val nonAlnumSpaceRegex = Regex("[^a-z0-9\\s]+")
     private val noiseTokens =
         setOf("upi", "neft", "imps", "rtgs", "pos", "atm", "ach", "nach", "dr", "cr")
     private val categoryStopwords = setOf(
@@ -240,7 +241,7 @@ object StatementCategoryMatcher {
      */
     fun extractMerchantPattern(description: String): String {
         val cleaned = description.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9\\s]+"), " ")
+            .replace(nonAlnumSpaceRegex, " ")
             .replace(refDigitsRegex, " ")
             .replace(multiSpaceRegex, " ")
             .trim()

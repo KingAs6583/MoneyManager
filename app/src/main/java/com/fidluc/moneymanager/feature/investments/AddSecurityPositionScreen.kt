@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -46,6 +47,10 @@ import java.util.Calendar
  * and Fixed Income (Fixed Deposits, Recurring Deposits, Government Bonds, SGBs) positions.
  * Eliminates soft-keyboard jitter and provides live maturity / coupon previews.
  */
+private val SECURITY_ASSET_TYPES =
+    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+private val COMPOUNDING_OPTIONS = listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSecurityPositionScreen(
@@ -56,6 +61,7 @@ fun AddSecurityPositionScreen(
     bankAccounts: List<AccountEntity> = emptyList(),
     onCreateBrokerageAccount: (String) -> Unit = {},
     viewModel: InvestmentsViewModel? = null,
+    snackbarHostState: SnackbarHostState? = null,
     onConfirm: (
         symbol: String,
         name: String,
@@ -118,8 +124,8 @@ fun AddSecurityPositionScreen(
     }
 
     val assetTypes =
-        remember { listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO") }
-    val compoundingOptions = remember { listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL") }
+        SECURITY_ASSET_TYPES
+    val compoundingOptions = COMPOUNDING_OPTIONS
 
     val isFormValid = remember(isFixedDeposit, symbol, buyPriceText, quantityText) {
         if (isFixedDeposit) {
@@ -149,6 +155,7 @@ fun AddSecurityPositionScreen(
             )
         },
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(

@@ -225,11 +225,12 @@ internal class StatementParsingDelegate(
 
     suspend fun parseAndStage(
         uri: Uri,
-        current: StatementImportUiState,
+        wizard: StatementWizardUiState,
+        aux: StatementTriageAuxUiState,
         pdfPassword: String?,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
     ): StatementStageResult {
-        val targetAccId = current.selectedTargetAccountId ?: 1L
+        val targetAccId = wizard.selectedTargetAccountId ?: 1L
         val learnedRules = sandboxRepository.getMerchantRules()
 
         val rawPreview = BankStatementParser.parseStatementSource(
@@ -237,27 +238,27 @@ internal class StatementParsingDelegate(
                 appContext.contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("Unable to open selected file")
             },
-            mapping = current.columnMapping,
+            mapping = wizard.columnMapping,
             targetAccountId = targetAccId,
             existingFingerprints = emptySet(),
             password = pdfPassword
         )
 
-        val isCreditCard = current.columnMapping.statementKind == StatementKind.CREDIT_CARD
+        val isCreditCard = wizard.columnMapping.statementKind == StatementKind.CREDIT_CARD
         val preview = StatementCategoryMatcher.applyAutoCategorization(
             preview = rawPreview,
-            expenseCategories = current.expenseCategories,
-            incomeCategories = current.incomeCategories,
-            fallbackExpenseId = current.selectedFallbackCategoryId ?: 0L,
-            fallbackIncomeId = current.selectedFallbackIncomeCategoryId ?: 0L,
+            expenseCategories = aux.expenseCategories,
+            incomeCategories = aux.incomeCategories,
+            fallbackExpenseId = wizard.selectedFallbackCategoryId ?: 0L,
+            fallbackIncomeId = wizard.selectedFallbackIncomeCategoryId ?: 0L,
             learnedRules = learnedRules,
             allowUnrecognizedNull = true,
             isCreditCard = isCreditCard,
-            primaryBankAccount = current.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
-            formalLoans = current.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
-            brokerageAccounts = current.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
-            primaryCashAccount = current.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
-            allTransferAccounts = current.assetAccounts + current.liabilityAccounts
+            primaryBankAccount = aux.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
+            formalLoans = aux.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
+            brokerageAccounts = aux.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
+            primaryCashAccount = aux.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
+            allTransferAccounts = aux.assetAccounts + aux.liabilityAccounts
         )
 
         if (preview.validRows.isEmpty()) return StatementStageResult.EmptyRows

@@ -76,6 +76,8 @@ private data class CounterpartyNetItem(
  * Supports Lend (Dr), Receive, Borrow (Cr), and Pay Back across all contacts with automatic
  * single-party Dr/Cr net offsetting and no accidental default selections.
  */
+private val P2P_TX_TABS = listOf("Lend", "Receive", "Borrow", "Pay Back")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonalDebtTransactionScreen(
@@ -116,7 +118,7 @@ fun PersonalDebtTransactionScreen(
     val scope = rememberCoroutineScope()
     var showInfoSheet by rememberSaveable { mutableStateOf(false) }
 
-    val tabs = remember { listOf("Lend", "Receive", "Borrow", "Pay Back") }
+    val tabs = P2P_TX_TABS
     var selectedTab by rememberSaveable {
         mutableIntStateOf(
             if (initialMode.equals("BORROWED_FROM_OTHER", ignoreCase = true)) 2 else 0

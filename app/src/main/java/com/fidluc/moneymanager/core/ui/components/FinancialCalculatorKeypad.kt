@@ -46,6 +46,11 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
  * and provides clear tactile feedback without triggering keyboard popups.
  */
 private val LocalKeypadButtonHeight = compositionLocalOf { 50.dp }
+private val SEP_REGEX = Regex("[+×÷\\-%()]")
+private val OPEN_OP_REGEX = Regex("[+×÷\\-(]")
+private val CLOSE_VALID_REGEX = Regex("[0-9%)]")
+private val PERCENT_VALID_REGEX = Regex("[0-9)]")
+private val OP_REGEX = Regex("[+×÷\\-]")
 
 @Composable
 fun FinancialCalculatorKeypad(
@@ -149,19 +154,13 @@ fun FinancialCalculatorKeypad(
                 }
             }
 
-            val sepRegex = remember { Regex("[+×÷\\-%()]") }
-            val openOpRegex = remember { Regex("[+×÷\\-(]") }
-            val closeValidRegex = remember { Regex("[0-9%)]") }
-            val percentValidRegex = remember { Regex("[0-9)]") }
-            val opRegex = remember { Regex("[+×÷\\-]") }
-
             // Keypad Grid Handlers
             val handleDigit: (String) -> Unit = { digit ->
                 if (justEvaluated) {
                     justEvaluated = false
                     onExpressionChange(digit)
                 } else {
-                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    val lastSegment = expression.split(SEP_REGEX).lastOrNull() ?: ""
                     if (lastSegment == "0") {
                         onExpressionChange(expression.dropLast(1) + digit)
                     } else if (expression.isNotEmpty() && expression.last() == ')') {
@@ -179,7 +178,7 @@ fun FinancialCalculatorKeypad(
                 } else if (expression.isNotEmpty() && expression.last() == ')') {
                     onExpressionChange("${expression}×0")
                 } else {
-                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    val lastSegment = expression.split(SEP_REGEX).lastOrNull() ?: ""
                     if (lastSegment != "0") {
                         onExpressionChange(expression + "0")
                     }
@@ -193,7 +192,7 @@ fun FinancialCalculatorKeypad(
                 } else if (expression.isNotEmpty() && expression.last() == ')') {
                     onExpressionChange("${expression}×0")
                 } else {
-                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    val lastSegment = expression.split(SEP_REGEX).lastOrNull() ?: ""
                     if (lastSegment.isNotEmpty() && lastSegment != "0") {
                         onExpressionChange(expression + "00")
                     } else if (lastSegment.isEmpty()) {
@@ -209,10 +208,10 @@ fun FinancialCalculatorKeypad(
                 } else if (expression.isNotEmpty() && expression.last() == ')') {
                     onExpressionChange("${expression}×0.")
                 } else {
-                    val lastSegment = expression.split(sepRegex).lastOrNull() ?: ""
+                    val lastSegment = expression.split(SEP_REGEX).lastOrNull() ?: ""
                     if (!lastSegment.contains(".")) {
                         if (expression.isEmpty() || expression.last().toString()
-                                .matches(openOpRegex)
+                                .matches(OPEN_OP_REGEX)
                         ) {
                             onExpressionChange(expression + "0.")
                         } else {
@@ -227,7 +226,7 @@ fun FinancialCalculatorKeypad(
                     justEvaluated = false
                     onExpressionChange("(")
                 } else if (expression.isEmpty() || expression.last().toString()
-                        .matches(openOpRegex)
+                        .matches(OPEN_OP_REGEX)
                 ) {
                     onExpressionChange("$expression(")
                 } else {
@@ -239,7 +238,7 @@ fun FinancialCalculatorKeypad(
                 justEvaluated = false
                 val unclosed = MathExpressionEvaluator.getUnclosedBracketCount(expression)
                 if (unclosed > 0 && expression.isNotEmpty() && expression.last().toString()
-                        .matches(closeValidRegex)
+                        .matches(CLOSE_VALID_REGEX)
                 ) {
                     onExpressionChange("$expression)")
                 }
@@ -248,7 +247,7 @@ fun FinancialCalculatorKeypad(
             val handlePercent: () -> Unit = {
                 justEvaluated = false
                 if (expression.isNotEmpty() && expression.last().toString()
-                        .matches(percentValidRegex)
+                        .matches(PERCENT_VALID_REGEX)
                 ) {
                     onExpressionChange("$expression%")
                 }
@@ -269,7 +268,7 @@ fun FinancialCalculatorKeypad(
                         val lastChar = baseExp.last().toString()
                         if (lastChar == "(" && op == "-") {
                             onExpressionChange("$baseExp-")
-                        } else if (lastChar.matches(opRegex)) {
+                        } else if (lastChar.matches(OP_REGEX)) {
                             onExpressionChange(baseExp.dropLast(1) + op)
                         } else if (lastChar != "(") {
                             onExpressionChange(baseExp + op)

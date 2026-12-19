@@ -243,7 +243,9 @@ object CsvReportGenerator {
         currencySymbol: String,
         summary: CapitalGainsSummary,
         advanceTaxPaid: Double,
-        tdsWithheld: Double
+        tdsWithheld: Double,
+        stcgLabel: String = "Equity STCG (20% flat)",
+        ltcgLabel: String = "Equity LTCG (12.5% above 1.25L exemption)"
     ): String {
         val sb = StringBuilder(768)
         val dispFmt = displayDateFormat.get()!!
@@ -266,9 +268,15 @@ object CsvReportGenerator {
         sb.appendLine("Base Currency,${escapeCsv(currencySymbol)}")
         sb.appendLine()
         sb.appendLine("Tax Head,Realized Gain / Credit ($currencySymbol),Estimated Tax ($currencySymbol)")
-        sb.appendLine("Equity STCG (20%),${formatAmount(summary.equityStcg)},${formatAmount(summary.stcgTax)}")
         sb.appendLine(
-            "Equity LTCG (12.5% above exemption),${formatAmount(summary.equityLtcg)},${
+            "\"${escapeCsv(stcgLabel)}\",${formatAmount(summary.equityStcg)},${
+                formatAmount(
+                    summary.stcgTax
+                )
+            }"
+        )
+        sb.appendLine(
+            "\"${escapeCsv(ltcgLabel)}\",${formatAmount(summary.equityLtcg)},${
                 formatAmount(
                     summary.ltcgTax
                 )

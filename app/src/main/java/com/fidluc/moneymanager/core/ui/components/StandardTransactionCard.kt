@@ -354,9 +354,9 @@ fun StandardTransactionCard(
     FinancialListItem(
         title = displayTitle,
         subtitle = subtitleString,
-        amountText = "$displayPrefix${formatter.formatOverview(effectiveAmount)}",
+        amountText = "$displayPrefix${formatter.formatExact(effectiveAmount)}",
         amountColor = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else cardData.amountColor,
-        supportingAmountText = runningBalance?.let { "Bal: ${formatter.formatOverview(it)}" },
+        supportingAmountText = runningBalance?.let { "Bal: ${formatter.formatExact(it)}" },
         modifier = modifier,
         isVoided = transaction.journal.isVoided,
         isSelected = isSelected,

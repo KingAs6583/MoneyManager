@@ -95,6 +95,7 @@ object UserFolderBackupHelper {
         sourceFile: File,
         fileName: String
     ): Result<Uri> = withContext(Dispatchers.IO) {
+        var targetDoc: DocumentFile? = null
         try {
             val backupDir = UserWorkspaceFolders.resolveSubfolder(
                 context = context,
@@ -113,10 +114,16 @@ object UserFolderBackupHelper {
                 "application/x-sqlite3"
             }
 
-            val targetDoc = backupDir.createFile(mimeType, fileName)
+            targetDoc = backupDir.createFile(mimeType, fileName)
                 ?: return@withContext Result.failure(IllegalStateException("Failed to create backup file"))
 
-            context.contentResolver.openOutputStream(targetDoc.uri)?.use { out ->
+            val outStream = context.contentResolver.openOutputStream(targetDoc.uri)
+            if (outStream == null) {
+                targetDoc.delete()
+                return@withContext Result.failure(IllegalStateException("Unable to open output stream"))
+            }
+
+            outStream.use { out ->
                 FileInputStream(sourceFile).use { input ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     while (true) {
@@ -127,11 +134,11 @@ object UserFolderBackupHelper {
                     out.flush()
                 }
             }
-                ?: return@withContext Result.failure(IllegalStateException("Unable to open output stream"))
 
             pruneRollingBackups(backupDir)
             Result.success(targetDoc.uri)
         } catch (e: Exception) {
+            runCatching { targetDoc?.delete() }
             Result.failure(e)
         }
     }

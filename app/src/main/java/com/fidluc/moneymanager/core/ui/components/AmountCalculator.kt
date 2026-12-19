@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.text.DecimalFormat
 import kotlin.math.round
 
 /**
@@ -198,8 +197,7 @@ fun CalculatorBottomSheet(
             }
         }
     }
-    val decimalFormat = remember { DecimalFormat("#,##0.00") }
-
+    val finalEvalAmount = evaluatedResult
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -209,15 +207,23 @@ fun CalculatorBottomSheet(
             expression = expression,
             onExpressionChange = { expression = it },
             onSaveTransaction = {
-                val finalEval = evaluatedResult ?: expression.toDoubleOrNull() ?: 0.0
+                val finalEval = finalEvalAmount ?: expression.toDoubleOrNull() ?: 0.0
                 onApply(finalEval, expression)
             },
             showPreviewDisplay = true,
-            actionButtonText = if (evaluatedResult != null && evaluatedResult != 0.0 && unclosedBrackets == 0) {
-                val formattedActionAmount = if (evaluatedResult!! < 0.0) {
-                    "-$currencySymbol${decimalFormat.format(-evaluatedResult!!)}"
+            actionButtonText = if (finalEvalAmount != null && finalEvalAmount != 0.0 && unclosedBrackets == 0) {
+                val formattedActionAmount = if (finalEvalAmount < 0.0) {
+                    "-$currencySymbol${
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(
+                            -finalEvalAmount
+                        )
+                    }"
                 } else {
-                    "$currencySymbol${decimalFormat.format(evaluatedResult!!)}"
+                    "$currencySymbol${
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(
+                            finalEvalAmount
+                        )
+                    }"
                 }
                 "Apply $formattedActionAmount"
             } else if (unclosedBrackets > 0) {

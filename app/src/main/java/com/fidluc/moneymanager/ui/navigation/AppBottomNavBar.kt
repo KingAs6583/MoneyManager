@@ -82,13 +82,12 @@ fun AppBottomNavBar(
                 enabled = destination.enabled,
                 onClick = {
                     if (destination.enabled) {
-                        val isLedgerTarget = destination.route == AppRoutes.LedgerRoute
                         navController.navigate(destination.route) {
-                            popUpTo<AppRoutes.LedgerRoute> {
-                                saveState = !isLedgerTarget
+                            popUpTo(AppRoutes.LedgerRoute) {
+                                saveState = true
                             }
                             launchSingleTop = true
-                            restoreState = !isLedgerTarget
+                            restoreState = true
                         }
                     }
                 },

@@ -152,7 +152,8 @@ fun InvestmentsAssetsTab(
             }
             items(
                 items = state.disposedAssets,
-                key = { "disposed_${it.id}" }
+                key = { "disposed_${it.id}" },
+                contentType = { "disposed_asset_card" }
             ) { disposed ->
                 Surface(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),

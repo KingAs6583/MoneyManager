@@ -25,11 +25,16 @@ object DateUtils {
      * Uses a thread-local cached SimpleDateFormat and thread-local reusable Date instance
      * to eliminate allocation and GC nursery overhead during high-frequency scrolling.
      */
-    fun formatDate(timestampMillis: Long, pattern: String = DISPLAY_DATE_FORMAT): String {
+    fun formatDate(
+        timestampMillis: Long,
+        pattern: String = DISPLAY_DATE_FORMAT,
+        locale: Locale = Locale.getDefault()
+    ): String {
         return try {
             val map = formatters.get() ?: mutableMapOf()
-            val formatter = map.getOrPut(pattern) {
-                SimpleDateFormat(pattern, Locale.getDefault())
+            val cacheKey = "$pattern|${locale.toLanguageTag()}"
+            val formatter = map.getOrPut(cacheKey) {
+                SimpleDateFormat(pattern, locale)
             }
             val date = reusableDate.get() ?: Date()
             date.time = timestampMillis
@@ -52,6 +57,39 @@ object DateUtils {
      */
     fun formatDateTime(timestampMillis: Long): String {
         return formatDate(timestampMillis, DISPLAY_DATE_TIME_FORMAT)
+    }
+
+    /**
+     * Formats timestamp using the user's configured date pattern while keeping time appended.
+     */
+    fun formatDateWithTime(
+        timestampMillis: Long,
+        datePattern: String = DISPLAY_DATE_FORMAT,
+        timePattern: String = "HH:mm",
+        locale: Locale = Locale.getDefault()
+    ): String {
+        return formatDate(timestampMillis, "$datePattern, $timePattern", locale)
+    }
+
+    /**
+     * Parses a date string into a [Date] using a thread-local cached [SimpleDateFormat]
+     * keyed by pattern and locale tag. Returns null if parsing fails.
+     */
+    fun parseDate(
+        dateText: String,
+        pattern: String,
+        locale: Locale = Locale.getDefault()
+    ): Date? {
+        return try {
+            val map = formatters.get() ?: mutableMapOf()
+            val cacheKey = "$pattern|${locale.toLanguageTag()}"
+            val formatter = map.getOrPut(cacheKey) {
+                SimpleDateFormat(pattern, locale)
+            }
+            formatter.parse(dateText)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

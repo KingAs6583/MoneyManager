@@ -51,6 +51,9 @@ import com.fidluc.moneymanager.feature.qalab.components.SystemDiagnosticsCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
+private val TEST_SETTINGS_TABS =
+    listOf("Overview & DB", "Automation & Workers", "Gamification & Labs")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TestSettingsScreen(
@@ -80,7 +83,7 @@ fun TestSettingsScreen(
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var diagRefreshKey by remember { mutableIntStateOf(0) }
 
-    val tabs = remember { listOf("Overview & DB", "Automation & Workers", "Gamification & Labs") }
+    val tabs = TEST_SETTINGS_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 

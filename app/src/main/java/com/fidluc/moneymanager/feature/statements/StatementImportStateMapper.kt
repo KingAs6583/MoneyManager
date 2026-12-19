@@ -86,39 +86,18 @@ internal data class SandboxDataStreams(
     val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
 )
 
-internal data class CoreSandboxAux(
-    val pendingCount: Int,
-    val capitalAssets: List<AssetHoldingEntity>,
-    val balances: List<AccountBalanceTuple>
-)
-
-internal data class TriageSandboxAux(
-    val loanSummaries: List<DebtLoanSummaryTuple>,
-    val merchantRules: List<MerchantRuleEntity>
-)
-
 internal data class SandboxAuxStreams(
-    val pendingCount: Int,
     val capitalAssets: List<AssetHoldingEntity>,
-    val balances: List<AccountBalanceTuple>,
     val loanSummaries: List<DebtLoanSummaryTuple>,
     val merchantRules: List<MerchantRuleEntity>
 )
 
-internal fun buildStatementImportUiState(
-    wizard: WizardState,
+internal fun buildTriageAuxUiState(
     accounts: List<AccountEntity>,
-    currency: String,
-    aux: SandboxAuxStreams,
-    stagedData: SandboxDataStreams,
-    lastImportedCount: Int?,
-    parsingDelegate: StatementParsingDelegate,
-    triageDelegate: StatementTriageDelegate,
-    rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
-): StatementImportUiState {
-    val pendingCount = aux.pendingCount
-    val capitalAssets = aux.capitalAssets
-    val capitalAssetsById = capitalAssets.associateBy { it.id }
+    capitalAssets: List<AssetHoldingEntity>,
+    loanSummaries: List<DebtLoanSummaryTuple>,
+    merchantRules: List<MerchantRuleEntity>
+): StatementTriageAuxUiState {
     val expenseCats = accounts.filter { it.type == AccountType.EXPENSE }
     val incomeCats = accounts.filter { it.type == AccountType.INCOME }
     val eligibleSubTypes = setOf(
@@ -130,14 +109,109 @@ internal fun buildStatementImportUiState(
     val assetAccounts = accounts.filter {
         it.subType in eligibleSubTypes && !it.isInternalSecurityAccount()
     }
-    val selectedTargetId = wizard.selectedTargetAccountId ?: assetAccounts.firstOrNull()?.id
-    val selectedTargetAcc = assetAccounts.firstOrNull { it.id == selectedTargetId }
-    val targetBalance =
-        aux.balances.firstOrNull { it.accountId == selectedTargetId }?.currentBalance ?: 0.0
     val transferAssets = accounts.filter {
         it.type == AccountType.ASSET && !it.isInternalSecurityAccount()
     }
     val liabilities = accounts.filter { it.type == AccountType.LIABILITY }
+
+    return StatementTriageAuxUiState(
+        activeAccounts = assetAccounts.toImmutableList(),
+        expenseCategories = expenseCats.toImmutableList(),
+        incomeCategories = incomeCats.toImmutableList(),
+        assetAccounts = transferAssets.toImmutableList(),
+        liabilityAccounts = liabilities.toImmutableList(),
+        capitalAssets = capitalAssets.toImmutableList(),
+        formalLoanSummaries = loanSummaries.toImmutableList(),
+        merchantRules = merchantRules.toImmutableList()
+    )
+}
+
+internal fun buildWizardUiState(
+    wizard: WizardState,
+    aux: StatementTriageAuxUiState,
+    balances: List<AccountBalanceTuple>,
+    currency: String,
+    lastImportedCount: Int?
+): StatementWizardUiState {
+    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
+    val targetBalance =
+        balances.firstOrNull { it.accountId == selectedTargetId }?.currentBalance ?: 0.0
+
+    val effectiveMapping = if (
+        wizard.importStep == 1 &&
+        !wizard.isStatementKindOverridden &&
+        selectedTargetAcc != null
+    ) {
+        val autoKind = if (selectedTargetAcc.subType == AccountSubType.CREDIT_CARD) {
+            StatementKind.CREDIT_CARD
+        } else {
+            StatementKind.BANK
+        }
+        if (wizard.columnMapping.statementKind != autoKind) {
+            wizard.columnMapping.copy(statementKind = autoKind)
+        } else {
+            wizard.columnMapping
+        }
+    } else {
+        wizard.columnMapping
+    }
+
+    return StatementWizardUiState(
+        importStep = wizard.importStep,
+        selectedTargetAccountId = selectedTargetId,
+        selectedFallbackCategoryId = wizard.selectedFallbackCategoryId
+            ?: aux.expenseCategories.firstOrNull()?.id,
+        selectedFallbackIncomeCategoryId = wizard.selectedFallbackIncomeCategoryId
+            ?: aux.incomeCategories.firstOrNull()?.id,
+        columnMapping = effectiveMapping,
+        sampleRows = wizard.sampleRows.map { it.toImmutableList() }.toImmutableList(),
+        importPreview = wizard.importPreview,
+        currencySymbol = currency,
+        isLoading = false,
+        userMessage = null,
+        lastImportedCount = lastImportedCount,
+        encryptedFileMessage = wizard.encryptedFileMessage,
+        activeBatchId = wizard.activeBatchId,
+        selectedFileName = wizard.selectedFileName,
+        detectedFileFormat = wizard.detectedFileFormat,
+        showUncategorizedOnly = wizard.showUncategorizedOnly,
+        searchQuery = wizard.searchQuery,
+        activeFilter = wizard.activeFilter,
+        advancedOptionsEnabled = wizard.advancedOptionsEnabled,
+        isMultiSelectMode = wizard.isMultiSelectMode,
+        selectedStagedIds = wizard.selectedStagedIds,
+        statementClosingBalanceInput = wizard.statementClosingBalanceInput,
+        targetAccountBalance = targetBalance,
+        isAllSandboxMode = wizard.isAllSandboxMode,
+        isStatementKindOverridden = wizard.isStatementKindOverridden,
+        useRawDescriptions = wizard.useRawDescriptions,
+        isPasswordPromptVisible = wizard.isPasswordPromptVisible,
+        passwordError = wizard.passwordError,
+        errorMessage = wizard.errorMessage,
+        activeSubScreen = wizard.activeSubScreen,
+        sandboxPageLimit = wizard.sandboxPageLimit,
+        ledgerTitleMode = wizard.ledgerTitleMode,
+        includeRawInNotesForClassified = wizard.includeRawInNotesForClassified,
+        includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
+        classificationTarget = wizard.classificationTarget,
+        readyCategoryFilterId = wizard.readyCategoryFilterId,
+        groupByCleanDescription = wizard.groupByCleanDescription
+    )
+}
+
+internal fun buildSandboxPreviewUiState(
+    wizard: WizardState,
+    aux: StatementTriageAuxUiState,
+    pendingCount: Int,
+    stagedData: SandboxDataStreams,
+    parsingDelegate: StatementParsingDelegate,
+    triageDelegate: StatementTriageDelegate,
+    rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
+): StatementSandboxPreviewUiState {
+    val capitalAssetsById = aux.capitalAssets.associateBy { it.id }
+    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
 
     val livePreview = if (stagedData.triageRows.isNotEmpty()) {
         parsingDelegate.buildPreviewFromStaged(
@@ -152,9 +226,9 @@ internal fun buildStatementImportUiState(
     val triageSummary = triageDelegate.buildSummary(
         validRows = if (stagedData.triageRows.isNotEmpty()) livePreview?.validRows.orEmpty() else emptyList(),
         targetAccountName = selectedTargetAcc?.name ?: "Bank",
-        expenseCategories = expenseCats,
-        incomeCategories = incomeCats,
-        formalLoanSummaries = aux.loanSummaries,
+        expenseCategories = aux.expenseCategories,
+        incomeCategories = aux.incomeCategories,
+        formalLoanSummaries = aux.formalLoanSummaries,
         isCreditCardStatement = wizard.columnMapping.statementKind == StatementKind.CREDIT_CARD
     )
     val effectiveTriageStage = if (wizard.activeTriageStage in triageSummary.availableStages) {
@@ -181,83 +255,18 @@ internal fun buildStatementImportUiState(
         stagedData.rawPagedRows
     }
 
-    val effectiveMapping = if (
-        wizard.importStep == 1 &&
-        !wizard.isStatementKindOverridden &&
-        selectedTargetAcc != null
-    ) {
-        val autoKind = if (selectedTargetAcc.subType == AccountSubType.CREDIT_CARD) {
-            StatementKind.CREDIT_CARD
-        } else {
-            StatementKind.BANK
-        }
-        if (wizard.columnMapping.statementKind != autoKind) {
-            wizard.columnMapping.copy(statementKind = autoKind)
-        } else {
-            wizard.columnMapping
-        }
-    } else {
-        wizard.columnMapping
-    }
-
-    return StatementImportUiState(
-        importStep = wizard.importStep,
-        selectedTargetAccountId = selectedTargetId,
-        selectedFallbackCategoryId = wizard.selectedFallbackCategoryId
-            ?: expenseCats.firstOrNull()?.id,
-        selectedFallbackIncomeCategoryId = wizard.selectedFallbackIncomeCategoryId
-            ?: incomeCats.firstOrNull()?.id,
-        columnMapping = effectiveMapping,
-        sampleRows = wizard.sampleRows.toImmutableList(),
-        importPreview = livePreview,
-        activeAccounts = assetAccounts.toImmutableList(),
-        expenseCategories = expenseCats.toImmutableList(),
-        incomeCategories = incomeCats.toImmutableList(),
-        assetAccounts = transferAssets.toImmutableList(),
-        liabilityAccounts = liabilities.toImmutableList(),
-        capitalAssets = capitalAssets.toImmutableList(),
-        currencySymbol = currency,
-        isLoading = false,
-        userMessage = null,
-        lastImportedCount = lastImportedCount,
-        encryptedFileMessage = wizard.encryptedFileMessage,
-        activeBatchId = wizard.activeBatchId,
-        selectedFileName = wizard.selectedFileName,
-        detectedFileFormat = wizard.detectedFileFormat,
+    return StatementSandboxPreviewUiState(
         pendingSandboxCount = pendingCount,
-        showUncategorizedOnly = wizard.showUncategorizedOnly,
-        searchQuery = wizard.searchQuery,
-        activeFilter = wizard.activeFilter,
-        advancedOptionsEnabled = wizard.advancedOptionsEnabled,
-        isMultiSelectMode = wizard.isMultiSelectMode,
-        selectedStagedIds = wizard.selectedStagedIds,
-        statementClosingBalanceInput = wizard.statementClosingBalanceInput,
-        targetAccountBalance = targetBalance,
-        isAllSandboxMode = wizard.isAllSandboxMode,
-        isStatementKindOverridden = wizard.isStatementKindOverridden,
-        useRawDescriptions = wizard.useRawDescriptions,
-        isPasswordPromptVisible = wizard.isPasswordPromptVisible,
-        passwordError = wizard.passwordError,
-        errorMessage = wizard.errorMessage,
         activeTriageStage = effectiveTriageStage,
         triageSummary = triageSummary,
-        formalLoanSummaries = aux.loanSummaries.toImmutableList(),
-        merchantRules = aux.merchantRules.toImmutableList(),
-        activeSubScreen = wizard.activeSubScreen,
         activeSandboxTab = effectiveSandboxTab,
         sandboxAccountFilterId = wizard.sandboxAccountFilterId,
         sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
         pagedSandboxRows = visiblePagedRows.toImmutableList(),
-        sandboxPageLimit = wizard.sandboxPageLimit,
         hasMoreSandboxRows = hasMoreRows,
-        ledgerTitleMode = wizard.ledgerTitleMode,
-        includeRawInNotesForClassified = wizard.includeRawInNotesForClassified,
-        includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
-        classificationTarget = wizard.classificationTarget,
         readyCategoryBreakdown = stagedData.readyBreakdown.toImmutableList(),
-        readyCategoryFilterId = wizard.readyCategoryFilterId,
-        groupByCleanDescription = wizard.groupByCleanDescription,
-        uncategorizedGroups = stagedData.uncategorizedGroups.toImmutableList()
+        uncategorizedGroups = stagedData.uncategorizedGroups.toImmutableList(),
+        livePreview = livePreview
     )
 }
 

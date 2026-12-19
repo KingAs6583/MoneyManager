@@ -47,6 +47,8 @@ import kotlinx.coroutines.launch
  * Developer & QA Capital & Equity Inspector Screen.
  * Compact snapshot + QA controls header with 2 lazy HorizontalPager tabs.
  */
+private val CAPITAL_LAB_TABS = listOf("Equity & Journals", "Assets & QA")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CapitalTestLabScreen(
@@ -63,7 +65,7 @@ fun CapitalTestLabScreen(
     val finColors = MaterialTheme.financialColors
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    val tabs = remember { listOf("Equity & Journals", "Assets & QA") }
+    val tabs = CAPITAL_LAB_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 

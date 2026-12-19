@@ -158,11 +158,13 @@ class InvestmentsViewModel(
         compoundingFrequency: String = "QUARTERLY",
         isCumulative: Boolean = true,
         faceValue: Double = 0.0,
-        payoutBankAccountId: Long? = null
+        payoutBankAccountId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.addSecurityPosition(
         symbol, name, assetType, intentTag, quantity, buyPrice, currentPrice,
         brokerageAccountId, brokerageFee, taxes, isOpeningBalance, interestRate,
-        maturityDate, startDate, compoundingFrequency, isCumulative, faceValue, payoutBankAccountId
+        maturityDate, startDate, compoundingFrequency, isCumulative, faceValue, payoutBankAccountId,
+        onSuccess
     )
 
     fun importPortfolioHoldings(
@@ -180,9 +182,10 @@ class InvestmentsViewModel(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.liquidateFixedIncomePosition(
-        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate
+        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate, onSuccess
     )
 
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
@@ -210,13 +213,14 @@ class InvestmentsViewModel(
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
         notes: String = "",
-        purchaseDate: Long = System.currentTimeMillis()
+        purchaseDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) = assetDelegate.registerCapitalizedAsset(
         name, category, baseCost, frictionalCost, usefulLifeMonths, salvageValue,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance,
         downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
         loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
-        notes, purchaseDate
+        notes, purchaseDate, onSuccess
     )
 
     suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)
@@ -302,10 +306,12 @@ class InvestmentsViewModel(
         gst: Double = 0.0,
         dpCharges: Double = 0.0,
         notes: String = "",
-        sinkingFundAssetId: Long? = null
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.recordTradeFromMode(
         brokerId, symbol, companyName, assetType, mode, quantity, price, exitPrice,
-        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId
+        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId,
+        onSuccess
     )
 
     suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =

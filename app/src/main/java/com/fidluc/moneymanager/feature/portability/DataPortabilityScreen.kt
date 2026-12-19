@@ -49,7 +49,9 @@ import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
@@ -73,7 +75,8 @@ fun DataPortabilityScreen(
     onNavigateBack: () -> Unit
 ) {
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val backupState by viewModel.backupUiState.collectAsStateWithLifecycle()
+    val backupSummaryState by viewModel.backupSummaryState.collectAsStateWithLifecycle()
+    val backupProgress by viewModel.backupProgressState.collectAsStateWithLifecycle()
     val pendingMergePreview by viewModel.pendingMergePreview.collectAsStateWithLifecycle()
     val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -171,7 +174,7 @@ fun DataPortabilityScreen(
         contract = CreateDocumentWithInitialUriContract("*/*")
     ) { uri ->
         uri?.let {
-            if (backupState.isEncryptionEnabled) {
+            if (backupSummaryState.isEncryptionEnabled) {
                 targetSafUri = it
                 passwordPromptPurpose = "EXPORT_DB"
                 showPasswordPromptDialog = true
@@ -235,10 +238,11 @@ fun DataPortabilityScreen(
 
             Box(modifier = Modifier.weight(1f)) {
                 BackupRestoreTabContent(
-                    uiState = backupState,
-                    lastSyncedTimestamp = backupState.lastDriveSyncTimestamp,
+                    summaryState = backupSummaryState,
+                    driveStateFlow = viewModel.driveBackupState,
+                    userFolderStateFlow = viewModel.userFolderBackupState,
                     onQuickBackupClick = {
-                        if (backupState.isEncryptionEnabled) {
+                        if (backupSummaryState.isEncryptionEnabled) {
                             passwordPromptPurpose = "QUICK_BACKUP"
                             showPasswordPromptDialog = true
                         } else {
@@ -248,7 +252,7 @@ fun DataPortabilityScreen(
                     onExportDbClick = {
                         val timestamp =
                             SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                        val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                        val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "money_manager_db_$timestamp.$ext"
                         context.securityManager.suppressNextAutoLock()
                         exportDbLauncher.launch(
@@ -261,8 +265,8 @@ fun DataPortabilityScreen(
                     onExportFyDbClick = {
                         val timestamp =
                             SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                        val fyLabelClean = backupState.fiscalYearLabel.replace(" ", "_")
-                        val ext = if (backupState.isEncryptionEnabled) "enc" else "db"
+                        val fyLabelClean = backupSummaryState.fiscalYearLabel.replace(" ", "_")
+                        val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
                         context.securityManager.suppressNextAutoLock()
                         exportDbLauncher.launch(
@@ -310,7 +314,7 @@ fun DataPortabilityScreen(
                         viewModel.disconnectGoogleDrive()
                     },
                     onBackupToGoogleDriveClick = {
-                        if (backupState.isEncryptionEnabled) {
+                        if (backupSummaryState.isEncryptionEnabled) {
                             passwordPromptPurpose = "DRIVE_BACKUP"
                             showPasswordPromptDialog = true
                         } else {
@@ -358,7 +362,7 @@ fun DataPortabilityScreen(
                         viewModel.setLocalAutoBackupEnabled(enabled)
                     },
                     onBackupToUserFolderNowClick = {
-                        if (backupState.isEncryptionEnabled) {
+                        if (backupSummaryState.isEncryptionEnabled) {
                             passwordPromptPurpose = "USER_FOLDER_BACKUP"
                             showPasswordPromptDialog = true
                         } else {
@@ -497,9 +501,9 @@ fun DataPortabilityScreen(
         )
     }
 
-    if (backupState.backupProgress.isProcessing || backupState.backupProgress.isSuccess || backupState.backupProgress.isError) {
+    if (backupProgress.isProcessing || backupProgress.isSuccess || backupProgress.isError) {
         PortabilityProgressDialog(
-            progress = backupState.backupProgress,
+            progress = backupProgress,
             onDismiss = { viewModel.clearBackupProgress() }
         )
     }
@@ -520,11 +524,9 @@ private fun MergeComparePreviewDialog(
     onConfirmMerge: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dateFormatter = remember {
-        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-    }
-    val dateLabel = remember(preview.backupExportedAt, dateFormatter) {
-        dateFormatter.format(Date(preview.backupExportedAt))
+    val dateFormatPattern = LocalDateFormat.current
+    val dateLabel = remember(preview.backupExportedAt, dateFormatPattern) {
+        DateUtils.formatDateWithTime(preview.backupExportedAt, dateFormatPattern, "HH:mm")
     }
     val relationBanner: Pair<String, Boolean>? = when (preview.versionRelation) {
         BackupVersionRelation.SAME_SNAPSHOT ->

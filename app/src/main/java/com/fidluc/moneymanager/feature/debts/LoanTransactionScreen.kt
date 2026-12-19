@@ -57,6 +57,8 @@ import kotlinx.coroutines.launch
  * Clean, AddTransaction-style screen dedicated to Loan money movements:
  * Pay EMI (Principal + Interest split), Prepay Principal, and Top-Up / Disburse.
  */
+private val LOAN_TX_TABS = listOf("Pay EMI", "Prepay", "Top-Up")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoanTransactionScreen(
@@ -91,7 +93,7 @@ fun LoanTransactionScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val tabs = remember { listOf("Pay EMI", "Prepay", "Top-Up") }
+    val tabs = LOAN_TX_TABS
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     var selectedLoanId by rememberSaveable { mutableStateOf(initialLoanId) }

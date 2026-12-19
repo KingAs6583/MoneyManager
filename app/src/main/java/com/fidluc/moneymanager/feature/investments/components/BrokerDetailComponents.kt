@@ -41,12 +41,11 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -98,7 +97,7 @@ internal fun EmptyTabPlaceholder(
 @Composable
 internal fun BrokerTradeItemCard(
     trade: InvestmentTradeEntity,
-    dateFormat: SimpleDateFormat,
+    dateFormatPattern: String,
     onClick: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -145,8 +144,9 @@ internal fun BrokerTradeItemCard(
                     .toString() else String.format(Locale.US, "%.2f", trade.quantity)
                 Text(
                     text = "$qtyStr Qty @ ${formatter.format(trade.entryPrice)} • ${
-                        dateFormat.format(
-                            Date(trade.tradeTimestamp)
+                        DateUtils.formatDate(
+                            trade.tradeTimestamp,
+                            dateFormatPattern
                         )
                     }",
                     style = MaterialTheme.typography.bodySmall,

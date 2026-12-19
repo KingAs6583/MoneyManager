@@ -65,8 +65,12 @@ class PersonDebtDetailViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
-    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-    private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private val monthFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
+    private val dayFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.ALL_TIME)
@@ -93,15 +97,30 @@ class PersonDebtDetailViewModel(
         }
     }
 
+    private data class DebtRangeQueryKey(
+        val calendar: Calendar,
+        val mode: AccountDetailViewMode,
+        val accountId: Long?
+    )
+
+    private data class DebtRangePeriodData(
+        val mode: AccountDetailViewMode,
+        val label: String,
+        val dateMillis: Long,
+        val transactions: List<JournalWithLegs>,
+        val totalDebit: Double,
+        val totalCredit: Double
+    )
+
     private val rangeFlow = combine(
         _calendar,
         _viewMode,
         targetAccountIdFlow
     ) { cal, mode, resolvedAccId ->
-        Triple(cal, mode, resolvedAccId)
+        DebtRangeQueryKey(cal, mode, resolvedAccId)
     }.flatMapLatest { (cal, mode, resolvedAccId) ->
         if (resolvedAccId == null || resolvedAccId <= 0L) {
-            flowOf(Tuple5(mode, "All Time", 0L, emptyList(), Pair(0.0, 0.0)))
+            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), 0.0, 0.0))
         } else {
             val startTime: Long
             val endTime: Long
@@ -134,7 +153,7 @@ class PersonDebtDetailViewModel(
                     endCal.set(Calendar.MILLISECOND, 999)
                     endTime = endCal.timeInMillis
 
-                    label = monthFormat.format(monthCal.time)
+                    label = monthFormat.get()!!.format(monthCal.time)
                 }
 
                 AccountDetailViewMode.DAY -> {
@@ -152,7 +171,7 @@ class PersonDebtDetailViewModel(
                     endCal.set(Calendar.MILLISECOND, 999)
                     endTime = endCal.timeInMillis
 
-                    label = dayFormat.format(dayCal.time)
+                    label = dayFormat.get()!!.format(dayCal.time)
                 }
             }
 
@@ -176,7 +195,7 @@ class PersonDebtDetailViewModel(
                     endTime
                 )
             ) { txList, totalDebit, totalCredit ->
-                Tuple5(mode, label, startTime, txList, Pair(totalDebit, totalCredit))
+                DebtRangePeriodData(mode, label, startTime, txList, totalDebit, totalCredit)
             }
         }
     }
@@ -188,7 +207,12 @@ class PersonDebtDetailViewModel(
         },
         rangeFlow,
         accountRepository.observeAllActiveAccounts()
-    ) { summary, account, (mode, label, dateMillis, txList, kpis), allAccounts ->
+    ) { summary, account, rangeData, allAccounts ->
+        val mode = rangeData.mode
+        val label = rangeData.label
+        val dateMillis = rangeData.dateMillis
+        val txList = rangeData.transactions
+        val kpis = Pair(rangeData.totalDebit, rangeData.totalCredit)
         val principal = summary?.principalAmount ?: (account?.creditLimit ?: 0.0)
         val balance = summary?.currentBalance ?: 0.0
         val repaid = (principal - balance).coerceAtLeast(0.0)
@@ -405,14 +429,6 @@ class PersonDebtDetailViewModel(
             }
         }
     }
-
-    private data class Tuple5<A, B, C, D, E>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D,
-        val fifth: E
-    )
 
     companion object {
         fun Factory(

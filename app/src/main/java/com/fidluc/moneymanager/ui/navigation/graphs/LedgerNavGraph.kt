@@ -1,7 +1,14 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -55,8 +62,21 @@ fun NavGraphBuilder.ledgerNavGraph(
             .collectAsStateWithLifecycle(initialValue = false)
         val pendingSandboxCount by app.statementSandboxRepository.observePendingSandboxCount()
             .collectAsStateWithLifecycle(initialValue = 0)
-        val dueRemindersCount by app.recurringTransactionRepository
-            .observeDueReminders(System.currentTimeMillis())
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var remindersAnchorMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    remindersAnchorMillis = System.currentTimeMillis()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        val dueRemindersFlow = remember(app.recurringTransactionRepository, remindersAnchorMillis) {
+            app.recurringTransactionRepository.observeDueReminders(remindersAnchorMillis)
+        }
+        val dueRemindersCount by dueRemindersFlow
             .collectAsStateWithLifecycle(initialValue = emptyList())
 
         LedgerScreen(

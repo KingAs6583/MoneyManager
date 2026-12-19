@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.core.data.portability
 
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
@@ -66,6 +67,13 @@ internal object BackupCryptoHelper {
         cipherOut.close()
     }
 
+    /**
+     * Streams an AES-256-GCM encrypted backup into [outputStream].
+     *
+     * Security contract: GCM authenticates the payload only when `cipher.doFinal()` runs at EOF,
+     * so unauthenticated plaintext chunks are written during streaming. Callers MUST write to a
+     * temporary file and invoke [secureWipeAndDelete] on any thrown exception.
+     */
     fun decryptStream(
         inputStream: InputStream,
         outputStream: OutputStream,
@@ -145,6 +153,34 @@ internal object BackupCryptoHelper {
             offset += read
         }
         return offset
+    }
+
+    fun copyStreamBounded(
+        inputStream: InputStream,
+        destFile: File,
+        maxBytes: Long = 100L * 1024L * 1024L
+    ): Long {
+        var totalBytes = 0L
+        try {
+            FileOutputStream(destFile).use { out ->
+                val buffer = ByteArray(BUFFER_SIZE)
+                var read: Int
+                while (inputStream.read(buffer).also { read = it } != -1) {
+                    totalBytes += read
+                    if (totalBytes > maxBytes) {
+                        throw IllegalArgumentException(
+                            "Backup file exceeds the ${maxBytes / (1024L * 1024L)} MB safety limit."
+                        )
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.flush()
+            }
+            return totalBytes
+        } catch (e: Exception) {
+            secureWipeAndDelete(destFile)
+            throw e
+        }
     }
 
     fun copyStream(

@@ -30,6 +30,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -67,7 +69,8 @@ fun RecordCorporateActionScreen(
     onNavigateBack: () -> Unit,
     onRecordDividend: (brokerAccountId: Long?, destinationBankId: Long, grossAmount: Double, taxWithheld: Double, notes: String) -> Unit,
     onRecordSplit: (brokerAccountId: Long?, ratioNumerator: Double, ratioDenominator: Double, notes: String) -> Unit,
-    onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit
+    onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -109,6 +112,7 @@ fun RecordCorporateActionScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Corporate Action - $symbol") },
@@ -155,7 +159,6 @@ fun RecordCorporateActionScreen(
                         onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
                     }
                 }
-                onNavigateBack()
             }
 
             Column(

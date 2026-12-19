@@ -577,6 +577,9 @@ class AssetRepository(
         runInTransaction {
             val asset = assetDao.getAssetById(assetId)
                 ?: throw IllegalArgumentException("Asset not found: $assetId")
+            require(asset.status == AssetStatus.ACTIVE) {
+                "Asset is already disposed (${asset.status})."
+            }
             val accDao =
                 accountDao ?: throw IllegalStateException("AccountDao required for asset disposal")
             val lDao =
@@ -608,11 +611,14 @@ class AssetRepository(
             }
 
             // 2. Debit Destination Account with net proceeds
-            if (netProceeds > 0.0 && destinationAccountId != null) {
+            if (netProceeds > 0.0) {
+                val destAccountId = requireNotNull(destinationAccountId) {
+                    "Destination account is required when net proceeds are positive."
+                }
                 legs.add(
                     LedgerEntryEntity(
                         journalId = 0,
-                        accountId = destinationAccountId,
+                        accountId = destAccountId,
                         amount = netProceeds,
                         entryType = EntryType.DEBIT,
                         notes = "Net Sale Proceeds"

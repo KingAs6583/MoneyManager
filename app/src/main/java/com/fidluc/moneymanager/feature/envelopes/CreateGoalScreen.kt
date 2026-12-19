@@ -42,6 +42,7 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -170,8 +171,9 @@ fun CreateGoalScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val dateFormatPattern = LocalDateFormat.current
                         Text(
-                            text = targetDate?.let { DateUtils.formatDate(it, "dd MMM yyyy") }
+                            text = targetDate?.let { DateUtils.formatDate(it, dateFormatPattern) }
                                 ?: "No deadline set (Optional)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,

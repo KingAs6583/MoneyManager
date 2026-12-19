@@ -46,6 +46,8 @@ import kotlinx.coroutines.launch
  * - Modular Contextual SpeedDial FAB
  * - Sliced and reactive Tab content
  */
+private val INVESTMENT_TABS = listOf("Overview", "Assets", "Debts", "Invest")
+
 @Composable
 fun InvestmentsScreen(
     modifier: Modifier = Modifier,
@@ -74,7 +76,7 @@ fun InvestmentsScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var showSecuritySpeedDial by remember { mutableStateOf(false) }
 
-    val tabs = remember { listOf("Overview", "Assets", "Debts", "Invest") }
+    val tabs = INVESTMENT_TABS
     val initialPage = initialTab.coerceIn(0, tabs.lastIndex)
     val pagerState = rememberPagerState(initialPage = initialPage) { tabs.size }
     val coroutineScope = rememberCoroutineScope()

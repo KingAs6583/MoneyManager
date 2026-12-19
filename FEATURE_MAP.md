@@ -608,11 +608,14 @@ Fees), zero-GC domain settlement engines, and realized P&L accounting.
     - [
       `SwingTradeCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/SwingTradeCard.kt)
     - [
-      `TradeContractNoteSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/TradeContractNoteSheet.kt)
+      `TradeContractNoteScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/TradeContractNoteScreen.kt)
+      (full-screen route `TradeContractNoteRoute`; replaces legacy sheet)
     - [
-      `RecordCorporateActionSheet.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/RecordCorporateActionSheet.kt)
+      `RecordCorporateActionScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/RecordCorporateActionScreen.kt)
+      (full-screen route `RecordCorporateActionRoute`; replaces legacy sheet)
     - [
-      `LiquidateFixedIncomeDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/LiquidateFixedIncomeDialog.kt)
+      `LiquidateFixedIncomeScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/LiquidateFixedIncomeScreen.kt)
+      (full-screen route `LiquidateFixedIncomeRoute`; replaces legacy dialog)
     - [
       `CloseSwingTradeDialog.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/CloseSwingTradeDialog.kt)
     - [

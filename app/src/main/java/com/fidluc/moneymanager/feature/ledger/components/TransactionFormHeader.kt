@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
 
 /**
@@ -91,7 +92,7 @@ fun TransactionFormHeader(
         // Date Picker Row
         TransactionPickerRow(
             label = "Transaction Date",
-            value = DateUtils.formatDate(selectedTimestamp, "EEE, dd MMM yyyy"),
+            value = DateUtils.formatDate(selectedTimestamp, LocalDateFormat.current),
             icon = {
                 Icon(
                     imageVector = Icons.Outlined.CalendarMonth,

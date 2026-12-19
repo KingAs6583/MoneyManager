@@ -26,6 +26,14 @@ internal enum class SettingsSheetType {
     PRIVACY_SCALER
 }
 
+private val SUPPORTED_CURRENCIES = listOf("₹", "$", "€", "£", "¥")
+private val SUPPORTED_DATE_FORMATS = listOf(
+    "EEE, dd MMMM yyyy",
+    "EEE, dd MMM yyyy",
+    "dd MMM yyyy",
+    "yyyy-MM-dd"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsPickerSheetDispatcher(
@@ -57,11 +65,10 @@ internal fun SettingsPickerSheetDispatcher(
         }
 
         SettingsSheetType.BASE_CURRENCY -> {
-            val currencyList = listOf("₹", "$", "€", "£", "¥")
             OptionSelectionSheet(
                 title = "Select Base Currency",
                 subtitle = "Used across all accounting calculations and reports",
-                options = currencyList.map { symbol ->
+                options = SUPPORTED_CURRENCIES.map { symbol ->
                     SelectionOption(
                         value = symbol,
                         title = when (symbol) {
@@ -101,16 +108,10 @@ internal fun SettingsPickerSheetDispatcher(
         }
 
         SettingsSheetType.DATE_FORMAT -> {
-            val dateFormats = listOf(
-                "EEE, dd MMMM yyyy",
-                "EEE, dd MMM yyyy",
-                "dd MMM yyyy",
-                "yyyy-MM-dd"
-            )
             val now = System.currentTimeMillis()
             OptionSelectionSheet(
                 title = "Select Date Format",
-                options = dateFormats.map { format ->
+                options = SUPPORTED_DATE_FORMATS.map { format ->
                     SelectionOption(
                         value = format,
                         title = DateUtils.formatDate(now, format),

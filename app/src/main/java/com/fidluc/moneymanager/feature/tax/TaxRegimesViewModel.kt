@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
@@ -115,7 +116,9 @@ class TaxRegimesViewModel(
     val accountRepository: AccountRepository,
     private val investmentRepository: InvestmentRepository,
     val appSettingsDataStore: AppSettingsDataStore,
-    val taxTemplateRepository: TaxTemplateRepository
+    val taxTemplateRepository: TaxTemplateRepository,
+    private val application: android.app.Application? = null,
+    private val dataPortabilityRepository: DataPortabilityRepository? = null
 ) : ViewModel() {
 
     private val _fiscalYearOffset = MutableStateFlow(0)
@@ -139,15 +142,13 @@ class TaxRegimesViewModel(
 
     fun exportFiscalYearXlsx(
         uri: android.net.Uri,
-        context: android.content.Context,
         exportTaxpayerType: TaxpayerType = _taxpayerType.value
     ) {
         viewModelScope.launch {
             try {
-                val app =
-                    context.applicationContext as? com.fidluc.moneymanager.MoneyManagerApplication
-                val repo = app?.dataPortabilityRepository
-                if (repo == null) {
+                val appContext = application?.applicationContext
+                val repo = dataPortabilityRepository
+                if (appContext == null || repo == null) {
                     _userMessage.send("Export unavailable.")
                     return@launch
                 }
@@ -161,8 +162,8 @@ class TaxRegimesViewModel(
                     allowableDeductions = assessment?.allowableDeductions ?: 0.0
                 )
                 val rowCount = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    (context.contentResolver.openOutputStream(uri, "wt")
-                        ?: context.contentResolver.openOutputStream(uri))?.use { os ->
+                    (appContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: appContext.contentResolver.openOutputStream(uri))?.use { os ->
                         repo.exportFiscalYearWorkbookXlsx(
                             startTime = boundary.startTime,
                             endTime = boundary.endTime,
@@ -172,7 +173,7 @@ class TaxRegimesViewModel(
                     } ?: 0
                 }
                 val fileName = resolveExportDisplayName(
-                    context = context,
+                    context = appContext,
                     uri = uri,
                     fallback = "MoneyManager_Tax_${boundary.label.replace(" ", "_")}.xlsx"
                 )
@@ -352,41 +353,83 @@ class TaxRegimesViewModel(
         }
     }
 
-    private data class RegimeFlowInputsTuple(
+    private data class BaseTaxFlowTuple(
         val grossIncome: Double,
         val incomeCats: List<CategorySpendingTuple>,
         val spendingCats: List<CategorySpendingTuple>
     )
 
-    private data class RegimeCgPrepaidTuple(
+    private data class BaseTaxCgPrepaidTuple(
         val cgSummary: CapitalGainsSummary,
         val prepaid: PrepaidTaxTotalsTuple
     )
+
+    private data class BaseTaxInputs(
+        val grossIncome: Double,
+        val incomeCats: List<CategorySpendingTuple>,
+        val spendingCats: List<CategorySpendingTuple>,
+        val cgSummary: CapitalGainsSummary,
+        val prepaid: PrepaidTaxTotalsTuple,
+        val activeProfile: TaxProfileModel,
+        val deductions: TaxDeductions
+    )
+
+    private val baseTaxInputsFlow = combine(
+        combine(
+            projectedGrossIncomeFlow,
+            activeFyIncomeCategoriesFlow,
+            activeFySpendingCategoriesFlow,
+            ::BaseTaxFlowTuple
+        ),
+        combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::BaseTaxCgPrepaidTuple),
+        activeTaxProfile,
+        _userDeductions
+    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions ->
+        BaseTaxInputs(
+            grossIncome = flowInputs.grossIncome,
+            incomeCats = flowInputs.incomeCats,
+            spendingCats = flowInputs.spendingCats,
+            cgSummary = cgAndPrepaid.cgSummary,
+            prepaid = cgAndPrepaid.prepaid,
+            activeProfile = activeProfile,
+            deductions = customDeductions ?: extractAutoDeductions(
+                flowInputs.spendingCats,
+                flowInputs.incomeCats
+            )
+        )
+    }
 
     private data class RegimeTemplateSelectionTuple(
         val allTemplates: List<TaxTemplateEntity>,
         val comparisonId: String?
     )
 
-    private data class RegimeUserPrefsTuple(
-        val chosenRegime: TaxRegime,
-        val customDeductions: TaxDeductions?
-    )
+    val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> =
+        baseTaxInputsFlow.map { inputs ->
+            val allowableDeductions =
+                if (inputs.activeProfile.allowItemizedDeductions) inputs.deductions.totalAllowable else 0.0
+            val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
+            UniversalTaxEngine.calculateTax(
+                grossIncome = inputs.grossIncome,
+                allowableDeductions = allowableDeductions,
+                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
+                prepaidCredits = totalPrepaid,
+                profile = inputs.activeProfile
+            )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
 
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
-        combine(
-            projectedGrossIncomeFlow,
-            activeFyIncomeCategoriesFlow,
-            activeFySpendingCategoriesFlow,
-            ::RegimeFlowInputsTuple
-        ),
-        combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::RegimeCgPrepaidTuple),
-        activeTaxProfile,
+        baseTaxInputsFlow,
         combine(allTaxTemplates, _comparisonProfileId, ::RegimeTemplateSelectionTuple),
-        combine(_selectedRegime, _userDeductions, ::RegimeUserPrefsTuple)
-    ) { (grossIncome, incomeCats, spendingCats), (cgSummary, prepaid), activeProfile, (allTemplates, comparisonId), (chosenRegime, customDeductions) ->
-        val totalPrepaid = prepaid.tdsWithheld + prepaid.advanceTaxPaid
-        val deductions = customDeductions ?: extractAutoDeductions(spendingCats, incomeCats)
+        _selectedRegime
+    ) { inputs, (allTemplates, comparisonId), chosenRegime ->
+        val activeProfile = inputs.activeProfile
+        val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
+        val deductions = inputs.deductions
 
         val compEntity = if (!comparisonId.isNullOrBlank()) {
             allTemplates.find { it.id == comparisonId }
@@ -398,22 +441,26 @@ class TaxRegimesViewModel(
         val activeAllowable =
             if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
         val activeUniversal = UniversalTaxEngine.calculateTax(
-            grossIncome = grossIncome,
+            grossIncome = inputs.grossIncome,
             allowableDeductions = activeAllowable,
-            capitalGainsTax = cgSummary.totalCapitalGainsTax,
+            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
             prepaidCredits = totalPrepaid,
             profile = activeProfile
         )
 
-        val compAllowable =
-            if (compProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
-        val compUniversal = UniversalTaxEngine.calculateTax(
-            grossIncome = grossIncome,
-            allowableDeductions = compAllowable,
-            capitalGainsTax = cgSummary.totalCapitalGainsTax,
-            prepaidCredits = totalPrepaid,
-            profile = compProfile
-        )
+        val compUniversal = if (compProfile.id == activeProfile.id) {
+            activeUniversal
+        } else {
+            val compAllowable =
+                if (compProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+            UniversalTaxEngine.calculateTax(
+                grossIncome = inputs.grossIncome,
+                allowableDeductions = compAllowable,
+                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
+                prepaidCredits = totalPrepaid,
+                profile = compProfile
+            )
+        }
 
         val activeResult = activeUniversal.toTaxAssessmentResult(
             regime = TaxRegime.NEW,
@@ -450,37 +497,6 @@ class TaxRegimesViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = RegimeComparisonUiState(isLoading = true)
-    )
-
-    val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> = combine(
-        combine(
-            projectedGrossIncomeFlow,
-            activeFyIncomeCategoriesFlow,
-            activeFySpendingCategoriesFlow,
-            ::AssessmentIncomeSnapshot
-        ),
-        combine(capitalGainsUiState, sharedPrepaidTaxesFlow, ::TaxCreditAndGainsSnapshot),
-        activeTaxProfile,
-        _userDeductions
-    ) { incomeSnap, cgAndPrepaid, profile, userDeductions ->
-        val baseDeductions = userDeductions ?: extractAutoDeductions(
-            incomeSnap.spendingCats,
-            incomeSnap.incomeCats
-        )
-        val allowableDeductions =
-            if (profile.allowItemizedDeductions) baseDeductions.totalAllowable else 0.0
-        val totalPrepaid = cgAndPrepaid.prepaid.tdsWithheld + cgAndPrepaid.prepaid.advanceTaxPaid
-        UniversalTaxEngine.calculateTax(
-            grossIncome = incomeSnap.grossOperating,
-            allowableDeductions = allowableDeductions,
-            capitalGainsTax = cgAndPrepaid.cgState.summary.totalCapitalGainsTax,
-            prepaidCredits = totalPrepaid,
-            profile = profile
-        )
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = null
     )
 
     val taxProfileSummaryUiState: StateFlow<TaxProfileSummaryUiState> = combine(
@@ -682,13 +698,14 @@ class TaxRegimesViewModel(
         }
     }
 
-    fun setTaxRemindersEnabled(enabled: Boolean, context: android.content.Context) {
+    fun setTaxRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             appSettingsDataStore.setTaxRemindersEnabled(enabled)
+            val appContext = application?.applicationContext ?: return@launch
             if (enabled) {
-                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.schedule(context)
+                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.schedule(appContext)
             } else {
-                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.cancel(context)
+                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.cancel(appContext)
             }
         }
     }
@@ -790,7 +807,9 @@ class TaxRegimesViewModel(
             accountRepository: AccountRepository,
             investmentRepository: InvestmentRepository,
             appSettingsDataStore: AppSettingsDataStore,
-            taxTemplateRepository: TaxTemplateRepository
+            taxTemplateRepository: TaxTemplateRepository,
+            application: android.app.Application? = null,
+            dataPortabilityRepository: DataPortabilityRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 TaxRegimesViewModel(
@@ -798,7 +817,9 @@ class TaxRegimesViewModel(
                     accountRepository = accountRepository,
                     investmentRepository = investmentRepository,
                     appSettingsDataStore = appSettingsDataStore,
-                    taxTemplateRepository = taxTemplateRepository
+                    taxTemplateRepository = taxTemplateRepository,
+                    application = application,
+                    dataPortabilityRepository = dataPortabilityRepository
                 )
             }
         }

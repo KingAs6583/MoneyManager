@@ -141,7 +141,7 @@ fun TaxPnlOverviewCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = (if (isSurplus) "+" else "") + formatter.format(state.profitAfterTax),
+                text = (if (isSurplus) "+" else "") + formatter.formatOverview(state.profitAfterTax),
                 style = MaterialTheme.financialTypography.hero,
                 fontWeight = FontWeight.Bold,
                 color = if (isSurplus) finColors.income else finColors.expense,
@@ -166,7 +166,7 @@ fun TaxPnlOverviewCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(state.profitBeforeTax),
+                        text = formatter.formatOverview(state.profitBeforeTax),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -180,7 +180,7 @@ fun TaxPnlOverviewCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "-${formatter.format(state.taxProvision)}",
+                        text = "-${formatter.formatOverview(state.taxProvision)}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense
@@ -203,19 +203,19 @@ fun TaxPnlOverviewCard(
             ) {
                 PnlBreakdownLine(
                     label = "Operating Inflows",
-                    value = formatter.format(state.grossIncome),
+                    value = formatter.formatOverview(state.grossIncome),
                     valueColor = finColors.income
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                 PnlBreakdownLine(
                     label = "Operating Expenses",
-                    value = formatter.format(state.operatingExpenses),
+                    value = formatter.formatOverview(state.operatingExpenses),
                     valueColor = finColors.expense
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                 PnlBreakdownLine(
                     label = "Asset Depreciation",
-                    value = formatter.format(state.depreciationCost),
+                    value = formatter.formatOverview(state.depreciationCost),
                     valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

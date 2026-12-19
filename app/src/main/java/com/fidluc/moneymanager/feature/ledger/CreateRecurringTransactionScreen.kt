@@ -53,13 +53,11 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Dedicated full-screen creation view for recurring task rules (Salary, Rent, SIPs, Subscriptions).
@@ -76,9 +74,6 @@ fun CreateRecurringTransactionScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val dateFormatPattern = LocalDateFormat.current
-    val dateFormat = remember(dateFormatPattern) {
-        SimpleDateFormat(dateFormatPattern, Locale.getDefault())
-    }
     val finColors = MaterialTheme.financialColors
 
     var selectedTypeIndex by remember { mutableIntStateOf(0) } // 0: Expense, 1: Income, 2: Transfer
@@ -230,7 +225,7 @@ fun CreateRecurringTransactionScreen(
             // Start / Next Due Date Selector
             RecurringPickerField(
                 label = "Start / Next Due Date",
-                value = dateFormat.format(Date(nextDueDateMillis)),
+                value = DateUtils.formatDate(nextDueDateMillis, dateFormatPattern),
                 isSelected = true,
                 onClick = { showDueDatePicker = true }
             )

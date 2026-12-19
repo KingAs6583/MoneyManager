@@ -143,7 +143,9 @@ fun NavGraphBuilder.settingsNavGraph(
                 accountRepository = app.accountRepository,
                 investmentRepository = app.investmentRepository,
                 appSettingsDataStore = app.appSettingsDataStore,
-                taxTemplateRepository = app.taxTemplateRepository
+                taxTemplateRepository = app.taxTemplateRepository,
+                application = app,
+                dataPortabilityRepository = app.dataPortabilityRepository
             )
         )
         val pnlFlowsViewModel: TaxPnlFlowsViewModel = viewModel(

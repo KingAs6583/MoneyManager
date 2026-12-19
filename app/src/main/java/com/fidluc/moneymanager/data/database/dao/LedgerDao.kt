@@ -64,6 +64,12 @@ interface LedgerDao {
     @Query("SELECT * FROM journal_entries WHERE id = :journalId LIMIT 1")
     suspend fun getJournalEntryById(journalId: Long): JournalEntryEntity?
 
+    @Query("SELECT * FROM journal_entries WHERE id IN (:ids)")
+    suspend fun getJournalEntriesByIds(ids: List<Long>): List<JournalEntryEntity>
+
+    @Query("UPDATE journal_entries SET updated_at = :updatedAt WHERE id IN (:ids)")
+    suspend fun touchJournalEntriesByIds(ids: List<Long>, updatedAt: Long)
+
     @Transaction
     @Query("SELECT * FROM journal_entries WHERE id = :journalId LIMIT 1")
     suspend fun getJournalWithLegsById(journalId: Long): JournalWithLegs?
@@ -549,10 +555,11 @@ interface LedgerDao {
         var affected = 0
         var skipped = 0
         for (chunk in journalIds.distinct().chunked(250)) {
+            val entriesById = getJournalEntriesByIds(chunk).associateBy { it.id }
             val protectedIds =
                 (findTradeLinkedJournalIds(chunk) + findDepreciationLinkedJournalIds(chunk)).toSet()
             for (id in chunk) {
-                val entry = getJournalEntryById(id)
+                val entry = entriesById[id]
                 if (entry == null || entry.isVoided || entry.reversalOfId != null || id in protectedIds) {
                     skipped++
                 } else {
@@ -570,10 +577,11 @@ interface LedgerDao {
         var affected = 0
         var skipped = 0
         for (chunk in journalIds.distinct().chunked(250)) {
+            val entriesById = getJournalEntriesByIds(chunk).associateBy { it.id }
             val protectedIds =
                 (findTradeLinkedJournalIds(chunk) + findDepreciationLinkedJournalIds(chunk)).toSet()
             for (id in chunk) {
-                val entry = getJournalEntryById(id)
+                val entry = entriesById[id]
                 if (entry == null || id in protectedIds) {
                     skipped++
                 } else {
@@ -594,17 +602,28 @@ interface LedgerDao {
         if (journalIds.isEmpty()) return BulkActionResult(0, 0)
         var affected = 0
         var skipped = 0
+        val updatedAt = System.currentTimeMillis()
         for (chunk in journalIds.distinct().chunked(250)) {
+            val entriesById = getJournalEntriesByIds(chunk).associateBy { it.id }
             val protectedIds =
                 (findTradeLinkedJournalIds(chunk) + findDepreciationLinkedJournalIds(chunk)).toSet()
+            val touchedIds = ArrayList<Long>(chunk.size)
             for (id in chunk) {
-                val entry = getJournalEntryById(id)
+                val entry = entriesById[id]
                 if (entry == null || entry.isVoided || entry.reversalOfId != null || id in protectedIds) {
                     skipped++
                 } else {
                     val updated = updateCategoryLegForJournal(id, newCategoryId, expectedType)
-                    if (updated > 0) affected++ else skipped++
+                    if (updated > 0) {
+                        touchedIds.add(id)
+                        affected++
+                    } else {
+                        skipped++
+                    }
                 }
+            }
+            if (touchedIds.isNotEmpty()) {
+                touchJournalEntriesByIds(touchedIds, updatedAt)
             }
         }
         return BulkActionResult(affected, skipped)

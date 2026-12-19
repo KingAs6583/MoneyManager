@@ -89,7 +89,9 @@ fun StatementImportScreen(
     viewModel: StatementImportViewModel,
     onNavigateBack: () -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val wizardState by viewModel.wizardUiState.collectAsStateWithLifecycle()
+    val previewState by viewModel.sandboxPreviewState.collectAsStateWithLifecycle()
+    val auxState by viewModel.triageAuxState.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val statementsInitialUri by viewModel.statementsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -127,13 +129,13 @@ fun StatementImportScreen(
         }
     }
 
-    when (uiState.activeSubScreen) {
+    when (wizardState.activeSubScreen) {
         SandboxSubScreen.RULES_MANAGER -> {
             SandboxMerchantRulesScreen(
-                rules = uiState.merchantRules,
-                expenseCategories = uiState.expenseCategories,
-                incomeCategories = uiState.incomeCategories,
-                transferAccounts = uiState.assetAccounts + uiState.liabilityAccounts,
+                rules = auxState.merchantRules,
+                expenseCategories = auxState.expenseCategories,
+                incomeCategories = auxState.incomeCategories,
+                transferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
                 onClose = { viewModel.closeSubScreen() },
                 onSaveAndApplyRule = { pattern, targetId, isExpense, applyToBoth ->
                     viewModel.saveAndApplyCustomRule(pattern, targetId, isExpense, applyToBoth)
@@ -151,16 +153,16 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.CLASSIFY_ITEM -> {
-            val target = uiState.classificationTarget
+            val target = wizardState.classificationTarget
             if (target != null) {
                 SandboxClassificationScreen(
                     target = target,
-                    categories = if (target.isExpense) uiState.expenseCategories else uiState.incomeCategories,
-                    expenseCategories = uiState.expenseCategories,
-                    assetAccounts = uiState.assetAccounts,
-                    liabilityAccounts = uiState.liabilityAccounts,
-                    capitalAssets = uiState.capitalAssets,
-                    advancedOptionsEnabled = uiState.advancedOptionsEnabled,
+                    categories = if (target.isExpense) auxState.expenseCategories else auxState.incomeCategories,
+                    expenseCategories = auxState.expenseCategories,
+                    assetAccounts = auxState.assetAccounts,
+                    liabilityAccounts = auxState.liabilityAccounts,
+                    capitalAssets = auxState.capitalAssets,
+                    advancedOptionsEnabled = wizardState.advancedOptionsEnabled,
                     onClose = { viewModel.closeSubScreen() },
                     onApply = { categoryId, categoryName, linkedAssetId, applyToAllMatching, saveRule, keywordPattern, customTitle, includeRawInNotes, splitLoanPrincipal ->
                         viewModel.applyClassification(
@@ -224,9 +226,9 @@ fun StatementImportScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    StepProgressHeader(currentStep = uiState.importStep)
+                    StepProgressHeader(currentStep = wizardState.importStep)
 
-                    uiState.errorMessage?.let { errorText ->
+                    wizardState.errorMessage?.let { errorText ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
@@ -271,40 +273,40 @@ fun StatementImportScreen(
                         ) {
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
-                    } else if (uiState.importStep == 4) {
+                    } else if (wizardState.importStep == 4) {
                         var showCommitUncatDialog by remember { mutableStateOf(false) }
                         var showResetDialog by remember { mutableStateOf(false) }
                         val scopedSummaries = remember(
-                            uiState.sandboxAccountSummaries,
-                            uiState.sandboxAccountFilterId
+                            previewState.sandboxAccountSummaries,
+                            previewState.sandboxAccountFilterId
                         ) {
-                            if (uiState.sandboxAccountFilterId != null) {
-                                uiState.sandboxAccountSummaries.filter { it.accountId == uiState.sandboxAccountFilterId }
+                            if (previewState.sandboxAccountFilterId != null) {
+                                previewState.sandboxAccountSummaries.filter { it.accountId == previewState.sandboxAccountFilterId }
                             } else {
-                                uiState.sandboxAccountSummaries
+                                previewState.sandboxAccountSummaries
                             }
                         }
                         val scopedTotalCount =
                             remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
 
                         StatementPreviewCommitStep(
-                            accountSummaries = uiState.sandboxAccountSummaries,
-                            selectedAccountFilterId = uiState.sandboxAccountFilterId,
-                            activeTab = uiState.activeSandboxTab,
-                            pagedRows = uiState.pagedSandboxRows,
-                            hasMoreRows = uiState.hasMoreSandboxRows,
-                            ledgerTitleMode = uiState.ledgerTitleMode,
-                            includeRawInNotesForClassified = uiState.includeRawInNotesForClassified,
-                            includeRawInNotesForUncategorized = uiState.includeRawInNotesForUncategorized,
-                            searchQuery = uiState.searchQuery,
-                            activeFilter = uiState.activeFilter,
-                            advancedOptionsEnabled = uiState.advancedOptionsEnabled,
-                            isMultiSelectMode = uiState.isMultiSelectMode,
-                            selectedStagedIds = uiState.selectedStagedIds,
-                            statementClosingBalanceInput = uiState.statementClosingBalanceInput,
-                            targetAccountBalance = uiState.targetAccountBalance,
-                            triagePendingCount = uiState.triageSummary.totalPendingCount,
-                            merchantRulesCount = uiState.merchantRules.size,
+                            accountSummaries = previewState.sandboxAccountSummaries,
+                            selectedAccountFilterId = previewState.sandboxAccountFilterId,
+                            activeTab = previewState.activeSandboxTab,
+                            pagedRows = previewState.pagedSandboxRows,
+                            hasMoreRows = previewState.hasMoreSandboxRows,
+                            ledgerTitleMode = wizardState.ledgerTitleMode,
+                            includeRawInNotesForClassified = wizardState.includeRawInNotesForClassified,
+                            includeRawInNotesForUncategorized = wizardState.includeRawInNotesForUncategorized,
+                            searchQuery = wizardState.searchQuery,
+                            activeFilter = wizardState.activeFilter,
+                            advancedOptionsEnabled = wizardState.advancedOptionsEnabled,
+                            isMultiSelectMode = wizardState.isMultiSelectMode,
+                            selectedStagedIds = wizardState.selectedStagedIds,
+                            statementClosingBalanceInput = wizardState.statementClosingBalanceInput,
+                            targetAccountBalance = wizardState.targetAccountBalance,
+                            triagePendingCount = previewState.triageSummary.totalPendingCount,
+                            merchantRulesCount = auxState.merchantRules.size,
                             onSelectAccountFilter = { viewModel.selectSandboxAccountFilter(it) },
                             onSelectTab = { viewModel.selectSandboxTab(it) },
                             onLoadMoreClick = { viewModel.loadMoreSandboxRows() },
@@ -339,20 +341,20 @@ fun StatementImportScreen(
                             onSaveAndExitClick = onNavigateBack,
                             onBackClick = {
                                 when {
-                                    uiState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
+                                    previewState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
                                         3
                                     )
 
-                                    uiState.isAllSandboxMode -> viewModel.setImportStep(1)
+                                    wizardState.isAllSandboxMode -> viewModel.setImportStep(1)
                                     else -> viewModel.setImportStep(2)
                                 }
                             },
                             onCommitReadyClick = { viewModel.commitCategorizedOnly() },
                             onCommitRemainingUncatClick = { showCommitUncatDialog = true },
-                            readyCategoryBreakdown = uiState.readyCategoryBreakdown,
-                            readyCategoryFilterId = uiState.readyCategoryFilterId,
-                            groupByCleanDescription = uiState.groupByCleanDescription,
-                            uncategorizedGroups = uiState.uncategorizedGroups,
+                            readyCategoryBreakdown = previewState.readyCategoryBreakdown,
+                            readyCategoryFilterId = wizardState.readyCategoryFilterId,
+                            groupByCleanDescription = wizardState.groupByCleanDescription,
+                            uncategorizedGroups = previewState.uncategorizedGroups,
                             onSelectReadyCategoryFilter = { viewModel.selectReadyCategoryFilter(it) },
                             onToggleGroupByCleanDescription = { viewModel.toggleGroupByCleanDescription() },
                             onUnclassifySelectedRows = { viewModel.unclassifyStagedRows(it) },
@@ -372,7 +374,7 @@ fun StatementImportScreen(
                         }
                         if (showResetDialog) {
                             ConfirmationDialog(
-                                title = if (uiState.sandboxAccountFilterId != null) "Reset Account Sandbox" else "Reset All Sandbox",
+                                title = if (previewState.sandboxAccountFilterId != null) "Reset Account Sandbox" else "Reset All Sandbox",
                                 message = "Clear pending staged transactions for this Sandbox view? Already-committed ledger transactions will not be affected.",
                                 confirmButtonText = "Reset",
                                 onConfirm = {
@@ -389,12 +391,12 @@ fun StatementImportScreen(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            when (uiState.importStep) {
+                            when (wizardState.importStep) {
                                 1 -> StatementTargetFileStep(
-                                    activeAccounts = uiState.activeAccounts,
-                                    selectedAccountId = uiState.selectedTargetAccountId,
-                                    pendingSandboxCount = uiState.pendingSandboxCount,
-                                    statementKind = uiState.detectedStatementKind,
+                                    activeAccounts = auxState.activeAccounts,
+                                    selectedAccountId = wizardState.selectedTargetAccountId,
+                                    pendingSandboxCount = previewState.pendingSandboxCount,
+                                    statementKind = wizardState.detectedStatementKind,
                                     onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
                                     onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                                     onSelectFileClick = {
@@ -405,10 +407,10 @@ fun StatementImportScreen(
                                 )
 
                                 2 -> StatementColumnMappingStep(
-                                    columnMapping = uiState.columnMapping,
-                                    sampleRows = uiState.sampleRows,
-                                    fileName = uiState.selectedFileName,
-                                    detectedFormat = uiState.detectedFileFormat,
+                                    columnMapping = wizardState.columnMapping,
+                                    sampleRows = wizardState.sampleRows,
+                                    fileName = wizardState.selectedFileName,
+                                    detectedFormat = wizardState.detectedFileFormat,
                                     onMappingUpdated = { viewModel.updateColumnMapping(it) },
                                     onSheetSelected = { viewModel.selectSheet(it) },
                                     onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
@@ -422,19 +424,19 @@ fun StatementImportScreen(
                                 )
 
                                 3 -> {
-                                    val targetName = uiState.activeAccounts
-                                        .firstOrNull { it.id == uiState.selectedTargetAccountId }
+                                    val targetName = auxState.activeAccounts
+                                        .firstOrNull { it.id == wizardState.selectedTargetAccountId }
                                         ?.name ?: "Bank"
-                                    val loanAccounts = remember(uiState.liabilityAccounts) {
-                                        uiState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN }
+                                    val loanAccounts = remember(auxState.liabilityAccounts) {
+                                        auxState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN }
                                     }
                                     StatementGuidedTriageStep(
-                                        summary = uiState.triageSummary,
-                                        activeStage = uiState.activeTriageStage,
+                                        summary = previewState.triageSummary,
+                                        activeStage = previewState.activeTriageStage,
                                         targetAccountName = targetName,
-                                        expenseCategories = uiState.expenseCategories,
-                                        incomeCategories = uiState.incomeCategories,
-                                        formalLoanSummaries = uiState.formalLoanSummaries,
+                                        expenseCategories = auxState.expenseCategories,
+                                        incomeCategories = auxState.incomeCategories,
+                                        formalLoanSummaries = auxState.formalLoanSummaries,
                                         loanAccounts = loanAccounts,
                                         onSelectStage = { viewModel.setActiveTriageStage(it) },
                                         onConfirmCharges = { selected, unselected, customId, customName, saveRule ->
@@ -473,7 +475,9 @@ fun StatementImportScreen(
                                         onSkipStageToSandbox = { viewModel.skipStageToSandbox(it) },
                                         onSkipAllToSandbox = { viewModel.skipAllTriageToSandbox() },
                                         onBackToMapping = {
-                                            if (uiState.isAllSandboxMode) viewModel.setImportStep(1) else viewModel.setImportStep(
+                                            if (wizardState.isAllSandboxMode) viewModel.setImportStep(
+                                                1
+                                            ) else viewModel.setImportStep(
                                                 2
                                             )
                                         },
@@ -497,10 +501,10 @@ fun StatementImportScreen(
                         }
                     }
 
-                    if (uiState.encryptedFileMessage != null) {
+                    if (wizardState.encryptedFileMessage != null) {
                         ConfirmationDialog(
                             title = "Password-Protected File",
-                            message = uiState.encryptedFileMessage
+                            message = wizardState.encryptedFileMessage
                                 ?: "This file is encrypted. Please unlock it or export an unencrypted PDF, Excel, or CSV file.",
                             confirmButtonText = "Pick Another File",
                             onConfirm = {
@@ -530,7 +534,7 @@ fun StatementImportScreen(
 
     inlineCategoryPrompt?.let { prompt ->
         var catName by remember { mutableStateOf("") }
-        val pool = if (prompt.isExpense) uiState.expenseCategories else uiState.incomeCategories
+        val pool = if (prompt.isExpense) auxState.expenseCategories else auxState.incomeCategories
         val topParents = remember(pool) { pool.filter { it.parentId == null } }
         var selectedParentId by remember(prompt.initialParentName, topParents) {
             mutableStateOf(
@@ -607,7 +611,7 @@ fun StatementImportScreen(
         )
     }
 
-    if (uiState.isPasswordPromptVisible) {
+    if (wizardState.isPasswordPromptVisible) {
         var passwordInput by remember { mutableStateOf("") }
         MoneyManagerAlertDialog(
             onDismissRequest = { viewModel.dismissPasswordPrompt() },
@@ -615,7 +619,7 @@ fun StatementImportScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter the password for ${uiState.selectedFileName.ifBlank { "this PDF" }}.",
+                        text = "Enter the password for ${wizardState.selectedFileName.ifBlank { "this PDF" }}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -626,10 +630,10 @@ fun StatementImportScreen(
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = uiState.passwordError != null,
+                        isError = wizardState.passwordError != null,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    uiState.passwordError?.let { err ->
+                    wizardState.passwordError?.let { err ->
                         Text(
                             text = err,
                             style = MaterialTheme.typography.labelSmall,

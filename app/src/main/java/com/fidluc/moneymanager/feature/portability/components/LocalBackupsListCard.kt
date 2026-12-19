@@ -23,19 +23,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.core.ui.icons.Storage
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -51,7 +52,7 @@ fun LocalBackupsListCard(
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
-    val sdf = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
 
     fun formatBytes(bytes: Long): String {
         return when {
@@ -139,18 +140,26 @@ fun LocalBackupsListCard(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                val formatter = LocalFinancialPrivacyFormatter.current
                                 Text(
                                     text = item.fileName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
+                                    maxLines = formatter.titleMaxLines,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "${sdf.format(Date(item.timestamp))} • ${
+                                        text = "${
+                                            DateUtils.formatDateWithTime(
+                                                item.timestamp,
+                                                dateFormatPattern,
+                                                "HH:mm"
+                                            )
+                                        } • ${
                                             formatBytes(
                                                 item.sizeBytes
                                             )

@@ -63,7 +63,9 @@ class StatementImportViewModel(
             lastImportedCount = _lastImportedCount,
             userMessage = _userMessage,
             rawDescriptionMap = rawDescriptionMap,
-            uiStateProvider = { uiState.value }
+            wizardStateProvider = { wizardUiState.value },
+            previewStateProvider = { sandboxPreviewState.value },
+            auxStateProvider = { triageAuxState.value }
         )
     }
 
@@ -213,52 +215,65 @@ class StatementImportViewModel(
         )
     }
 
-    private val coreAuxFlow = combine(
-        sandboxRepository.observePendingSandboxCount(),
+    private val sandboxAuxFlow = combine(
         sandboxRepository.observeActiveCapitalAssets(),
-        accountRepository.observeAccountBalances()
-    ) { pendingCount, capitalAssets, balances ->
-        CoreSandboxAux(
-            pendingCount = pendingCount,
-            capitalAssets = capitalAssets,
-            balances = balances
-        )
-    }
-
-    private val triageAuxFlow = combine(
         sandboxRepository.observeFormalLoanSummaries(),
         sandboxRepository.observeMerchantRules()
-    ) { loanSummaries, merchantRules ->
-        TriageSandboxAux(
+    ) { capitalAssets, loanSummaries, merchantRules ->
+        SandboxAuxStreams(
+            capitalAssets = capitalAssets,
             loanSummaries = loanSummaries,
             merchantRules = merchantRules
         )
     }
 
-    private val sandboxAuxFlow = combine(coreAuxFlow, triageAuxFlow) { core, triage ->
-        SandboxAuxStreams(
-            pendingCount = core.pendingCount,
-            capitalAssets = core.capitalAssets,
-            balances = core.balances,
-            loanSummaries = triage.loanSummaries,
-            merchantRules = triage.merchantRules
-        )
-    }
-
-    val uiState: StateFlow<StatementImportUiState> = combine(
-        _wizardState,
+    val triageAuxState: StateFlow<StatementTriageAuxUiState> = combine(
         accountRepository.observeAllActiveAccounts(),
-        appSettingsDataStore.currencySymbolFlow,
-        sandboxAuxFlow,
-        stagedPreviewFlow
-    ) { wizard, accounts, currency, aux, stagedData ->
-        buildStatementImportUiState(
-            wizard = wizard,
+        sandboxAuxFlow
+    ) { accounts, aux ->
+        buildTriageAuxUiState(
             accounts = accounts,
-            currency = currency,
+            capitalAssets = aux.capitalAssets,
+            loanSummaries = aux.loanSummaries,
+            merchantRules = aux.merchantRules
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatementTriageAuxUiState()
+    )
+
+    val wizardUiState: StateFlow<StatementWizardUiState> = combine(
+        _wizardState,
+        triageAuxState,
+        accountRepository.observeAccountBalances(),
+        appSettingsDataStore.currencySymbolFlow,
+        _lastImportedCount
+    ) { wizard, aux, balances, currency, lastImportedCount ->
+        buildWizardUiState(
+            wizard = wizard,
             aux = aux,
+            balances = balances,
+            currency = currency,
+            lastImportedCount = lastImportedCount
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatementWizardUiState(selectedTargetAccountId = initialTargetAccountId)
+    )
+
+    val sandboxPreviewState: StateFlow<StatementSandboxPreviewUiState> = combine(
+        _wizardState,
+        triageAuxState,
+        sandboxRepository.observePendingSandboxCount(),
+        stagedPreviewFlow
+    ) { wizard, aux, pendingCount, stagedData ->
+        buildSandboxPreviewUiState(
+            wizard = wizard,
+            aux = aux,
+            pendingCount = pendingCount,
             stagedData = stagedData,
-            lastImportedCount = _lastImportedCount.value,
             parsingDelegate = parsingDelegate,
             triageDelegate = triageDelegate,
             rawDescriptionMap = rawDescriptionMap
@@ -266,11 +281,11 @@ class StatementImportViewModel(
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = StatementImportUiState(selectedTargetAccountId = initialTargetAccountId)
+        initialValue = StatementSandboxPreviewUiState()
     )
 
     fun setSelectedTargetAccount(accountId: Long) {
-        val selectedAcc = uiState.value.activeAccounts.firstOrNull { it.id == accountId }
+        val selectedAcc = triageAuxState.value.activeAccounts.firstOrNull { it.id == accountId }
         val autoKind = if (selectedAcc?.subType == AccountSubType.CREDIT_CARD) {
             StatementKind.CREDIT_CARD
         } else {
@@ -386,7 +401,8 @@ class StatementImportViewModel(
     fun reopenGuidedTriage() {
         _wizardState.update { state ->
             val firstStage =
-                uiState.value.triageSummary.availableStages.firstOrNull() ?: TriageStage.CHARGES
+                sandboxPreviewState.value.triageSummary.availableStages.firstOrNull()
+                    ?: TriageStage.CHARGES
             state.copy(importStep = 3, activeTriageStage = firstStage)
         }
     }
@@ -654,14 +670,15 @@ class StatementImportViewModel(
             _isLoading.value = true
             val displayName = parsingDelegate.resolveDisplayName(uri)
             try {
-                val snapshot = uiState.value
+                val auxSnapshot = triageAuxState.value
+                val wizardSnapshot = wizardUiState.value
                 val wizard = _wizardState.value
                 val result = parsingDelegate.inspectFile(
                     uri = uri,
                     password = password,
-                    activeAccounts = snapshot.activeAccounts,
+                    activeAccounts = auxSnapshot.activeAccounts,
                     selectedTargetAccountId = wizard.selectedTargetAccountId
-                        ?: snapshot.selectedTargetAccountId,
+                        ?: wizardSnapshot.selectedTargetAccountId,
                     isStatementKindOverridden = wizard.isStatementKindOverridden,
                     currentKind = wizard.columnMapping.statementKind
                 )
@@ -774,7 +791,8 @@ class StatementImportViewModel(
             try {
                 val result = parsingDelegate.parseAndStage(
                     uri = uri,
-                    current = uiState.value,
+                    wizard = wizardUiState.value,
+                    aux = triageAuxState.value,
                     pdfPassword = _wizardState.value.pdfPassword,
                     rawDescriptionMap = rawDescriptionMap
                 )
@@ -793,7 +811,7 @@ class StatementImportViewModel(
                             state.copy(
                                 activeBatchId = result.batchId,
                                 importPreview = result.preview,
-                                sandboxAccountFilterId = uiState.value.selectedTargetAccountId,
+                                sandboxAccountFilterId = wizardUiState.value.selectedTargetAccountId,
                                 preferredSandboxTab = null,
                                 sandboxPageLimit = 60,
                                 activeSubScreen = SandboxSubScreen.WIZARD,

@@ -257,29 +257,24 @@ object DatabaseBackupEngine {
         onProgress?.invoke("Downloading candidate backup...", 0.10f)
 
         val tempCandidateFile = File(context.cacheDir, "incoming_restore_candidate.db")
-        FileOutputStream(tempCandidateFile).use { out ->
-            val buffer = ByteArray(BackupCryptoHelper.BUFFER_SIZE)
-            var totalBytes = 0L
-            var read: Int
-            while (inputStream.read(buffer).also { read = it } != -1) {
-                totalBytes += read
-                if (totalBytes > MAX_RESTORE_BYTES) {
-                    tempCandidateFile.delete()
-                    throw IllegalArgumentException("Restore failed: Backup file exceeds the 100 MB safety limit.")
-                }
-                out.write(buffer, 0, read)
-            }
-            out.flush()
+        try {
+            BackupCryptoHelper.copyStreamBounded(
+                inputStream = inputStream,
+                destFile = tempCandidateFile,
+                maxBytes = MAX_RESTORE_BYTES
+            )
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Restore failed: ${e.message}", e)
         }
 
         if (tempCandidateFile.length() < 32) {
-            tempCandidateFile.delete()
+            secureWipeAndDelete(tempCandidateFile)
             throw IllegalArgumentException("The selected backup file is empty or too small.")
         }
 
         val workingSqliteFile = if (isEncryptedArchive(tempCandidateFile)) {
             if (password.isNullOrBlank()) {
-                tempCandidateFile.delete()
+                secureWipeAndDelete(tempCandidateFile)
                 throw IllegalArgumentException("This backup is encrypted with AES-256-GCM. Please enter the password to restore.")
             }
             onProgress?.invoke("Decrypting database with AES-256-GCM...", 0.30f)
@@ -299,14 +294,14 @@ object DatabaseBackupEngine {
                     }
                 }
             } catch (e: Exception) {
-                tempCandidateFile.delete()
+                secureWipeAndDelete(tempCandidateFile)
                 secureWipeAndDelete(decryptedFile)
                 throw IllegalArgumentException(
                     "Decryption failed. Incorrect password or corrupted backup file.",
                     e
                 )
             }
-            tempCandidateFile.delete()
+            secureWipeAndDelete(tempCandidateFile)
             decryptedFile
         } else {
             tempCandidateFile
@@ -447,7 +442,11 @@ object DatabaseBackupEngine {
     fun deleteLocalBackup(context: Context, fileName: String): Boolean {
         val backupsDir = File(context.filesDir, BACKUP_DIR_NAME)
         val target = File(backupsDir, fileName)
-        return target.exists() && target.parentFile == backupsDir && target.delete()
+        if (target.exists() && target.parentFile == backupsDir) {
+            secureWipeAndDelete(target)
+            return !target.exists()
+        }
+        return false
     }
 
     /**
@@ -485,7 +484,7 @@ object DatabaseBackupEngine {
 
         if (backups.size > MAX_LOCAL_BACKUPS) {
             backups.drop(MAX_LOCAL_BACKUPS).forEach { file ->
-                file.delete()
+                secureWipeAndDelete(file)
                 AppLogger.d(TAG, "Pruned old quick backup: ${file.name}")
             }
         }

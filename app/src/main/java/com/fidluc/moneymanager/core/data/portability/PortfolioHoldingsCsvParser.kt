@@ -38,6 +38,8 @@ data class PortfolioCsvParseResult(
  */
 object PortfolioHoldingsCsvParser {
 
+    private val multiSpaceRegex = Regex("\\s+")
+
     fun parseTableSource(openStream: () -> InputStream): List<List<String>> {
         return StatementFileSource.readAllRows(openStream)
     }
@@ -170,7 +172,7 @@ object PortfolioHoldingsCsvParser {
             .removeSuffix("-BE")
             .removeSuffix(".NS")
             .removeSuffix(".BO")
-        return cleaned.replace(Regex("\\s+"), " ").trim()
+        return cleaned.replace(multiSpaceRegex, " ").trim()
     }
 
     fun sanitizeNumber(raw: String): Double? {

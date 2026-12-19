@@ -20,7 +20,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -28,9 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -52,7 +52,8 @@ fun UserFolderBackupCard(
 ) {
     val finColors = MaterialTheme.financialColors
     val hasFolder = !workspacePath.isNullOrBlank()
-    val dateFmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -86,7 +87,7 @@ fun UserFolderBackupCard(
                             ?: "Suggested: ${UserWorkspaceFolders.RECOMMENDED_FOLDER_HINT}",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (hasFolder) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = formatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -121,18 +122,28 @@ fun UserFolderBackupCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val sub = if (lastAutoBackupTs > 0L) {
-                            "Last auto-backup: ${dateFmt.format(Date(lastAutoBackupTs))}"
-                        } else {
-                            "Saves rolling .db snapshots automatically"
-                        }
                         Text(
-                            text = sub,
+                            text = "Automatic backups are unencrypted .db snapshots",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (lastAutoBackupTs > 0L) {
+                            Text(
+                                text = "Last saved: ${
+                                    DateUtils.formatDateWithTime(
+                                        lastAutoBackupTs,
+                                        dateFormatPattern,
+                                        "hh:mm a"
+                                    )
+                                }",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Switch(
                         checked = isLocalAutoBackupEnabled,
@@ -178,15 +189,15 @@ fun UserFolderBackupCard(
                                     text = item.fileName,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
+                                    maxLines = formatter.titleMaxLines,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${formatSize(item.sizeBytes)} · ${
-                                        dateFmt.format(
-                                            Date(
-                                                item.lastModified
-                                            )
+                                        DateUtils.formatDateWithTime(
+                                            item.lastModified,
+                                            dateFormatPattern,
+                                            "hh:mm a"
                                         )
                                     }",
                                     style = MaterialTheme.typography.labelSmall,

@@ -107,10 +107,9 @@ class LoanDetailViewModel(
                     .sumOf { it.amount }
             }
 
-            val now = System.currentTimeMillis()
             val currentBookValue = assetWithSchedules?.let { aws ->
-                val pastSchedules = aws.schedules.filter { it.periodTimestamp <= now }
-                val latest = pastSchedules.maxByOrNull { it.periodTimestamp }
+                val executedSchedules = aws.schedules.filter { it.isExecuted }
+                val latest = executedSchedules.maxByOrNull { it.periodIndex }
                 latest?.bookValue ?: aws.asset.purchaseCost
             } ?: 0.0
 

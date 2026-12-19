@@ -49,12 +49,10 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Dedicated Scheduled Rules Screen (TimeSheet-style management destination).
@@ -70,8 +68,6 @@ fun ScheduledRulesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormatPattern = LocalDateFormat.current
-    val dateFormat =
-        remember(dateFormatPattern) { SimpleDateFormat(dateFormatPattern, Locale.getDefault()) }
     var rulePendingDelete by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
 
     rulePendingDelete?.let { rule ->
@@ -185,7 +181,10 @@ fun ScheduledRulesScreen(
                                         )
                                         val dueFormatted =
                                             remember(reminder.nextDueDate, dateFormatPattern) {
-                                                dateFormat.format(Date(reminder.nextDueDate))
+                                                DateUtils.formatDate(
+                                                    reminder.nextDueDate,
+                                                    dateFormatPattern
+                                                )
                                             }
                                         Text(
                                             text = "$fromAcc -> $toAcc • Due $dueFormatted",
@@ -236,7 +235,7 @@ fun ScheduledRulesScreen(
                             ?: "Account #${rule.fromAccountId}",
                         toAccount = uiState.accountNameMap[rule.toAccountId]
                             ?: "Account #${rule.toAccountId}",
-                        dateFormatted = dateFormat.format(Date(rule.nextDueDate)),
+                        dateFormatted = DateUtils.formatDate(rule.nextDueDate, dateFormatPattern),
                         onToggleActive = { viewModel.toggleActive(rule) },
                         onDelete = { rulePendingDelete = rule }
                     )
