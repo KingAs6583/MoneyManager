@@ -101,7 +101,7 @@ internal fun AccountDetailHeaderCard(
                     CompactHeaderTitleRow(
                         label = positionLabel,
                         labelColor = positionColor,
-                        amountText = formatter.format(abs(headerState.balance)),
+                        amountText = formatter.formatOverview(abs(headerState.balance)),
                         amountColor = positionColor,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
@@ -119,7 +119,7 @@ internal fun AccountDetailHeaderCard(
                     CompactHeaderTitleRow(
                         label = "OUTSTANDING BALANCE",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.format(headerState.balance),
+                        amountText = formatter.formatOverview(headerState.balance),
                         amountColor = if (headerState.balance > 0.0) finColors.expense else finColors.income,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
@@ -150,7 +150,7 @@ internal fun AccountDetailHeaderCard(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Limit: ${formatter.format(headerState.creditLimit)} (${
+                                        text = "Limit: ${formatter.formatOverview(headerState.creditLimit)} (${
                                             String.format(
                                                 Locale.US,
                                                 "%.1f%%",
@@ -206,7 +206,7 @@ internal fun AccountDetailHeaderCard(
                     CompactHeaderTitleRow(
                         label = "REMAINING LOAN PRINCIPAL",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.format(abs(headerState.balance)),
+                        amountText = formatter.formatOverview(abs(headerState.balance)),
                         amountColor = if (headerState.balance > 0.0) finColors.expense else finColors.income,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
@@ -224,7 +224,7 @@ internal fun AccountDetailHeaderCard(
                     CompactHeaderTitleRow(
                         label = "CURRENT BALANCE",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.format(headerState.balance),
+                        amountText = formatter.formatOverview(headerState.balance),
                         amountColor = if (headerState.balance >= 0.0) finColors.income else finColors.expense,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }

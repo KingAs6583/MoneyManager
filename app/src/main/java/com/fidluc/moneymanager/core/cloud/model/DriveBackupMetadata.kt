@@ -1,8 +1,7 @@
 package com.fidluc.moneymanager.core.cloud.model
 
 import androidx.compose.runtime.Immutable
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.fidluc.moneymanager.core.utils.DateUtils
 import java.util.Locale
 
 /**
@@ -37,10 +36,6 @@ data class DriveBackupMetadata(
      * Formats epoch timestamp into a user-friendly date string.
      */
     fun formattedDate(): String {
-        return SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(
-            Date(
-                modifiedTimeEpoch
-            )
-        )
+        return DateUtils.formatDateTime(modifiedTimeEpoch)
     }
 }

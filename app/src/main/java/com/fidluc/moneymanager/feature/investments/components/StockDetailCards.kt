@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
@@ -38,8 +39,6 @@ import com.fidluc.moneymanager.data.database.model.BrokerLotBadge
 import com.fidluc.moneymanager.data.database.model.CorporateActionType
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -238,7 +237,7 @@ internal fun BrokerBadgeCard(
 @Composable
 internal fun CorporateActionCard(
     action: CorporateActionEntity,
-    dateFormat: SimpleDateFormat
+    dateFormatPattern: String
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -288,16 +287,22 @@ internal fun CorporateActionCard(
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${dateFormat.format(Date(action.timestamp))}${if (action.notes.isNotBlank()) " • ${action.notes}" else ""}",
+                    text = "${
+                        DateUtils.formatDateWithTime(
+                            action.timestamp,
+                            dateFormatPattern,
+                            "hh:mm a"
+                        )
+                    }${if (action.notes.isNotBlank()) " • ${action.notes}" else ""}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -320,7 +325,7 @@ internal fun CorporateActionCard(
 internal fun StockTradeHistoryCard(
     trade: InvestmentTradeEntity,
     brokerName: String,
-    dateFormat: SimpleDateFormat,
+    dateFormatPattern: String,
     onClick: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -366,16 +371,22 @@ internal fun StockTradeHistoryCard(
                         text = "$orderQtyStr Qty @ ${formatter.format(trade.entryPrice)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$brokerName • ${dateFormat.format(Date(trade.exitTimestamp ?: trade.tradeTimestamp))}",
+                    text = "$brokerName • ${
+                        DateUtils.formatDateWithTime(
+                            trade.exitTimestamp ?: trade.tradeTimestamp,
+                            dateFormatPattern,
+                            "hh:mm a"
+                        )
+                    }",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }

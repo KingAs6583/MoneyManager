@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -235,14 +236,20 @@ fun SwingTradeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val dateFormatPattern = LocalDateFormat.current
                 val dateLabel = if (isClosed && trade.exitTimestamp != null) {
                     val days = maxOf(
                         1L,
                         (trade.exitTimestamp - trade.tradeTimestamp) / (1000L * 60 * 60 * 24)
                     )
-                    "${DateUtils.formatDisplayDate(trade.exitTimestamp)} • Held ${days}d"
+                    "${
+                        DateUtils.formatDate(
+                            trade.exitTimestamp,
+                            dateFormatPattern
+                        )
+                    } • Held ${days}d"
                 } else {
-                    "Entered ${DateUtils.formatDisplayDate(trade.tradeTimestamp)}"
+                    "Entered ${DateUtils.formatDate(trade.tradeTimestamp, dateFormatPattern)}"
                 }
                 Text(
                     text = dateLabel,

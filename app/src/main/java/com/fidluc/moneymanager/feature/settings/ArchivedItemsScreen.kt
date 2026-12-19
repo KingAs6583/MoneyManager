@@ -251,6 +251,7 @@ private fun ArchivedEntryCard(
     onRestore: () -> Unit,
     subtitleColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
+    val formatter = com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
     FinanceCard(
         contentPadding = 14.dp,
         modifier = Modifier
@@ -271,7 +272,7 @@ private fun ArchivedEntryCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = formatter.titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -279,7 +280,7 @@ private fun ArchivedEntryCard(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = subtitleColor,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }

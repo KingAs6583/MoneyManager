@@ -24,20 +24,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.portability.BackupSummaryUiState
 import com.fidluc.moneymanager.feature.portability.DriveBackupUiState
 import com.fidluc.moneymanager.feature.portability.UserFolderBackupUiState
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * 2-Tab Backup & Restore Hub:
  * - Cloud Sync: Vault Overview + Google Drive Cloud Backup
  * - Local & Export: User Workspace Auto-Backup, Local Snapshots, Manual Export/Restore
  */
+private val BACKUP_TABS = listOf("Cloud Sync", "Local & Export")
+
 @Composable
 fun BackupRestoreTabContent(
     modifier: Modifier = Modifier,
@@ -66,7 +67,8 @@ fun BackupRestoreTabContent(
     onRefreshUserFolderBackupsClick: () -> Unit = {},
     onRestoreUserFolderBackupClick: (UserFolderBackupItem) -> Unit = {}
 ) {
-    val lastBackupFormatted = remember(summaryState.lastBackupTimestamp) {
+    val dateFormatPattern = LocalDateFormat.current
+    val lastBackupFormatted = remember(summaryState.lastBackupTimestamp, dateFormatPattern) {
         summaryState.lastBackupTimestamp?.let { ts ->
             val diffMs = System.currentTimeMillis() - ts
             val diffHours = diffMs / (1000 * 60 * 60)
@@ -74,12 +76,12 @@ fun BackupRestoreTabContent(
                 diffHours < 1 -> "Just now"
                 diffHours < 24 -> "${diffHours}h ago"
                 diffHours < 48 -> "Yesterday"
-                else -> SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(ts))
+                else -> DateUtils.formatDate(ts, dateFormatPattern)
             }
         } ?: "None yet"
     }
 
-    val tabs = remember { listOf("Cloud Sync", "Local & Export") }
+    val tabs = BACKUP_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 

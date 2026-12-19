@@ -61,12 +61,27 @@ data class FinancialPrivacyFormatter(
     val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
     val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
 
-    private val decimalFormat: DecimalFormat by lazy {
-        val symbols = DecimalFormatSymbols(locale)
-        if (numberScaleSystem == NumberScaleSystem.INDIAN) {
-            DecimalFormat("#,##,##0.00", symbols)
-        } else {
-            DecimalFormat("#,##0.00", symbols)
+    private fun resolveDecimalFormat(): DecimalFormat {
+        val cache = decimalFormatCache.get() ?: mutableMapOf<String, DecimalFormat>().also {
+            decimalFormatCache.set(it)
+        }
+        val key = "${locale.toLanguageTag()}|${numberScaleSystem.name}"
+        return cache.getOrPut(key) {
+            val symbols = DecimalFormatSymbols(locale)
+            if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+                DecimalFormat("#,##,##0.00", symbols)
+            } else {
+                DecimalFormat("#,##0.00", symbols)
+            }
+        }
+    }
+
+    private val decimalFormat: DecimalFormat
+        get() = resolveDecimalFormat()
+
+    companion object {
+        private val decimalFormatCache = ThreadLocal.withInitial {
+            mutableMapOf<String, DecimalFormat>()
         }
     }
 

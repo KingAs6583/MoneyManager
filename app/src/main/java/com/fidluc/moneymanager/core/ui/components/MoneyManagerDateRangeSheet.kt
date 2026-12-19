@@ -49,9 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.utils.DateUtils
 import java.util.Calendar
-import java.util.Locale
 
 private val WEEKDAY_LABELS = listOf("S", "M", "T", "W", "T", "F", "S")
 private val SHORT_MONTHS = listOf(
@@ -97,7 +97,7 @@ fun MoneyManagerDateRangeSheet(
     var displayMonth by remember { mutableIntStateOf(initialFocusCal.get(Calendar.MONTH)) }
     var showMonthYearPicker by remember { mutableStateOf(false) }
 
-    val dateFmt = remember { SimpleDateFormat("d MMM yyyy", Locale.US) }
+    val dateFormatPattern = LocalDateFormat.current
     val canConfirm = startDayMillis != null && endDayMillis != null
 
     MoneyManagerModalBottomSheet(
@@ -209,14 +209,16 @@ fun MoneyManagerDateRangeSheet(
             ) {
                 RangeEndpointPill(
                     label = "From",
-                    value = startDayMillis?.let { dateFmt.format(it) } ?: "Select start",
+                    value = startDayMillis?.let { DateUtils.formatDate(it, dateFormatPattern) }
+                        ?: "Select start",
                     isActive = startDayMillis == null || endDayMillis != null,
                     hasValue = startDayMillis != null,
                     modifier = Modifier.weight(1f)
                 )
                 RangeEndpointPill(
                     label = "To",
-                    value = endDayMillis?.let { dateFmt.format(it) } ?: "Select end",
+                    value = endDayMillis?.let { DateUtils.formatDate(it, dateFormatPattern) }
+                        ?: "Select end",
                     isActive = startDayMillis != null && endDayMillis == null,
                     hasValue = endDayMillis != null,
                     modifier = Modifier.weight(1f)

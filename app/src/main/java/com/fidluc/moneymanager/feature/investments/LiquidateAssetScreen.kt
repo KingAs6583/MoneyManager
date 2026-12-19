@@ -278,9 +278,10 @@ fun LiquidateAssetScreen(
                 }
 
                 var showDisposeConfirmDialog by remember { mutableStateOf(false) }
+                val isFeeWithinGross = sellingFee <= grossPrice
                 Button(
                     onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && (netProceeds <= 0.0 || selectedAccountId != null))),
+                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense

@@ -186,7 +186,7 @@ fun CreditUtilizationCard(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
+                                    maxLines = formatter.titleMaxLines,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (card.paymentDueDay > 0) {
@@ -194,7 +194,7 @@ fun CreditUtilizationCard(
                                         text = "Due on day ${card.paymentDueDay}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = formatter.subtitleMaxLines,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -204,8 +204,8 @@ fun CreditUtilizationCard(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "${formatter.formatCompact(card.currentBalance)} / ${
-                                        formatter.formatCompact(
+                                    text = "${formatter.formatOverview(card.currentBalance)} / ${
+                                        formatter.formatOverview(
                                             card.creditLimit
                                         )
                                     }",

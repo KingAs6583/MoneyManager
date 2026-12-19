@@ -215,35 +215,15 @@ class StatementImportViewModel(
         )
     }
 
-    private val coreAuxFlow = combine(
-        sandboxRepository.observePendingSandboxCount(),
+    private val sandboxAuxFlow = combine(
         sandboxRepository.observeActiveCapitalAssets(),
-        accountRepository.observeAccountBalances()
-    ) { pendingCount, capitalAssets, balances ->
-        CoreSandboxAux(
-            pendingCount = pendingCount,
-            capitalAssets = capitalAssets,
-            balances = balances
-        )
-    }
-
-    private val triageAuxFlow = combine(
         sandboxRepository.observeFormalLoanSummaries(),
         sandboxRepository.observeMerchantRules()
-    ) { loanSummaries, merchantRules ->
-        TriageSandboxAux(
+    ) { capitalAssets, loanSummaries, merchantRules ->
+        SandboxAuxStreams(
+            capitalAssets = capitalAssets,
             loanSummaries = loanSummaries,
             merchantRules = merchantRules
-        )
-    }
-
-    private val sandboxAuxFlow = combine(coreAuxFlow, triageAuxFlow) { core, triage ->
-        SandboxAuxStreams(
-            pendingCount = core.pendingCount,
-            capitalAssets = core.capitalAssets,
-            balances = core.balances,
-            loanSummaries = triage.loanSummaries,
-            merchantRules = triage.merchantRules
         )
     }
 

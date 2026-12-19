@@ -23,12 +23,16 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -181,14 +185,30 @@ class CalendarViewModel(
         else projectDueEventsToGrid(window, debts, accounts)
     }.flowOn(Dispatchers.Default)
 
+    private val todayKeyFlow: Flow<String> = flow {
+        while (true) {
+            val now = Calendar.getInstance()
+            emit(formatKey(now))
+            val nextMidnight = (now.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 50)
+            }
+            val delayMs = (nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
+            delay(delayMs)
+        }
+    }.distinctUntilChanged()
+
     val gridUiState: StateFlow<CalendarGridUiState> = combine(
         monthWindowFlow,
         gridCashFlow,
         projectedRecurringFlow,
-        projectedDueEventsFlow
-    ) { window, cashFlows, recurringMap, dueMap ->
+        projectedDueEventsFlow,
+        todayKeyFlow
+    ) { window, cashFlows, recurringMap, dueMap, todayKey ->
         val cashMap = cashFlows.associateBy { it.dateKey }
-        val todayKey = formatKey(Calendar.getInstance())
         val cells = ArrayList<CalendarDayCell>(42)
         val cursor = Calendar.getInstance().apply { timeInMillis = window.gridStartMillis }
         for (i in 0 until 42) {

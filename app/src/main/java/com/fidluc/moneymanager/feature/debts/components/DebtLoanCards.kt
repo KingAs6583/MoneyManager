@@ -311,7 +311,7 @@ fun BankLoanCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = formatter.titleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
 

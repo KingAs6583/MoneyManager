@@ -47,6 +47,8 @@ import kotlinx.coroutines.launch
  * Dedicated 3-Tab Stats & Analytics Hub screen (Health, Split, Trends)
  * with focused per-tab ViewModels and deferred WhileSubscribed(5000L) collection.
  */
+private val STATS_TABS = listOf("Health", "Split", "Trends")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -63,7 +65,7 @@ fun DashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    val tabs = remember { listOf("Health", "Split", "Trends") }
+    val tabs = STATS_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     var rangeSheetTarget by remember { mutableStateOf<StatsRangeTarget?>(null) }
     var pendingCompareRangeA by remember { mutableStateOf<Pair<Long, Long>?>(null) }

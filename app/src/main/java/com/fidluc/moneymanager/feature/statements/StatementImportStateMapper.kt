@@ -86,21 +86,8 @@ internal data class SandboxDataStreams(
     val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
 )
 
-internal data class CoreSandboxAux(
-    val pendingCount: Int,
-    val capitalAssets: List<AssetHoldingEntity>,
-    val balances: List<AccountBalanceTuple>
-)
-
-internal data class TriageSandboxAux(
-    val loanSummaries: List<DebtLoanSummaryTuple>,
-    val merchantRules: List<MerchantRuleEntity>
-)
-
 internal data class SandboxAuxStreams(
-    val pendingCount: Int,
     val capitalAssets: List<AssetHoldingEntity>,
-    val balances: List<AccountBalanceTuple>,
     val loanSummaries: List<DebtLoanSummaryTuple>,
     val merchantRules: List<MerchantRuleEntity>
 )

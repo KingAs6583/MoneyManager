@@ -360,16 +360,16 @@ class AccountDetailViewModel(
         val accName = state.account?.name ?: "Contact"
         val balance = state.balance
         val positionText = when {
-            balance > 0.0 -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
-            balance < 0.0 -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", -balance)}"
+            balance > 0.0 -> "Owes You: $currencySymbol${FinancialMathUtils.formatCurrency(balance)}"
+            balance < 0.0 -> "You Owe: $currencySymbol${FinancialMathUtils.formatCurrency(-balance)}"
             else -> "Settled in Full ($currencySymbol 0.00)"
         }
         return """
             Statement with $accName
             Status: $positionText
             Period: ${state.selectedDateLabel}
-            Inflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodInflow)}
-            Outflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodOutflow)}
+            Inflow: $currencySymbol${FinancialMathUtils.formatCurrency(state.periodInflow)}
+            Outflow: $currencySymbol${FinancialMathUtils.formatCurrency(state.periodOutflow)}
             
             Generated via Money Manager
         """.trimIndent()

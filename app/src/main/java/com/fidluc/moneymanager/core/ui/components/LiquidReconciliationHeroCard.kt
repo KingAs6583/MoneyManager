@@ -131,7 +131,7 @@ fun LiquidReconciliationHeroCard(
                 }
 
                 Text(
-                    text = formatter.format(totalLiquidCash),
+                    text = formatter.formatOverview(totalLiquidCash),
                     style = MaterialTheme.financialTypography.large,
                     fontWeight = FontWeight.Bold,
                     color = finColors.walletBlue
@@ -194,7 +194,7 @@ fun LiquidReconciliationHeroCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = formatter.format(totalAllocated),
+                        text = formatter.formatOverview(totalAllocated),
                         style = MaterialTheme.financialTypography.medium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -238,9 +238,9 @@ fun LiquidReconciliationHeroCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (unallocatedCash >= 0) {
-                                formatter.format(unallocatedCash)
+                                formatter.formatOverview(unallocatedCash)
                             } else {
-                                "-${formatter.format(abs(unallocatedCash))}"
+                                "-${formatter.formatOverview(abs(unallocatedCash))}"
                             },
                             style = MaterialTheme.financialTypography.medium,
                             fontWeight = FontWeight.Bold,

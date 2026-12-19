@@ -46,6 +46,10 @@ import java.util.Calendar
  * and Fixed Income (Fixed Deposits, Recurring Deposits, Government Bonds, SGBs) positions.
  * Eliminates soft-keyboard jitter and provides live maturity / coupon previews.
  */
+private val SECURITY_ASSET_TYPES =
+    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+private val COMPOUNDING_OPTIONS = listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSecurityPositionScreen(
@@ -118,8 +122,8 @@ fun AddSecurityPositionScreen(
     }
 
     val assetTypes =
-        remember { listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO") }
-    val compoundingOptions = remember { listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL") }
+        SECURITY_ASSET_TYPES
+    val compoundingOptions = COMPOUNDING_OPTIONS
 
     val isFormValid = remember(isFixedDeposit, symbol, buyPriceText, quantityText) {
         if (isFixedDeposit) {

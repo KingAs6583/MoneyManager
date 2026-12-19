@@ -39,11 +39,11 @@ import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Compact fresh-install restore card allowing users to restore from Google Drive
@@ -58,7 +58,8 @@ fun OnboardingRestoreCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val finColors = MaterialTheme.financialColors
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     var pickedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var detectedBackups by remember { mutableStateOf<List<UserFolderBackupItem>>(emptyList()) }
@@ -156,14 +157,18 @@ fun OnboardingRestoreCard(
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.income,
-                            maxLines = 1,
+                            maxLines = formatter.titleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = dateFmt.format(Date(latest.lastModified)),
+                            text = DateUtils.formatDateWithTime(
+                                latest.lastModified,
+                                dateFormatPattern,
+                                "hh:mm a"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

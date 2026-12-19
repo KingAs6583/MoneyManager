@@ -244,8 +244,8 @@ object CsvReportGenerator {
         summary: CapitalGainsSummary,
         advanceTaxPaid: Double,
         tdsWithheld: Double,
-        stcgLabel: String = "Equity STCG",
-        ltcgLabel: String = "Equity LTCG"
+        stcgLabel: String = "Equity STCG (20% flat)",
+        ltcgLabel: String = "Equity LTCG (12.5% above 1.25L exemption)"
     ): String {
         val sb = StringBuilder(768)
         val dispFmt = displayDateFormat.get()!!

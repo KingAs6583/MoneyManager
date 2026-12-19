@@ -49,7 +49,9 @@ import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
@@ -522,11 +524,9 @@ private fun MergeComparePreviewDialog(
     onConfirmMerge: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dateFormatter = remember {
-        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-    }
-    val dateLabel = remember(preview.backupExportedAt, dateFormatter) {
-        dateFormatter.format(Date(preview.backupExportedAt))
+    val dateFormatPattern = LocalDateFormat.current
+    val dateLabel = remember(preview.backupExportedAt, dateFormatPattern) {
+        DateUtils.formatDateWithTime(preview.backupExportedAt, dateFormatPattern, "HH:mm")
     }
     val relationBanner: Pair<String, Boolean>? = when (preview.versionRelation) {
         BackupVersionRelation.SAME_SNAPSHOT ->

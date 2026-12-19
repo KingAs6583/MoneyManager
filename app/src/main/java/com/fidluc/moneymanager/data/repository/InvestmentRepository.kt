@@ -173,8 +173,9 @@ class InvestmentRepository(
 
         return combine(positionsFlow, accountsFlow) { positions, accounts ->
             val accountNameMap = accounts.associate { it.id to it.name }
-            positions.groupBy { it.symbol.trim().uppercase() }
-                .map { (symbol, scripPositions) ->
+            positions.groupBy { it.symbol.trim().uppercase() to it.assetType.trim().uppercase() }
+                .map { (groupKey, scripPositions) ->
+                    val symbol = groupKey.first
                     val totalQty = scripPositions.sumOf { it.quantity }
                     val totalCost = scripPositions.sumOf { it.quantity * it.averageBuyPrice }
                     val weightedAvg = if (totalQty > 0.0) totalCost / totalQty else 0.0

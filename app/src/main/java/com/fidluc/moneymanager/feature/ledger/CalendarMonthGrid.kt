@@ -45,7 +45,6 @@ import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
@@ -91,11 +90,8 @@ fun CalendarMonthGrid(
         if (selectedDateMillis > 0L) {
             c.timeInMillis = selectedDateMillis
         } else {
-            val parsed = runCatching {
-                SimpleDateFormat("MMMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
-            }.getOrNull() ?: runCatching {
-                SimpleDateFormat("MMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
-            }.getOrNull()
+            val parsed = DateUtils.parseDate(selectedMonthLabel, "MMMM yyyy", currentLocale)
+                ?: DateUtils.parseDate(selectedMonthLabel, "MMM yyyy", currentLocale)
             parsed?.let { c.time = it }
         }
         c

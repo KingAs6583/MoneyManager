@@ -182,7 +182,8 @@ class PortfolioTradingDelegate(
         dpCharges: Double = 0.0,
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = "",
-        sinkingFundAssetId: Long? = null
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -206,6 +207,7 @@ class PortfolioTradingDelegate(
                     sinkingFundAssetId = sinkingFundAssetId
                 )
                 onMessage("${tradeType.name} order executed for $symbol ($quantity units)")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to execute trade")
             }
@@ -224,7 +226,8 @@ class PortfolioTradingDelegate(
         exchangeCharges: Double = 0.0,
         gst: Double = 0.0,
         entryTimestamp: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -243,6 +246,7 @@ class PortfolioTradingDelegate(
                     notes = notes
                 )
                 onMessage("Active Swing position entered for $symbol ($quantity units)")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record swing trade")
             }
@@ -294,7 +298,8 @@ class PortfolioTradingDelegate(
         entryTimestamp: Long,
         exitTimestamp: Long = System.currentTimeMillis(),
         totalCharges: Double = 0.0,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -311,6 +316,7 @@ class PortfolioTradingDelegate(
                     notes = notes
                 )
                 onMessage("Completed swing trade recorded with balanced double-entry.")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record completed trade")
             }

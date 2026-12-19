@@ -60,7 +60,8 @@ internal class InvestmentsTradeDelegate(
         compoundingFrequency: String = "QUARTERLY",
         isCumulative: Boolean = true,
         faceValue: Double = 0.0,
-        payoutBankAccountId: Long? = null
+        payoutBankAccountId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -96,6 +97,7 @@ internal class InvestmentsTradeDelegate(
                     payoutBankAccountId = payoutBankAccountId
                 )
                 onMessage("Security $symbol added to portfolio.")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to add security")
             }
@@ -133,7 +135,8 @@ internal class InvestmentsTradeDelegate(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -144,6 +147,7 @@ internal class InvestmentsTradeDelegate(
                     settlementDate = settlementDate
                 )
                 onMessage("Fixed income position settled and funds credited to bank.")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to settle fixed income position")
             }
@@ -214,7 +218,8 @@ internal class InvestmentsTradeDelegate(
         gst: Double = 0.0,
         dpCharges: Double = 0.0,
         notes: String = "",
-        sinkingFundAssetId: Long? = null
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) {
         when (mode) {
             TradeEntryMode.BUY_HOLDING, TradeEntryMode.SELL_HOLDING -> {
@@ -237,7 +242,8 @@ internal class InvestmentsTradeDelegate(
                     dpCharges = dpCharges,
                     tradeDate = System.currentTimeMillis(),
                     notes = notes,
-                    sinkingFundAssetId = sinkingFundAssetId
+                    sinkingFundAssetId = sinkingFundAssetId,
+                    onSuccess = onSuccess
                 )
             }
 
@@ -253,7 +259,8 @@ internal class InvestmentsTradeDelegate(
                 exchangeCharges = exchangeCharges,
                 gst = gst,
                 entryTimestamp = System.currentTimeMillis(),
-                notes = notes
+                notes = notes,
+                onSuccess = onSuccess
             )
 
             TradeEntryMode.COMPLETED_SWING -> {
@@ -271,7 +278,8 @@ internal class InvestmentsTradeDelegate(
                     entryTimestamp = System.currentTimeMillis() - 86_400_000L,
                     exitTimestamp = System.currentTimeMillis(),
                     totalCharges = totalCharges,
-                    notes = notes
+                    notes = notes,
+                    onSuccess = onSuccess
                 )
             }
         }

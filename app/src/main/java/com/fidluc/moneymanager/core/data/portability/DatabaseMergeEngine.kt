@@ -150,33 +150,24 @@ internal object DatabaseMergeEngine {
 
         try {
             onProgress?.invoke("Reconciling accounts & updated_at...", 0.80f)
-            var newAccountsCreated = 0
-            var updatedAccountsCount = 0
-            var transactionsImported = 0
-            var updatedTransactionsCount = 0
-            var skippedUnresolvedEnvelopes = 0
-            var duplicatesSkipped = 0
-
-            database.withTransaction {
+            val txSummary = database.withTransaction {
                 val accountReconcile = reconcileAccounts(database, sdb, preview.isSameDevice)
-                newAccountsCreated = accountReconcile.newAccountsCount
-                updatedAccountsCount = accountReconcile.updatedAccountsCount
-
                 val updateResult = updateModifiedJournals(
                     database = database,
                     sdb = sdb,
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
                 )
-                updatedTransactionsCount = updateResult.first
-                skippedUnresolvedEnvelopes = updateResult.second
+                val updatedTransactionsCount = updateResult.first
+                val skippedUnresolvedEnvelopes = updateResult.second
 
                 onProgress?.invoke("Analyzing missing transactions...", 0.85f)
                 val (missingJournalIds, skippedCount) = diffMissingJournalIds(
                     sdb,
                     preview.isSameDevice
                 )
-                duplicatesSkipped = (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
+                val baseDuplicatesSkipped =
+                    (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
 
                 onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.92f)
                 val (imported, skippedLinked) = importMissingJournals(
@@ -186,29 +177,45 @@ internal object DatabaseMergeEngine {
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap
                 )
-                transactionsImported = imported
-                duplicatesSkipped += skippedLinked
+
+                MergeTransactionSummary(
+                    newAccountsCreated = accountReconcile.newAccountsCount,
+                    updatedAccountsCount = accountReconcile.updatedAccountsCount,
+                    transactionsImported = imported,
+                    updatedTransactionsCount = updatedTransactionsCount,
+                    skippedUnresolvedEnvelopes = skippedUnresolvedEnvelopes,
+                    duplicatesSkipped = baseDuplicatesSkipped + skippedLinked
+                )
             }
 
-            val unresolvedSuffix = if (skippedUnresolvedEnvelopes > 0) {
-                ", $skippedUnresolvedEnvelopes skipped (unresolved envelopes)"
+            val unresolvedSuffix = if (txSummary.skippedUnresolvedEnvelopes > 0) {
+                " (${txSummary.skippedUnresolvedEnvelopes} unresolved envelopes)"
             } else {
                 ""
             }
             onProgress?.invoke("Merge complete!", 1.0f)
             DatabaseMergeResult(
                 isSuccess = true,
-                importedTransactionsCount = transactionsImported,
-                updatedTransactionsCount = updatedTransactionsCount,
-                skippedDuplicatesCount = duplicatesSkipped,
-                newAccountsCount = newAccountsCreated,
-                updatedAccountsCount = updatedAccountsCount,
-                message = "Merge complete: $transactionsImported new tx, $updatedTransactionsCount updated tx, $newAccountsCreated new accounts, $updatedAccountsCount updated accounts, $duplicatesSkipped skipped$unresolvedSuffix."
+                importedTransactionsCount = txSummary.transactionsImported,
+                updatedTransactionsCount = txSummary.updatedTransactionsCount,
+                skippedDuplicatesCount = txSummary.duplicatesSkipped,
+                newAccountsCount = txSummary.newAccountsCreated,
+                updatedAccountsCount = txSummary.updatedAccountsCount,
+                message = "Merge complete: ${txSummary.transactionsImported} new tx, ${txSummary.updatedTransactionsCount} updated tx, ${txSummary.newAccountsCreated} new accounts, ${txSummary.updatedAccountsCount} updated accounts, ${txSummary.duplicatesSkipped} skipped$unresolvedSuffix."
             )
         } finally {
             cleanupMergeSession(sdb, workingSqliteFile)
         }
     }
+
+    private data class MergeTransactionSummary(
+        val newAccountsCreated: Int,
+        val updatedAccountsCount: Int,
+        val transactionsImported: Int,
+        val updatedTransactionsCount: Int,
+        val skippedUnresolvedEnvelopes: Int,
+        val duplicatesSkipped: Int
+    )
 
     /**
      * Cancels a pending merge preview and securely wipes its decrypted temp file.

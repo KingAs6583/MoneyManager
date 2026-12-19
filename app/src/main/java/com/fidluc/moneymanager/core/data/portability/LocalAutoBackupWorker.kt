@@ -42,9 +42,8 @@ class LocalAutoBackupWorker(
         val tempSnapshotFile = File(applicationContext.cacheDir, "local_auto_backup_stage.db")
         return@withContext try {
             FileOutputStream(tempSnapshotFile).use { out ->
-                DatabaseBackupEngine.exportDatabaseToStream(
+                app.dataPortabilityRepository.exportDatabaseToStream(
                     context = applicationContext,
-                    database = app.database,
                     outputStream = out,
                     password = null
                 )

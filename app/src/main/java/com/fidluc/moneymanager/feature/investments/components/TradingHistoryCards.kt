@@ -424,7 +424,7 @@ internal fun TradingHistoryTradeCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -437,7 +437,7 @@ internal fun TradingHistoryTradeCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            maxLines = 1,
+                            maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

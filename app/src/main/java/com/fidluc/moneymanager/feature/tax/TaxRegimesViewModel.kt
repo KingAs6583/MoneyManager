@@ -424,10 +424,9 @@ class TaxRegimesViewModel(
 
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
         baseTaxInputsFlow,
-        universalTaxAssessmentUiState,
         combine(allTaxTemplates, _comparisonProfileId, ::RegimeTemplateSelectionTuple),
         _selectedRegime
-    ) { inputs, activeAssessment, (allTemplates, comparisonId), chosenRegime ->
+    ) { inputs, (allTemplates, comparisonId), chosenRegime ->
         val activeProfile = inputs.activeProfile
         val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
         val deductions = inputs.deductions
@@ -439,17 +438,15 @@ class TaxRegimesViewModel(
         }
         val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
-        val activeUniversal = activeAssessment ?: run {
-            val activeAllowable =
-                if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
-            UniversalTaxEngine.calculateTax(
-                grossIncome = inputs.grossIncome,
-                allowableDeductions = activeAllowable,
-                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-                prepaidCredits = totalPrepaid,
-                profile = activeProfile
-            )
-        }
+        val activeAllowable =
+            if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+        val activeUniversal = UniversalTaxEngine.calculateTax(
+            grossIncome = inputs.grossIncome,
+            allowableDeductions = activeAllowable,
+            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = activeProfile
+        )
 
         val compUniversal = if (compProfile.id == activeProfile.id) {
             activeUniversal

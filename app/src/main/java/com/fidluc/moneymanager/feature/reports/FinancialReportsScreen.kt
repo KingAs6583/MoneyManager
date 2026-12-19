@@ -52,14 +52,13 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileDownload
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.util.openExportedFile
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.feature.reports.components.DateScopingCard
 import com.fidluc.moneymanager.feature.reports.components.ReportLivePreviewCard
 import com.fidluc.moneymanager.feature.reports.components.ReportTypeSelectorCard
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
  * Full-screen destination for Financial Reports & CSV Statements.
@@ -78,7 +77,7 @@ fun FinancialReportsScreen(
     val reportsInitialUri by viewModel.reportsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
 
     var showDateRangePicker by remember { mutableStateOf(false) }
     val dateRangePickerState = rememberDateRangePickerState(
@@ -150,7 +149,7 @@ fun FinancialReportsScreen(
                     fiscalYearStartMonth = uiState.fiscalYearStartMonth,
                     computedStartDate = uiState.computedStartDate,
                     computedEndDate = uiState.computedEndDate,
-                    dateFormat = sdf,
+                    dateFormatPattern = dateFormatPattern,
                     onSelectPreset = { viewModel.setDatePreset(it) },
                     onOpenCustomPicker = { showDateRangePicker = true }
                 )

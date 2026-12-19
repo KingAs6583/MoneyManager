@@ -53,7 +53,8 @@ internal class InvestmentsAssetDelegate(
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
         notes: String = "",
-        purchaseDate: Long = System.currentTimeMillis()
+        purchaseDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
             try {
@@ -94,6 +95,7 @@ internal class InvestmentsAssetDelegate(
                         "Asset \"$name\" capitalized successfully."
                     }
                 )
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to register asset")
             }

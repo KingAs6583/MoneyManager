@@ -55,12 +55,17 @@ class StockDetailViewModel(
     private val _convertedToSwingEvent = Channel<Unit>(Channel.BUFFERED)
     val convertedToSwingEvent = _convertedToSwingEvent.receiveAsFlow()
 
+    private val _corporateActionCompletedEvent = Channel<Unit>(Channel.BUFFERED)
+    val corporateActionCompletedEvent = _corporateActionCompletedEvent.receiveAsFlow()
+
     private val holdingFlow = _activeSymbol.flatMapLatest { activeSym ->
         investmentRepository.observeAggregatedHoldings(
             brokerAccountId = null,
             assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
         ).map { holdings ->
-            holdings.firstOrNull { it.symbol.equals(activeSym, ignoreCase = true) }
+            val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
+            matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
+                ?: matching.firstOrNull()
         }
     }.flowOn(Dispatchers.Default)
 
@@ -178,6 +183,7 @@ class StockDetailViewModel(
                     notes = notes
                 )
                 _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record dividend")
             }
@@ -203,6 +209,7 @@ class StockDetailViewModel(
                 _userMessage.trySend(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."
                 )
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record stock split")
             }
@@ -228,6 +235,7 @@ class StockDetailViewModel(
                 _userMessage.trySend(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."
                 )
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record bonus shares")
             }

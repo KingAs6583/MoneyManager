@@ -54,13 +54,13 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.feature.investments.components.BrokerBadgeCard
 import com.fidluc.moneymanager.feature.investments.components.CorporateActionCard
 import com.fidluc.moneymanager.feature.investments.components.EditHoldingBottomSheet
 import com.fidluc.moneymanager.feature.investments.components.StockHeroCard
 import com.fidluc.moneymanager.feature.investments.components.StockTradeHistoryCard
 import com.fidluc.moneymanager.feature.investments.components.UpdateLtpBottomSheet
-import java.text.SimpleDateFormat
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,7 +99,7 @@ fun StockDetailScreen(
         if (holding.totalQuantity % 1.0 == 0.0) holding.totalQuantity.toLong().toString()
         else String.format(Locale.US, "%.2f", holding.totalQuantity)
     } else "0"
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
 
     AppScreenContainer(
         topBar = {
@@ -316,7 +316,10 @@ fun StockDetailScreen(
                             key = { "corp_action_${it.id}" },
                             contentType = { "corp_action_card" }
                         ) { action ->
-                            CorporateActionCard(action = action, dateFormat = dateFormat)
+                            CorporateActionCard(
+                                action = action,
+                                dateFormatPattern = dateFormatPattern
+                            )
                         }
                     }
 
@@ -346,7 +349,7 @@ fun StockDetailScreen(
                             StockTradeHistoryCard(
                                 trade = trade,
                                 brokerName = bName,
-                                dateFormat = dateFormat,
+                                dateFormatPattern = dateFormatPattern,
                                 onClick = { onNavigateToContractNote?.invoke(trade.id) }
                             )
                         }

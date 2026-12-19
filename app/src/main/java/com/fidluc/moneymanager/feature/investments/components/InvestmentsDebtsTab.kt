@@ -57,6 +57,7 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.ObligationAlertData
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.UpcomingObligationsBanner
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -605,9 +606,11 @@ private fun PersonalDebtObligationCard(
                                     shape = RoundedCornerShape(4.dp),
                                     color = if (isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
+                                    val dateFormatPattern = LocalDateFormat.current
                                     Text(
-                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDisplayDate(
-                                            debt.dueDate
+                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDate(
+                                            debt.dueDate,
+                                            dateFormatPattern
                                         ),
                                         fontSize = 9.sp,
                                         fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
