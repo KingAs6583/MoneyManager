@@ -260,14 +260,6 @@ fun TaxChargesSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    val slabs = if (isIncomeMode) listOf(0.0, 5.0, 10.0, 20.0, 30.0) else listOf(
-                        0.0,
-                        3.0,
-                        5.0,
-                        12.0,
-                        18.0,
-                        28.0
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

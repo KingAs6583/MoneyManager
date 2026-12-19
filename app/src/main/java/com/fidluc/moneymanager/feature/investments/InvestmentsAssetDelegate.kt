@@ -17,6 +17,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate handling capitalized asset registration, updates, disposal,
@@ -30,6 +31,7 @@ internal class InvestmentsAssetDelegate(
     private val coroutineScope: CoroutineScope,
     private val onMessage: (String) -> Unit
 ) {
+    private val isRegisterInFlight = AtomicBoolean(false)
 
     fun registerCapitalizedAsset(
         name: String,
@@ -56,6 +58,7 @@ internal class InvestmentsAssetDelegate(
         purchaseDate: Long = System.currentTimeMillis(),
         onSuccess: () -> Unit = {}
     ) {
+        if (!isRegisterInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val isNonDepreciating =
@@ -98,6 +101,8 @@ internal class InvestmentsAssetDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to register asset")
+            } finally {
+                isRegisterInFlight.set(false)
             }
         }
     }

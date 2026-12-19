@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate handling security positions, fixed-income settlements,
@@ -26,6 +27,7 @@ internal class InvestmentsTradeDelegate(
     private val onMessage: (String) -> Unit,
     private val onTradeRecorded: (String) -> Unit
 ) {
+    private val isAddSecurityInFlight = AtomicBoolean(false)
 
     fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") {
         coroutineScope.launch {
@@ -63,6 +65,7 @@ internal class InvestmentsTradeDelegate(
         payoutBankAccountId: Long? = null,
         onSuccess: () -> Unit = {}
     ) {
+        if (!isAddSecurityInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val targetBrokerAccountId = brokerageAccountId ?: run {
@@ -100,6 +103,8 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to add security")
+            } finally {
+                isAddSecurityInFlight.set(false)
             }
         }
     }

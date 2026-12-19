@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate managing market securities, multi-broker aggregation, swing trading,
@@ -34,6 +35,8 @@ class PortfolioTradingDelegate(
 
     private val _selectedPortfolioChip = MutableStateFlow(PortfolioChip.HOLDINGS)
     val selectedPortfolioChip: StateFlow<PortfolioChip> = _selectedPortfolioChip.asStateFlow()
+
+    private val isTradeSubmissionInFlight = AtomicBoolean(false)
 
     fun selectBrokerFilter(brokerId: Long?) {
         _selectedBrokerId.value = brokerId
@@ -185,6 +188,7 @@ class PortfolioTradingDelegate(
         sinkingFundAssetId: Long? = null,
         onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordTradeWithDoubleEntry(
@@ -210,6 +214,8 @@ class PortfolioTradingDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to execute trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }
@@ -229,6 +235,7 @@ class PortfolioTradingDelegate(
         notes: String = "",
         onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordOpenSwingTradeWithDoubleEntry(
@@ -249,6 +256,8 @@ class PortfolioTradingDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record swing trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }
@@ -301,6 +310,7 @@ class PortfolioTradingDelegate(
         notes: String = "",
         onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordCompletedSwingTradeWithDoubleEntry(
@@ -319,6 +329,8 @@ class PortfolioTradingDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record completed trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }

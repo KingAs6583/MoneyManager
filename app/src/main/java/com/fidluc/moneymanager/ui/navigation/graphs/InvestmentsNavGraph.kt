@@ -173,6 +173,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
         var canEditCost by remember { mutableStateOf(false) }
         LaunchedEffect(route.assetId) {
@@ -193,6 +199,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             assetId = route.assetId,
             existingAsset = existingAsset,
             canEditCost = canEditCost,
+            snackbarHostState = snackbarHostState,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
@@ -276,6 +283,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         AddSecurityPositionScreen(
             brokerageAccounts = auxState.brokerageAccounts,
             brokerBalances = auxState.brokerBalances,
@@ -284,6 +297,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                 investmentsViewModel.createDefaultBrokerageAccount(name)
             },
             viewModel = investmentsViewModel,
+            snackbarHostState = snackbarHostState,
             onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice, brokerAccId, fee, taxes, isOpeningBalance, interestRate, maturityDate, startDate, compoundingFreq, isCumulative, faceValue, payoutBankAccId ->
                 investmentsViewModel.addSecurityPosition(
                     symbol = symbol,
@@ -371,6 +385,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         val equityHoldings by investmentsViewModel.equityHoldingsState.collectAsStateWithLifecycle()
         val mutualFunds by investmentsViewModel.mutualFundsState.collectAsStateWithLifecycle()
         var editingTrade by remember(route.editTradeId) {
@@ -398,6 +418,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialPrice = route.initialPrice,
             initialSinkingFundAssetId = route.initialSinkingFundAssetId,
             editingTrade = editingTrade,
+            snackbarHostState = snackbarHostState,
             onVoidTrade = { tradeId ->
                 investmentsViewModel.voidTrade(tradeId) {
                     navController.popBackStack()

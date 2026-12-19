@@ -134,7 +134,7 @@ fun TaxHarvestingCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Remaining Free: ${formatter.formatOverview(summary.remainingLtcgExemption)}",
+                        text = "Remaining Free: ${formatter.formatExact(summary.remainingLtcgExemption)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = finColors.income

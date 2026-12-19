@@ -185,19 +185,27 @@ class CalendarViewModel(
         else projectDueEventsToGrid(window, debts, accounts)
     }.flowOn(Dispatchers.Default)
 
-    private val todayKeyFlow: Flow<String> = flow {
-        while (true) {
-            val now = Calendar.getInstance()
-            emit(formatKey(now))
-            val nextMidnight = (now.clone() as Calendar).apply {
-                add(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 50)
+    private val clockTrigger = MutableStateFlow(0L)
+
+    fun onClockOrTimezoneChanged() {
+        clockTrigger.value = System.currentTimeMillis()
+    }
+
+    private val todayKeyFlow: Flow<String> = clockTrigger.flatMapLatest {
+        flow {
+            while (true) {
+                val now = Calendar.getInstance()
+                emit(formatKey(now))
+                val nextMidnight = (now.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 50)
+                }
+                val delayMs = (nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
+                delay(delayMs)
             }
-            val delayMs = (nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
-            delay(delayMs)
         }
     }.distinctUntilChanged()
 
@@ -207,7 +215,8 @@ class CalendarViewModel(
         projectedRecurringFlow,
         projectedDueEventsFlow,
         todayKeyFlow
-    ) { window, cashFlows, recurringMap, dueMap, todayKey ->
+    ) { window, cashFlows, recurringMap, dueMap, _ ->
+        val currentTodayKey = formatKey(Calendar.getInstance())
         val cashMap = cashFlows.associateBy { it.dateKey }
         val cells = ArrayList<CalendarDayCell>(42)
         val cursor = Calendar.getInstance().apply { timeInMillis = window.gridStartMillis }
@@ -225,7 +234,7 @@ class CalendarViewModel(
                     dayStartMillis = cursor.timeInMillis,
                     isCurrentMonth = cursor.get(Calendar.MONTH) == window.month &&
                             cursor.get(Calendar.YEAR) == window.year,
-                    isToday = key == todayKey,
+                    isToday = key == currentTodayKey,
                     incomeAmount = cf?.incomeAmount ?: 0.0,
                     expenseAmount = cf?.expenseAmount ?: 0.0,
                     recurringCount = recCount,

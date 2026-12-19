@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ fun AddSecurityPositionScreen(
     bankAccounts: List<AccountEntity> = emptyList(),
     onCreateBrokerageAccount: (String) -> Unit = {},
     viewModel: InvestmentsViewModel? = null,
+    snackbarHostState: SnackbarHostState? = null,
     onConfirm: (
         symbol: String,
         name: String,
@@ -153,6 +155,7 @@ fun AddSecurityPositionScreen(
             )
         },
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(

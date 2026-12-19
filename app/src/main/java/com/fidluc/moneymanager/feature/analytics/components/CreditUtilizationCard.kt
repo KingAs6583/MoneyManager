@@ -203,18 +203,36 @@ fun CreditUtilizationCard(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "${formatter.formatOverview(card.currentBalance)} / ${
-                                        formatter.formatOverview(
-                                            card.creditLimit
-                                        )
-                                    }",
-                                    style = MaterialTheme.financialTypography.small,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (formatter.useCompactOnCards) {
+                                    Text(
+                                        text = "${formatter.formatOverview(card.currentBalance)} / ${
+                                            formatter.formatOverview(
+                                                card.creditLimit
+                                            )
+                                        }",
+                                        style = MaterialTheme.financialTypography.small,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        text = formatter.formatExact(card.currentBalance),
+                                        style = MaterialTheme.financialTypography.small,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "/ ${formatter.formatExact(card.creditLimit)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                                 Text(
                                     text = "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}",
                                     fontSize = 10.sp,
