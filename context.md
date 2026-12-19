@@ -308,7 +308,7 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 ## 4. Repositories, DAOs, Domain Engines & AppContainer
 
-All 11 repositories, 13 DAOs, DataStores, security managers, and core engines are lazily
+All 11 repositories, 16 DAOs, DataStores, security managers, and core engines are lazily
 instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 
 | Repository                           | DAO Dependencies                                                                       | Key Responsibilities                                                                                                                                                                                                |
@@ -528,7 +528,9 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
       `CloseSwingTradeScreen`, `TradingHistoryScreen`, and `StockDetailScreen`.
   - `TradingChargesCalculator` computes standard flat-fee brokerage statutory charges (brokerage,
       STT, stamp duty, exchange turnover fee, SEBI fee, GST, DP charges) with penny rounding.
-    - `TradeContractNoteSheet` displays itemized execution breakdown and net P&L.
+      - `TradeContractNoteScreen` (`TradeContractNoteRoute`) and `RecordCorporateActionScreen`
+        (`RecordCorporateActionRoute`) provide full-screen execution breakdowns and corporate action
+        entry (dividend, split, bonus).
 - **Broker & Portfolio Views**:
     - `BrokerDetailScreen` & `BrokerDetailViewModel` provide broker-scoped holdings and trade logs;
       `ImportPortfolioScreen` handles bulk portfolio ingestion.
@@ -536,8 +538,8 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 - **Fixed Income & Sinking Funds**:
     - `FixedIncomeCalculator` (FD/RD/Bond maturity compounding) and `SinkingFundCalculator`
       (discounted monthly SIP replacement) use unboxed `Double` math.
-    - `FixedIncomeSettlementEngine` and `LiquidateFixedIncomeDialog` settle maturing FDs/Bonds into
-      bank accounts with principal and interest income ledger legs.
+  - `FixedIncomeSettlementEngine` and `LiquidateFixedIncomeScreen` (`LiquidateFixedIncomeRoute`)
+    settle maturing FDs/Bonds into bank accounts with principal and interest income ledger legs.
     - `LiquidateAssetScreen` handles physical capital asset disposal with live Realized Capital
       Gain / Loss previews.
 

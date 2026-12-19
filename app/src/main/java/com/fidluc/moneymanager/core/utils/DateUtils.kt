@@ -25,11 +25,20 @@ object DateUtils {
      * Uses a thread-local cached SimpleDateFormat and thread-local reusable Date instance
      * to eliminate allocation and GC nursery overhead during high-frequency scrolling.
      */
-    fun formatDate(timestampMillis: Long, pattern: String = DISPLAY_DATE_FORMAT): String {
+    fun formatDate(
+        timestampMillis: Long,
+        pattern: String = DISPLAY_DATE_FORMAT,
+        locale: Locale = Locale.getDefault()
+    ): String {
         return try {
             val map = formatters.get() ?: mutableMapOf()
-            val formatter = map.getOrPut(pattern) {
-                SimpleDateFormat(pattern, Locale.getDefault())
+            val cacheKey = if (locale == Locale.getDefault()) {
+                pattern
+            } else {
+                "$pattern|${locale.toLanguageTag()}"
+            }
+            val formatter = map.getOrPut(cacheKey) {
+                SimpleDateFormat(pattern, locale)
             }
             val date = reusableDate.get() ?: Date()
             date.time = timestampMillis

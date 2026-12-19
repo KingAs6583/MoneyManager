@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.data.portability
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.Immutable
+import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -207,33 +208,35 @@ object FiscalYearArchiveEngine {
                 if (id in protectedIds) preservedCount++ else toDelete.add(id)
             }
 
-            ledgerDao.pruneJournalEntriesSafely(toDelete)
-            prunedCount = toDelete.size
+            database.withTransaction {
+                ledgerDao.pruneJournalEntriesSafely(toDelete)
+                prunedCount = toDelete.size
 
-            // Compute exact remaining balance from preserved journals up to fyEndMillis
-            // and post only the net delta needed so Closing Balance carries forward 100% accurately.
-            if (carryForwardBalances.isNotEmpty() && toDelete.isNotEmpty()) {
-                val remainingFlows = ledgerDao.getAccountPeriodFlowsBetween(0L, fyEndMillis)
-                    .associateBy { it.accountId }
-                val adjustments = carryForwardBalances.mapNotNull { (acc, targetClosing) ->
-                    val remFlow = remainingFlows[acc.id]
-                    val remBal = computeSignedNet(
-                        acc.type,
-                        remFlow?.totalDebit ?: 0.0,
-                        remFlow?.totalCredit ?: 0.0
-                    )
-                    val delta = FinancialMathUtils.roundFiat(targetClosing - remBal)
-                    if (kotlin.math.abs(delta) >= 0.01) acc to delta else null
-                }
-                if (adjustments.isNotEmpty()) {
-                    val equityAccountId = ensureOpeningBalanceEquityAccount(accountDao)
-                    postOpeningBalanceEntry(
-                        ledgerDao = ledgerDao,
-                        equityAccountId = equityAccountId,
-                        carryForwardBalances = adjustments,
-                        timestamp = fyEndMillis + 1L,
-                        fiscalYearLabel = fiscalYearLabel
-                    )
+                // Compute exact remaining balance from preserved journals up to fyEndMillis
+                // and post only the net delta needed so Closing Balance carries forward 100% accurately.
+                if (carryForwardBalances.isNotEmpty() && toDelete.isNotEmpty()) {
+                    val remainingFlows = ledgerDao.getAccountPeriodFlowsBetween(0L, fyEndMillis)
+                        .associateBy { it.accountId }
+                    val adjustments = carryForwardBalances.mapNotNull { (acc, targetClosing) ->
+                        val remFlow = remainingFlows[acc.id]
+                        val remBal = computeSignedNet(
+                            acc.type,
+                            remFlow?.totalDebit ?: 0.0,
+                            remFlow?.totalCredit ?: 0.0
+                        )
+                        val delta = FinancialMathUtils.roundFiat(targetClosing - remBal)
+                        if (kotlin.math.abs(delta) >= 0.01) acc to delta else null
+                    }
+                    if (adjustments.isNotEmpty()) {
+                        val equityAccountId = ensureOpeningBalanceEquityAccount(accountDao)
+                        postOpeningBalanceEntry(
+                            ledgerDao = ledgerDao,
+                            equityAccountId = equityAccountId,
+                            carryForwardBalances = adjustments,
+                            timestamp = fyEndMillis + 1L,
+                            fiscalYearLabel = fiscalYearLabel
+                        )
+                    }
                 }
             }
         }
@@ -349,9 +352,10 @@ object FiscalYearArchiveEngine {
         val tempRaw = File(context.cacheDir, "audit_archive_raw.tmp")
         val targetDb = File(context.cacheDir, RO_TEMP_NAME)
         try {
-            FileOutputStream(tempRaw).use { out ->
-                inputStream.copyTo(out)
-            }
+            BackupCryptoHelper.copyStreamBounded(
+                inputStream = inputStream,
+                destFile = tempRaw
+            )
             if (BackupCryptoHelper.isEncryptedArchive(tempRaw)) {
                 if (password.isNullOrBlank()) {
                     throw IllegalArgumentException("ENCRYPTED_PASSWORD_REQUIRED")

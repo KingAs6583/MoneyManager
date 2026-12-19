@@ -32,10 +32,18 @@ class BiometricSecurityManager(
 ) : DefaultLifecycleObserver {
 
     private val prefs = context?.getSharedPreferences("security_sync", Context.MODE_PRIVATE)
+
+    @Volatile
     private var isBiometricEnabledCached: Boolean =
         prefs?.getBoolean("biometric_enabled", false) ?: false
+
+    @Volatile
     private var autoLockTimeoutCached: Long = prefs?.getLong("auto_lock_timeout_ms", 0L) ?: 0L
+
+    @Volatile
     private var lastBackgroundTimestamp: Long = 0L
+
+    @Volatile
     private var autoLockSuppressedUntil: Long = 0L
 
     private val _isAppLocked = MutableStateFlow(isBiometricEnabledCached)

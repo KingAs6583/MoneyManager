@@ -250,9 +250,31 @@ to re-run this exact audit on the full codebase or any single feature/file.
       memoizes `.toDoubleOrNull()`, `InvestmentRepository.kt:L234` already applies
       `.distinctUntilChanged()`,
       and `BackupProgressUiState` carries `@Immutable`.
-    - **Remaining Low-Priority Watchlist (P3)**:
-      `GC-U1` (deferred): 60 `List<T>` properties across 9 `@Immutable` `*UiState.kt` files.
-    - **Verified Zero Occurrences**: `collectAsState()` without lifecycle (`0`),
+  - **Remaining Open Watchlist (Updated 2026-12-19 — Read-Only Re-Audit):**
+      - **Unwired Investment Routes (`NAV-I1`, P1 — Functional Gap):**
+        [AppRoutes.kt:L186-L192](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppRoutes.kt#L186-L192)
+        defines `RecordCorporateActionRoute`, `TradeContractNoteRoute`, and
+        `LiquidateFixedIncomeRoute`, but `InvestmentsNavGraph.kt` has **0** matching
+        `composable<...>` entries registered yet.
+      - **Un-remembered `SimpleDateFormat` in Composable (`GC-L1`, P2):**
+        [CalendarMonthGrid.kt:L83, L92, L94](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CalendarMonthGrid.kt#L83)
+        allocates `SimpleDateFormat` directly in the Composable body.
+      - **Single Unkeyed `LazyColumn` (`PERF-S4`, P3):**
+        [StatementTriageStageCards.kt:L456](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementTriageStageCards.kt#L456)
+        calls `items(rows.size)` without `key = { rows[it].stagedId }`.
+      - **Un-remembered Chart Fill Brush (`GC-A4`, P3):**
+        [VisoAreaLineChart.kt:L67](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/VisoAreaLineChart.kt#L67)
+        constructs `Brush.verticalGradient(...)` directly in composition instead of
+        `remember(lineColor)`.
+      - **Single File > 850 Lines (`MOD-P2`, P3):**
+        [DatabaseMergeEngine.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DatabaseMergeEngine.kt)
+        is **858 lines** (34 files total > 600 lines across **491** main + baselineprofile `.kt`
+        files).
+      - **`GC-U1` Nearly Complete (P3):** Across all **10** `@Immutable` `*UiState.kt` files, **61**
+        properties use `ImmutableList<T>` and only **1** nested `List<T>` remains:
+        [StatementImportUiState.kt:L101](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportUiState.kt#L101)
+        (`val sampleRows: ImmutableList<List<String>>`).
+  - **Verified Zero Occurrences (2026-12-19):** `collectAsState()` without lifecycle (`0`),
       `SharingStarted.Eagerly` (`0`), `::Pair` / `::Triple` `combine` wrappers (`0`),
       raw `AlertDialog(` outside `MoneyManagerDialog.kt` (`0`),
-      `LazyColumn`/`LazyRow` `items(...)` without `key =` (`0`), files > 850 lines (`0`).
+    `_userMessage`/`_errorMessage` `MutableStateFlow` (`0`).

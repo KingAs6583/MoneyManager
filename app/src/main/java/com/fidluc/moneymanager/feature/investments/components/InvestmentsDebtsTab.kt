@@ -226,7 +226,11 @@ fun InvestmentsDebtsTab(
                     )
                 }
 
-                items(state.liabilityAccounts, key = { "liab_${it.accountId}" }) { account ->
+                items(
+                    items = state.liabilityAccounts,
+                    key = { "liab_${it.accountId}" },
+                    contentType = { "liability_account_card" }
+                ) { account ->
                     InvestmentsAccountItemCard(
                         account = account,
                         isLiability = true,
@@ -293,7 +297,11 @@ fun InvestmentsDebtsTab(
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
-                    items(state.settledDebts, key = { "settled_${it.id}" }) { debt ->
+                    items(
+                        items = state.settledDebts,
+                        key = { "settled_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
@@ -313,7 +321,11 @@ fun InvestmentsDebtsTab(
                         )
                     }
 
-                    items(state.borrowedDebts, key = { "borrowed_${it.id}" }) { debt ->
+                    items(
+                        items = state.borrowedDebts,
+                        key = { "borrowed_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
@@ -335,7 +347,11 @@ fun InvestmentsDebtsTab(
                         )
                     }
 
-                    items(state.lentDebts, key = { "lent_${it.id}" }) { debt ->
+                    items(
+                        items = state.lentDebts,
+                        key = { "lent_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }

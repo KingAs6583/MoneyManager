@@ -122,9 +122,9 @@ fun UserFolderBackupCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val sub = if (lastAutoBackupTs > 0L) {
-                            "Last auto-backup: ${dateFmt.format(Date(lastAutoBackupTs))}"
+                            "Unencrypted .db · Last: ${dateFmt.format(Date(lastAutoBackupTs))}"
                         } else {
-                            "Saves rolling .db snapshots automatically"
+                            "Saves unencrypted rolling .db snapshots"
                         }
                         Text(
                             text = sub,

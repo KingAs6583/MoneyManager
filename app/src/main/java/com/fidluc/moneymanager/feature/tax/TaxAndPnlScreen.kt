@@ -119,7 +119,6 @@ fun TaxAndPnlScreen(
         if (uri != null) {
             regimesViewModel.exportFiscalYearXlsx(
                 uri = uri,
-                context = context,
                 exportTaxpayerType = pendingExportTaxpayerType
             )
         }

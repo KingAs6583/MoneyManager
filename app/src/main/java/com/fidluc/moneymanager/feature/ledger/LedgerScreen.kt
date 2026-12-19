@@ -46,7 +46,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,27 +74,14 @@ import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.icons.EventRepeat
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.FilterList
-import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.emptyStateCentered
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.feature.ledger.components.LedgerModalsHost
 import com.fidluc.moneymanager.feature.ledger.components.LedgerSelectionTopBar
 import com.fidluc.moneymanager.feature.ledger.components.LedgerTransactionCard
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
-
-private data class DayGroupData(
-    val dayKey: String,
-    val dayTimestamp: Long,
-    val dayHeaderTitle: String,
-    val dayIncome: Double,
-    val dayExpense: Double,
-    val transactions: List<JournalWithLegs>
-)
 
 /**
  * Standardized double-entry transaction journal screen featuring:
@@ -643,73 +628,8 @@ fun LedgerScreen(
                         )
                     }
                 } else {
-                    val locale = LocalLocale.current.platformLocale
-                    val dateFormatPattern = LocalDateFormat.current
-                    val dayKeyFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd", locale) }
-                    val todayKey = remember { dayKeyFormat.format(Date()) }
-                    val yesterdayKey =
-                        remember { dayKeyFormat.format(Date(System.currentTimeMillis() - 86400000L)) }
-
                     val effectiveAccountMap = txState.accountMap.ifEmpty { filterState.accountMap }
-
-                    val dayGroups by produceState(
-                        initialValue = emptyList(),
-                        txState.transactions,
-                        effectiveAccountMap,
-                        kpiState.dailyCashFlow,
-                        locale,
-                        dateFormatPattern
-                    ) {
-                        value =
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                val localDayKeyFormat = SimpleDateFormat("yyyy-MM-dd", locale)
-                                val localDayHeaderFormat = try {
-                                    SimpleDateFormat(dateFormatPattern, locale)
-                                } catch (_: Exception) {
-                                    SimpleDateFormat("EEE, dd MMM yyyy", locale)
-                                }
-                                txState.transactions.groupBy { tx ->
-                                    localDayKeyFormat.format(Date(tx.journal.timestamp))
-                                }.map { (dayKey, dayTransactions) ->
-                                    val dayTimestamp =
-                                        dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
-                                    val dayHeaderTitle = when (dayKey) {
-                                        todayKey -> "Today"
-                                        yesterdayKey -> "Yesterday"
-                                        else -> localDayHeaderFormat.format(Date(dayTimestamp))
-                                    }
-
-                                    val dayCashFlow = kpiState.dailyCashFlow[dayKey]
-                                    var dayIncome = 0.0
-                                    var dayExpense = 0.0
-                                    if (dayCashFlow != null) {
-                                        dayIncome = dayCashFlow.incomeAmount
-                                        dayExpense = dayCashFlow.expenseAmount
-                                    } else {
-                                        for (tx in dayTransactions) {
-                                            if (!tx.journal.isVoided) {
-                                                for (leg in tx.legs) {
-                                                    when (effectiveAccountMap[leg.accountId]?.type) {
-                                                        AccountType.INCOME -> dayIncome += leg.amount
-                                                        AccountType.EXPENSE -> dayExpense += leg.amount
-                                                        else -> {}
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    DayGroupData(
-                                        dayKey = dayKey,
-                                        dayTimestamp = dayTimestamp,
-                                        dayHeaderTitle = dayHeaderTitle,
-                                        dayIncome = dayIncome,
-                                        dayExpense = dayExpense,
-                                        transactions = dayTransactions
-                                    )
-                                }
-                            }
-                    }
+                    val dayGroups = txState.dayGroups
 
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -717,7 +637,7 @@ fun LedgerScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         if (pendingSandboxCount > 0) {
-                            item(key = "sandbox_reminder_banner") {
+                            item(key = "sandbox_reminder_banner", contentType = "banner") {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
@@ -750,7 +670,7 @@ fun LedgerScreen(
                         }
                         dayGroups.forEach { group ->
                             // Section Header for Day
-                            item(key = "header_${group.dayKey}") {
+                            item(key = "header_${group.dayKey}", contentType = "day_header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

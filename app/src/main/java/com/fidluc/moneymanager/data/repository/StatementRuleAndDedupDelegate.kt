@@ -23,10 +23,14 @@ internal class StatementRuleAndDedupDelegate(
     private val database: MoneyManagerDatabase,
     private val ioDispatcher: CoroutineDispatcher
 ) {
+    private companion object {
+        val multiSpaceRegex = Regex("\\s+")
+    }
+
     fun normalizeExplicitPattern(raw: String): String {
         return raw.trim()
             .lowercase(Locale.ROOT)
-            .replace(Regex("\\s+"), " ")
+            .replace(multiSpaceRegex, " ")
     }
 
     suspend fun upsertMerchantRuleInternal(

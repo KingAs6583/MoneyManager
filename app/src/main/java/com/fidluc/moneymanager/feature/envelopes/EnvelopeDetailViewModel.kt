@@ -125,6 +125,10 @@ class EnvelopeDetailViewModel(
     }
 
     fun fundEnvelope(amount: Double, notes: String) {
+        if (amount <= 0.0) {
+            _userMessage.trySend("Amount must be greater than zero")
+            return
+        }
         if (amount > unallocatedCash.value + 0.0001) {
             _userMessage.trySend("Amount exceeds available unallocated cash")
             return

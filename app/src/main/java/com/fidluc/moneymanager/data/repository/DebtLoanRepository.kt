@@ -149,7 +149,7 @@ class DebtLoanRepository(
             val existingDebt = debtLoanDao.getDebtLoanByAccountId(counterpartyAccountId)
             val debtId = if (existingDebt != null) {
                 val updated = existingDebt.copy(
-                    principalAmount = existingDebt.principalAmount + amount,
+                    principalAmount = FinancialMathUtils.roundFiat(existingDebt.principalAmount + roundedAmount),
                     status = DebtStatus.ACTIVE,
                     dueDate = dueDate ?: existingDebt.dueDate,
                     interestRate = if (interestRate > 0.0) interestRate else existingDebt.interestRate,

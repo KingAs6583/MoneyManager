@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -55,8 +56,10 @@ fun NavGraphBuilder.ledgerNavGraph(
             .collectAsStateWithLifecycle(initialValue = false)
         val pendingSandboxCount by app.statementSandboxRepository.observePendingSandboxCount()
             .collectAsStateWithLifecycle(initialValue = 0)
-        val dueRemindersCount by app.recurringTransactionRepository
-            .observeDueReminders(System.currentTimeMillis())
+        val dueRemindersFlow = remember(app.recurringTransactionRepository) {
+            app.recurringTransactionRepository.observeDueReminders(System.currentTimeMillis())
+        }
+        val dueRemindersCount by dueRemindersFlow
             .collectAsStateWithLifecycle(initialValue = emptyList())
 
         LedgerScreen(

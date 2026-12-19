@@ -38,9 +38,12 @@ import com.fidluc.moneymanager.feature.investments.ImportPortfolioScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.feature.investments.LiquidateAssetScreen
+import com.fidluc.moneymanager.feature.investments.LiquidateFixedIncomeScreen
+import com.fidluc.moneymanager.feature.investments.RecordCorporateActionScreen
 import com.fidluc.moneymanager.feature.investments.RecordTradeScreen
 import com.fidluc.moneymanager.feature.investments.StockDetailScreen
 import com.fidluc.moneymanager.feature.investments.StockDetailViewModel
+import com.fidluc.moneymanager.feature.investments.TradeContractNoteScreen
 import com.fidluc.moneymanager.feature.investments.TradingHistoryScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.launch
@@ -808,6 +811,100 @@ fun NavGraphBuilder.investmentsNavGraph(
                 navController.navigate(AppRoutes.CreateAccountRoute(accountId = brokerId))
             }
         )
+    }
+
+    // 11. Record Corporate Action (Dividend / Split / Bonus — Full Screen)
+    composable<AppRoutes.RecordCorporateActionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.RecordCorporateActionRoute>()
+        val stockViewModel: StockDetailViewModel = viewModel(
+            factory = StockDetailViewModel.Factory(
+                symbol = route.symbol,
+                investmentRepository = app.investmentRepository,
+                accountRepository = app.accountRepository
+            )
+        )
+        val uiState by stockViewModel.uiState.collectAsStateWithLifecycle()
+        val currentQty = uiState.holding?.totalQuantity ?: 0.0
+        RecordCorporateActionScreen(
+            symbol = route.symbol,
+            brokerAccounts = uiState.brokerAccounts,
+            bankAccounts = uiState.bankAccounts,
+            currentQuantity = currentQty,
+            onNavigateBack = { navController.popBackStack() },
+            onRecordDividend = { brokerId, destBankId, gross, tax, notes ->
+                stockViewModel.recordDividend(brokerId, destBankId, gross, tax, notes)
+                navController.popBackStack()
+            },
+            onRecordSplit = { brokerId, num, den, notes ->
+                stockViewModel.recordStockSplit(brokerId, num, den, notes)
+                navController.popBackStack()
+            },
+            onRecordBonus = { brokerId, num, den, notes ->
+                stockViewModel.recordBonusShares(brokerId, num, den, notes)
+                navController.popBackStack()
+            }
+        )
+    }
+
+    // 12. Trade Contract Note (Full Screen)
+    composable<AppRoutes.TradeContractNoteRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.TradeContractNoteRoute>()
+        var loadedTrade by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
+        var brokerName by remember { mutableStateOf("Brokerage") }
+        LaunchedEffect(route.tradeId) {
+            val trade = app.investmentRepository.getTradeById(route.tradeId)
+            loadedTrade = trade
+            if (trade != null) {
+                brokerName = app.accountRepository.getAccountById(trade.accountId)?.name
+                    ?: "Broker #${trade.accountId}"
+            }
+        }
+        val trade = loadedTrade
+        if (trade != null) {
+            TradeContractNoteScreen(
+                trade = trade,
+                brokerName = brokerName,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToTradingPnL = {
+                    navController.navigate(AppRoutes.TradingPnLRoute)
+                },
+                onEditTrade = { target ->
+                    navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = target.id))
+                }
+            )
+        }
+    }
+
+    // 13. Liquidate Fixed Income (FD / RD / Bond — Full Screen)
+    composable<AppRoutes.LiquidateFixedIncomeRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.LiquidateFixedIncomeRoute>()
+        val investmentsViewModel: InvestmentsViewModel = viewModel(
+            factory = InvestmentsViewModel.Factory(
+                investmentRepository = app.investmentRepository,
+                assetRepository = app.assetRepository,
+                accountRepository = app.accountRepository,
+                transactionRepository = app.transactionRepository,
+                envelopeRepository = app.envelopeRepository,
+                debtLoanRepository = app.debtLoanRepository,
+                achievementEngine = app.achievementEngine
+            )
+        )
+        val fixedIncomeHoldings by investmentsViewModel.fixedIncomeHoldingsState.collectAsStateWithLifecycle()
+        val auxiliaryState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val holding = remember(fixedIncomeHoldings, route.holdingId) {
+            fixedIncomeHoldings.firstOrNull { it.positionId == route.holdingId }
+        }
+        if (holding != null) {
+            LiquidateFixedIncomeScreen(
+                holding = holding,
+                bankAccounts = auxiliaryState.bankAccounts,
+                onNavigateBack = { navController.popBackStack() },
+                onConfirm = { posId, bankId, amount ->
+                    investmentsViewModel.liquidateFixedIncomePosition(posId, bankId, amount)
+                    navController.popBackStack()
+                }
+            )
+        }
     }
 }
 

@@ -41,12 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 private data class CalendarDay(
@@ -80,7 +80,10 @@ fun CalendarMonthGrid(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = SimpleDateFormat("yyyy-MM-dd", LocalLocale.current.platformLocale).format(Date())
+    val currentLocale = LocalLocale.current.platformLocale
+    val todayKey = remember(currentLocale) {
+        DateUtils.formatDate(System.currentTimeMillis(), "yyyy-MM-dd", currentLocale)
+    }
 
     // Reconstruct Calendar from selected timestamp (or fallback parse of label)
     val cal = remember(selectedDateMillis, selectedMonthLabel) {

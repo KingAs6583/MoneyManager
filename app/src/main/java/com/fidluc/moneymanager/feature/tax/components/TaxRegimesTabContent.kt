@@ -105,7 +105,7 @@ fun TaxRegimesTabContent(
                 contract = ActivityResultContracts.RequestPermission()
             ) { granted ->
                 if (granted) {
-                    viewModel.setTaxRemindersEnabled(true, context)
+                    viewModel.setTaxRemindersEnabled(true)
                 }
             }
             AdvanceTaxCard(
@@ -119,7 +119,7 @@ fun TaxRegimesTabContent(
                     ) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        viewModel.setTaxRemindersEnabled(enabled, context)
+                        viewModel.setTaxRemindersEnabled(enabled)
                     }
                 },
                 onSelectLeadDays = { days -> viewModel.setTaxReminderLeadDays(days) },

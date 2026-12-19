@@ -67,6 +67,7 @@ class InvestmentRepository(
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =
         transactionRunner?.run(block) ?: block()
+
     private val positionMutationMutex = Mutex()
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
@@ -249,7 +250,8 @@ class InvestmentRepository(
 
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId) ?: return@withContext
-        val updatedPnl = (newPrice - pos.averageBuyPrice) * pos.quantity
+        val updatedPnl =
+            FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
         investmentDao.updatePosition(
             pos.copy(
                 currentPrice = newPrice,
@@ -263,7 +265,8 @@ class InvestmentRepository(
         val positions = investmentDao.getPositionsBySymbol(symbol)
         val now = System.currentTimeMillis()
         positions.forEach { pos ->
-            val updatedPnl = (newPrice - pos.averageBuyPrice) * pos.quantity
+            val updatedPnl =
+                FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
             investmentDao.updatePosition(
                 pos.copy(
                     currentPrice = newPrice,

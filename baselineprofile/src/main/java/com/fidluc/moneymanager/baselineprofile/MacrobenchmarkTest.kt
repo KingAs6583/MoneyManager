@@ -52,22 +52,35 @@ class MacrobenchmarkTest {
             device.waitForIdle()
         }
     ) {
-        val tabs = listOf("Ledger", "Analytics", "Portfolio", "More", "Home")
-        for (tabLabel in tabs) {
+        val tabSubTabs = linkedMapOf(
+            "Ledger" to emptyList(),
+            "Accounts" to listOf("Accounts", "Categories", "Envelopes"),
+            "Wealth" to listOf("Overview", "Assets", "Debts", "Invest"),
+            "Stats" to listOf("Health", "Split", "Trends"),
+            "Settings" to emptyList()
+        )
+        for ((tabLabel, subTabs) in tabSubTabs) {
             val tab = device.wait(Until.findObject(By.text(tabLabel)), 1500) ?: continue
             tab.click()
             device.waitForIdle()
+            scrollActiveList()
 
-            // Exercise vertical scrolling on the active tab to capture LazyColumn/LazyRow frame timing.
-            val scrollable = device.findObject(By.scrollable(true))
-            if (scrollable != null) {
-                scrollable.setGestureMargin(device.displayWidth / 5)
-                scrollable.fling(Direction.DOWN)
+            for (subTabLabel in subTabs) {
+                val subTab = device.wait(Until.findObject(By.text(subTabLabel)), 1000) ?: continue
+                subTab.click()
                 device.waitForIdle()
-                scrollable.fling(Direction.UP)
-                device.waitForIdle()
+                scrollActiveList()
             }
         }
+    }
+
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.scrollActiveList() {
+        val scrollable = device.findObject(By.scrollable(true)) ?: return
+        scrollable.setGestureMargin(device.displayWidth / 5)
+        scrollable.fling(Direction.DOWN)
+        device.waitForIdle()
+        scrollable.fling(Direction.UP)
+        device.waitForIdle()
     }
 
     private companion object {

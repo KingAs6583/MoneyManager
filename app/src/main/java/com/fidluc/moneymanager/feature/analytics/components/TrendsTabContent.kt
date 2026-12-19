@@ -492,7 +492,8 @@ fun TrendsTabContent(
         } else {
             itemsIndexed(
                 items = state.trendPoints,
-                key = { idx, point -> "trend_${point.monthKey.ifBlank { idx.toString() }}" }
+                key = { idx, point -> "trend_${point.monthKey.ifBlank { idx.toString() }}" },
+                contentType = { _, _ -> "trend_point_row" }
             ) { index, point ->
                 val rowKey = point.monthKey.ifBlank { index.toString() }
                 val isExpanded = expandedDetail.key == rowKey

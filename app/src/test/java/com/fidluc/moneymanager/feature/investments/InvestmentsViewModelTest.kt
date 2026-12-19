@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.investments
 
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -13,8 +14,7 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -22,10 +22,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class InvestmentsViewModelTest : BaseDatabaseTest() {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var investmentRepository: InvestmentRepository
     private lateinit var assetRepository: AssetRepository
@@ -69,9 +73,7 @@ class InvestmentsViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        runBlocking {
-            viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
-        }
+        viewModel.viewModelScope.cancel()
         super.tearDown()
     }
 

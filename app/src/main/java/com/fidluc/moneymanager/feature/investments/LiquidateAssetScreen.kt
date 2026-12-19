@@ -84,11 +84,16 @@ fun LiquidateAssetScreen(
     var grossPriceText by remember { mutableStateOf("") }
     var sellingFeeText by remember { mutableStateOf("") }
     var selectedAccountId by remember { mutableStateOf(destinationAccounts.firstOrNull()?.id) }
+    LaunchedEffect(destinationAccounts) {
+        if (selectedAccountId == null && destinationAccounts.isNotEmpty()) {
+            selectedAccountId = destinationAccounts.first().id
+        }
+    }
     var notesText by remember { mutableStateOf("") }
 
     val netBookValue = asset?.netBookValue ?: 0.0
-    val grossPrice = grossPriceText.toDoubleOrNull() ?: 0.0
-    val sellingFee = sellingFeeText.toDoubleOrNull() ?: 0.0
+    val grossPrice = remember(grossPriceText) { grossPriceText.toDoubleOrNull() ?: 0.0 }
+    val sellingFee = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() ?: 0.0 }
     val netProceeds =
         if (selectedType == "SOLD") (grossPrice - sellingFee).coerceAtLeast(0.0) else 0.0
     val diff = netProceeds - netBookValue
@@ -275,7 +280,7 @@ fun LiquidateAssetScreen(
                 var showDisposeConfirmDialog by remember { mutableStateOf(false) }
                 Button(
                     onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && selectedAccountId != null)),
+                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && (netProceeds <= 0.0 || selectedAccountId != null))),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense

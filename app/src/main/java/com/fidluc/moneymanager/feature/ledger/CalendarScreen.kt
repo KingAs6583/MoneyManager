@@ -70,6 +70,7 @@ fun CalendarScreen(
 ) {
     val headerState by viewModel.headerUiState.collectAsStateWithLifecycle()
     val gridState by viewModel.gridUiState.collectAsStateWithLifecycle()
+    val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
     val daySheetState by viewModel.daySheetUiState.collectAsStateWithLifecycle()
 
     AppScreenContainer(
@@ -192,7 +193,7 @@ fun CalendarScreen(
                                 val cell = cells[week * 7 + col]
                                 CalendarGridDayCell(
                                     cell = cell,
-                                    isSelected = cell.dateKey == gridState.selectedDateKey,
+                                    isSelected = cell.dateKey == selectedDateKey,
                                     showTransactions = headerState.showTransactions,
                                     showRecurring = headerState.showRecurring,
                                     showDueDates = headerState.showDueDates,

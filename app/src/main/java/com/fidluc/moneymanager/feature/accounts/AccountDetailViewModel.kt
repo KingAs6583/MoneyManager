@@ -111,8 +111,12 @@ class AccountDetailViewModel(
     envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val dayFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    }
+    private val monthFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
@@ -150,7 +154,7 @@ class AccountDetailViewModel(
                 endCal.set(Calendar.MILLISECOND, 999)
                 endTime = endCal.timeInMillis
 
-                label = monthFormat.format(monthCal.time)
+                label = monthFormat.get()!!.format(monthCal.time)
             }
 
             else -> {
@@ -168,7 +172,7 @@ class AccountDetailViewModel(
                 endCal.set(Calendar.MILLISECOND, 999)
                 endTime = endCal.timeInMillis
 
-                label = dayFormat.format(dayCal.time)
+                label = dayFormat.get()!!.format(dayCal.time)
             }
         }
 

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,18 +56,11 @@ class StockDetailViewModel(
     val convertedToSwingEvent = _convertedToSwingEvent.receiveAsFlow()
 
     private val holdingFlow = _activeSymbol.flatMapLatest { activeSym ->
-        combine(
-            investmentRepository.observeAggregatedHoldings(null, "EQUITY"),
-            investmentRepository.observeAggregatedHoldings(null, "MUTUAL_FUND"),
-            investmentRepository.observeAggregatedHoldings(null, "ETF"),
-            investmentRepository.observeAggregatedHoldings(null, "CRYPTO")
-        ) { equities, mfs, etfs, cryptos ->
-            (equities + mfs + etfs + cryptos).firstOrNull {
-                it.symbol.equals(
-                    activeSym,
-                    ignoreCase = true
-                )
-            }
+        investmentRepository.observeAggregatedHoldings(
+            brokerAccountId = null,
+            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
+        ).map { holdings ->
+            holdings.firstOrNull { it.symbol.equals(activeSym, ignoreCase = true) }
         }
     }.flowOn(Dispatchers.Default)
 

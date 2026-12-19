@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.BarChart
@@ -82,13 +83,12 @@ fun AppBottomNavBar(
                 enabled = destination.enabled,
                 onClick = {
                     if (destination.enabled) {
-                        val isLedgerTarget = destination.route == AppRoutes.LedgerRoute
                         navController.navigate(destination.route) {
-                            popUpTo<AppRoutes.LedgerRoute> {
-                                saveState = !isLedgerTarget
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
                             }
                             launchSingleTop = true
-                            restoreState = !isLedgerTarget
+                            restoreState = true
                         }
                     }
                 },

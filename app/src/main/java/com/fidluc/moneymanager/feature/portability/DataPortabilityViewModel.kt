@@ -119,79 +119,65 @@ class DataPortabilityViewModel(
         val backups: List<UserFolderBackupItem> = emptyList()
     )
 
-    private val userFolderStateFlow = combine(
+    val userFolderBackupState: StateFlow<UserFolderBackupUiState> = combine(
         appSettingsDataStore.userWorkspaceDisplayPathFlow,
         appSettingsDataStore.localAutoBackupEnabledFlow,
         appSettingsDataStore.lastLocalAutoBackupTsFlow,
         _userFolderBackups
     ) { path, enabled, lastTs, backups ->
-        UserFolderStateTuple(path, enabled, lastTs, backups)
-    }
-
-    private data class DriveStateTuple(
-        val isConnected: Boolean = false,
-        val accountEmail: String? = null,
-        val isBusy: Boolean = false,
-        val backups: List<DriveBackupMetadata> = emptyList(),
-        val lastSyncTs: Long? = null
+        UserFolderBackupUiState(
+            userWorkspaceDisplayPath = path,
+            isLocalAutoBackupEnabled = enabled,
+            lastLocalAutoBackupTimestamp = lastTs,
+            userFolderBackups = backups.toImmutableList()
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = UserFolderBackupUiState()
     )
 
-    private val driveStateFlow: StateFlow<DriveStateTuple> = if (googleDriveBackupManager != null) {
+    val driveBackupState: StateFlow<DriveBackupUiState> = if (googleDriveBackupManager != null) {
         combine(
             googleDriveBackupManager.isAccountConnected,
             googleDriveBackupManager.connectedAccountEmail,
             googleDriveBackupManager.isBusy,
             googleDriveBackupManager.cloudBackups,
-            googleDriveBackupManager.lastSyncedTimestamp
+            googleDriveBackupManager.lastSyncedTimestamp,
         ) { isConnected, email, isBusy, backups, lastSyncTs ->
-            DriveStateTuple(
-                isConnected = isConnected,
-                accountEmail = email,
-                isBusy = isBusy,
-                backups = backups,
-                lastSyncTs = lastSyncTs
+            DriveBackupUiState(
+                isDriveConnected = isConnected,
+                driveAccountEmail = email,
+                isDriveBusy = isBusy,
+                driveBackups = backups.toImmutableList(),
+                lastDriveSyncTimestamp = lastSyncTs
             )
-        }.stateIn(
+        }.combine(appSettingsDataStore.autoDriveBackupEnabledFlow) { drive, autoEnabled ->
+            drive.copy(isAutoDriveBackupEnabled = autoEnabled)
+        }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = DriveStateTuple()
+            initialValue = DriveBackupUiState()
         )
     } else {
-        MutableStateFlow(DriveStateTuple())
+        appSettingsDataStore.autoDriveBackupEnabledFlow
+            .map { DriveBackupUiState(isAutoDriveBackupEnabled = it) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = DriveBackupUiState()
+            )
     }
 
-    private val backupBaseFlow = combine(
+    val backupProgressState: StateFlow<BackupProgressUiState> = _backupProgress.asStateFlow()
+
+    val backupSummaryState: StateFlow<BackupSummaryUiState> = combine(
         accountRepository.observeAllActiveAccounts(),
         transactionRepository.observeTransactionCount(),
         appSettingsDataStore.fiscalYearStartMonthFlow,
-        appSettingsDataStore.autoDriveBackupEnabledFlow
-    ) { accounts: List<AccountEntity>, txCount: Int, fyMonth: String, autoBackupEnabled: Boolean ->
-        BackupDataTuple(
-            accounts = accounts,
-            txCount = txCount,
-            fyMonth = fyMonth,
-            autoBackupEnabled = autoBackupEnabled
-        )
-    }
-
-    private data class BackupProgressTuple(
-        val tuple: BackupDataTuple,
-        val backups: List<LocalBackupItem>,
-        val progress: BackupProgressUiState
-    )
-
-    val backupUiState: StateFlow<PortabilityBackupUiState> = combine(
-        combine(backupBaseFlow, _localBackups, _backupProgress) { tuple, backups, progress ->
-            BackupProgressTuple(tuple, backups, progress)
-        },
-        _isEncryptionEnabled,
-        driveStateFlow,
-        userFolderStateFlow
-    ) { progressTuple, isEnc, driveState, folderState ->
-        val tuple = progressTuple.tuple
-        val backups = progressTuple.backups
-        val progress = progressTuple.progress
-        val accounts = tuple.accounts
+        _localBackups,
+        _isEncryptionEnabled
+    ) { accounts, txCount, fyMonth, backups, isEnc ->
         val categoryAccounts =
             accounts.count { it.type == AccountType.EXPENSE || it.type == AccountType.INCOME }
         val financialAccounts = accounts.size - categoryAccounts
@@ -200,7 +186,7 @@ class DataPortabilityViewModel(
         val cal = Calendar.getInstance()
         val currentYear = cal.get(Calendar.YEAR)
         val currentMonth = cal.get(Calendar.MONTH)
-        val isAprilFy = tuple.fyMonth.equals("APRIL", ignoreCase = true)
+        val isAprilFy = fyMonth.equals("APRIL", ignoreCase = true)
         val fyLabel = if (isAprilFy) {
             val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
             val nextYearShort = (fyStartYear + 1) % 100
@@ -209,30 +195,19 @@ class DataPortabilityViewModel(
             "FY $currentYear"
         }
 
-        PortabilityBackupUiState(
+        BackupSummaryUiState(
             activeAccountCount = if (financialAccounts > 0) financialAccounts else accounts.size,
             categoryCount = categoryAccounts,
-            transactionCount = tuple.txCount,
+            transactionCount = txCount,
             lastBackupTimestamp = latestBackupTs,
             localBackups = backups.toImmutableList(),
-            backupProgress = progress,
             isEncryptionEnabled = isEnc,
-            fiscalYearLabel = fyLabel,
-            isDriveConnected = driveState.isConnected,
-            driveAccountEmail = driveState.accountEmail,
-            isDriveBusy = driveState.isBusy,
-            driveBackups = driveState.backups.toImmutableList(),
-            isAutoDriveBackupEnabled = tuple.autoBackupEnabled,
-            lastDriveSyncTimestamp = driveState.lastSyncTs,
-            userWorkspaceDisplayPath = folderState.displayPath,
-            isLocalAutoBackupEnabled = folderState.autoEnabled,
-            lastLocalAutoBackupTimestamp = folderState.lastAutoTs,
-            userFolderBackups = folderState.backups.toImmutableList()
+            fiscalYearLabel = fyLabel
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = PortabilityBackupUiState()
+        initialValue = BackupSummaryUiState()
     )
 
     fun setEncryptionEnabled(enabled: Boolean) {

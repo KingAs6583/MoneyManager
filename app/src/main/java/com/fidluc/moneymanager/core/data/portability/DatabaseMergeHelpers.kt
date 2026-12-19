@@ -231,6 +231,156 @@ internal object DatabaseMergeHelpers {
         }
     }
 
+    fun computeMergePreview(
+        sdb: SupportSQLiteDatabase,
+        fallbackTimestamp: Long,
+        sessionFilePath: String
+    ): DatabaseMergePreview {
+        var liveVersion = 0L
+        var liveDeviceId: String? = null
+        if (tableExists(sdb, "main", "export_metadata")) {
+            sdb.query("SELECT device_id, export_version FROM main.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        liveDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        liveVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                    }
+                }
+        }
+
+        val hasBackupMeta = tableExists(sdb, "backup_db", "export_metadata")
+        var backupVersion = 0L
+        var backupDeviceId: String? = null
+        var backupExportedAt = fallbackTimestamp
+        if (hasBackupMeta) {
+            sdb.query("SELECT device_id, export_version, exported_at FROM backup_db.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        backupDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        backupVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                        if (!c.isNull(2) && c.getLong(2) > 0L) backupExportedAt = c.getLong(2)
+                    }
+                }
+        }
+
+        val isSameDevice = !backupDeviceId.isNullOrBlank() && backupDeviceId == liveDeviceId
+        val versionRelation = when {
+            !hasBackupMeta || backupVersion == 0L -> BackupVersionRelation.LEGACY_UNVERSIONED
+            !isSameDevice && !liveDeviceId.isNullOrBlank() -> BackupVersionRelation.DIFFERENT_DEVICE
+            backupVersion == liveVersion -> BackupVersionRelation.SAME_SNAPSHOT
+            backupVersion < liveVersion -> BackupVersionRelation.OLDER_BACKUP
+            else -> BackupVersionRelation.NEWER_BACKUP
+        }
+
+        val (newAccountsCount, updatedAccountsCount) = if (isSameDevice) {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE m.id = b.id
+                       OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m ON (
+                    m.id = b.id
+                    OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                )
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        } else {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m
+                  ON LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        }
+
+        val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
+        val updatedTxCount = if (isSameDevice) {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                INNER JOIN main.journal_entries m
+                  ON m.id = b.id AND m.created_at = b.created_at
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+        } else 0
+
+        val newTxCount = if (isSameDevice) {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.journal_entries m
+                    WHERE (m.id = b.id AND m.created_at = b.created_at)
+                       OR (
+                           m.timestamp = b.timestamp
+                           AND m.description = b.description
+                           AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                           AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                       )
+                );
+                """.trimIndent()
+            )
+        } else {
+            querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.journal_entries m
+                    WHERE m.timestamp = b.timestamp
+                      AND m.description = b.description
+                      AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                      AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                );
+                """.trimIndent()
+            )
+        }
+
+        val duplicateTxCount = (totalBackupTx - newTxCount - updatedTxCount).coerceAtLeast(0)
+        return DatabaseMergePreview(
+            sessionFilePath = sessionFilePath,
+            liveExportVersion = liveVersion,
+            backupExportVersion = backupVersion,
+            backupExportedAt = backupExportedAt,
+            isSameDevice = isSameDevice,
+            versionRelation = versionRelation,
+            newAccountsCount = newAccountsCount,
+            updatedAccountsCount = updatedAccountsCount,
+            newTransactionsCount = newTxCount,
+            updatedTransactionsCount = updatedTxCount,
+            duplicateTransactionsCount = duplicateTxCount
+        )
+    }
+
     fun cleanupMergeSession(sdb: SupportSQLiteDatabase, workingSqliteFile: File) {
         detachQuietly(sdb)
         secureDeleteSessionFile(workingSqliteFile)

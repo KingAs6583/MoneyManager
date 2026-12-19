@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
@@ -25,12 +26,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
@@ -84,6 +85,7 @@ class CalendarViewModel(
     private val _showDueDates = MutableStateFlow(false)
     private val _selectedDayMillis = MutableStateFlow<Long?>(null)
     private val _selectedDateKey = MutableStateFlow<String?>(null)
+    val selectedDateKey: StateFlow<String?> = _selectedDateKey.asStateFlow()
 
     private val layerFlagsFlow = combine(
         _showTransactions,
@@ -131,8 +133,7 @@ class CalendarViewModel(
         gridCashFlow,
         layerFlagsFlow
     ) { window, dailyCashFlows, flags ->
-        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-            .format(window.monthMillis)
+        val monthLabel = DateUtils.formatDate(window.monthMillis, DateUtils.MONTH_YEAR_FORMAT)
         var monthIncome = 0.0
         var monthExpense = 0.0
         if (flags.showTransactions) {
@@ -184,9 +185,8 @@ class CalendarViewModel(
         monthWindowFlow,
         gridCashFlow,
         projectedRecurringFlow,
-        projectedDueEventsFlow,
-        _selectedDateKey
-    ) { window, cashFlows, recurringMap, dueMap, selectedKey ->
+        projectedDueEventsFlow
+    ) { window, cashFlows, recurringMap, dueMap ->
         val cashMap = cashFlows.associateBy { it.dateKey }
         val todayKey = formatKey(Calendar.getInstance())
         val cells = ArrayList<CalendarDayCell>(42)
@@ -216,7 +216,6 @@ class CalendarViewModel(
         }
         CalendarGridUiState(
             cells = cells.toImmutableList(),
-            selectedDateKey = selectedKey,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
