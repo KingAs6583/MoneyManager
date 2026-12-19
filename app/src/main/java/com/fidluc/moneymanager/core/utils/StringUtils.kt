@@ -122,3 +122,33 @@ fun String.toFtsQuery(): String {
 
     return words.joinToString(" ") { "$it*" }
 }
+
+/**
+ * Fast, Locale.US-compatible fixed-decimal formatter that avoids String.format overhead.
+ * Supports 0, 1, or 2 decimal places (falls back safely for non-finite or very large values).
+ */
+fun formatFixed(value: Double, decimals: Int = 2): String {
+    if (!value.isFinite() || kotlin.math.abs(value) >= 1e15) {
+        return String.format(Locale.US, "%.${decimals}f", value)
+    }
+    val factor = when (decimals) {
+        0 -> 1L
+        1 -> 10L
+        2 -> 100L
+        else -> return String.format(Locale.US, "%.${decimals}f", value)
+    }
+    val scaled = kotlin.math.round(kotlin.math.abs(value) * factor).toLong()
+    val isNegative = value < 0.0 && scaled > 0L
+    if (decimals == 0) {
+        return if (isNegative) "-$scaled" else scaled.toString()
+    }
+    val whole = scaled / factor
+    val frac = scaled % factor
+    return buildString(16) {
+        if (isNegative) append('-')
+        append(whole)
+        append('.')
+        if (decimals == 2 && frac < 10L) append('0')
+        append(frac)
+    }
+}

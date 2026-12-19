@@ -308,8 +308,7 @@ class DataPortabilityRepository(
         var offset = 0
         while (true) {
             val page = database.ledgerDao()
-                .observeTransactionsForAccount(accountId, limit = pageSize, offset = offset)
-                .first()
+                .getTransactionsForAccountPagedSync(accountId, limit = pageSize, offset = offset)
             for (tx in page) {
                 val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
                 val ledgerRef = tx.journal.referenceNo

@@ -132,6 +132,13 @@ class TradeReversalAndEditEngine(
             if (trade.intentTag == IntentTag.TRADING && trade.tradeStatus == TradeStatus.CLOSED) {
                 throw IllegalStateException("Closed swing trades cannot be edited or voided.")
             }
+            if (trade.intentTag == IntentTag.TRADING &&
+                trade.notes.contains("Converted from Long-Term Holding", ignoreCase = true)
+            ) {
+                throw IllegalStateException(
+                    "Converted swing trades cannot be edited or voided directly; manage the original long-term holding instead."
+                )
+            }
         }
 
         /**

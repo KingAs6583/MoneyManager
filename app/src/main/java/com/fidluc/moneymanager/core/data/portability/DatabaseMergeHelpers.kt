@@ -345,6 +345,10 @@ internal object DatabaseMergeHelpers {
                            AND m.description = b.description
                            AND ABS(m.tax_amount - b.tax_amount) < 0.001
                            AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                           AND ABS(
+                               COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                               COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                           ) < 0.001
                        )
                 );
                 """.trimIndent()
@@ -360,6 +364,10 @@ internal object DatabaseMergeHelpers {
                       AND m.description = b.description
                       AND ABS(m.tax_amount - b.tax_amount) < 0.001
                       AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                      AND ABS(
+                          COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                      ) < 0.001
                 );
                 """.trimIndent()
             )

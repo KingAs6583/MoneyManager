@@ -7,9 +7,6 @@ import java.util.Calendar
 
 object AdvanceTaxEngine {
 
-    const val STATUTORY_LIABILITY_THRESHOLD =
-        10_000.0 // Advance tax mandatory if net tax >= ₹10,000
-
     /**
      * Evaluates statutory Advance Tax milestones based on total tax liability and actual tax payments.
      *

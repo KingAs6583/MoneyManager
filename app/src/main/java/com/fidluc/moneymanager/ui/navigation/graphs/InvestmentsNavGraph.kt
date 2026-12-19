@@ -152,6 +152,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCloseSwingTrade = { tradeId ->
                 navController.navigate(AppRoutes.CloseSwingTradeRoute(tradeId = tradeId))
             },
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
+            },
+            onNavigateToLiquidateFixedIncome = { holdingId ->
+                navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = holdingId))
+            },
             contentPadding = innerPadding
         )
     }
@@ -494,8 +500,11 @@ fun NavGraphBuilder.investmentsNavGraph(
                     )
                 )
             },
-            onNavigateToEditTrade = { tradeId ->
-                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
+            onNavigateToCorporateAction = { symbol ->
+                navController.navigate(AppRoutes.RecordCorporateActionRoute(symbol = symbol))
+            },
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
             }
         )
     }
@@ -567,8 +576,8 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCloseSwingTrade = { tradeId ->
                 navController.navigate(AppRoutes.CloseSwingTradeRoute(tradeId = tradeId))
             },
-            onNavigateToEditTrade = { tradeId ->
-                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
             }
         )
     }

@@ -3,14 +3,13 @@ package com.fidluc.moneymanager.core.utils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object DateUtils {
 
     const val DISPLAY_DATE_FORMAT = "EEE, dd MMM yyyy"
     const val DISPLAY_DATE_TIME_FORMAT = "dd MMM yyyy, HH:mm"
-    const val SHORT_DATE_FORMAT = "dd MMM"
     const val MONTH_YEAR_FORMAT = "MMMM yyyy"
-    private const val DEFAULT_DATE_FORMAT = "yyyy-MM-dd"
 
     private val formatters = ThreadLocal.withInitial {
         mutableMapOf<String, SimpleDateFormat>()
@@ -18,6 +17,19 @@ object DateUtils {
 
     private val reusableDate = ThreadLocal.withInitial {
         Date()
+    }
+
+    private fun getFormatter(pattern: String, locale: Locale): SimpleDateFormat {
+        val map = formatters.get() ?: mutableMapOf()
+        val cacheKey = "$pattern|${locale.toLanguageTag()}"
+        val formatter = map.getOrPut(cacheKey) {
+            SimpleDateFormat(pattern, locale)
+        }
+        val currentTimeZone = TimeZone.getDefault()
+        if (formatter.timeZone != currentTimeZone) {
+            formatter.timeZone = currentTimeZone
+        }
+        return formatter
     }
 
     /**
@@ -31,11 +43,7 @@ object DateUtils {
         locale: Locale = Locale.getDefault()
     ): String {
         return try {
-            val map = formatters.get() ?: mutableMapOf()
-            val cacheKey = "$pattern|${locale.toLanguageTag()}"
-            val formatter = map.getOrPut(cacheKey) {
-                SimpleDateFormat(pattern, locale)
-            }
+            val formatter = getFormatter(pattern, locale)
             val date = reusableDate.get() ?: Date()
             date.time = timestampMillis
             formatter.format(date)
@@ -81,12 +89,7 @@ object DateUtils {
         locale: Locale = Locale.getDefault()
     ): Date? {
         return try {
-            val map = formatters.get() ?: mutableMapOf()
-            val cacheKey = "$pattern|${locale.toLanguageTag()}"
-            val formatter = map.getOrPut(cacheKey) {
-                SimpleDateFormat(pattern, locale)
-            }
-            formatter.parse(dateText)
+            getFormatter(pattern, locale).parse(dateText)
         } catch (_: Exception) {
             null
         }

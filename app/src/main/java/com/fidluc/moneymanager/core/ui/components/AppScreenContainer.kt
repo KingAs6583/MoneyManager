@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -41,7 +43,7 @@ fun AppScreenContainer(
             topBar = topBar,
             bottomBar = bottomBar,
             floatingActionButton = floatingActionButton,
-            snackbarHost = { snackbarHostState?.let { SnackbarHost(it) } },
+            snackbarHost = { snackbarHostState?.let { ThemedSnackbarHost(it) } },
             containerColor = containerColor,
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -90,9 +92,23 @@ fun AppScreenContainer(
                             bottom = contentPadding.calculateBottomPadding() + 16.dp
                         )
                 ) {
-                    SnackbarHost(snackbarHostState)
+                    ThemedSnackbarHost(snackbarHostState)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ThemedSnackbarHost(hostState: SnackbarHostState) {
+    SnackbarHost(hostState = hostState) { data ->
+        Snackbar(
+            snackbarData = data,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            actionColor = MaterialTheme.colorScheme.primary,
+            dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(12.dp)
+        )
     }
 }

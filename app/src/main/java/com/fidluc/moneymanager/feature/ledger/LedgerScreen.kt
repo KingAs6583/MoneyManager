@@ -711,21 +711,37 @@ fun LedgerScreen(
                                 key = { it.journal.id },
                                 contentType = { "transaction" }
                             ) { tx ->
-                                val isSelected = tx.journal.id in selectedJournalIds
+                                val journalId = tx.journal.id
+                                val isSelected = journalId in selectedJournalIds
+                                val onCardClick = remember(isSelectionMode, journalId) {
+                                    if (isSelectionMode) {
+                                        { viewModel.toggleSelection(journalId) }
+                                    } else {
+                                        null
+                                    }
+                                }
+                                val onLongClick = remember(journalId) {
+                                    { viewModel.enterSelectionMode(journalId) }
+                                }
+                                val onDetailClick = remember(journalId) {
+                                    { onNavigateToTransactionDetail(journalId) }
+                                }
+                                val onVoid = remember(journalId) {
+                                    { viewModel.voidTransaction(journalId) }
+                                }
+                                val onDelete = remember(journalId) {
+                                    { viewModel.deleteTransaction(journalId) }
+                                }
                                 LedgerTransactionCard(
                                     transaction = tx,
                                     accountMap = effectiveAccountMap,
                                     isSelectionMode = isSelectionMode,
                                     isSelected = isSelected,
-                                    onCardClick = if (isSelectionMode) {
-                                        { viewModel.toggleSelection(tx.journal.id) }
-                                    } else {
-                                        null
-                                    },
-                                    onLongClick = { viewModel.enterSelectionMode(tx.journal.id) },
-                                    onDetailClick = { onNavigateToTransactionDetail(tx.journal.id) },
-                                    onVoid = { viewModel.voidTransaction(tx.journal.id) },
-                                    onDelete = { viewModel.deleteTransaction(tx.journal.id) }
+                                    onCardClick = onCardClick,
+                                    onLongClick = onLongClick,
+                                    onDetailClick = onDetailClick,
+                                    onVoid = onVoid,
+                                    onDelete = onDelete
                                 )
                             }
                         }

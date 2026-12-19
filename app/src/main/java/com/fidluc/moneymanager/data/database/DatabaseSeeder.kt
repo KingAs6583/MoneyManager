@@ -559,6 +559,27 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, created_at, updated_at) VALUES (60, ${t.prevFySampleDateMs + t.oneDayMs}, 'Annual Health & Term Insurance (${t.prevFyLabel})', 'INS-PFY-01', 'MANUAL', 0, ${t.prevFySampleDateMs + t.oneDayMs}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (60, 39, 'DEBIT', 15000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (60, 10, 'CREDIT', 15000.0)")
+
+        // Capitalization Opening Balance Journals for Seeded Assets 4, 5, 7, 8, 9 (Journals 61-65)
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (61, ${t.seventyFiveDaysAgo}, 'Opening Balance: Commercial Office Unit', 'OB-AST-04', 'MANUAL', 0, 4, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (61, 18, 'DEBIT', 1250000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (61, 1, 'CREDIT', 1250000.0)")
+
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (62, ${t.thirtyThreeDaysAgo}, 'Opening Balance: Luxury Ceramic Watch', 'OB-AST-05', 'MANUAL', 0, 5, ${t.thirtyThreeDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (62, 26, 'DEBIT', 48000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (62, 1, 'CREDIT', 48000.0)")
+
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (63, ${t.fortyDaysAgo}, 'Opening Balance: Enterprise Server Rack', 'OB-AST-07', 'MANUAL', 0, 7, ${t.fortyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (63, 29, 'DEBIT', 180000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (63, 1, 'CREDIT', 180000.0)")
+
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (64, ${t.seventyFiveDaysAgo}, 'Opening Balance: Commercial Warehouse Leasehold', 'OB-AST-08', 'MANUAL', 0, 8, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (64, 51, 'DEBIT', 350000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (64, 1, 'CREDIT', 350000.0)")
+
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (65, ${t.fourHundredDaysAgo}, 'Opening Balance: Legacy Office Desk & Chairs', 'OB-AST-09', 'MANUAL', 0, 9, ${t.fourHundredDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (65, 52, 'DEBIT', 25000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (65, 1, 'CREDIT', 25000.0)")
     }
 
     // ==========================================
@@ -614,6 +635,11 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (46, 'Vehicle Capitalization & Apex Auto Loan', 'FIN-AUTO-01', 'Capitalized Executive Sedan acquisition funded via Apex Auto Loan and equity down payment')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (59, 'Annual Performance Bonus (${t.prevFyLabel})', 'BON-PFY-01', 'Prior fiscal year bonus compensation')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (60, 'Annual Health & Term Insurance (${t.prevFyLabel})', 'INS-PFY-01', 'Prior fiscal year insurance premium')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (61, 'Opening Balance: Commercial Office Unit', 'OB-AST-04', 'Capitalized commercial office unit opening balance')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (62, 'Opening Balance: Luxury Ceramic Watch', 'OB-AST-05', 'Capitalized luxury ceramic watch opening balance')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (63, 'Opening Balance: Enterprise Server Rack', 'OB-AST-07', 'Capitalized enterprise server rack opening balance')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (64, 'Opening Balance: Commercial Warehouse Leasehold', 'OB-AST-08', 'Capitalized warehouse leasehold opening balance')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (65, 'Opening Balance: Legacy Office Desk & Chairs', 'OB-AST-09', 'Capitalized legacy office furniture opening balance')")
     }
 
     // ==========================================

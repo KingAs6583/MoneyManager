@@ -34,6 +34,8 @@ class BiometricSecurityManagerTest {
         appSettingsDataStore = AppSettingsDataStore(context)
         // Clear preferences before each test
         context.getSharedPreferences("security_sync", Context.MODE_PRIVATE).edit().clear().commit()
+        kotlinx.coroutines.runBlocking { appSettingsDataStore.setBiometricLockEnabled(false) }
+        context.getSharedPreferences("security_sync", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test

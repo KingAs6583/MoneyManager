@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
+import android.database.sqlite.SQLiteConstraintException
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.TransactionRunner
@@ -151,39 +152,46 @@ internal class DebtLoanAmendmentDelegate(
         assetId: Long? = null,
         interestType: InterestCalculationType? = null
     ) = withContext(ioDispatcher) {
-        val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@withContext
-        val nameTrimmed = counterpartyName.toStandardizedName()
-        require(nameTrimmed.isNotEmpty()) { "Counterparty name must not be blank" }
+        transactionRunner.run {
+            val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@run
+            val nameTrimmed = counterpartyName.toStandardizedName()
+            require(nameTrimmed.isNotEmpty()) { "Counterparty name must not be blank" }
+            val now = System.currentTimeMillis()
 
-        val updatedDebt = existing.copy(
-            counterpartyName = nameTrimmed,
-            dueDate = dueDate,
-            interestRate = interestRate,
-            interestType = interestType ?: existing.interestType,
-            notes = notes.trim(),
-            tenureMonths = tenureMonths ?: existing.tenureMonths,
-            paymentDueDay = paymentDueDay ?: existing.paymentDueDay,
-            emiAmount = emiAmount ?: existing.emiAmount,
-            assetId = assetId ?: existing.assetId,
-            updatedAt = System.currentTimeMillis()
-        )
-        debtLoanDao.updateDebtLoan(updatedDebt)
-
-        val account = accountDao.getAccountById(existing.accountId)
-        if (account != null) {
-            val prefix = when (existing.debtType) {
-                DebtType.LENT_TO_OTHER -> "Receivable: "
-                DebtType.FORMAL_LOAN -> "Loan: "
-                DebtType.CREDIT_CARD -> "Card: "
-                DebtType.BORROWED_FROM_OTHER -> "Payable: "
-            }
-            accountDao.updateAccount(
-                account.copy(
-                    name = "$prefix$nameTrimmed",
-                    notes = notes.trim(),
-                    updatedAt = System.currentTimeMillis()
-                )
+            val updatedDebt = existing.copy(
+                counterpartyName = nameTrimmed,
+                dueDate = dueDate,
+                interestRate = interestRate,
+                interestType = interestType ?: existing.interestType,
+                notes = notes.trim(),
+                tenureMonths = tenureMonths ?: existing.tenureMonths,
+                paymentDueDay = paymentDueDay ?: existing.paymentDueDay,
+                emiAmount = emiAmount ?: existing.emiAmount,
+                assetId = assetId ?: existing.assetId,
+                updatedAt = now
             )
+            debtLoanDao.updateDebtLoan(updatedDebt)
+
+            val account = accountDao.getAccountById(existing.accountId)
+            if (account != null) {
+                val prefix = when (existing.debtType) {
+                    DebtType.LENT_TO_OTHER -> "Receivable: "
+                    DebtType.FORMAL_LOAN -> "Loan: "
+                    DebtType.CREDIT_CARD -> "Card: "
+                    DebtType.BORROWED_FROM_OTHER -> "Payable: "
+                }
+                try {
+                    accountDao.updateAccount(
+                        account.copy(
+                            name = "$prefix$nameTrimmed",
+                            notes = notes.trim(),
+                            updatedAt = now
+                        )
+                    )
+                } catch (e: SQLiteConstraintException) {
+                    throw IllegalArgumentException("An account with this name already exists.", e)
+                }
+            }
         }
     }
 

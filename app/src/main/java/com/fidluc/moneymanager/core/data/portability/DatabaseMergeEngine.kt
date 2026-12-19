@@ -32,7 +32,6 @@ import java.io.InputStream
  */
 internal object DatabaseMergeEngine {
 
-    private const val TAG = "DatabaseMergeEngine"
     private const val MERGE_BATCH_SIZE = 250
 
     suspend fun mergeDatabaseFromStream(
@@ -238,7 +237,8 @@ internal object DatabaseMergeEngine {
             throw IllegalArgumentException("This backup is encrypted with AES-256-GCM. Please enter the password to merge.")
         }
         onProgress?.invoke("Decrypting backup with AES-256-GCM...", 0.25f)
-        val decryptedFile = File(context.cacheDir, "decrypted_merge_candidate.db")
+        val decryptedFile =
+            File.createTempFile("decrypted_merge_candidate_", ".db", context.cacheDir)
         try {
             FileInputStream(tempCandidateFile).use { inStream ->
                 FileOutputStream(decryptedFile).use { outStream ->
@@ -616,6 +616,10 @@ internal object DatabaseMergeEngine {
                        AND m.description = b.description
                        AND ABS(m.tax_amount - b.tax_amount) < 0.001
                        AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                       AND ABS(
+                           COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                       ) < 0.001
                    )
             );
             """.trimIndent()
@@ -628,6 +632,10 @@ internal object DatabaseMergeEngine {
                   AND m.description = b.description
                   AND ABS(m.tax_amount - b.tax_amount) < 0.001
                   AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                  AND ABS(
+                      COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                  ) < 0.001
             );
             """.trimIndent()
         }

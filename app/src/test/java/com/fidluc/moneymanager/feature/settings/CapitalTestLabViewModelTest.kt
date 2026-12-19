@@ -102,7 +102,8 @@ class CapitalTestLabViewModelTest : BaseDatabaseTest() {
         envelopeRepository.allocateFunds(
             envelopeId = envId,
             amount = 1500.0,
-            notes = "Test Allocation"
+            notes = "Test Allocation",
+            enforcePoolLimit = false
         )
         val accounts = accountRepository.observeAllActiveAccounts().first()
         val cash = accounts.first { it.subType == AccountSubType.CASH }

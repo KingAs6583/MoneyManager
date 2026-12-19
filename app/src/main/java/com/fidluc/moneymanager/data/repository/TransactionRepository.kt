@@ -86,6 +86,22 @@ class TransactionRepository(
         else ledgerDao.observeTransactionsForAccounts(accountIds, limit, offset)
             .distinctUntilChanged()
 
+    fun observeTransactionsForAccountsInRange(
+        accountIds: List<Long>,
+        startTime: Long,
+        endTime: Long,
+        limit: Int = 500,
+        offset: Int = 0
+    ): Flow<List<JournalWithLegs>> =
+        if (accountIds.isEmpty()) flowOf(emptyList())
+        else ledgerDao.observeTransactionsForAccountsInRange(
+            accountIds = accountIds,
+            startTime = startTime,
+            endTime = endTime,
+            limit = limit,
+            offset = offset
+        ).distinctUntilChanged()
+
     fun observeTransactionsForAccountInRange(
         accountId: Long,
         startTime: Long,
@@ -792,6 +808,7 @@ class TransactionRepository(
         notes: String = "",
         referenceNo: String = "",
         taxAmount: Double = 0.0,
+        taxAccountId: Long? = null,
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
@@ -804,6 +821,7 @@ class TransactionRepository(
             notes = notes,
             referenceNo = referenceNo,
             taxAmount = taxAmount,
+            taxAccountId = taxAccountId,
             frictionalCost = frictionalCost,
             timestamp = timestamp
         )

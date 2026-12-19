@@ -49,10 +49,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -478,8 +478,7 @@ fun DistributeFreeCashSheet(
                                         shape = RoundedCornerShape(6.dp),
                                         color = finColors.income.copy(alpha = 0.15f),
                                         modifier = Modifier.clickable {
-                                            allocateAmountText =
-                                                String.format(Locale.US, "%.2f", unallocatedCash)
+                                            allocateAmountText = formatFixed(unallocatedCash, 2)
                                         }
                                     ) {
                                         Text(
@@ -559,20 +558,15 @@ fun DistributeFreeCashSheet(
                                 if (allocateAmountText.isBlank() && unallocatedCash > 0) {
                                     allocateAmountText =
                                         if (env.monthlyTarget > 0 && env.currentBalance < env.monthlyTarget) {
-                                            String.format(
-                                                Locale.US,
-                                                "%.2f",
+                                            formatFixed(
                                                 minOf(
                                                     unallocatedCash,
                                                     env.monthlyTarget - env.currentBalance
-                                                )
+                                                ),
+                                                2
                                             )
                                         } else {
-                                            String.format(
-                                                Locale.US,
-                                                "%.2f",
-                                                minOf(unallocatedCash, 1000.0)
-                                            )
+                                            formatFixed(minOf(unallocatedCash, 1000.0), 2)
                                         }
                                 }
                             }
@@ -609,11 +603,8 @@ fun DistributeFreeCashSheet(
                                 onClick = {
                                     selectedEnvelopeId = env.envelopeId
                                     if (unallocatedCash > 0) {
-                                        allocateAmountText = String.format(
-                                            Locale.US,
-                                            "%.2f",
-                                            minOf(unallocatedCash, 1000.0)
-                                        )
+                                        allocateAmountText =
+                                            formatFixed(minOf(unallocatedCash, 1000.0), 2)
                                     }
                                 },
                                 shape = RoundedCornerShape(6.dp),

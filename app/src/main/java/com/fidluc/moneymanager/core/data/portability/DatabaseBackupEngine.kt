@@ -256,7 +256,7 @@ object DatabaseBackupEngine {
     ): DatabaseRestoreResult {
         onProgress?.invoke("Downloading candidate backup...", 0.10f)
 
-        val tempCandidateFile = File(context.cacheDir, "incoming_restore_candidate.db")
+        val tempCandidateFile = File.createTempFile("rc_", ".db", context.cacheDir)
         try {
             BackupCryptoHelper.copyStreamBounded(
                 inputStream = inputStream,
@@ -278,7 +278,7 @@ object DatabaseBackupEngine {
                 throw IllegalArgumentException("This backup is encrypted with AES-256-GCM. Please enter the password to restore.")
             }
             onProgress?.invoke("Decrypting database with AES-256-GCM...", 0.30f)
-            val decryptedFile = File(context.cacheDir, "decrypted_restore_candidate.db")
+            val decryptedFile = File.createTempFile("dc_", ".db", context.cacheDir)
             try {
                 FileInputStream(tempCandidateFile).use { inStream ->
                     FileOutputStream(decryptedFile).use { outStream ->
@@ -331,7 +331,7 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Creating pre-restore safety snapshot...", 0.80f)
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-        val safetySnapshotFile = File(context.cacheDir, "pre_restore_safety_snapshot.db")
+        val safetySnapshotFile = File.createTempFile("ss_", ".db", context.cacheDir)
 
         try {
             if (liveDbFile.exists()) {
@@ -347,7 +347,22 @@ object DatabaseBackupEngine {
                 if (walFile.exists()) walFile.delete()
                 if (shmFile.exists()) shmFile.delete()
 
-                workingSqliteFile.copyTo(liveDbFile, overwrite = true)
+                val dbParent = liveDbFile.parentFile ?: context.cacheDir
+                val stagedLiveFile = File.createTempFile("staged_restore_", ".db", dbParent)
+                try {
+                    workingSqliteFile.copyTo(stagedLiveFile, overwrite = true)
+                    if (stagedLiveFile.length() != workingSqliteFile.length()) {
+                        throw IllegalStateException("Staged database size mismatch (${stagedLiveFile.length()} != ${workingSqliteFile.length()}).")
+                    }
+                    if (!stagedLiveFile.renameTo(liveDbFile)) {
+                        stagedLiveFile.copyTo(liveDbFile, overwrite = true)
+                        if (liveDbFile.length() != workingSqliteFile.length()) {
+                            throw IllegalStateException("Copied database size mismatch (${liveDbFile.length()} != ${workingSqliteFile.length()}).")
+                        }
+                    }
+                } finally {
+                    if (stagedLiveFile.exists()) secureWipeAndDelete(stagedLiveFile)
+                }
 
                 if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
 
@@ -373,6 +388,7 @@ object DatabaseBackupEngine {
                 )
             }
         } finally {
+            if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
             secureWipeAndDelete(workingSqliteFile)
         }
     }
@@ -442,7 +458,7 @@ object DatabaseBackupEngine {
     fun deleteLocalBackup(context: Context, fileName: String): Boolean {
         val backupsDir = File(context.filesDir, BACKUP_DIR_NAME)
         val target = File(backupsDir, fileName)
-        if (target.exists() && target.parentFile == backupsDir) {
+        if (target.exists() && target.canonicalFile.parentFile == backupsDir.canonicalFile) {
             secureWipeAndDelete(target)
             return !target.exists()
         }

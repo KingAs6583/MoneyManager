@@ -69,7 +69,6 @@ fun TradingHistoryScreen(
     viewModel: InvestmentsViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
     onNavigateToContractNote: (tradeId: Long) -> Unit = {}
 ) {
     val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()

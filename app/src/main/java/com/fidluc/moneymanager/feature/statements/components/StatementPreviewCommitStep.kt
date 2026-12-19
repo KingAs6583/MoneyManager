@@ -45,6 +45,7 @@ import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
@@ -56,7 +57,7 @@ import com.fidluc.moneymanager.feature.statements.SandboxRowFilter
 import com.fidluc.moneymanager.feature.statements.SandboxTab
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.collections.immutable.persistentListOf
-import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -625,7 +626,8 @@ fun StatementPreviewCommitStep(
                             val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                             val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
                             else "+${privacyFormatter.formatExact(row.creditAmount)}"
-                            val dateText = previewRowDateFormat.get()!!.format(Date(row.timestamp))
+                            val dateText =
+                                DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
                             onOpenClassifier(
                                 SandboxClassificationTarget(
                                     title = row.description,
@@ -683,7 +685,7 @@ fun StatementPreviewCommitStep(
                         val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                         val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
                         else "+${privacyFormatter.formatExact(row.creditAmount)}"
-                        val dateText = previewRowDateFormat.get()!!.format(Date(row.timestamp))
+                        val dateText = DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
                         onOpenClassifier(
                             SandboxClassificationTarget(
                                 title = row.description,

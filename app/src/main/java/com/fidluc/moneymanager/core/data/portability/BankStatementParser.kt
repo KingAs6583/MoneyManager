@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.formatFixed
 import java.io.InputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -701,6 +702,18 @@ object BankStatementParser {
         return null
     }
 
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+    private fun toHexLower(bytes: ByteArray): String {
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
+    }
+
     fun computeFingerprint(
         accountId: Long,
         timestamp: Long,
@@ -709,25 +722,16 @@ object BankStatementParser {
         reference: String? = null
     ): String {
         val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
+        val dayBucket = CalendarDayDeduplicator.toEpochDay(timestamp)
+        val amountStr = formatFixed(amount, 2)
+        val descNorm = description.trim().lowercase(Locale.ROOT)
         val normalized = if (refPart != null) {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
-                String.format(
-                    Locale.US,
-                    "%.2f",
-                    amount
-                )
-            }|${description.trim().lowercase(Locale.ROOT)}|$refPart"
+            "$accountId|$dayBucket|$amountStr|$descNorm|$refPart"
         } else {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
-                String.format(
-                    Locale.US,
-                    "%.2f",
-                    amount
-                )
-            }|${description.trim().lowercase(Locale.ROOT)}"
+            "$accountId|$dayBucket|$amountStr|$descNorm"
         }
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return toHexLower(bytes)
     }
 }

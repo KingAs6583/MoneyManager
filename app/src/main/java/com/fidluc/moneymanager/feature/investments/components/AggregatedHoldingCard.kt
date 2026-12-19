@@ -164,7 +164,25 @@ fun AggregatedHoldingCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Line 2: Details on Left, Unrealized P&L / Accrued on Right
+            // Line 2: Distinct Fund/Company Name (if different from symbol)
+            val hasDistinctName = holding.name.isNotBlank() && !holding.name.equals(
+                holding.symbol,
+                ignoreCase = true
+            )
+            if (hasDistinctName) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = holding.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Line 3: Qty/Avg (or Principal) on Left, Unrealized P&L / Accrued on Right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -175,15 +193,9 @@ fun AggregatedHoldingCard(
                 } else {
                     "$qtyStr Qty • Avg ${formatter.formatOverview(holding.weightedAveragePrice)}"
                 }
-                val hasDistinctName = holding.name.isNotBlank() && !holding.name.equals(
-                    holding.symbol,
-                    ignoreCase = true
-                )
-                val leftSubtitle =
-                    if (hasDistinctName) "${holding.name} • $detailsStr" else detailsStr
 
                 Text(
-                    text = leftSubtitle,
+                    text = detailsStr,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = formatter.subtitleMaxLines,
@@ -191,7 +203,7 @@ fun AggregatedHoldingCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 val pnlSign = if (isPositive) "+" else ""
                 val rightSubtitle = if (holding.isFixedIncome) {
@@ -211,30 +223,30 @@ fun AggregatedHoldingCard(
                 )
             }
 
-            // Line 3: 1-Tap Liquidation for Fixed Income, or Buy More & Update Price for Holdings
+            // Action Row: 1-Tap Liquidation for Fixed Income, or Buy More & Update Price for Holdings
             if (holding.isFixedIncome && onLiquidateClick != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = finColors.walletBlue.copy(alpha = 0.12f),
                         border = BorderStroke(1.dp, finColors.walletBlue.copy(alpha = 0.3f)),
                         modifier = Modifier.clickable { onLiquidateClick(holding) }
                     ) {
                         Text(
                             text = "Liquidate / Settle",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = finColors.walletBlue,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
-            } else if (!holding.isFixedIncome) {
-                Spacer(modifier = Modifier.height(8.dp))
+            } else if (!holding.isFixedIncome && (onBuyMoreClick != null || onUpdatePriceClick != null)) {
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -242,7 +254,7 @@ fun AggregatedHoldingCard(
                 ) {
                     if (onBuyMoreClick != null) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             border = BorderStroke(
                                 1.dp,
@@ -252,17 +264,17 @@ fun AggregatedHoldingCard(
                         ) {
                             Text(
                                 text = "+ Buy More",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     if (onUpdatePriceClick != null) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             border = BorderStroke(
                                 1.dp,
@@ -272,10 +284,10 @@ fun AggregatedHoldingCard(
                         ) {
                             Text(
                                 text = "Update Price",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }

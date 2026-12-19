@@ -53,3 +53,34 @@ Perform a strict **READ-ONLY** (ZERO changes to `app/src/` or `baselineprofile/s
 
 according you is this app is ready for production? and near to complete? and is performance
 effective and gc friendly
+
+# code review
+
+Load and follow the `code-review-commons` skill (`.agent/skills/code-review-commons/SKILL.md`) along
+with all relevant `.agent/skills/` standards in this workspace (double-entry accounting, Room,
+Jetpack Compose, ViewModel, DataStore, and biometric security).
+
+Perform a deep, feature-by-feature code review using `codebase-memory-mcp` (`search_graph`,
+`trace_path`, `get_code_snippet`, `query_graph`) to trace cross-file call paths before reading
+files. Fall back to targeted search only when MCP results are incomplete.
+
+Rules:
+
+- Ignore tests, icons/drawables, `.md` files, and Vico charts.
+- Verify every finding against the actual code before reporting; skip false positives and style
+  nitpicks.
+- Focus on bugs, security flaws, race conditions, data/accounting corruption, resource leaks, and
+  performance issues.
+- Append confirmed findings (with file path, line number, severity, root cause, and minimal fix) to
+  `CODE_REVIEW_AUDIT.md` — do not edit source code yet.
+
+Review one feature at a time in this order, starting with Feature 1 now:
+
+1. `core/security` & `core/data/portability`
+2. `data/database` & `data/repository`
+3. `feature/ledger` & `feature/accounts`
+4. `feature/envelopes` & `feature/debts`
+5. `feature/investments` & `feature/tax`
+6. `feature/statements`, `feature/reports`, `feature/analytics`, & `feature/settings`
+
+Start with Feature 1 (`core/security` & `core/data/portability`) now.

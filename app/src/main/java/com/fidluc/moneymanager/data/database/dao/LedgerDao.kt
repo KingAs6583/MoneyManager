@@ -103,7 +103,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT * FROM journal_entries 
-        WHERE is_voided = 0 
+        WHERE is_voided = 0 AND reversal_of_id IS NULL
         ORDER BY timestamp DESC, id DESC 
         LIMIT :limit OFFSET :offset
     """
@@ -115,7 +115,7 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId AND j.is_voided = 0
+        WHERE l.account_id = :accountId AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -133,6 +133,7 @@ interface LedgerDao {
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id = :accountId
           AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime
           AND j.timestamp <= :endTime
         ORDER BY j.timestamp DESC, j.id DESC
@@ -149,9 +150,28 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
+        WHERE l.account_id = :accountId
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+        ORDER BY j.timestamp DESC, j.id DESC
+        LIMIT :limit OFFSET :offset
+    """
+    )
+    suspend fun getTransactionsForAccountPagedSync(
+        accountId: Long,
+        limit: Int,
+        offset: Int
+    ): List<JournalWithLegs>
+
+    @Transaction
+    @Query(
+        """
+        SELECT DISTINCT j.* FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id = :accountId 
           AND j.description LIKE 'Opening Balance%' 
           AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp ASC, j.id ASC
         LIMIT 1
     """
@@ -163,7 +183,7 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id IN (:accountIds) AND j.is_voided = 0
+        WHERE l.account_id IN (:accountIds) AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -179,10 +199,33 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
+        WHERE l.account_id IN (:accountIds)
+          AND j.timestamp >= :startTime
+          AND j.timestamp <= :endTime
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+        ORDER BY j.timestamp DESC, j.id DESC
+        LIMIT :limit OFFSET :offset
+    """
+    )
+    fun observeTransactionsForAccountsInRange(
+        accountIds: List<Long>,
+        startTime: Long,
+        endTime: Long,
+        limit: Int = 500,
+        offset: Int = 0
+    ): Flow<List<JournalWithLegs>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT DISTINCT j.* FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id = :accountId 
           AND j.timestamp >= :startTime 
           AND j.timestamp <= :endTime 
           AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -204,6 +247,7 @@ interface LedgerDao {
           AND j.timestamp >= :startTime 
           AND j.timestamp <= :endTime 
           AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
     """
     )
     fun observeAccountLegTotalInRange(
@@ -218,7 +262,7 @@ interface LedgerDao {
         """
         SELECT j.* FROM journal_entries j
         JOIN transactions_fts fts ON j.id = fts.rowid
-        WHERE transactions_fts MATCH :query AND j.is_voided = 0
+        WHERE transactions_fts MATCH :query AND j.is_voided = 0 AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp DESC
         LIMIT :limit
     """
@@ -233,6 +277,7 @@ interface LedgerDao {
         INNER JOIN accounts a ON le.account_id = a.id
         WHERE j.linked_asset_id = :assetId
           AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
           AND a.type = 'EXPENSE'
           AND le.entry_type = 'DEBIT'
           AND j.source_type != 'DEPRECIATION'
@@ -257,6 +302,9 @@ interface LedgerDao {
         var totalDebits = 0.0
         var totalCredits = 0.0
         for (leg in legs) {
+            require(leg.amount.isFinite() && leg.amount > 0.0) {
+                "Ledger leg amount must be finite and > 0 (got ${leg.amount})"
+            }
             when (leg.entryType) {
                 EntryType.DEBIT -> totalDebits += leg.amount
                 EntryType.CREDIT -> totalCredits += leg.amount
@@ -315,6 +363,9 @@ interface LedgerDao {
         var totalDebits = 0.0
         var totalCredits = 0.0
         for (leg in legs) {
+            require(leg.amount.isFinite() && leg.amount > 0.0) {
+                "Ledger leg amount must be finite and > 0 (got ${leg.amount})"
+            }
             when (leg.entryType) {
                 EntryType.DEBIT -> totalDebits += leg.amount
                 EntryType.CREDIT -> totalCredits += leg.amount
@@ -407,7 +458,7 @@ interface LedgerDao {
         return insertBalancedTransaction(reversalJournal, reversalLegs)
     }
 
-    @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0")
+    @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0 AND reversal_of_id IS NULL")
     fun observeTransactionCount(): Flow<Int>
 
     /**
@@ -417,7 +468,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT * FROM journal_entries 
-        WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
+        WHERE is_voided = 0 AND reversal_of_id IS NULL AND timestamp >= :startTime AND timestamp <= :endTime
         ORDER BY timestamp DESC, id DESC
     """
     )
@@ -427,7 +478,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT * FROM journal_entries 
-        WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
+        WHERE is_voided = 0 AND reversal_of_id IS NULL AND timestamp >= :startTime AND timestamp <= :endTime
         ORDER BY timestamp ASC, id ASC
     """
     )
@@ -439,7 +490,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT COUNT(*) FROM journal_entries
-        WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
+        WHERE is_voided = 0 AND reversal_of_id IS NULL AND timestamp >= :startTime AND timestamp <= :endTime
     """
     )
     suspend fun countNonVoidedTransactionsBetween(startTime: Long, endTime: Long): Int
@@ -448,7 +499,7 @@ interface LedgerDao {
     @Query(
         """
         SELECT * FROM journal_entries
-        WHERE is_voided = 0 AND timestamp >= :startTime AND timestamp <= :endTime
+        WHERE is_voided = 0 AND reversal_of_id IS NULL AND timestamp >= :startTime AND timestamp <= :endTime
         ORDER BY timestamp ASC, id ASC
         LIMIT :limit OFFSET :offset
     """
@@ -481,7 +532,7 @@ interface LedgerDao {
     @Query("DELETE FROM transactions_fts")
     suspend fun deleteAllFts()
 
-    @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0")
+    @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0 AND reversal_of_id IS NULL")
     suspend fun getTransactionCount(): Int
 
     @Query("SELECT journal_id FROM investment_trades WHERE journal_id IN (:journalIds)")
@@ -655,7 +706,16 @@ interface LedgerDao {
     @Query("DELETE FROM investment_positions")
     suspend fun deleteAllInvestmentPositions()
 
-    @Query("DELETE FROM accounts WHERE sub_type IN ('RECEIVABLE', 'PAYABLE', 'LOAN', 'PHYSICAL_ASSET', 'GOLD')")
+    @Query(
+        """
+        DELETE FROM accounts
+        WHERE sub_type IN ('RECEIVABLE', 'PAYABLE', 'LOAN', 'PHYSICAL_ASSET', 'GOLD')
+          AND id NOT IN (SELECT from_account_id FROM recurring_transactions)
+          AND id NOT IN (SELECT to_account_id FROM recurring_transactions)
+          AND id NOT IN (SELECT from_account_id FROM transaction_bookmarks)
+          AND id NOT IN (SELECT to_account_id FROM transaction_bookmarks)
+    """
+    )
     suspend fun deleteOrphanedLinkedAccounts()
 
     @Query("UPDATE recurring_transactions SET last_executed_date = :now, next_due_date = :nextDue, updated_at = :now WHERE is_active = 1 AND next_due_date <= :now")
@@ -692,7 +752,7 @@ interface LedgerDao {
                COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS totalCredit
         FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
-        WHERE j.is_voided = 0 AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY l.account_id
     """
     )

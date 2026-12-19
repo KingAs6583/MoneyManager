@@ -256,8 +256,8 @@ internal object BackupSqliteValidator {
         } finally {
             val wal = File("${file.absolutePath}-wal")
             val shm = File("${file.absolutePath}-shm")
-            if (wal.exists()) walFileDelete(wal)
-            if (shm.exists()) walFileDelete(shm)
+            if (wal.exists()) BackupCryptoHelper.secureWipeAndDelete(wal)
+            if (shm.exists()) BackupCryptoHelper.secureWipeAndDelete(shm)
         }
     }
 

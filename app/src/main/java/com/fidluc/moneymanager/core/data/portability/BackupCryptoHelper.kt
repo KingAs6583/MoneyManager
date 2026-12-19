@@ -8,7 +8,6 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.SecureRandom
 import javax.crypto.Cipher
-import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -51,20 +50,26 @@ internal object BackupCryptoHelper {
         destStream.write(salt)
         destStream.write(iv)
 
-        val cipherOut = CipherOutputStream(destStream, cipher)
         val buffer = ByteArray(BUFFER_SIZE)
+        val outBuffer = ByteArray(cipher.getOutputSize(BUFFER_SIZE))
         var read: Int
         var totalCopied = 0L
 
         while (sourceStream.read(buffer).also { read = it } != -1) {
-            cipherOut.write(buffer, 0, read)
+            val outLen = cipher.update(buffer, 0, read, outBuffer, 0)
+            if (outLen > 0) {
+                destStream.write(outBuffer, 0, outLen)
+            }
             totalCopied += read
             if (totalBytes > 0 && onProgress != null) {
                 onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))
             }
         }
-        cipherOut.flush()
-        cipherOut.close()
+        val finalBlock = cipher.doFinal()
+        if (finalBlock != null && finalBlock.isNotEmpty()) {
+            destStream.write(finalBlock)
+        }
+        destStream.flush()
     }
 
     /**
@@ -107,15 +112,16 @@ internal object BackupCryptoHelper {
         cipher.init(Cipher.DECRYPT_MODE, key, gcmSpec)
 
         val buffer = ByteArray(BUFFER_SIZE)
+        val outBuffer = ByteArray(cipher.getOutputSize(BUFFER_SIZE))
         var read: Int
         var totalCopied = 0L
 
         try {
             while (inputStream.read(buffer).also { read = it } != -1) {
-                val updateBytes = cipher.update(buffer, 0, read)
-                if (updateBytes != null && updateBytes.isNotEmpty()) {
-                    outputStream.write(updateBytes)
-                    totalCopied += updateBytes.size
+                val outLen = cipher.update(buffer, 0, read, outBuffer, 0)
+                if (outLen > 0) {
+                    outputStream.write(outBuffer, 0, outLen)
+                    totalCopied += outLen
                 }
                 if (totalBytes > 0 && onProgress != null) {
                     onProgress((totalCopied.toFloat() / totalBytes).coerceIn(0f, 1f))

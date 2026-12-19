@@ -187,7 +187,7 @@ class AccountDetailViewModel(
                 accountId,
                 startTime,
                 endTime,
-                limit = 100
+                limit = Int.MAX_VALUE
             ),
             transactionRepository.observeAccountLegTotalInRange(
                 accountId,

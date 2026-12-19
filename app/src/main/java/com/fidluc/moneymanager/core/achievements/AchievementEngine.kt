@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.achievements
 import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -61,14 +62,19 @@ class AchievementEngine(
     private val investmentDao: InvestmentDao? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private fun getTodayDateString(): String =
+        DateUtils.formatDate(System.currentTimeMillis(), "yyyy-MM-dd", Locale.US)
 
-    private fun getTodayDateString(): String = synchronized(dateFormat) {
-        dateFormat.format(Date())
-    }
-
-    private fun parseDateSafe(dateStr: String): Date? = synchronized(dateFormat) {
-        runCatching { dateFormat.parse(dateStr) }.getOrNull()
+    private fun parseDateSafe(dateStr: String): Date? {
+        if (dateStr.length < 10 || dateStr[4] != '-' || dateStr[7] != '-') return null
+        val year = dateStr.substring(0, 4).toIntOrNull() ?: return null
+        val month = dateStr.substring(5, 7).toIntOrNull() ?: return null
+        val day = dateStr.substring(8, 10).toIntOrNull() ?: return null
+        if (month !in 1..12 || day !in 1..31) return null
+        return Calendar.getInstance().apply {
+            clear()
+            set(year, month - 1, day, 0, 0, 0)
+        }.time
     }
 
     private val evaluationMutex = Mutex()

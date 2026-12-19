@@ -59,9 +59,6 @@ import com.fidluc.moneymanager.feature.portability.components.DeleteLocalBackupD
 import com.fidluc.moneymanager.feature.portability.components.PortabilityProgressDialog
 import com.fidluc.moneymanager.feature.portability.components.RestoreConfirmationDialog
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Dedicated Data Portability & Disaster Recovery Screen.
@@ -251,7 +248,7 @@ fun DataPortabilityScreen(
                     },
                     onExportDbClick = {
                         val timestamp =
-                            SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            DateUtils.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "money_manager_db_$timestamp.$ext"
                         context.securityManager.suppressNextAutoLock()
@@ -264,7 +261,7 @@ fun DataPortabilityScreen(
                     },
                     onExportFyDbClick = {
                         val timestamp =
-                            SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            DateUtils.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
                         val fyLabelClean = backupSummaryState.fiscalYearLabel.replace(" ", "_")
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"

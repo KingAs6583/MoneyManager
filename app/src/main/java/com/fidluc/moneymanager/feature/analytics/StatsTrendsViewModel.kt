@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import java.util.Locale
 
 /**
  * Focused ViewModel for Stats -> Trends tab (multi-range charts, period A vs B comparison,
@@ -87,12 +86,11 @@ class StatsTrendsViewModel(
                         netDelta = netA - netB,
                         rateDeltaPp = rateDelta,
                         formattedRateDelta = "${if (rateDelta > 0) "+" else ""}${
-                            String.format(
-                                Locale.US,
-                                "%.1f pp",
-                                rateDelta
+                            com.fidluc.moneymanager.core.utils.formatFixed(
+                                rateDelta,
+                                1
                             )
-                        }",
+                        } pp",
                         topMovers = movers.toImmutableList()
                     )
                 }

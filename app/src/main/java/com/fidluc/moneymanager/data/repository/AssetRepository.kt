@@ -163,20 +163,66 @@ class AssetRepository(
         usefulLifeMonths: Int,
         depreciationMethod: DepreciationMethod
     ): List<DepreciationScheduleEntity> {
-        val isAmortizing = depreciationMethod == DepreciationMethod.STRAIGHT_LINE ||
+        val isStraightOrEqual = depreciationMethod == DepreciationMethod.STRAIGHT_LINE ||
                 depreciationMethod == DepreciationMethod.SINKING_FUND ||
                 depreciationMethod == DepreciationMethod.ANNUITY
-        if (usefulLifeMonths <= 0 || !isAmortizing) return emptyList()
+        val isReducingBalance = depreciationMethod == DepreciationMethod.REDUCING_BALANCE
+        if (usefulLifeMonths <= 0 || (!isStraightOrEqual && !isReducingBalance)) return emptyList()
+
+        val schedules = ArrayList<DepreciationScheduleEntity>(usefulLifeMonths)
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = purchaseDate }
+
+        if (isReducingBalance) {
+            if (purchaseCost <= 0.0 || purchaseCost <= salvageValue) return emptyList()
+            val clampedSalvage = salvageValue.coerceAtLeast(0.0)
+            // Exact WDV monthly rate from salvage value, falling back to 20% p.a. when salvage == 0.
+            val monthlyRate = if (clampedSalvage > 0.0) {
+                1.0 - Math.pow(clampedSalvage / purchaseCost, 1.0 / usefulLifeMonths.toDouble())
+            } else {
+                1.0 - Math.pow(0.80, 1.0 / 12.0)
+            }
+            var remainingBook = purchaseCost
+            var accumulated = 0.0
+
+            for (i in 1..usefulLifeMonths) {
+                val periodAmount = if (i == usefulLifeMonths) {
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                        (remainingBook - clampedSalvage).coerceAtLeast(0.0)
+                    )
+                } else {
+                    val raw = remainingBook * monthlyRate
+                    val maxAllowed = (remainingBook - clampedSalvage).coerceAtLeast(0.0)
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                        raw.coerceAtMost(maxAllowed)
+                    )
+                }
+                accumulated =
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(accumulated + periodAmount)
+                remainingBook = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                    (purchaseCost - accumulated).coerceAtLeast(clampedSalvage)
+                )
+                calendar.add(java.util.Calendar.MONTH, 1)
+                schedules.add(
+                    DepreciationScheduleEntity(
+                        assetId = assetId,
+                        periodIndex = i,
+                        periodTimestamp = calendar.timeInMillis,
+                        depreciationAmount = periodAmount,
+                        accumulatedDepreciation = accumulated,
+                        bookValue = remainingBook
+                    )
+                )
+            }
+            return schedules
+        }
 
         val depreciableAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
             (purchaseCost - salvageValue).coerceAtLeast(0.0)
         )
         val baseMonthly =
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(depreciableAmount / usefulLifeMonths)
-        val schedules = ArrayList<DepreciationScheduleEntity>(usefulLifeMonths)
 
         var accumulated = 0.0
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = purchaseDate }
 
         for (i in 1..usefulLifeMonths) {
             val periodAmount = if (i == usefulLifeMonths) {
@@ -317,15 +363,17 @@ class AssetRepository(
     }
 
     suspend fun deleteAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
-        assetDao.deleteAsset(asset)
-        val linkedAcc = accountDao?.getAccountById(asset.accountId)
-        if (linkedAcc != null) {
-            accountDao.updateAccount(
-                linkedAcc.copy(
-                    isActive = false,
-                    updatedAt = System.currentTimeMillis()
+        runInTransaction {
+            assetDao.deleteAsset(asset)
+            val linkedAcc = accountDao?.getAccountById(asset.accountId)
+            if (linkedAcc != null) {
+                accountDao.updateAccount(
+                    linkedAcc.copy(
+                        isActive = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
                 )
-            )
+            }
         }
     }
 

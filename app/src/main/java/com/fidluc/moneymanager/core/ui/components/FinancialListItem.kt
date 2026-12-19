@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.core.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +31,8 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+private val FinancialCardShape = RoundedCornerShape(16.dp)
+
 @Composable
 fun FinancialListItem(
     modifier: Modifier = Modifier,
@@ -56,16 +57,41 @@ fun FinancialListItem(
     val effectiveSubtitleMaxLines = if (subtitleMaxLines == 1 && shouldWrap) 2 else subtitleMaxLines
     var isExpanded by remember { mutableStateOf(false) }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val borderColor = remember(isSelected, isVoided, colorScheme.primary, colorScheme.outline) {
+        when {
+            isSelected -> colorScheme.primary
+            isVoided -> colorScheme.outline.copy(alpha = 0.4f)
+            else -> colorScheme.outline.copy(alpha = 0.7f)
+        }
+    }
+    val containerColor = remember(isSelected, colorScheme.primaryContainer, colorScheme.surface) {
+        if (isSelected) {
+            colorScheme.primaryContainer.copy(alpha = 0.22f)
+        } else {
+            colorScheme.surface
+        }
+    }
+    val amountTextStyle = remember(typography.bodyLarge) {
+        typography.bodyLarge.copy(
+            fontFeatureSettings = "tnum",
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp
+        )
+    }
+    val supportingAmountTextStyle = remember(typography.labelSmall) {
+        typography.labelSmall.copy(
+            fontFeatureSettings = "tnum"
+        )
+    }
+
     val cardModifier = modifier
         .fillMaxWidth()
         .border(
             width = if (isSelected) 1.5.dp else 1.dp,
-            color = when {
-                isSelected -> MaterialTheme.colorScheme.primary
-                isVoided -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-            },
-            shape = RoundedCornerShape(16.dp)
+            color = borderColor,
+            shape = FinancialCardShape
         )
         .then(
             when {
@@ -93,13 +119,9 @@ fun FinancialListItem(
         )
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = FinancialCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
+            containerColor = containerColor
         ),
         modifier = cardModifier
     ) {
@@ -159,18 +181,12 @@ fun FinancialListItem(
                         color = amountColor,
                         maxLines = 1,
                         softWrap = false,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
+                        style = amountTextStyle
                     )
                     if (supportingAmountText != null) {
                         Text(
                             text = supportingAmountText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = supportingAmountTextStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1
@@ -179,12 +195,10 @@ fun FinancialListItem(
                 }
             }
 
-            if (expandedContentSlot != null) {
-                AnimatedVisibility(visible = isExpanded) {
-                    Column {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-                        expandedContentSlot()
-                    }
+            if (expandedContentSlot != null && isExpanded) {
+                Column {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    expandedContentSlot()
                 }
             }
         }

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.util.Calendar
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class CalendarMonthWindow(
     val year: Int,
@@ -48,6 +49,11 @@ private data class CalendarMonthWindow(
     val monthEndMillis: Long,
     val monthMillis: Long,
     val firstDayOfWeek: FirstDayOfWeek
+)
+
+private data class YearMonthKey(
+    val year: Int,
+    val month: Int
 )
 
 private data class CalendarLayerFlags(
@@ -76,13 +82,12 @@ class CalendarViewModel(
             if (initialYearMonthMillis != null && initialYearMonthMillis > 0L) {
                 timeInMillis = initialYearMonthMillis
             }
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        }.let { cal ->
+            YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+        }
     )
+
+    private val clockTrigger = MutableStateFlow(0L)
 
     private val _showTransactions = MutableStateFlow(true)
     private val _showRecurring = MutableStateFlow(false)
@@ -101,10 +106,11 @@ class CalendarViewModel(
 
     private val monthWindowFlow = combine(
         _monthAnchor,
-        appSettingsDataStore.firstDayOfWeekFlow
-    ) { anchorMillis, firstDay ->
-        computeMonthWindow(anchorMillis, firstDay)
-    }.flowOn(Dispatchers.Default)
+        appSettingsDataStore.firstDayOfWeekFlow,
+        clockTrigger
+    ) { yearMonth, firstDay, _ ->
+        computeMonthWindow(yearMonth, firstDay)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
 
@@ -185,8 +191,6 @@ class CalendarViewModel(
         else projectDueEventsToGrid(window, debts, accounts)
     }.flowOn(Dispatchers.Default)
 
-    private val clockTrigger = MutableStateFlow(0L)
-
     fun onClockOrTimezoneChanged() {
         clockTrigger.value = System.currentTimeMillis()
     }
@@ -204,7 +208,7 @@ class CalendarViewModel(
                     set(Calendar.MILLISECOND, 50)
                 }
                 val delayMs = (nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
-                delay(delayMs)
+                delay(delayMs.milliseconds)
             }
         }
     }.distinctUntilChanged()
@@ -306,27 +310,30 @@ class CalendarViewModel(
     )
 
     fun previousMonth() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            timeInMillis = _monthAnchor.value
+        val current = _monthAnchor.value
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, current.year)
+            set(Calendar.MONTH, current.month)
+            set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, -1)
-        }.timeInMillis
+        }
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun nextMonth() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            timeInMillis = _monthAnchor.value
+        val current = _monthAnchor.value
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, current.year)
+            set(Calendar.MONTH, current.month)
+            set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, 1)
-        }.timeInMillis
+        }
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun jumpToToday() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val cal = Calendar.getInstance()
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun toggleTransactions() {
@@ -365,11 +372,12 @@ class CalendarViewModel(
     }
 
     private fun computeMonthWindow(
-        anchorMillis: Long,
+        yearMonth: YearMonthKey,
         firstDay: FirstDayOfWeek
     ): CalendarMonthWindow {
         val monthCal = Calendar.getInstance().apply {
-            timeInMillis = anchorMillis
+            set(Calendar.YEAR, yearMonth.year)
+            set(Calendar.MONTH, yearMonth.month)
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)

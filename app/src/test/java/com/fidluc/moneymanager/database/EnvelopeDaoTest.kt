@@ -301,5 +301,47 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
         assertEquals(1, cat200Rules.size)
         assertEquals(10.0, cat200Rules[0].allocationValue, 0.001)
     }
+
+    @Test
+    fun archiveEnvelopeAndReleaseBalance_fundedAndEmptyEnvelopes() = runTest {
+        val fundedId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Vacation",
+                colorHex = "#10B981",
+                iconName = "plane"
+            )
+        )
+        envelopeDao.insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = fundedId,
+                amount = 1500.0,
+                timestamp = 1000L,
+                notes = "Initial deposit"
+            )
+        )
+
+        envelopeDao.archiveEnvelopeAndReleaseBalance(fundedId, now = 2000L)
+
+        val archivedFunded = envelopeDao.getEnvelopeById(fundedId)
+        assertTrue(archivedFunded!!.isArchived)
+        assertEquals(0.0, envelopeDao.getEnvelopeBalanceSync(fundedId), 0.001)
+        val fundedTxns = envelopeDao.observeEnvelopeTransactions(fundedId).first()
+        val releaseTxn = fundedTxns.firstOrNull { it.notes == "Auto-released on archive" }
+        org.junit.Assert.assertNotNull(releaseTxn)
+        assertEquals(-1500.0, releaseTxn!!.amount, 0.001)
+
+        val emptyId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Empty Bucket",
+                colorHex = "#64748B",
+                iconName = "box"
+            )
+        )
+        envelopeDao.archiveEnvelopeAndReleaseBalance(emptyId, now = 3000L)
+
+        val archivedEmpty = envelopeDao.getEnvelopeById(emptyId)
+        assertTrue(archivedEmpty!!.isArchived)
+        assertTrue(envelopeDao.observeEnvelopeTransactions(emptyId).first().isEmpty())
+    }
 }
 

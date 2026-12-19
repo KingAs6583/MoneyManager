@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,7 +71,6 @@ fun StockDetailScreen(
     viewModel: StockDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: ((symbol: String, name: String, price: Double) -> Unit)? = null,
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
     onNavigateToCorporateAction: ((symbol: String) -> Unit)? = null,
     onNavigateToContractNote: ((tradeId: Long) -> Unit)? = null
 ) {
@@ -111,20 +111,25 @@ fun StockDetailScreen(
                                 text = holding?.symbol ?: viewModel.symbol,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (holding != null) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(4.dp),
+                                    shape = RoundedCornerShape(6.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Text(
-                                        text = holding.assetType,
+                                        text = formatAssetTypeLabel(holding.assetType),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(
                                             horizontal = 6.dp,
                                             vertical = 2.dp
@@ -226,136 +231,8 @@ fun StockDetailScreen(
                 }
             )
         },
-        snackbarHostState = snackbarHostState,
-        isStandalone = true,
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp)
-            ) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(top = 10.dp, bottom = 80.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    item(key = "stock_hero_card") {
-                        StockHeroCard(
-                            holding = holding,
-                            isPositive = isPositive,
-                            returnPctStr = returnPctStr,
-                            qtyStr = qtyStr,
-                            onEditLtpClick = {
-                                val curr = holding?.currentPrice ?: 0.0
-                                ltpInputText = if (curr > 0.0) curr.toString() else ""
-                                showUpdateLtpSheet = true
-                            }
-                        )
-                    }
-
-                    item(key = "section_brokers") {
-                        Text(
-                            text = "BROKER HOLDINGS (${holding?.brokerBadges?.size ?: 0})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-
-                    val badges = holding?.brokerBadges.orEmpty()
-                    if (badges.isEmpty()) {
-                        item(key = "empty_broker_badges") {
-                            EmptySectionCard("No active broker positions for this symbol.")
-                        }
-                    } else {
-                        items(
-                            items = badges,
-                            key = { "broker_badge_${it.accountId}" },
-                            contentType = { "broker_badge_card" }
-                        ) { badge ->
-                            BrokerBadgeCard(
-                                badge = badge,
-                                currentPrice = holding?.currentPrice ?: 0.0
-                            )
-                        }
-                    }
-
-                    item(key = "section_corp_actions") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "DIVIDENDS & CORPORATE ACTIONS (${uiState.corporateActions.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-
-                    if (uiState.corporateActions.isEmpty()) {
-                        item(key = "empty_corp_actions") {
-                            EmptySectionCard("No dividends, stock splits, or bonus issues recorded for this symbol.")
-                        }
-                    } else {
-                        items(
-                            items = uiState.corporateActions,
-                            key = { "corp_action_${it.id}" },
-                            contentType = { "corp_action_card" }
-                        ) { action ->
-                            CorporateActionCard(
-                                action = action,
-                                dateFormatPattern = dateFormatPattern
-                            )
-                        }
-                    }
-
-                    item(key = "section_history") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "ORDER & TRADE HISTORY (${uiState.trades.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-
-                    if (uiState.trades.isEmpty()) {
-                        item(key = "empty_stock_trades") {
-                            EmptySectionCard("No execution orders logged yet for this symbol (e.g. pre-existing opening balance holding).")
-                        }
-                    } else {
-                        items(
-                            items = uiState.trades,
-                            key = { "stock_trade_${it.id}" },
-                            contentType = { "stock_trade_card" }
-                        ) { trade ->
-                            val bName = uiState.accountNameMap[trade.accountId]
-                                ?: "Demat #${trade.accountId}"
-                            StockTradeHistoryCard(
-                                trade = trade,
-                                brokerName = bName,
-                                dateFormatPattern = dateFormatPattern,
-                                onClick = { onNavigateToContractNote?.invoke(trade.id) }
-                            )
-                        }
-                    }
-                }
-
+        bottomBar = {
+            if (!uiState.isLoading) {
                 StockDetailBottomBar(
                     onCorpActionClick = {
                         onNavigateToCorporateAction?.invoke(
@@ -370,6 +247,135 @@ fun StockDetailScreen(
                         )
                     }
                 )
+            }
+        },
+        snackbarHostState = snackbarHostState,
+        isStandalone = true,
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        if (uiState.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 10.dp,
+                    bottom = 24.dp
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                item(key = "stock_hero_card") {
+                    StockHeroCard(
+                        holding = holding,
+                        isPositive = isPositive,
+                        returnPctStr = returnPctStr,
+                        qtyStr = qtyStr,
+                        onEditLtpClick = {
+                            val curr = holding?.currentPrice ?: 0.0
+                            ltpInputText = if (curr > 0.0) curr.toString() else ""
+                            showUpdateLtpSheet = true
+                        }
+                    )
+                }
+
+                item(key = "section_brokers") {
+                    Text(
+                        text = "BROKER HOLDINGS (${holding?.brokerBadges?.size ?: 0})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                val badges = holding?.brokerBadges.orEmpty()
+                if (badges.isEmpty()) {
+                    item(key = "empty_broker_badges") {
+                        EmptySectionCard("No active broker positions for this symbol.")
+                    }
+                } else {
+                    items(
+                        items = badges,
+                        key = { "broker_badge_${it.accountId}" },
+                        contentType = { "broker_badge_card" }
+                    ) { badge ->
+                        BrokerBadgeCard(
+                            badge = badge,
+                            currentPrice = holding?.currentPrice ?: 0.0
+                        )
+                    }
+                }
+
+                item(key = "section_corp_actions") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "DIVIDENDS & CORPORATE ACTIONS (${uiState.corporateActions.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                if (uiState.corporateActions.isEmpty()) {
+                    item(key = "empty_corp_actions") {
+                        EmptySectionCard("No dividends, stock splits, or bonus issues recorded for this symbol.")
+                    }
+                } else {
+                    items(
+                        items = uiState.corporateActions,
+                        key = { "corp_action_${it.id}" },
+                        contentType = { "corp_action_card" }
+                    ) { action ->
+                        CorporateActionCard(
+                            action = action,
+                            dateFormatPattern = dateFormatPattern
+                        )
+                    }
+                }
+
+                item(key = "section_history") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "ORDER & TRADE HISTORY (${uiState.trades.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                if (uiState.trades.isEmpty()) {
+                    item(key = "empty_stock_trades") {
+                        EmptySectionCard("No execution orders logged yet for this symbol (e.g. pre-existing opening balance holding).")
+                    }
+                } else {
+                    items(
+                        items = uiState.trades,
+                        key = { "stock_trade_${it.id}" },
+                        contentType = { "stock_trade_card" }
+                    ) { trade ->
+                        val bName = uiState.accountNameMap[trade.accountId]
+                            ?: "Demat #${trade.accountId}"
+                        StockTradeHistoryCard(
+                            trade = trade,
+                            brokerName = bName,
+                            dateFormatPattern = dateFormatPattern,
+                            onClick = { onNavigateToContractNote?.invoke(trade.id) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -424,6 +430,20 @@ private fun EmptySectionCard(text: String) {
     }
 }
 
+private fun formatAssetTypeLabel(assetType: String): String = when (assetType.uppercase()) {
+    "MUTUAL_FUND" -> "MF"
+    "FIXED_DEPOSIT" -> "FD"
+    "RECURRING_DEPOSIT" -> "RD"
+    "EQUITY" -> "Equity"
+    "ETF" -> "ETF"
+    "BOND" -> "Bond"
+    "SGB" -> "SGB"
+    "CRYPTO" -> "Crypto"
+    else -> assetType.replace("_", " ")
+        .lowercase()
+        .replaceFirstChar { it.uppercase() }
+}
+
 @Composable
 private fun StockDetailBottomBar(
     onCorpActionClick: () -> Unit,
@@ -432,15 +452,13 @@ private fun StockDetailBottomBar(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(

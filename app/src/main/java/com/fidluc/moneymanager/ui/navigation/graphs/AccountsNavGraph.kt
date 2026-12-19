@@ -358,7 +358,11 @@ fun NavGraphBuilder.accountsNavGraph(
                 categoryId = route.categoryId,
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                initialPeriod = com.fidluc.moneymanager.feature.accounts.CategoryPeriodScope.fromNameOrDefault(
+                    route.initialPeriod
+                ),
+                initialMonthOffset = route.initialMonthOffset
             )
         )
         CategoryDetailScreen(
@@ -370,8 +374,14 @@ fun NavGraphBuilder.accountsNavGraph(
             onNavigateToEditCategory = { categoryId ->
                 navController.navigate(AppRoutes.CreateCategoryRoute(categoryId = categoryId))
             },
-            onNavigateToCategoryDetail = { subId ->
-                navController.navigate(AppRoutes.CategoryDetailRoute(subId))
+            onNavigateToCategoryDetail = { subId, period, monthOffset ->
+                navController.navigate(
+                    AppRoutes.CategoryDetailRoute(
+                        categoryId = subId,
+                        initialPeriod = period,
+                        initialMonthOffset = monthOffset
+                    )
+                )
             },
             onNavigateToCreateSubcategory = { parentId ->
                 navController.navigate(AppRoutes.CreateCategoryRoute(parentId = parentId))

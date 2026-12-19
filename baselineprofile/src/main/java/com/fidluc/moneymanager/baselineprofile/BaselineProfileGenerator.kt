@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.baselineprofile
 
+import android.util.Log
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -27,13 +28,18 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() {
+        var iteration = 0
         rule.collect(
             packageName = "com.fidluc.moneymanager",
             includeInStartupProfile = true
         ) {
+            iteration++
+            Log.i("BaselineProfileGen", "Starting iteration $iteration")
             pressHome()
-            startActivityAndWait()
+            device.executeShellCommand("am start -W -n com.fidluc.moneymanager/.MainActivity")
+            device.wait(Until.hasObject(By.pkg("com.fidluc.moneymanager").depth(0)), 10_000)
             device.waitForIdle()
+            dismissOnboardingIfPresent()
 
             // Exercise primary navigation tabs, key sub-tabs, and scrollable lists.
             val tabSubTabs = linkedMapOf(
@@ -60,12 +66,27 @@ class BaselineProfileGenerator {
         }
     }
 
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.dismissOnboardingIfPresent() {
+        val labels = listOf("Skip", "Get Started", "Continue")
+        for (label in labels) {
+            val btn = device.wait(Until.findObject(By.textContains(label)), 1000)
+            if (btn != null && btn.isClickable) {
+                runCatching { btn.click() }
+                device.waitForIdle()
+            }
+        }
+    }
+
     private fun androidx.benchmark.macro.MacrobenchmarkScope.scrollActiveList() {
-        val scrollable = device.findObject(By.scrollable(true)) ?: return
-        scrollable.setGestureMargin(device.displayWidth / 5)
-        scrollable.fling(Direction.DOWN)
-        device.waitForIdle()
-        scrollable.fling(Direction.UP)
-        device.waitForIdle()
+        runCatching {
+            val scrollable = device.findObject(By.scrollable(true)) ?: return
+            scrollable.setGestureMargin(device.displayWidth / 5)
+            scrollable.fling(Direction.DOWN)
+            device.waitForIdle()
+            val scrollableUp = device.findObject(By.scrollable(true)) ?: return
+            scrollableUp.setGestureMargin(device.displayWidth / 5)
+            scrollableUp.fling(Direction.UP)
+            device.waitForIdle()
+        }
     }
 }

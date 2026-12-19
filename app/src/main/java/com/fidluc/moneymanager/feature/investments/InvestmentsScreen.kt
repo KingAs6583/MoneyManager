@@ -68,12 +68,15 @@ fun InvestmentsScreen(
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToImportPortfolio: () -> Unit = {},
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {},
+    onNavigateToLiquidateFixedIncome: (holdingId: Long) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var isSearchActive by remember { mutableStateOf(false) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedPortfolioChip by viewModel.selectedPortfolioChip.collectAsStateWithLifecycle()
     var showSecuritySpeedDial by remember { mutableStateOf(false) }
 
     val tabs = INVESTMENT_TABS
@@ -90,7 +93,8 @@ fun InvestmentsScreen(
 
     LaunchedEffect(pagerState.currentPage) {
         showSecuritySpeedDial = false
-        if (pagerState.currentPage == 0 && isSearchActive) {
+        viewModel.setActiveTab(pagerState.currentPage)
+        if (isSearchActive || searchQuery.isNotEmpty()) {
             isSearchActive = false
             viewModel.setSearchQuery("")
         }
@@ -111,7 +115,11 @@ fun InvestmentsScreen(
                     0 -> HelpTopic.WEALTH_OVERVIEW
                     1 -> HelpTopic.WEALTH_ASSETS
                     2 -> HelpTopic.WEALTH_DEBTS
-                    else -> HelpTopic.WEALTH_PORTFOLIO
+                    else -> when (selectedPortfolioChip) {
+                        PortfolioChip.FIXED_INCOME -> HelpTopic.FIXED_INCOME_GUIDE
+                        PortfolioChip.TRADING -> HelpTopic.SWING_TRADE_GUIDE
+                        else -> HelpTopic.WEALTH_PORTFOLIO
+                    }
                 },
                 showSearchAction = pagerState.currentPage != 0,
                 searchPlaceholder = when (pagerState.currentPage) {
@@ -239,7 +247,8 @@ fun InvestmentsScreen(
                                 onNavigateToStockDetail = onNavigateToStockDetail,
                                 onNavigateToTradingPnL = onNavigateToTradingPnL,
                                 onNavigateToAccountDetail = onNavigateToAccountDetail,
-                                onNavigateToEditTrade = onNavigateToEditTrade
+                                onNavigateToContractNote = onNavigateToContractNote,
+                                onNavigateToLiquidateFixedIncome = onNavigateToLiquidateFixedIncome
                             )
                         }
                     }

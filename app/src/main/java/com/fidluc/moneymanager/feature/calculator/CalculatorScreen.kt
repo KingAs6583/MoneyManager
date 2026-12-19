@@ -1,3 +1,5 @@
+@file:Suppress("UsePropertyAccessSyntax")
+
 package com.fidluc.moneymanager.feature.calculator
 
 import android.content.ClipData

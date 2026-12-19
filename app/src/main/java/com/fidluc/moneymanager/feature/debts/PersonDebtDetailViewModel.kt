@@ -364,21 +364,36 @@ class PersonDebtDetailViewModel(
             state.summary?.debtType == DebtType.LENT_TO_OTHER || state.account?.subType == AccountSubType.RECEIVABLE
         val statusText = when {
             balance <= 0.001 -> "Settled in Full ($currencySymbol 0.00)"
-            isLent -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
-            else -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
+            isLent -> "Owes You: $currencySymbol${
+                com.fidluc.moneymanager.core.utils.formatFixed(
+                    balance,
+                    2
+                )
+            }"
+
+            else -> "You Owe: $currencySymbol${
+                com.fidluc.moneymanager.core.utils.formatFixed(
+                    balance,
+                    2
+                )
+            }"
         }
 
         return """
             Statement with $name
             Status: $statusText
             Principal: $currencySymbol${
-            String.format(
-                Locale.US,
-                "%.2f",
-                state.summary?.principalAmount ?: 0.0
+            com.fidluc.moneymanager.core.utils.formatFixed(
+                state.summary?.principalAmount ?: 0.0,
+                2
             )
         }
-            Repaid to Date: $currencySymbol${String.format(Locale.US, "%.2f", state.repaidAmount)}
+            Repaid to Date: $currencySymbol${
+            com.fidluc.moneymanager.core.utils.formatFixed(
+                state.repaidAmount,
+                2
+            )
+        }
             Filter: ${state.selectedDateLabel}
             
             Generated via Money Manager

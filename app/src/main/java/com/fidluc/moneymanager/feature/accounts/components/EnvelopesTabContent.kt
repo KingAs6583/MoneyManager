@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +36,6 @@ import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.feature.accounts.EnvelopesTabUiState
-import com.fidluc.moneymanager.feature.envelopes.components.GoalItemCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,8 +75,6 @@ fun EnvelopesTabContent(
         )
     }
 
-    val displayedGoals = if (showCompletedGoals) uiState.completedGoals else uiState.goals
-
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = screenListContentPadding(hasFab = true),
@@ -101,193 +92,59 @@ fun EnvelopesTabContent(
             )
         }
 
-        // Clean 2-Way Segment Row: 50% Envelopes | 50% Goals
+        // Section Header (unified Envelopes view; optional target via envelope capAmount)
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = selectedSegment == 0,
-                    onClick = { selectedSegment = 0 },
-                    label = {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "Envelopes (${uiState.envelopes.size})",
-                                fontSize = 12.sp,
-                                fontWeight = if (selectedSegment == 0) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.walletBlue.copy(alpha = 0.15f),
-                        selectedLabelColor = finColors.walletBlue
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-
-                FilterChip(
-                    selected = selectedSegment == 1,
-                    onClick = { selectedSegment = 1 },
-                    label = {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "Goals (${uiState.goals.size})",
-                                fontSize = 12.sp,
-                                fontWeight = if (selectedSegment == 1) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.gold.copy(alpha = 0.15f),
-                        selectedLabelColor = finColors.gold
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SectionHeader(
+                title = "Active Envelopes",
+                badgeText = "${uiState.envelopes.size}",
+                badgeColor = finColors.walletBlue,
+                actionText = "Auto-Rules ›",
+                onActionClick = onNavigateToEnvelopeRules,
+                modifier = Modifier.padding(top = 2.dp)
+            )
         }
 
-        // Section Header
-        item {
-            if (selectedSegment == 0) {
-                SectionHeader(
-                    title = "Active Envelopes",
-                    badgeText = "${uiState.envelopes.size}",
-                    badgeColor = finColors.walletBlue,
-                    actionText = "Auto-Rules ›",
-                    onActionClick = onNavigateToEnvelopeRules,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            } else {
-                Row(
+        if (uiState.envelopes.isEmpty()) {
+            item {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        SectionHeader(
-                            title = if (showCompletedGoals) "Completed Goals" else "Active Goals",
-                            badgeText = "${displayedGoals.size}",
-                            badgeColor = finColors.gold,
-                            actionText = "+ New Goal",
-                            onActionClick = onNavigateToCreateGoal
-                        )
-                    }
-                    if (uiState.completedGoals.isNotEmpty() || showCompletedGoals) {
-                        Spacer(modifier = Modifier.padding(start = 6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showCompletedGoals = !showCompletedGoals }
-                        ) {
-                            Text(
-                                text = if (showCompletedGoals) "Active (${uiState.goals.size})" else "Done (${uiState.completedGoals.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (selectedSegment == 0) {
-            if (uiState.envelopes.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (searchQuery.isNotBlank()) {
-                                "No envelopes matching \"$searchQuery\""
-                            } else {
-                                "No envelopes created yet. Tap '+' to create your first budget envelope."
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = uiState.envelopes,
-                    key = { "env_${it.envelopeId}" },
-                    contentType = { "envelope_card" }
-                ) { env ->
-                    InteractiveEnvelopeCard(
-                        envelope = env,
-                        onFundClick = { selectedFundingEnvelope = env },
-                        onTransferClick = {
-                            transferInitialToId = null
-                            transferInitialAmount = null
-                            showTransferDialog = true
+                    Text(
+                        text = if (searchQuery.isNotBlank()) {
+                            "No envelopes matching \"$searchQuery\""
+                        } else {
+                            "No envelopes created yet. Tap '+' to create your first budget envelope."
                         },
-                        onCoverDeficitClick = {
-                            transferInitialToId = env.envelopeId
-                            transferInitialAmount = kotlin.math.abs(env.currentBalance)
-                            showTransferDialog = true
-                        },
-                        onEditClick = { onNavigateToEditEnvelope(env.envelopeId) },
-                        onDetailClick = { onNavigateToEnvelopeDetail(env.envelopeId) }
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
                     )
                 }
             }
         } else {
-            if (displayedGoals.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (searchQuery.isNotBlank()) {
-                                "No goals matching \"$searchQuery\""
-                            } else if (showCompletedGoals) {
-                                "No completed goals yet."
-                            } else {
-                                "No financial goals yet. Tap '+ New Goal' above to track targets."
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = displayedGoals,
-                    key = { "goal_${it.id}" },
-                    contentType = { "goal_card" }
-                ) { goal ->
-                    val linkedEnvName =
-                        uiState.envelopes.find { it.envelopeId == goal.envelopeId }?.envelopeName
-                    GoalItemCard(
-                        goal = goal,
-                        envelopeName = linkedEnvName,
-                        formatter = formatter,
-                        onDelete = { onDeleteGoal(goal) },
-                        onEdit = { selectedGoalForAction = goal }
-                    )
-                }
+            items(
+                items = uiState.envelopes,
+                key = { "env_${it.envelopeId}" },
+                contentType = { "envelope_card" }
+            ) { env ->
+                InteractiveEnvelopeCard(
+                    envelope = env,
+                    onFundClick = { selectedFundingEnvelope = env },
+                    onTransferClick = {
+                        transferInitialToId = null
+                        transferInitialAmount = null
+                        showTransferDialog = true
+                    },
+                    onCoverDeficitClick = {
+                        transferInitialToId = env.envelopeId
+                        transferInitialAmount = kotlin.math.abs(env.currentBalance)
+                        showTransferDialog = true
+                    },
+                    onEditClick = { onNavigateToEditEnvelope(env.envelopeId) },
+                    onDetailClick = { onNavigateToEnvelopeDetail(env.envelopeId) }
+                )
             }
         }
 

@@ -1,3 +1,5 @@
+@file:Suppress("ObjectPropertyName")
+
 package com.fidluc.moneymanager.core.ui.icons
 
 import androidx.compose.material.icons.Icons

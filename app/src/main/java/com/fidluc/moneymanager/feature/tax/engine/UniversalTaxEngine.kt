@@ -138,7 +138,7 @@ object UniversalTaxEngine {
         return if (amount % 1.0 == 0.0) {
             amount.toLong().toString()
         } else {
-            String.format(java.util.Locale.US, "%.0f", amount)
+            com.fidluc.moneymanager.core.utils.formatFixed(amount, 0)
         }
     }
 }

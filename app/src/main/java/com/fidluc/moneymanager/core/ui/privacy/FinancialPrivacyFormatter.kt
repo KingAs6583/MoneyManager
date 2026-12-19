@@ -8,6 +8,7 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.round
 
 /**
  * Privacy scaler modes for viewing financial balances in public environments.
@@ -60,6 +61,8 @@ data class FinancialPrivacyFormatter(
     val isPrivacyActive: Boolean get() = mode != PrivacyScalerMode.NORMAL
     val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
     val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
+
+    private val decimalSeparator: Char = DecimalFormatSymbols.getInstance(locale).decimalSeparator
 
     private fun resolveDecimalFormat(): DecimalFormat {
         val cache = decimalFormatCache.get() ?: mutableMapOf<String, DecimalFormat>().also {
@@ -151,45 +154,79 @@ data class FinancialPrivacyFormatter(
         return when (numberScaleSystem) {
             NumberScaleSystem.INDIAN -> {
                 when {
-                    absVal >= 10_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fCr",
+                    absVal >= 10_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 10_000_000.0
+                        absVal / 10_000_000.0,
+                        2,
+                        "Cr"
                     )
 
-                    absVal >= 100_000.0 -> String.format(
-                        locale,
-                        "%s%.2fL",
+                    absVal >= 100_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 100_000.0
+                        absVal / 100_000.0,
+                        2,
+                        "L"
                     )
 
-                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    absVal >= 1_000.0 -> formatCompactScaled(
+                        prefix,
+                        absVal / 1_000.0,
+                        1,
+                        "k"
+                    )
+
                     else -> format(amount, currencySymbol)
                 }
             }
 
             NumberScaleSystem.INTERNATIONAL -> {
                 when {
-                    absVal >= 1_000_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fB",
+                    absVal >= 1_000_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 1_000_000_000.0
+                        absVal / 1_000_000_000.0,
+                        2,
+                        "B"
                     )
 
-                    absVal >= 1_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fM",
+                    absVal >= 1_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 1_000_000.0
+                        absVal / 1_000_000.0,
+                        2,
+                        "M"
                     )
 
-                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    absVal >= 1_000.0 -> formatCompactScaled(
+                        prefix,
+                        absVal / 1_000.0,
+                        1,
+                        "k"
+                    )
+
                     else -> format(amount, currencySymbol)
                 }
             }
+        }
+    }
+
+    private fun formatCompactScaled(
+        prefix: String,
+        value: Double,
+        decimals: Int,
+        suffix: String
+    ): String {
+        val factor = if (decimals == 2) 100L else 10L
+        val scaled = round(value * factor).toLong()
+        val whole = scaled / factor
+        val frac = scaled % factor
+        return buildString(prefix.length + 12 + suffix.length) {
+            append(prefix)
+            append(whole)
+            append(decimalSeparator)
+            if (decimals == 2 && frac < 10L) {
+                append('0')
+            }
+            append(frac)
+            append(suffix)
         }
     }
 }

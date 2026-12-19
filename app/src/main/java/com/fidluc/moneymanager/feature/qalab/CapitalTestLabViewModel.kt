@@ -302,7 +302,8 @@ class CapitalTestLabViewModel(
                 envelopeRepository.allocateFunds(
                     envelopeId = envelopeId,
                     amount = 1500.0,
-                    notes = "QA Envelope Calibration Allocation"
+                    notes = "QA Envelope Calibration Allocation",
+                    enforcePoolLimit = false
                 )
 
                 val accounts = accountRepository.observeAllActiveAccounts().first()

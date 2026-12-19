@@ -83,7 +83,9 @@ fun LoanDetailScreen(
     modifier: Modifier = Modifier,
     onNavigateToAssetDetail: (assetId: Long) -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val coreState by viewModel.loanCoreState.collectAsStateWithLifecycle()
+    val repaymentState by viewModel.repaymentState.collectAsStateWithLifecycle()
+    val expenseAccountIds by viewModel.expenseAccountIds.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -96,13 +98,13 @@ fun LoanDetailScreen(
         }
     }
 
-    val summary = uiState.summary
-    val linkedAsset = uiState.linkedAsset
+    val summary = coreState.summary
+    val linkedAsset = coreState.linkedAsset
     val isSettled =
         summary != null && (summary.status == DebtStatus.SETTLED || summary.currentBalance <= 0.001)
 
     val tabs = listOf(
-        "Repayments (${uiState.repaymentHistory.size})",
+        "Repayments (${repaymentState.repaymentHistory.size})",
         "Loan & Collateral"
     )
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -166,7 +168,7 @@ fun LoanDetailScreen(
         isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
-        if (uiState.isLoading) {
+        if (coreState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -196,7 +198,8 @@ fun LoanDetailScreen(
             ) {
                 LoanHeroCard(
                     summary = summary,
-                    uiState = uiState,
+                    coreState = coreState,
+                    totalInterestPaid = repaymentState.totalInterestPaid,
                     isSettled = isSettled,
                     onPayEmiClick = { showRepaymentSheet = true }
                 )
@@ -233,15 +236,16 @@ fun LoanDetailScreen(
                 ) { page ->
                     when (page) {
                         0 -> LoanRepaymentsTab(
-                            repaymentHistory = uiState.repaymentHistory,
+                            repaymentHistory = repaymentState.repaymentHistory,
                             loanAccountId = summary.accountId,
-                            expenseAccountIds = uiState.expenseAccountIds,
+                            expenseAccountIds = expenseAccountIds,
                             onNavigateToTransactionDetail = onNavigateToTransactionDetail
                         )
 
                         1 -> LoanDetailsAndCollateralTab(
                             summary = summary,
-                            uiState = uiState,
+                            coreState = coreState,
+                            totalInterestPaid = repaymentState.totalInterestPaid,
                             linkedAsset = linkedAsset,
                             onNavigateToAssetDetail = onNavigateToAssetDetail
                         )
@@ -252,10 +256,12 @@ fun LoanDetailScreen(
     }
 
     if (showRepaymentSheet && summary != null) {
+        val bankAccounts by viewModel.eligibleBanks.collectAsStateWithLifecycle()
+        val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
         SmartEmiRepaymentSheet(
             debt = summary,
-            bankAccounts = uiState.bankAccounts,
-            expenseCategories = uiState.expenseCategories,
+            bankAccounts = bankAccounts,
+            expenseCategories = expenseCategories,
             onDismiss = { showRepaymentSheet = false },
             onConfirm = { principal, interest, interestExpenseAccountId, bankAccountId, notes ->
                 viewModel.recordLoanEmiRepayment(
@@ -274,7 +280,8 @@ fun LoanDetailScreen(
 @Composable
 private fun LoanHeroCard(
     summary: DebtLoanSummaryTuple,
-    uiState: LoanDetailUiState,
+    coreState: LoanCoreUiState,
+    totalInterestPaid: Double,
     isSettled: Boolean,
     onPayEmiClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -334,7 +341,7 @@ private fun LoanHeroCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LinearProgressIndicator(
-                    progress = { uiState.amortizationProgress },
+                    progress = { coreState.amortizationProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
@@ -352,7 +359,7 @@ private fun LoanHeroCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Amortized ${(uiState.amortizationProgress * 100).toInt()}%",
+                        text = "Amortized ${(coreState.amortizationProgress * 100).toInt()}%",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (isSettled) finColors.income else MaterialTheme.colorScheme.primary
@@ -375,13 +382,13 @@ private fun LoanHeroCard(
                 )
                 LoanMetricTile(
                     label = "Repaid",
-                    value = formatter.formatOverview(uiState.totalPrincipalRepaid),
+                    value = formatter.formatOverview(coreState.totalPrincipalRepaid),
                     valueColor = finColors.income,
                     modifier = Modifier.weight(1f)
                 )
                 LoanMetricTile(
                     label = "Interest",
-                    value = formatter.formatOverview(uiState.totalInterestPaid),
+                    value = formatter.formatOverview(totalInterestPaid),
                     valueColor = finColors.expense,
                     modifier = Modifier.weight(1f)
                 )

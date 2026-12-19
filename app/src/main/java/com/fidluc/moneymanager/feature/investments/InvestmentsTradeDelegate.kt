@@ -165,8 +165,7 @@ internal class InvestmentsTradeDelegate(
         sellPrice: Double,
         brokerageFee: Double = 0.0,
         taxes: Double = 0.0,
-        destinationAccountId: Long,
-        notes: String = ""
+        destinationAccountId: Long
     ) {
         coroutineScope.launch {
             try {

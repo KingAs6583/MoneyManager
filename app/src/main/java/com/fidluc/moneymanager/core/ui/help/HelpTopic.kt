@@ -43,15 +43,15 @@ enum class HelpTopic(
 
     LEDGER_STREAM(
         category = HelpCategory.BASICS,
-        title = "Daily Ledger & Calendar",
+        title = "Transactions & Calendar",
         summary = "Your chronological record of every rupee/dollar that entered, left, or moved between your accounts.",
         bullets = listOf(
             "Switch between List and Calendar views to spot high-spend days at a glance.",
             "Tap any entry to inspect its full double-entry breakdown or void it safely.",
-            "Use search and filters to isolate specific categories, accounts, or date ranges."
+            "Tap the Search icon in the top bar or use filters to isolate specific categories, accounts, or date ranges."
         ),
         exampleBuilder = { f ->
-            "If you earn ${f.formatExact(50000.0)} and spend ${f.formatExact(18000.0)} in a week, the Ledger shows both the daily entries and your net weekly flow of +${
+            "If you earn ${f.formatExact(50000.0)} and spend ${f.formatExact(18000.0)} in a week, Trans shows both the daily entries and your net weekly flow of +${
                 f.formatExact(
                     32000.0
                 )
@@ -164,11 +164,11 @@ enum class HelpTopic(
     ACCOUNT_RECONCILIATION(
         category = HelpCategory.ACCOUNTS_ENVELOPES,
         title = "Account Statement & Reconciliation",
-        summary = "Compare your app's account balance with your real bank or card statement to catch missed entries.",
+        summary = "Compare your app's balance with your real bank, cash, or card statement to catch missed entries.",
         bullets = listOf(
-            "Every transaction affecting this account appears in chronological order.",
-            "Credit Cards show current utilization and statement balance.",
-            "If your real balance differs, check for missing fees, interest, or unlogged cash withdrawals."
+            "Bank & Cash: Compare the running balance against your bank app—small differences usually mean a missed bank fee, SMS charge, or interest credit.",
+            "Credit Card: Check current balance against your credit limit (utilization %) and unpaid statement balance.",
+            "Tap any entry to verify or edit its double-entry legs."
         ),
         exampleBuilder = { f ->
             "If your bank app shows ${f.formatExact(24850.0)} and Money Manager shows ${
@@ -336,9 +336,9 @@ enum class HelpTopic(
             "Purchase Cost: Enter the net price you actually paid (after any discounts).",
             "Frictional / Sunk Cost: Extra fees like making charges, stamp duty, or delivery. Logged as an immediate expense so your asset's true value isn't inflated.",
             "Salvage Value: Estimated resale or scrap value at the end of its useful life.",
-            "Depreciation Method: Straight-Line (equal loss each period), Declining Balance (faster early loss), Sinking Fund (calculates monthly savings needed to replace it), or Annuity TCO (includes opportunity cost).",
-            "Financing Split: Pay in full from one account, or split between a Down Payment and a Loan.",
-            "Replacement Sinking Fund: Toggle this ON to link a Virtual Envelope so you can set aside cash toward replacing this asset later."
+            "Straight-Line vs. Reducing Balance (WDV): Straight-Line spreads loss equally each month; WDV charges a higher percentage early on and tapers down toward salvage value.",
+            "Sinking Fund & Annuity: Estimate monthly replacement savings or factor in opportunity cost.",
+            "Financing Split: Pay in full from one account, or split between a Down Payment and a Loan."
         ),
         exampleBuilder = { f ->
             "Buy a laptop for ${f.formatExact(80000.0)} (net after discount) with ${
@@ -401,6 +401,20 @@ enum class HelpTopic(
         }
     ),
 
+    FIXED_INCOME_GUIDE(
+        category = HelpCategory.WEALTH_ASSETS,
+        title = "Fixed Deposits, Bonds & Accrual",
+        summary = "Track cumulative Fixed Deposits, periodic-payout deposits, and Bonds/SGBs with offline interest calculations.",
+        bullets = listOf(
+            "Cumulative FD: Uses your selected compounding frequency (Monthly, Quarterly, Semi-Annual, or Annual) to estimate accrued interest and maturity value.",
+            "Periodic-Payout FD & Bonds: Estimates simple accrued interest using Face Value (or principal) without compounding reinvested payouts.",
+            "Liquidation & Settlement: Moves proceeds to your chosen bank account, records excess over principal as Interest Income, and records any shortfall as Early Withdrawal Penalty."
+        ),
+        exampleBuilder = { f ->
+            "Invest ${f.formatExact(100000.0)} in a 7.1% quarterly FD -> accrued interest grows automatically offline and settles cleanly into your bank account at maturity."
+        }
+    ),
+
     TRADING_AND_FRICTIONAL_COSTS(
         category = HelpCategory.WEALTH_ASSETS,
         title = "Recording Trades & Frictional Costs",
@@ -434,6 +448,21 @@ enum class HelpTopic(
                     500.0
                 )
             } -> Win Rate is 75% and Net Realized P&L is +${f.formatExact(2500.0)}."
+        }
+    ),
+
+    SWING_TRADE_GUIDE(
+        category = HelpCategory.WEALTH_ASSETS,
+        title = "Swing Trades & Holding Badges",
+        summary = "Track short-to-medium-term trades separately from your core Long-Term portfolio so cost basis and P&L stay clean.",
+        bullets = listOf(
+            "Isolated Ledger: Swing positions are tagged TRADING and do not alter your Long-Term average buy price.",
+            "Partial Exits: Exiting part of an open trade automatically prorates entry brokerage and taxes into the closed portion.",
+            "Round-Trip Net P&L: Entry charges and exit charges are both deducted so profits reflect actual in-pocket returns.",
+            "STCG / LTCG Badge: Closed trades show STCG (365 days or less) or LTCG (over 365 days) as a quick holding-period indicator. Confirm actual tax rules in your Tax Profile."
+        ),
+        exampleBuilder = { f ->
+            "Buy 100 shares at ${f.formatExact(100.0)} and sell 50 at ${f.formatExact(120.0)} -> half the entry charges move to the closed trade, leaving 50 shares open with the remaining entry charges."
         }
     ),
 

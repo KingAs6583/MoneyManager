@@ -179,7 +179,8 @@ class InvestmentRepository(
                     val totalQty = scripPositions.sumOf { it.quantity }
                     val totalCost = scripPositions.sumOf { it.quantity * it.averageBuyPrice }
                     val weightedAvg = if (totalQty > 0.0) totalCost / totalQty else 0.0
-                    val currentPrice = scripPositions.maxOfOrNull { it.currentPrice } ?: weightedAvg
+                    val currentPrice =
+                        scripPositions.maxByOrNull { it.updatedAt }?.currentPrice ?: weightedAvg
                     val currentMarketValue = totalQty * currentPrice
                     val unrealizedPnl = currentMarketValue - totalCost
                     val returnPct =
@@ -204,12 +205,29 @@ class InvestmentRepository(
                     val maturityDate = primaryPos?.maturityDate
                     val now = System.currentTimeMillis()
                     val accrued = if (isFixedIncome && primaryPos != null) {
-                        FixedIncomeCalculator.calculateAccruedInterest(
-                            principal = totalCost,
-                            annualRatePercent = interestRate,
-                            startDate = primaryPos.startDate,
-                            currentDate = now
-                        )
+                        if (scripAssetType == "BOND" || !primaryPos.isCumulative) {
+                            val basePrincipal = if (primaryPos.faceValue > 0.0) {
+                                primaryPos.faceValue * primaryPos.quantity
+                            } else {
+                                totalCost
+                            }
+                            FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                                principal = basePrincipal,
+                                annualRatePercent = interestRate,
+                                startDate = primaryPos.startDate,
+                                currentDate = now
+                            )
+                        } else {
+                            val compoundingPerYear =
+                                FixedIncomeCalculator.parseCompoundingPerYear(primaryPos.compoundingFrequency)
+                            FixedIncomeCalculator.calculateAccruedInterest(
+                                principal = totalCost,
+                                annualRatePercent = interestRate,
+                                startDate = primaryPos.startDate,
+                                currentDate = now,
+                                compoundingPerYear = compoundingPerYear
+                            )
+                        }
                     } else 0.0
 
                     AggregatedHolding(

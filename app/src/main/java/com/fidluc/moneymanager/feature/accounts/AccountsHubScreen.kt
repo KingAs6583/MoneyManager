@@ -121,6 +121,11 @@ fun AccountCategoryHubScreen(
 
     LaunchedEffect(pagerState.currentPage) {
         showEnvelopeSpeedDial = false
+        viewModel.setActiveTab(pagerState.currentPage)
+        if (isSearchActive || searchQuery.isNotEmpty()) {
+            isSearchActive = false
+            viewModel.setSearchQuery("")
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -133,15 +138,8 @@ fun AccountCategoryHubScreen(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
 
-            val hubTitle = when (pagerState.currentPage) {
-                0 -> "Accounts"
-                1 -> "Categories"
-                2 -> "Envelopes & Budgets"
-                else -> "Accounts & Budgets"
-            }
-
             RootHubTopBar(
-                title = hubTitle,
+                title = "Accounts",
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onNavigateBack) {
@@ -158,7 +156,7 @@ fun AccountCategoryHubScreen(
                 searchPlaceholder = when (pagerState.currentPage) {
                     0 -> "Search accounts..."
                     1 -> "Search categories..."
-                    2 -> "Search envelopes or goals..."
+                    2 -> "Search envelopes..."
                     else -> "Search accounts, categories..."
                 },
                 onSearchQueryChange = { viewModel.setSearchQuery(it) },

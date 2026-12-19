@@ -276,11 +276,17 @@ class LedgerViewModel(
                     dayExpense = dayCashFlow.expenseAmount
                 } else {
                     for (tx in dayTransactions) {
-                        if (!tx.journal.isVoided) {
+                        if (!tx.journal.isVoided && tx.journal.reversalOfId == null) {
                             for (leg in tx.legs) {
                                 when (accMap[leg.accountId]?.type) {
-                                    AccountType.INCOME -> dayIncome += leg.amount
-                                    AccountType.EXPENSE -> dayExpense += leg.amount
+                                    AccountType.INCOME -> {
+                                        dayIncome += if (leg.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT) leg.amount else -leg.amount
+                                    }
+
+                                    AccountType.EXPENSE -> {
+                                        dayExpense += if (leg.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT) leg.amount else -leg.amount
+                                    }
+
                                     else -> {}
                                 }
                             }

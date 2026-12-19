@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.Backspace
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
@@ -127,20 +128,13 @@ fun FinancialCalculatorKeypad(
                                 val formatter = LocalFinancialPrivacyFormatter.current
                                 val formattedAmount = if (evaluatedAmount < 0.0) {
                                     "-${formatter.currencySymbol}${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            -evaluatedAmount
+                                        formatFixed(
+                                            -evaluatedAmount,
+                                            2
                                         )
                                     }"
                                 } else {
-                                    "${formatter.currencySymbol}${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            evaluatedAmount
-                                        )
-                                    }"
+                                    "${formatter.currencySymbol}${formatFixed(evaluatedAmount, 2)}"
                                 }
                                 Text(
                                     text = "= $formattedAmount",
@@ -300,7 +294,7 @@ fun FinancialCalculatorKeypad(
                     val formatted = if (result % 1.0 == 0.0) {
                         result.toLong().toString()
                     } else {
-                        String.format(java.util.Locale.US, "%.2f", result)
+                        formatFixed(result, 2)
                     }
                     onEqualsEvaluated?.invoke(expToEval, result)
                     onExpressionChange(formatted)
@@ -518,13 +512,8 @@ fun FinancialCalculatorKeypad(
                         val formatter = LocalFinancialPrivacyFormatter.current
                         val defaultText =
                             if (evaluatedAmount != null && evaluatedAmount > 0.0 && unclosedBrackets == 0) {
-                                val formattedAmount = "${formatter.currencySymbol}${
-                                    String.format(
-                                        java.util.Locale.US,
-                                        "%.2f",
-                                        evaluatedAmount
-                                    )
-                                }"
+                                val formattedAmount =
+                                    "${formatter.currencySymbol}${formatFixed(evaluatedAmount, 2)}"
                                 "Use $formattedAmount"
                             } else if (unclosedBrackets > 0) {
                                 "Close Brackets"

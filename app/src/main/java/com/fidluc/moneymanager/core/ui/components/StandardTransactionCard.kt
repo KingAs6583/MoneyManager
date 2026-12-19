@@ -157,7 +157,8 @@ private data class TransactionCardData(
     val hasStealthIncome: Boolean,
     val amountColor: Color,
     val effectivePrefix: String,
-    val routingString: String
+    val routingString: String,
+    val displayTitle: String
 )
 
 /**
@@ -198,22 +199,51 @@ fun StandardTransactionCard(
         finColors,
         formatter.isStealthModeEnabled
     ) {
-        val totalDebit = transaction.legs
-            .filter { it.entryType == EntryType.DEBIT }
-            .sumOf { it.amount }
+        val legs = transaction.legs
+        var totalDebit = 0.0
+        var isIncome = false
+        var isExpense = false
+        var creditLegAccountId: Long? = null
+        var debitLegAccountId: Long? = null
+        var incomeAccount: AccountEntity? = null
+        var expenseAccountName: String? = null
+        var legNote: String? = null
 
-        val types = transaction.legs.mapNotNull { accountMap[it.accountId]?.type }
-        val isIncome = types.any { it == AccountType.INCOME }
-        val isExpense = types.any { it == AccountType.EXPENSE }
+        for (i in legs.indices) {
+            val leg = legs[i]
+            val account = accountMap[leg.accountId]
+            if (leg.entryType == EntryType.DEBIT) {
+                totalDebit += leg.amount
+                if (debitLegAccountId == null) debitLegAccountId = leg.accountId
+            } else if (leg.entryType == EntryType.CREDIT) {
+                if (creditLegAccountId == null) creditLegAccountId = leg.accountId
+            }
+            if (account != null) {
+                when (account.type) {
+                    AccountType.INCOME -> {
+                        isIncome = true
+                        if (incomeAccount == null) incomeAccount = account
+                    }
+
+                    AccountType.EXPENSE -> {
+                        isExpense = true
+                        if (expenseAccountName == null) expenseAccountName = account.name
+                    }
+
+                    else -> Unit
+                }
+            }
+            if (legNote == null && leg.notes.isNotBlank()) {
+                legNote = leg.notes.trim()
+            }
+        }
+
         val isTransfer = !isIncome && !isExpense
+        val sourceAccount = creditLegAccountId?.let { accountMap[it] }
+        val destAccount = debitLegAccountId?.let { accountMap[it] }
+        val sourceAcc = sourceAccount?.name ?: "Source"
+        val destAcc = destAccount?.name ?: "Destination"
 
-        val creditLeg = transaction.legs.find { it.entryType == EntryType.CREDIT }
-        val debitLeg = transaction.legs.find { it.entryType == EntryType.DEBIT }
-        val sourceAcc = accountMap[creditLeg?.accountId]?.name ?: "Source"
-        val destAcc = accountMap[debitLeg?.accountId]?.name ?: "Destination"
-
-        val incomeAccount = transaction.legs.mapNotNull { accountMap[it.accountId] }
-            .firstOrNull { it.type == AccountType.INCOME }
         val hasStealthIncome =
             isIncome && incomeAccount != null && incomeAccount.displayPercentage < 100.0 && formatter.isStealthModeEnabled
 
@@ -222,13 +252,13 @@ fun StandardTransactionCard(
             isExpense = isExpense,
             isTransfer = isTransfer,
             viewingAccountId = viewingAccountId,
-            debitAccountId = debitLeg?.accountId,
-            creditAccountId = creditLeg?.accountId,
+            debitAccountId = debitLegAccountId,
+            creditAccountId = creditLegAccountId,
             sourceAcc = sourceAcc,
             destAcc = destAcc,
             viewingSubType = viewingAccountId?.let { accountMap[it]?.subType },
-            sourceSubType = creditLeg?.accountId?.let { accountMap[it]?.subType },
-            destSubType = debitLeg?.accountId?.let { accountMap[it]?.subType }
+            sourceSubType = sourceAccount?.subType,
+            destSubType = destAccount?.subType
         )
         val effectivePrefix = presentation.prefix
         val amountColor = when (presentation.colorRole) {
@@ -237,6 +267,21 @@ fun StandardTransactionCard(
             TransferColorRole.NEUTRAL -> finColors.walletBlue
         }
         val routingString = presentation.routingString
+
+        val categoryName = incomeAccount?.name ?: expenseAccountName
+        val journalDesc = transaction.journal.description.trim()
+        val isGenericPlaceholder = journalDesc.isBlank() ||
+                journalDesc.equals("Expense", ignoreCase = true) ||
+                journalDesc.equals("Income", ignoreCase = true) ||
+                journalDesc.equals("Transfer", ignoreCase = true) ||
+                journalDesc.equals("Self Transfer", ignoreCase = true)
+        val customNote = when {
+            !isGenericPlaceholder -> journalDesc
+            !legNote.isNullOrBlank() -> legNote
+            else -> null
+        }
+        // Title: show custom note if entered, otherwise show Category name (e.g. "Salary" instead of "Income"), fallback to routing
+        val displayTitle = customNote ?: categoryName ?: routingString
 
         TransactionCardData(
             totalDebit = totalDebit,
@@ -249,79 +294,40 @@ fun StandardTransactionCard(
             hasStealthIncome = hasStealthIncome,
             amountColor = amountColor,
             effectivePrefix = effectivePrefix,
-            routingString = routingString
+            routingString = routingString,
+            displayTitle = displayTitle
         )
     }
 
-    var isStealthRevealed by remember { mutableStateOf(false) }
-
-    val effectiveAmount =
-        if (cardData.hasStealthIncome && !isStealthRevealed && formatter.mode != PrivacyScalerMode.MASKED) {
-            cardData.totalDebit * (cardData.incomeAccount!!.displayPercentage / 100.0)
-        } else {
-            cardData.totalDebit
-        }
-
-    val displayPrefix =
-        if (cardData.hasStealthIncome && !isStealthRevealed && formatter.mode != PrivacyScalerMode.MASKED) {
-            "~"
-        } else {
-            cardData.effectivePrefix
-        }
-
-    val dateString = remember(transaction.journal.timestamp, dateFormat) {
-        DateUtils.formatDate(transaction.journal.timestamp, dateFormat)
+    val isStealthMasked = cardData.hasStealthIncome && formatter.mode != PrivacyScalerMode.MASKED
+    val effectiveAmount = if (isStealthMasked) {
+        cardData.totalDebit * (cardData.incomeAccount!!.displayPercentage / 100.0)
+    } else {
+        cardData.totalDebit
     }
-    val timeString = remember(transaction.journal.timestamp) {
-        DateUtils.formatDate(transaction.journal.timestamp, "hh:mm a")
+    val displayPrefix = if (isStealthMasked) "~" else cardData.effectivePrefix
+
+    val amountText = remember(displayPrefix, effectiveAmount, formatter) {
+        "$displayPrefix${formatter.formatOverview(effectiveAmount)}"
+    }
+    val supportingAmountText = remember(runningBalance, formatter) {
+        runningBalance?.let { "Bal: ${formatter.formatExact(it)}" }
     }
 
-    val (displayTitle, subtitleString) = remember(
-        transaction,
-        accountMap,
-        cardData,
-        showDate,
-        dateString,
-        timeString
-    ) {
-        val incomeLeg =
-            transaction.legs.find { accountMap[it.accountId]?.type == AccountType.INCOME }
-        val expenseLeg =
-            transaction.legs.find { accountMap[it.accountId]?.type == AccountType.EXPENSE }
-        val categoryName = when {
-            incomeLeg != null -> accountMap[incomeLeg.accountId]?.name
-            expenseLeg != null -> accountMap[expenseLeg.accountId]?.name
-            else -> null
+    val timeOrDate = remember(transaction.journal.timestamp, dateFormat, showDate) {
+        if (showDate) {
+            DateUtils.formatDate(transaction.journal.timestamp, dateFormat)
+        } else {
+            DateUtils.formatDate(transaction.journal.timestamp, "hh:mm a")
         }
+    }
 
-        val legNote =
-            transaction.legs.map { it.notes }.firstOrNull { it.isNotBlank() }?.trim() ?: ""
-        val journalDesc = transaction.journal.description.trim()
-
-        val isGenericPlaceholder = journalDesc.isBlank() ||
-                journalDesc.equals("Expense", ignoreCase = true) ||
-                journalDesc.equals("Income", ignoreCase = true) ||
-                journalDesc.equals("Transfer", ignoreCase = true) ||
-                journalDesc.equals("Self Transfer", ignoreCase = true)
-
-        val customNote = when {
-            !isGenericPlaceholder -> journalDesc
-            legNote.isNotBlank() -> legNote
-            else -> null
-        }
-
-        // Title: show custom note if entered, otherwise show Category name (e.g. "Salary" instead of "Income"), fallback to routing
-        val title = customNote ?: categoryName ?: cardData.routingString
-
-        // Subtitle (like old way): time/date • routingString (Source -> Destination)
-        val timeOrDate = if (!showDate) timeString else dateString
-        val subtitle = if (cardData.routingString.isNotBlank() && cardData.routingString != title) {
+    val subtitleString = remember(cardData.routingString, cardData.displayTitle, timeOrDate) {
+        if (cardData.routingString.isNotBlank() && cardData.routingString != cardData.displayTitle) {
             "$timeOrDate • ${cardData.routingString}"
         } else {
             timeOrDate
         }
-
-        Pair(title, subtitle)
     }
 
     var showVoidConfirm by remember { mutableStateOf(false) }
@@ -352,11 +358,11 @@ fun StandardTransactionCard(
     }
 
     FinancialListItem(
-        title = displayTitle,
+        title = cardData.displayTitle,
         subtitle = subtitleString,
-        amountText = "$displayPrefix${formatter.formatExact(effectiveAmount)}",
+        amountText = amountText,
         amountColor = if (transaction.journal.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else cardData.amountColor,
-        supportingAmountText = runningBalance?.let { "Bal: ${formatter.formatExact(it)}" },
+        supportingAmountText = supportingAmountText,
         modifier = modifier,
         isVoided = transaction.journal.isVoided,
         isSelected = isSelected,

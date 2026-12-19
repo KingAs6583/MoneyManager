@@ -62,20 +62,24 @@ class TaxPnlFlowsViewModel(
     ) { boundary, profile -> boundary to profile }
         .flatMapLatest { (boundary, profile) ->
             combine(
-                transactionRepository.observeTotalIncomeBetween(
-                    boundary.startTime,
-                    boundary.endTime
-                ),
+                activeFyIncomeCategoriesFlow,
+                activeFySpendingCategoriesFlow,
                 investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime),
                 transactionRepository.observePrepaidTaxTotalsBetween(
                     boundary.startTime,
                     boundary.endTime
                 )
-            ) { grossIncome, trades, prepaid ->
+            ) { incomeCats, spendingCats, trades, prepaid ->
+                val grossIncome = incomeCats.sumOf { it.totalAmount }
+                val allowableDeductions = if (profile.allowItemizedDeductions) {
+                    extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
+                } else {
+                    0.0
+                }
                 val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
                 UniversalTaxEngine.calculateTax(
                     grossIncome = grossIncome,
-                    allowableDeductions = 0.0,
+                    allowableDeductions = allowableDeductions,
                     capitalGainsTax = cg.totalCapitalGainsTax,
                     prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
                     profile = profile

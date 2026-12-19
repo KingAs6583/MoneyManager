@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -73,7 +74,7 @@ fun CategoryDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditCategory: (categoryId: Long) -> Unit = {},
-    onNavigateToCategoryDetail: (categoryId: Long) -> Unit = {},
+    onNavigateToCategoryDetail: (categoryId: Long, period: String, monthOffset: Int) -> Unit = { _, _, _ -> },
     onNavigateToCreateSubcategory: (parentId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {}
 ) {
@@ -189,7 +190,7 @@ fun CategoryDetailScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Row 2: Period Selector Filter Chips
+                        // Row 2: Period Selector Filter Chips + Month Stepper
                         val periodScrollState = rememberScrollState()
                         Row(
                             modifier = Modifier
@@ -214,6 +215,48 @@ fun CategoryDetailScreen(
                             }
                         }
 
+                        if (summaryState.selectedPeriod == CategoryPeriodScope.MONTH) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { viewModel.stepMonth(-1) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                        contentDescription = "Previous Month",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    text = summaryState.monthLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val canGoNext = summaryState.monthOffset < 0
+                                IconButton(
+                                    onClick = { viewModel.stepMonth(1) },
+                                    enabled = canGoNext,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Next Month",
+                                        tint = if (canGoNext) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Row 3: Single Primary Amount + Spend Share
@@ -231,7 +274,13 @@ fun CategoryDetailScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "${summaryState.selectedPeriod.label.uppercase(Locale.US)} ${if (summaryState.isIncome) "TOTAL RECEIVED" else "TOTAL SPENT"}",
+                                    text = "${
+                                        (if (summaryState.selectedPeriod == CategoryPeriodScope.MONTH && summaryState.monthLabel.isNotEmpty()) {
+                                            summaryState.monthLabel
+                                        } else {
+                                            summaryState.selectedPeriod.label
+                                        }).uppercase(Locale.US)
+                                    } ${if (summaryState.isIncome) "TOTAL RECEIVED" else "TOTAL SPENT"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,7 +419,13 @@ fun CategoryDetailScreen(
                                     .fillMaxWidth()
                                     .then(
                                         if (!sub.isDirectSelf) {
-                                            Modifier.clickable { onNavigateToCategoryDetail(sub.accountId) }
+                                            Modifier.clickable {
+                                                onNavigateToCategoryDetail(
+                                                    sub.accountId,
+                                                    summaryState.selectedPeriod.name,
+                                                    summaryState.monthOffset
+                                                )
+                                            }
                                         } else {
                                             Modifier
                                         }

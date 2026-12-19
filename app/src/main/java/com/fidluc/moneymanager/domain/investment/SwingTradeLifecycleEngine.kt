@@ -406,6 +406,7 @@ class SwingTradeLifecycleEngine(
         val entryJournal = JournalEntryEntity(
             timestamp = entryTimestamp,
             description = "Swing Buy $quantity $sym @ $entryPrice",
+            referenceNo = "SWING-ENTRY-$sym-$entryTimestamp",
             sourceType = SourceType.MANUAL
         )
         val entryLegs = listOf(
@@ -515,6 +516,7 @@ class SwingTradeLifecycleEngine(
         val exitJournal = JournalEntryEntity(
             timestamp = exitTimestamp,
             description = "Swing Exit $quantity $sym @ $exitPrice",
+            referenceNo = "SWING-EXIT-$sym-$exitTimestamp",
             sourceType = SourceType.MANUAL
         )
         val journalId = lDao.insertBalancedTransaction(exitJournal, exitLegs)

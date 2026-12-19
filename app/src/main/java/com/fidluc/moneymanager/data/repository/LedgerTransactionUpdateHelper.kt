@@ -167,6 +167,7 @@ internal class LedgerTransactionUpdateHelper(
         notes: String,
         referenceNo: String,
         taxAmount: Double,
+        taxAccountId: Long? = null,
         frictionalCost: Double,
         timestamp: Long
     ): Long {
@@ -205,11 +206,19 @@ internal class LedgerTransactionUpdateHelper(
         )
 
         if (roundedTax > 0.0 && accountDao != null) {
-            val tdsAccountId = SystemAccountResolver.getOrCreateTdsReceivableAccountId(accountDao)
+            val resolvedTaxAccountId = taxAccountId
+                ?: ledgerDao.getLedgerEntriesByJournalId(journalId)
+                    .firstOrNull { leg ->
+                        leg.entryType == EntryType.DEBIT &&
+                                leg.accountId != toAccountId &&
+                                (leg.notes.contains("TDS", ignoreCase = true) ||
+                                        leg.notes.contains("Tax", ignoreCase = true))
+                    }?.accountId
+                ?: SystemAccountResolver.getOrCreateTdsReceivableAccountId(accountDao)
             legs.add(
                 LedgerEntryEntity(
                     journalId = journalId,
-                    accountId = tdsAccountId,
+                    accountId = resolvedTaxAccountId,
                     amount = roundedTax,
                     entryType = EntryType.DEBIT,
                     notes = "TDS / Advance Tax Withholding"

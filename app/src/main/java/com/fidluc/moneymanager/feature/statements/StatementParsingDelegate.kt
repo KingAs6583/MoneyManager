@@ -230,7 +230,9 @@ internal class StatementParsingDelegate(
         pdfPassword: String?,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
     ): StatementStageResult {
-        val targetAccId = wizard.selectedTargetAccountId ?: 1L
+        val targetAccId = requireNotNull(wizard.selectedTargetAccountId) {
+            "Please select a target account before importing."
+        }
         val learnedRules = sandboxRepository.getMerchantRules()
 
         val rawPreview = BankStatementParser.parseStatementSource(

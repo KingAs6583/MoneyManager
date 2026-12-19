@@ -7,7 +7,6 @@ import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
 import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 internal fun submitAddTransaction(
     isSubmitting: Boolean,
@@ -227,7 +226,7 @@ internal fun resolveAppliedTemplate(
             updatedAmountText = if (template.amount % 1.0 == 0.0) {
                 template.amount.toLong().toString()
             } else {
-                String.format(Locale.US, "%.2f", template.amount)
+                com.fidluc.moneymanager.core.utils.formatFixed(template.amount, 2)
             }
         }
     }

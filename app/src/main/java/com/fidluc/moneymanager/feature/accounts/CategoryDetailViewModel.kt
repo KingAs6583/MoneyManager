@@ -42,16 +42,22 @@ data class SubcategoryShare(
 
 private data class PeriodMetricsData(
     val period: CategoryPeriodScope,
+    val monthOffset: Int,
+    val monthLabel: String,
     val categorySpent: Double,
     val totalExpense: Double,
     val subTuples: List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>
 )
 
 enum class CategoryPeriodScope(val label: String) {
-    THIS_MONTH("This Month"),
-    LAST_MONTH("Last Month"),
+    MONTH("Month"),
     THIS_FISCAL_YEAR("This FY"),
-    ALL_TIME("All Time")
+    ALL_TIME("All Time");
+
+    companion object {
+        fun fromNameOrDefault(name: String): CategoryPeriodScope =
+            entries.firstOrNull { it.name == name } ?: MONTH
+    }
 }
 
 /**
@@ -64,7 +70,9 @@ data class CategorySummaryUiState(
     val groupTotalBalance: Double = 0.0,
     val periodSpent: Double = 0.0,
     val spendSharePercentage: Double = 0.0,
-    val selectedPeriod: CategoryPeriodScope = CategoryPeriodScope.THIS_MONTH,
+    val selectedPeriod: CategoryPeriodScope = CategoryPeriodScope.MONTH,
+    val monthOffset: Int = 0,
+    val monthLabel: String = "",
     val subcategories: List<SubcategoryShare> = emptyList(),
     val isIncome: Boolean = false,
     val isParentCategory: Boolean = false,
@@ -85,7 +93,9 @@ class CategoryDetailViewModel(
     val categoryId: Long,
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository,
+    initialPeriod: CategoryPeriodScope = CategoryPeriodScope.MONTH,
+    initialMonthOffset: Int = 0
 ) : ViewModel() {
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
@@ -94,8 +104,11 @@ class CategoryDetailViewModel(
     private val _selectedFilterAccountId = MutableStateFlow<Long?>(null)
     val selectedFilterAccountId: StateFlow<Long?> = _selectedFilterAccountId.asStateFlow()
 
-    private val _selectedPeriod = MutableStateFlow(CategoryPeriodScope.THIS_MONTH)
+    private val _selectedPeriod = MutableStateFlow(initialPeriod)
     val selectedPeriod: StateFlow<CategoryPeriodScope> = _selectedPeriod.asStateFlow()
+
+    private val _monthOffset = MutableStateFlow(initialMonthOffset.coerceAtMost(0))
+    val monthOffset: StateFlow<Int> = _monthOffset.asStateFlow()
 
     fun setFilterAccountId(accountId: Long?) {
         _selectedFilterAccountId.value = accountId
@@ -105,31 +118,27 @@ class CategoryDetailViewModel(
         _selectedPeriod.value = period
     }
 
-    private fun getPeriodRange(period: CategoryPeriodScope): Pair<Long, Long> {
+    fun stepMonth(delta: Int) {
+        _monthOffset.value = (_monthOffset.value + delta).coerceAtMost(0)
+    }
+
+    private fun formatMonthLabel(monthOffset: Int): String {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 1)
+            add(java.util.Calendar.MONTH, monthOffset)
+        }
+        return com.fidluc.moneymanager.core.utils.DateUtils.formatDate(
+            cal.timeInMillis,
+            "MMM yyyy"
+        )
+    }
+
+    private fun getPeriodRange(period: CategoryPeriodScope, monthOffset: Int): Pair<Long, Long> {
         val cal = java.util.Calendar.getInstance()
         return when (period) {
-            CategoryPeriodScope.THIS_MONTH -> {
+            CategoryPeriodScope.MONTH -> {
                 cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                cal.set(java.util.Calendar.MINUTE, 0)
-                cal.set(java.util.Calendar.SECOND, 0)
-                cal.set(java.util.Calendar.MILLISECOND, 0)
-                val start = cal.timeInMillis
-                cal.set(
-                    java.util.Calendar.DAY_OF_MONTH,
-                    cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-                )
-                cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
-                cal.set(java.util.Calendar.MINUTE, 59)
-                cal.set(java.util.Calendar.SECOND, 59)
-                cal.set(java.util.Calendar.MILLISECOND, 999)
-                val end = cal.timeInMillis
-                start to end
-            }
-
-            CategoryPeriodScope.LAST_MONTH -> {
-                cal.add(java.util.Calendar.MONTH, -1)
-                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.add(java.util.Calendar.MONTH, monthOffset)
                 cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
                 cal.set(java.util.Calendar.MINUTE, 0)
                 cal.set(java.util.Calendar.SECOND, 0)
@@ -158,14 +167,17 @@ class CategoryDetailViewModel(
     val summaryUiState: StateFlow<CategorySummaryUiState> = combine(
         accountRepository.observeAccount(categoryId),
         accountRepository.observeHierarchicalTree(),
-        _selectedPeriod.flatMapLatest { period ->
-            val (start, end) = getPeriodRange(period)
+        combine(_selectedPeriod, _monthOffset) { period, offset ->
+            period to offset
+        }.flatMapLatest { (period, offset) ->
+            val (start, end) = getPeriodRange(period, offset)
+            val label = formatMonthLabel(offset)
             combine(
                 accountRepository.observeCategorySpendingForPeriod(categoryId, start, end),
                 accountRepository.observeTotalExpenseForPeriod(start, end),
                 accountRepository.observeSubcategorySpendingForPeriod(categoryId, start, end)
             ) { catSpent, totalSpent, subTuples ->
-                PeriodMetricsData(period, catSpent, totalSpent, subTuples)
+                PeriodMetricsData(period, offset, label, catSpent, totalSpent, subTuples)
             }
         }
     ) { category, tree, metrics ->
@@ -245,6 +257,8 @@ class CategoryDetailViewModel(
                 periodSpent = periodSpent,
                 spendSharePercentage = spendShare,
                 selectedPeriod = metrics.period,
+                monthOffset = metrics.monthOffset,
+                monthLabel = metrics.monthLabel,
                 subcategories = subShares,
                 isIncome = isIncome,
                 isParentCategory = isParent,
@@ -258,6 +272,8 @@ class CategoryDetailViewModel(
                 periodSpent = metrics.categorySpent,
                 spendSharePercentage = spendShare,
                 selectedPeriod = metrics.period,
+                monthOffset = metrics.monthOffset,
+                monthLabel = metrics.monthLabel,
                 subcategories = emptyList(),
                 isIncome = isIncome,
                 isParentCategory = false,
@@ -282,21 +298,23 @@ class CategoryDetailViewModel(
     )
 
     private val allRelevantTransactions: Flow<List<JournalWithLegs>> =
-        combine(categoryAccountMap, _selectedPeriod) { accMap, period ->
-            accMap to period
-        }.flatMapLatest { (accMap, period) ->
+        combine(categoryAccountMap, _selectedPeriod, _monthOffset) { accMap, period, offset ->
+            Triple(accMap, period, offset)
+        }.flatMapLatest { (accMap, period, offset) ->
             val ids = accMap.keys.toList()
             if (ids.isEmpty()) flowOf(emptyList())
             else {
-                val (start, end) = getPeriodRange(period)
-                transactionRepository.observeTransactionsForAccounts(ids, limit = 200)
-                    .flatMapLatest { txs ->
-                        if (period == CategoryPeriodScope.ALL_TIME) {
-                            flowOf(txs)
-                        } else {
-                            flowOf(txs.filter { it.journal.timestamp in start..end })
-                        }
-                    }
+                if (period == CategoryPeriodScope.ALL_TIME) {
+                    transactionRepository.observeTransactionsForAccounts(ids, limit = 500)
+                } else {
+                    val (start, end) = getPeriodRange(period, offset)
+                    transactionRepository.observeTransactionsForAccountsInRange(
+                        accountIds = ids,
+                        startTime = start,
+                        endTime = end,
+                        limit = 500
+                    )
+                }
             }
         }
 
@@ -350,6 +368,7 @@ class CategoryDetailViewModel(
                 envelopeRepository.saveRule(
                     EnvelopeRuleEntity(
                         envelopeId = envelopeId,
+                        incomeCategoryId = categoryId,
                         ruleType = RuleType.PERCENTAGE,
                         allocationValue = percentage,
                         isActive = true
@@ -378,14 +397,18 @@ class CategoryDetailViewModel(
             categoryId: Long,
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
-            envelopeRepository: EnvelopeRepository
+            envelopeRepository: EnvelopeRepository,
+            initialPeriod: CategoryPeriodScope = CategoryPeriodScope.MONTH,
+            initialMonthOffset: Int = 0
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CategoryDetailViewModel(
-                    categoryId,
-                    accountRepository,
-                    transactionRepository,
-                    envelopeRepository
+                    categoryId = categoryId,
+                    accountRepository = accountRepository,
+                    transactionRepository = transactionRepository,
+                    envelopeRepository = envelopeRepository,
+                    initialPeriod = initialPeriod,
+                    initialMonthOffset = initialMonthOffset
                 )
             }
         }

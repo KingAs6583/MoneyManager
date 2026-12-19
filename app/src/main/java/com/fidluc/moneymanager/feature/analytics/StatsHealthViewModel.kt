@@ -49,7 +49,7 @@ class StatsHealthViewModel(
             .filter { it.accountType == AccountType.ASSET && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         val totalLiabilities = balances
-            .filter { it.accountType == AccountType.LIABILITY }
+            .filter { it.accountType == AccountType.LIABILITY && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         NetWorthSnapshot(netWorth, totalAssets, totalLiabilities, liquidCash)
     }.flowOn(Dispatchers.Default)
@@ -65,7 +65,10 @@ class StatsHealthViewModel(
         val daysInMonth: Int
     )
 
-    private val monthComparisonFlow: Flow<MonthComparisonSnapshot> = run {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val monthComparisonFlow: Flow<MonthComparisonSnapshot> = kotlinx.coroutines.flow.flow {
+        emit(Unit)
+    }.flatMapLatest {
         val lastClosed = StatsDateHelper.computePeriodBoundary(
             preset = SplitPeriodPreset.MONTH,
             offset = -1,

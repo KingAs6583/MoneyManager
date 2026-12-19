@@ -42,4 +42,14 @@ class UserFolderBackupHelperTest {
         val newestFirst = listOf("f1.db", "f2.db", "f3.db")
         assertTrue(UserFolderBackupHelper.selectFilesToPrune(newestFirst, maxKeep = 5).isEmpty())
     }
+
+    @Test
+    fun isAutoBackupFileName_matchesAutoBackupsOnly() {
+        assertTrue(UserFolderBackupHelper.isAutoBackupFileName("mmbackup_20261202_120000.db"))
+        assertTrue(UserFolderBackupHelper.isAutoBackupFileName("MMBACKUP_20261202_120000.ENC"))
+        assertFalse(UserFolderBackupHelper.isAutoBackupFileName("my_backup.db"))
+        assertFalse(UserFolderBackupHelper.isAutoBackupFileName("FY2025_audit.enc"))
+        assertFalse(UserFolderBackupHelper.isAutoBackupFileName("mmbackup_notes.txt"))
+        assertFalse(UserFolderBackupHelper.isAutoBackupFileName(null))
+    }
 }

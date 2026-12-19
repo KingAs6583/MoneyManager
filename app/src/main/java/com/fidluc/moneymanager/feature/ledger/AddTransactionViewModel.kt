@@ -691,7 +691,12 @@ class AddTransactionViewModel(
                         ignoreCase = true
                     )
                 }?.id
-                    ?: accounts.firstOrNull()?.id ?: 1L
+                    ?: accounts.firstOrNull()?.id
+                    ?: accountRepository.createAccount(
+                        name = "Opening Balances Equity",
+                        type = AccountType.EQUITY,
+                        subType = AccountSubType.CAPITAL
+                    )
                 transactionRepository.recordOpeningBalance(
                     amount = initialBalance,
                     accountId = newId,

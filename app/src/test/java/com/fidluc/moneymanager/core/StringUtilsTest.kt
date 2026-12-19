@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core
 
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.toDisplaySentenceCase
 import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.core.utils.toSentenceCase
@@ -84,6 +85,27 @@ class StringUtilsTest {
         assertEquals("", "***".toFtsQuery())
         assertEquals("", "   ()--   ".toFtsQuery())
         assertEquals("", "".toFtsQuery())
+    }
+
+    @Test
+    fun formatFixed_formatsZeroOneAndTwoDecimals() {
+        assertEquals("42", formatFixed(42.4, 0))
+        assertEquals("43", formatFixed(42.6, 0))
+        assertEquals("-43", formatFixed(-42.6, 0))
+        assertEquals("12.5", formatFixed(12.5, 1))
+        assertEquals("12.0", formatFixed(12.04, 1))
+        assertEquals("12.05", formatFixed(12.05, 2))
+        assertEquals("12.00", formatFixed(12.0, 2))
+        assertEquals("-42.50", formatFixed(-42.5, 2))
+    }
+
+    @Test
+    fun formatFixed_avoidsNegativeZeroAndHandlesNonFinite() {
+        assertEquals("0.00", formatFixed(-0.001, 2))
+        assertEquals("0.0", formatFixed(-0.01, 1))
+        assertEquals("0", formatFixed(-0.4, 0))
+        assertEquals("NaN", formatFixed(Double.NaN, 2))
+        assertEquals("Infinity", formatFixed(Double.POSITIVE_INFINITY, 2))
     }
 }
 

@@ -182,8 +182,6 @@ object FiscalYearArchiveEngine {
                 carryForwardBalances.add(account to closing)
             }
         }
-        snapshotDao.insertSnapshots(snapshots)
-
         // Step 3: Export standalone marked FY Archive .db / .enc via SAF
         onProgress?.invoke("Exporting marked FY Audit Archive...", 0.55f)
         exportMarkedFyArchive(
@@ -209,6 +207,7 @@ object FiscalYearArchiveEngine {
             }
 
             database.withTransaction {
+                snapshotDao.insertSnapshots(snapshots)
                 ledgerDao.pruneJournalEntriesSafely(toDelete)
                 prunedCount = toDelete.size
 
@@ -238,6 +237,10 @@ object FiscalYearArchiveEngine {
                         )
                     }
                 }
+            }
+        } else {
+            database.withTransaction {
+                snapshotDao.insertSnapshots(snapshots)
             }
         }
 
@@ -294,8 +297,22 @@ object FiscalYearArchiveEngine {
                     )
                 )
                 db.execSQL(
-                    "DELETE FROM ledger_entries WHERE journal_id IN (SELECT id FROM journal_entries WHERE timestamp < ? OR timestamp > ?);",
-                    arrayOf<Any>(fyStartMillis, fyEndMillis)
+                    """
+                    DELETE FROM ledger_entries
+                    WHERE journal_id IN (
+                        SELECT id FROM journal_entries
+                        WHERE (timestamp < ? OR timestamp > ?)
+                          AND NOT (
+                              is_voided = 1
+                              AND id IN (
+                                  SELECT reversal_of_id FROM journal_entries
+                                  WHERE timestamp BETWEEN ? AND ?
+                                    AND reversal_of_id IS NOT NULL
+                              )
+                          )
+                    );
+                    """.trimIndent(),
+                    arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
                 )
                 db.execSQL(
                     """

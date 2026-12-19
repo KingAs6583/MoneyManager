@@ -46,6 +46,9 @@ class BiometricSecurityManager(
     @Volatile
     private var autoLockSuppressedUntil: Long = 0L
 
+    @Volatile
+    private var hasUnlockedInSession: Boolean = false
+
     private val _isAppLocked = MutableStateFlow(isBiometricEnabledCached)
     val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
 
@@ -56,6 +59,8 @@ class BiometricSecurityManager(
                 prefs?.edit { putBoolean("biometric_enabled", enabled) }
                 if (!enabled) {
                     _isAppLocked.value = false
+                } else if (!hasUnlockedInSession) {
+                    _isAppLocked.value = true
                 }
             }
         }
@@ -84,7 +89,7 @@ class BiometricSecurityManager(
      * Temporarily suppresses auto-lock transitions when launching external system activities
      * such as Storage Access Framework file pickers, system share sheets, or Google OAuth.
      */
-    fun suppressNextAutoLock(durationMs: Long = 120_000L) {
+    fun suppressNextAutoLock(durationMs: Long = 45_000L) {
         autoLockSuppressedUntil = getMonotonicTimestamp() + durationMs
     }
 
@@ -117,6 +122,7 @@ class BiometricSecurityManager(
     }
 
     fun unlock() {
+        hasUnlockedInSession = true
         _isAppLocked.value = false
         lastBackgroundTimestamp = 0L
     }

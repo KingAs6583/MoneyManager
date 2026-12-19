@@ -93,6 +93,35 @@ object FixedIncomeCalculator {
     }
 
     /**
+     * Parses stored compounding frequency string into periods per year with zero allocations.
+     */
+    fun parseCompoundingPerYear(frequency: String): Int = when (frequency) {
+        "MONTHLY" -> 12
+        "QUARTERLY" -> 4
+        "SEMI_ANNUAL" -> 2
+        "ANNUAL" -> 1
+        else -> 4
+    }
+
+    /**
+     * Calculates simple accrued interest for periodic-payout FDs and coupon-bearing Bonds.
+     *
+     * Formula:
+     * Accrued = P * (r / 100) * (elapsedDays / 365.25)
+     */
+    fun calculateSimpleAccruedInterest(
+        principal: Double,
+        annualRatePercent: Double,
+        startDate: Long,
+        currentDate: Long
+    ): Double {
+        if (principal <= 0.0 || annualRatePercent <= 0.0 || currentDate <= startDate) return 0.0
+        val elapsedDays = (currentDate - startDate).toDouble() / MS_PER_DAY
+        val years = elapsedDays / DAYS_PER_YEAR
+        return (principal * (annualRatePercent / 100.0) * years).coerceAtLeast(0.0)
+    }
+
+    /**
      * Calculates remaining days to maturity. Returns 0 if already matured.
      */
     fun calculateDaysToMaturity(

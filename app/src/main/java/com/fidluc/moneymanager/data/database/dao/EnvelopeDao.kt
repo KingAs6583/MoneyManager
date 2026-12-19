@@ -238,6 +238,116 @@ interface EnvelopeDao {
     )
     fun observeTotalEnvelopeAllocatedCash(): Flow<Double>
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(
+            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+        ), 0.0)
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.type = 'ASSET'
+          AND a.sub_type IN ('BANK', 'CASH', 'WALLET')
+          AND a.is_active = 1
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getLiquidCashTotalSync(): Double
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(et.amount), 0.0)
+        FROM envelopes e
+        LEFT JOIN envelope_transactions et ON e.id = et.envelope_id
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE e.is_archived = 0 AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getTotalEnvelopeAllocatedCashSync(): Double
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(et.amount), 0.0)
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE et.envelope_id = :envelopeId
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getEnvelopeBalanceSync(envelopeId: Long): Double
+
+    @Transaction
+    suspend fun allocateFundsIfAvailable(
+        envelopeId: Long,
+        amount: Double,
+        notes: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        require(amount > 0.0) { "Allocation amount must be positive: $amount" }
+        val liquidCash = getLiquidCashTotalSync()
+        val allocatedCash = getTotalEnvelopeAllocatedCashSync()
+        val availablePool = liquidCash - allocatedCash
+        if (amount > availablePool + 0.01) {
+            throw IllegalStateException(
+                "Insufficient unallocated cash in pool (available: $availablePool, requested: $amount)"
+            )
+        }
+        insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envelopeId,
+                amount = amount,
+                timestamp = timestamp,
+                notes = notes
+            )
+        )
+    }
+
+    @Transaction
+    suspend fun releaseToPoolIfAvailable(
+        envelopeId: Long,
+        amount: Double,
+        notes: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        require(amount > 0.0) { "Release amount must be positive: $amount" }
+        val currentBalance = getEnvelopeBalanceSync(envelopeId)
+        if (amount > currentBalance + 0.01) {
+            throw IllegalStateException(
+                "Insufficient envelope balance (available: $currentBalance, requested: $amount)"
+            )
+        }
+        insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envelopeId,
+                amount = -amount,
+                timestamp = timestamp,
+                notes = notes
+            )
+        )
+    }
+
+    @Query("UPDATE envelopes SET is_archived = 1, updated_at = :now WHERE id = :envelopeId")
+    suspend fun markEnvelopeArchived(envelopeId: Long, now: Long = System.currentTimeMillis())
+
+    @Transaction
+    suspend fun archiveEnvelopeAndReleaseBalance(
+        envelopeId: Long,
+        now: Long = System.currentTimeMillis()
+    ) {
+        val balance = getEnvelopeBalanceSync(envelopeId)
+        if (balance > 0.01) {
+            insertEnvelopeTransaction(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = -balance,
+                    timestamp = now,
+                    notes = "Auto-released on archive"
+                )
+            )
+        }
+        markEnvelopeArchived(envelopeId, now)
+    }
+
     /**
      * Atomic inter-envelope transfer: moves funds between virtual buckets without altering
      * the physical bank account or core double-entry ledger.

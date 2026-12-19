@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -87,15 +88,7 @@ object CsvReportGenerator {
             if (totalIncome > 0.0) (netSurplus / totalIncome * 100.0) else if (totalExpenses > 0.0) -100.0 else 0.0
         sb.appendLine("3. SUMMARY & KEY PERFORMANCE INDICATORS")
         sb.appendLine("Net Operating Surplus / (Deficit),,\"${formatAmount(netSurplus)}\"")
-        sb.appendLine(
-            "Savings Rate (Net / Income),,\"${
-                String.format(
-                    Locale.US,
-                    "%.1f",
-                    savingsRate
-                )
-            }%\""
-        )
+        sb.appendLine("Savings Rate (Net / Income),,\"${formatFixed(savingsRate, 1)}%\"")
         return sb.toString()
     }
 
@@ -228,8 +221,11 @@ object CsvReportGenerator {
                 val sharePct = if (totalSpend > 0.0) (cat.totalAmount / totalSpend) * 100.0 else 0.0
                 sb.appendLine(
                     "\"${escapeCsv(cat.categoryName)}\",${cat.transactionCount},${formatAmount(cat.totalAmount)},${
-                        String.format(Locale.US, "%.1f%%", sharePct)
-                    }"
+                        formatFixed(
+                            sharePct,
+                            1
+                        )
+                    }%"
                 )
             }
         }
@@ -312,5 +308,5 @@ object CsvReportGenerator {
         return neutralized.replace("\"", "\"\"")
     }
 
-    private fun formatAmount(amount: Double): String = String.format(Locale.US, "%.2f", amount)
+    private fun formatAmount(amount: Double): String = formatFixed(amount, 2)
 }
