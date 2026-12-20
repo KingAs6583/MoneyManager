@@ -123,18 +123,46 @@ internal fun submitAddTransaction(
                     }
                     return
                 }
+                val extras = taxAmount + frictionalCost
+                val adjustedMyShare: Double
+                val adjustedFriendShares: List<Pair<String, Double>>
+                val adjustedTax: Double
+                val adjustedFriction: Double
+                if (extras > 0.0 && finalAmount > 0.0) {
+                    val totalBill = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                        finalAmount + extras
+                    )
+                    val ratio = totalBill / finalAmount
+                    adjustedFriendShares = splitCalc.friendShares.map { (name, share) ->
+                        name to com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            share * ratio
+                        )
+                    }
+                    val friendsSum = adjustedFriendShares.sumOf { it.second }
+                    adjustedMyShare =
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            (totalBill - friendsSum).coerceAtLeast(0.01)
+                        )
+                    adjustedTax = 0.0
+                    adjustedFriction = 0.0
+                } else {
+                    adjustedMyShare = splitCalc.myShare
+                    adjustedFriendShares = splitCalc.friendShares
+                    adjustedTax = taxAmount
+                    adjustedFriction = frictionalCost
+                }
                 onSetSubmitting(true)
                 viewModel.saveSplitExpense(
-                    myShare = splitCalc.myShare,
-                    friendShares = splitCalc.friendShares,
+                    myShare = adjustedMyShare,
+                    friendShares = adjustedFriendShares,
                     fromAccountId = selectedAssetAccountId,
                     categoryAccountId = selectedExpenseCategoryId,
                     envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     linkedAssetId = selectedLinkedAssetId,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
+                    taxAmount = adjustedTax,
+                    frictionalCost = adjustedFriction,
                     taxAccountId = selectedTaxAccountId,
                     timestamp = selectedTimestamp
                 )

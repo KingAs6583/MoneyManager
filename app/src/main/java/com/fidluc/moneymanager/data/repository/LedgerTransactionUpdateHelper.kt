@@ -8,6 +8,8 @@ import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.SourceType
 
@@ -32,31 +34,34 @@ internal class LedgerTransactionUpdateHelper(
         taxAccountId: Long?
     ): List<LedgerEntryEntity> {
         if (taxAccountId != null && taxAmount > 0.0) {
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+            val roundedFee = FinancialMathUtils.roundFiat(frictionalCost)
             val list = mutableListOf(
                 LedgerEntryEntity(
                     journalId = journalId,
                     accountId = categoryAccountId,
                     envelopeId = envelopeId,
-                    amount = amount,
+                    amount = roundedAmount,
                     entryType = EntryType.DEBIT,
                     notes = sanitizedNotes
                 ),
                 LedgerEntryEntity(
                     journalId = journalId,
                     accountId = taxAccountId,
-                    amount = taxAmount,
+                    amount = roundedTax,
                     entryType = EntryType.DEBIT,
                     notes = "Tax split"
                 )
             )
-            if (frictionalCost > 0.0 && accountDao != null) {
+            if (roundedFee > 0.0 && accountDao != null) {
                 val feeAccountId =
                     SystemAccountResolver.getOrCreateBankingChargesAccountId(accountDao)
                 list.add(
                     LedgerEntryEntity(
                         journalId = journalId,
                         accountId = feeAccountId,
-                        amount = frictionalCost,
+                        amount = roundedFee,
                         entryType = EntryType.DEBIT,
                         notes = "Transaction / Banking Sunk Fee"
                     )
@@ -108,35 +113,47 @@ internal class LedgerTransactionUpdateHelper(
         taxAccountId: Long?,
         timestamp: Long
     ): Long {
-        require(amount > 0.0) { "Expense amount must be positive: $amount" }
-        val grossTotal = FinancialMathUtils.roundFiat(amount + taxAmount + frictionalCost)
+        require(amount.isFinite() && amount > 0.0) { "Expense amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be non-negative: $frictionalCost" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val grossTotal = FinancialMathUtils.roundFiat(roundedAmount + roundedTax + roundedFriction)
         val sanitizedDesc = description.toSentenceCase().ifBlank { "Expense" }
         val sanitizedNotes = notes.trim()
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
+        val journal = existingJournal?.copy(
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            linkedAssetId = linkedAssetId,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
+        ) ?: JournalEntryEntity(
             id = journalId,
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false,
+            sourceType = SourceType.MANUAL,
+            isVoided = false,
             linkedAssetId = linkedAssetId,
-            taxAmount = taxAmount,
-            frictionalCost = frictionalCost
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
         )
 
         val legs = buildExpenseLegs(
             journalId = journalId,
-            amount = amount,
+            amount = roundedAmount,
             grossTotal = grossTotal,
             fromAccountId = fromAccountId,
             categoryAccountId = categoryAccountId,
             envelopeId = envelopeId,
             sanitizedNotes = sanitizedNotes,
-            taxAmount = taxAmount,
-            frictionalCost = frictionalCost,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction,
             taxAccountId = taxAccountId
         )
 
@@ -183,13 +200,19 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
+        val journal = existingJournal?.copy(
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
+        ) ?: JournalEntryEntity(
             id = journalId,
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false,
+            sourceType = SourceType.MANUAL,
+            isVoided = false,
             taxAmount = roundedTax,
             frictionalCost = roundedFriction
         )
@@ -206,15 +229,34 @@ internal class LedgerTransactionUpdateHelper(
         )
 
         if (roundedTax > 0.0 && accountDao != null) {
+            val accDao = accountDao
             val resolvedTaxAccountId = taxAccountId
-                ?: ledgerDao.getLedgerEntriesByJournalId(journalId)
-                    .firstOrNull { leg ->
-                        leg.entryType == EntryType.DEBIT &&
-                                leg.accountId != toAccountId &&
-                                (leg.notes.contains("TDS", ignoreCase = true) ||
-                                        leg.notes.contains("Tax", ignoreCase = true))
-                    }?.accountId
-                ?: SystemAccountResolver.getOrCreateTdsReceivableAccountId(accountDao)
+                ?: run {
+                    val existingLegs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+                    val debitLegs = existingLegs.filter { it.entryType == EntryType.DEBIT }
+                    val candidateLegs = debitLegs.filter { it.accountId != toAccountId }
+                    // Identify the withholding leg by posting role (ASSET/RECEIVABLE account,
+                    // excluding the original deposit bank/cash account) rather than free-text notes.
+                    var matchedWithholdingAccountId: Long? = null
+                    for (leg in candidateLegs) {
+                        val acc = accDao.getAccountById(leg.accountId) ?: continue
+                        if (acc.type == AccountType.ASSET && acc.subType == AccountSubType.RECEIVABLE) {
+                            matchedWithholdingAccountId = acc.id
+                            break
+                        }
+                    }
+                    if (matchedWithholdingAccountId == null && existingJournal != null && existingJournal.taxAmount > 0.0) {
+                        val nonDepositNonFee = candidateLegs.firstOrNull { leg ->
+                            val acc = accDao.getAccountById(leg.accountId)
+                            acc != null && acc.type == AccountType.ASSET &&
+                                    acc.subType != AccountSubType.BANK &&
+                                    acc.subType != AccountSubType.CASH
+                        }
+                        matchedWithholdingAccountId = nonDepositNonFee?.accountId
+                    }
+                    matchedWithholdingAccountId
+                }
+                ?: SystemAccountResolver.getOrCreateTdsReceivableAccountId(accDao)
             legs.add(
                 LedgerEntryEntity(
                     journalId = journalId,
@@ -273,12 +315,15 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedNotes = notes.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = JournalEntryEntity(
+        val journal = existingJournal?.copy(
+            timestamp = timestamp,
+            description = sanitizedDesc
+        ) ?: JournalEntryEntity(
             id = journalId,
             timestamp = timestamp,
             description = sanitizedDesc,
-            sourceType = existingJournal?.sourceType ?: SourceType.MANUAL,
-            isVoided = existingJournal?.isVoided ?: false
+            sourceType = SourceType.MANUAL,
+            isVoided = false
         )
 
         val legs = listOf(

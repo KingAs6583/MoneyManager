@@ -45,7 +45,7 @@ internal object AccountHubMappers {
         for (b in accountBalances) {
             if (b.accountType == AccountType.ASSET && b.includeInNetWorth) {
                 totalAssets += b.currentBalance
-            } else if (b.accountType == AccountType.LIABILITY) {
+            } else if (b.accountType == AccountType.LIABILITY && b.includeInNetWorth) {
                 totalLiabilities += b.currentBalance
             }
         }

@@ -60,6 +60,12 @@ internal fun DebtDetailRepaymentModalSheet(
     var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
     var notes by remember { mutableStateOf("") }
 
+    androidx.compose.runtime.LaunchedEffect(bankAccounts) {
+        if (bankAccounts.isNotEmpty() && bankAccounts.none { it.id == selectedBankId }) {
+            selectedBankId = bankAccounts.first().id
+        }
+    }
+
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -178,10 +184,14 @@ internal fun DebtDetailRepaymentModalSheet(
                 onClick = {
                     val amount = amountText.toDoubleOrNull() ?: 0.0
                     if (amount > 0.0) {
-                        if (summary.currentBalance > 0.001 && amount >= summary.currentBalance - 0.01) {
+                        val effectiveBankId =
+                            bankAccounts.firstOrNull { it.id == selectedBankId }?.id
+                                ?: bankAccounts.firstOrNull()?.id
+                                ?: selectedBankId
+                        if (!isAdditionalPrincipal && summary.currentBalance > 0.001 && amount >= summary.currentBalance - 0.01) {
                             showPayoffConfirm = true
                         } else {
-                            onConfirm(amount, selectedBankId, notes)
+                            onConfirm(amount, effectiveBankId, notes)
                         }
                     }
                 },

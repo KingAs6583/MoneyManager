@@ -560,24 +560,8 @@ object BankStatementParser {
         return bestDelimiter
     }
 
-    fun parseCsvLine(line: String, delimiter: Char = ','): List<String> {
-        val result = mutableListOf<String>()
-        val sb = StringBuilder()
-        var inQuotes = false
-        for (ch in line) {
-            when (ch) {
-                '"' -> inQuotes = !inQuotes
-                delimiter if !inQuotes -> {
-                    result.add(sb.toString().trim())
-                    sb.clear()
-                }
-
-                else -> sb.append(ch)
-            }
-        }
-        result.add(sb.toString().trim())
-        return result
-    }
+    fun parseCsvLine(line: String, delimiter: Char = ','): List<String> =
+        StatementFileSource.parseCsvLine(line, delimiter)
 
     private val NEWLINE_REGEX = Regex("\\r?\\n")
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
@@ -629,7 +613,7 @@ object BankStatementParser {
 
     private val whitespaceOrNbspRegex = Regex("""[\s\u00A0\u2007\u202F]+""")
     private val currencyPrefixSuffixRegex = Regex("""(?i)(?:inr|rs\.?|usd|eur|gbp|[₹$€£])""")
-    private val crDrMarkerRegex = Regex("""(?i)\(?\b(?:cr|dr)\.?\)?""")
+    private val crDrMarkerRegex = Regex("""(?i)\(?(?:\b|(?<=\d))(?:cr|dr)\.?\)?(?=\s|$|\))""")
 
     private fun parseSignedAmount(raw: String): Double? {
         if (raw.isBlank()) return null
@@ -721,8 +705,33 @@ object BankStatementParser {
         description: String,
         reference: String? = null
     ): String {
-        val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
         val dayBucket = CalendarDayDeduplicator.toEpochDay(timestamp)
+        return computeFingerprintWithDayBucket(accountId, dayBucket, amount, description, reference)
+    }
+
+    /**
+     * Legacy UTC-day fingerprint retained for commit-time compatibility with pending staged rows
+     * created before day bucketing switched to device-local calendar days.
+     */
+    fun computeLegacyUtcFingerprint(
+        accountId: Long,
+        timestamp: Long,
+        amount: Double,
+        description: String,
+        reference: String? = null
+    ): String {
+        val dayBucket = Math.floorDiv(timestamp, 86_400_000L)
+        return computeFingerprintWithDayBucket(accountId, dayBucket, amount, description, reference)
+    }
+
+    private fun computeFingerprintWithDayBucket(
+        accountId: Long,
+        dayBucket: Long,
+        amount: Double,
+        description: String,
+        reference: String?
+    ): String {
+        val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
         val amountStr = formatFixed(amount, 2)
         val descNorm = description.trim().lowercase(Locale.ROOT)
         val normalized = if (refPart != null) {

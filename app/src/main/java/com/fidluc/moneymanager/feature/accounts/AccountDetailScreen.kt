@@ -370,10 +370,9 @@ fun AccountDetailScreen(
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         MoveToEnvelopeSheet(
             envelopes = pickersState.activeEnvelopes,
-            categories = pickersState.expenseCategories,
             onDismiss = { showEnvelopeTransferSheet = false },
-            onConfirm = { envelopeId, categoryId, amount, notes ->
-                viewModel.transferToEnvelope(envelopeId, categoryId, amount, notes)
+            onConfirm = { envelopeId, amount, notes ->
+                viewModel.transferToEnvelope(envelopeId, amount, notes)
                 showEnvelopeTransferSheet = false
             }
         )

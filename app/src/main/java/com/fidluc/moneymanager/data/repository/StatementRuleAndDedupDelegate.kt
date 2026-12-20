@@ -175,6 +175,13 @@ internal class StatementRuleAndDedupDelegate(
         if (pending.isEmpty()) return@withContext 0
 
         val rules = database.stagedImportDao().getAllMerchantRules()
+        val batchIndex = StatementCategoryMatcher.CategoryMatcherIndex(
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            formalLoans = formalLoans,
+            brokerageAccounts = brokerageAccounts,
+            learnedRules = rules
+        )
         val categoryDefaultAssetMap = expenseCategories.mapNotNull { cat ->
             cat.defaultAssetId?.let { cat.id to it }
         }.toMap()
@@ -186,7 +193,8 @@ internal class StatementRuleAndDedupDelegate(
                 val hasLearnedRule = StatementCategoryMatcher.hasLearnedRuleMatch(
                     description = row.description,
                     isCredit = !isExp,
-                    learnedRules = rules
+                    learnedRules = rules,
+                    batchIndex = batchIndex
                 )
                 if (overrideWithLearnedRules && !hasLearnedRule && (row.suggestedCategoryId
                         ?: 0L) > 0L
@@ -206,7 +214,8 @@ internal class StatementRuleAndDedupDelegate(
                     brokerageAccounts = brokerageAccounts,
                     primaryCashAccount = primaryCashAccount,
                     primaryBankAccount = primaryBankAccount,
-                    allTransferAccounts = allTransferAccounts
+                    allTransferAccounts = allTransferAccounts,
+                    batchIndex = batchIndex
                 )
                 if (suggestedId != null && suggestedId > 0L) {
                     val targetBucket =

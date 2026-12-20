@@ -10,11 +10,11 @@ import kotlin.math.round
  */
 object FinancialMathUtils {
 
-    private val currencyFormatThreadLocal = ThreadLocal.withInitial {
-        DecimalFormat("#,##0.00")
+    private val currencyFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.00")
     }
-    private val cryptoOrUnitFormatThreadLocal = ThreadLocal.withInitial {
-        DecimalFormat("#,##0.0000")
+    private val cryptoOrUnitFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.0000")
     }
 
     /**

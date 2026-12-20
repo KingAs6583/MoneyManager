@@ -57,20 +57,25 @@ internal class StatementSandboxActionsDelegate(
     ) {
         val previewState = previewStateProvider()
         val needle = keywordPattern?.trim()?.lowercase().orEmpty()
-        val matchingVisible = if (applyToAllMatching && needle.isNotEmpty()) {
-            previewState.pagedSandboxRows.filter { row ->
-                row.id > 0L && (
-                        row.description.lowercase().contains(needle) ||
-                                (row.customTitle?.lowercase()?.contains(needle) == true)
-                        )
-            }.map { it.id }
-        } else {
-            emptyList()
-        }
-        val targetIds = (stagedIds + matchingVisible).distinct().filter { it > 0L }
-        if (targetIds.isEmpty()) return
-
+        val batchScope =
+            if (wizardState.value.isAllSandboxMode || wizardState.value.sandboxAccountFilterId != null) {
+                null
+            } else {
+                wizardState.value.activeBatchId
+            }
+        val accountScope = wizardState.value.sandboxAccountFilterId
         scope.launch {
+            val matchingAllIds = if (applyToAllMatching && needle.isNotEmpty()) {
+                sandboxRepository.getPendingIdsMatchingKeyword(
+                    batchId = batchScope,
+                    accountIdFilter = accountScope,
+                    keyword = needle
+                )
+            } else {
+                emptyList()
+            }
+            val targetIds = (stagedIds + matchingAllIds).distinct().filter { it > 0L }
+            if (targetIds.isEmpty()) return@launch
             sandboxRepository.overrideBatchClassification(
                 stagedIds = targetIds,
                 categoryId = categoryId,
@@ -87,12 +92,6 @@ internal class StatementSandboxActionsDelegate(
                 updateIncludeRaw = updateIncludeRaw
             )
             if (applyToAllMatching && saveRule && categoryId != null && needle.isNotEmpty()) {
-                val batchScope =
-                    if (wizardState.value.isAllSandboxMode || wizardState.value.sandboxAccountFilterId != null) {
-                        null
-                    } else {
-                        wizardState.value.activeBatchId
-                    }
                 val auxState = auxStateProvider()
                 sandboxRepository.rerunAutoMatch(
                     batchId = batchScope,
@@ -321,17 +320,19 @@ internal class StatementSandboxActionsDelegate(
                     StatementCategoryMatcher.extractMerchantPattern(row.description) == pattern
         }
         if (matchingRows.isEmpty()) return
+        val matchingIds = matchingRows.map { it.stagedId }
+        val learnPattern = matchingRows.first().description
         scope.launch {
-            matchingRows.forEachIndexed { idx, row ->
-                sandboxRepository.overrideStagedCategory(
-                    stagedId = row.stagedId,
-                    categoryId = categoryId,
-                    categoryName = categoryName,
-                    description = row.description,
-                    isExpense = isExpense,
-                    learnRule = (idx == 0 && categoryId != null)
-                )
-            }
+            sandboxRepository.overrideBatchClassification(
+                stagedIds = matchingIds,
+                categoryId = categoryId,
+                categoryName = categoryName,
+                linkedAssetId = null,
+                keywordPattern = pattern.ifBlank { learnPattern },
+                saveRule = categoryId != null,
+                isExpense = isExpense,
+                triageBucket = StagedTriageBucket.SANDBOX_GENERAL
+            )
         }
     }
 
@@ -405,7 +406,7 @@ internal class StatementSandboxActionsDelegate(
                 lastImportedCount.value = count
                 isLoading.value = false
                 if (!onlyCategorized) {
-                    val remainingPending = previewState.pendingSandboxCount - count
+                    val remainingPending = sandboxRepository.getPendingCount()
                     if (remainingPending <= 0) {
                         rawDescriptionMap.clear()
                     }
@@ -484,7 +485,9 @@ internal class StatementSandboxActionsDelegate(
                     subType = subType,
                     parentId = parentId
                 )
-                onCreated(id, trimmed)
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onCreated(id, trimmed)
+                }
             } catch (e: Exception) {
                 userMessage.trySend(e.localizedMessage ?: "Could not create category")
             }
@@ -508,7 +511,9 @@ internal class StatementSandboxActionsDelegate(
                     subType = subType,
                     initialBalance = initialBalance
                 )
-                onCreated(id, trimmed)
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onCreated(id, trimmed)
+                }
             } catch (e: Exception) {
                 userMessage.trySend(e.localizedMessage ?: "Could not create account")
             }

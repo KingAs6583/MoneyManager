@@ -108,14 +108,16 @@ class AccountDetailViewModel(
     val accountId: Long,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val dayFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
     }
-    private val monthFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
@@ -416,23 +418,19 @@ class AccountDetailViewModel(
 
     fun transferToEnvelope(
         envelopeId: Long,
-        categoryAccountId: Long,
         amount: Double,
         notes: String
     ) {
         viewModelScope.launch {
             try {
-                transactionRepository.recordExpense(
-                    amount = amount,
-                    fromAccountId = accountId,
-                    categoryAccountId = categoryAccountId,
+                envelopeRepository.allocateFunds(
                     envelopeId = envelopeId,
-                    description = notes.ifBlank { "Move to Envelope" },
-                    notes = notes
+                    amount = amount,
+                    notes = notes.ifBlank { "Allocated from account" }
                 )
-                _userMessage.trySend("Funds transferred to envelope successfully.")
+                _userMessage.trySend("Funds allocated to envelope successfully.")
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to transfer to envelope")
+                _userMessage.trySend(e.message ?: "Failed to allocate funds to envelope")
             }
         }
     }

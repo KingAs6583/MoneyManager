@@ -67,9 +67,19 @@ object UniversalCapitalGainsEngine {
             }
         }
 
-        // Evaluate capital loss set-off (STCL offsets STCG then LTCG if allowed; LTCL offsets LTCG only)
+        // Evaluate capital loss set-off (LTCL cross-offsets across equity/other LTCG;
+        // STCL offsets STCG then LTCG if allowed by profile)
         var netEquityLtcg = equityLtcg
         var netOtherLtcg = otherLtcg
+        if (netEquityLtcg < 0.0 && netOtherLtcg > 0.0) {
+            val absorbed = minOf(kotlin.math.abs(netEquityLtcg), netOtherLtcg)
+            netOtherLtcg -= absorbed
+            netEquityLtcg += absorbed
+        } else if (netOtherLtcg < 0.0 && netEquityLtcg > 0.0) {
+            val absorbed = minOf(kotlin.math.abs(netOtherLtcg), netEquityLtcg)
+            netEquityLtcg -= absorbed
+            netOtherLtcg += absorbed
+        }
         var netStcg = (equityStcg + otherStcg)
 
         fun absorbLtcg(lossAmount: Double): Double {

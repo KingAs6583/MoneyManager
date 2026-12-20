@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +55,8 @@ fun LiquidateFixedIncomeScreen(
     bankAccounts: List<AccountEntity>,
     onNavigateBack: () -> Unit,
     onConfirm: (positionId: Long, destinationBankAccountId: Long, finalSettlementAmount: Double) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -69,6 +71,7 @@ fun LiquidateFixedIncomeScreen(
 
     val parsedAmount = settlementAmountText.toDoubleOrNull() ?: 0.0
     val realizedInterest = (parsedAmount - holding.totalInvestedAmount).coerceAtLeast(0.0)
+    val penaltyLoss = (holding.totalInvestedAmount - parsedAmount).coerceAtLeast(0.0)
     val selectedBankName =
         bankAccounts.find { it.id == selectedBankAccountId }?.name ?: "Selected Bank"
 
@@ -119,6 +122,7 @@ fun LiquidateFixedIncomeScreen(
                 }
             }
         },
+        snackbarHostState = snackbarHostState,
         isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -253,6 +257,11 @@ fun LiquidateFixedIncomeScreen(
                             fontWeight = FontWeight.Bold,
                             color = finColors.walletBlue
                         )
+                        val thirdLegLine = if (penaltyLoss > 0.0001) {
+                            "- Debit Early Withdrawal Penalty: +${formatter.formatExact(penaltyLoss)}"
+                        } else {
+                            "- Credit Interest Income: +${formatter.formatExact(realizedInterest)}"
+                        }
                         Text(
                             text = "- Debit Bank: $selectedBankName (+${
                                 formatter.formatExact(
@@ -260,11 +269,7 @@ fun LiquidateFixedIncomeScreen(
                                 )
                             })\n" +
                                     "- Credit Principal: -${formatter.formatExact(holding.totalInvestedAmount)}\n" +
-                                    "- Credit Interest Income: +${
-                                        formatter.formatExact(
-                                            realizedInterest
-                                        )
-                                    }",
+                                    thirdLegLine,
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -434,7 +434,11 @@ class TaxRegimesViewModel(
         val compEntity = if (!comparisonId.isNullOrBlank()) {
             allTemplates.find { it.id == comparisonId }
         } else {
-            null
+            when (activeProfile.id) {
+                "in_new_2024" -> allTemplates.find { it.id == "in_old_2024" }
+                "in_old_2024" -> allTemplates.find { it.id == "in_new_2024" }
+                else -> null
+            }
         }
         val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
@@ -781,17 +785,18 @@ internal fun extractAutoTaxDeductions(
     var sec80CCD = 0.0
     var sec24b = 0.0
     var sec80TTA = 0.0
+    val licRegex = Regex("\\blic\\b")
     for (cat in spendingCats) {
         val name = cat.categoryName.lowercase()
         when {
+            name.contains("nps") || name.contains("national pension") || name.contains("80ccd") -> sec80CCD += cat.totalAmount
             name.contains("80c") || name.contains("ppf") || name.contains("epf") ||
-                    name.contains("elss") || name.contains("lic") || name.contains("life insurance") ||
+                    name.contains("elss") || licRegex.containsMatchIn(name) || name.contains("life insurance") ||
                     name.contains("provident fund") -> sec80C += cat.totalAmount
 
             name.contains("80d") || name.contains("health insurance") ||
                     name.contains("medical insurance") || name.contains("mediclaim") -> sec80D += cat.totalAmount
 
-            name.contains("nps") || name.contains("national pension") || name.contains("80ccd") -> sec80CCD += cat.totalAmount
             name.contains("home loan interest") || name.contains("housing loan interest") ||
                     name.contains("sec 24") || name.contains("section 24") -> sec24b += cat.totalAmount
         }

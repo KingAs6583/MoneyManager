@@ -140,11 +140,19 @@ class BiometricAuthManager(private val context: Context) {
 
     private fun createInitializedCipher(): Cipher {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val secretKey = getOrCreateBiometricKey()
         return try {
+            val secretKey = getOrCreateBiometricKey()
             cipher.init(Cipher.ENCRYPT_MODE, secretKey)
             cipher
         } catch (_: KeyPermanentlyInvalidatedException) {
+            deleteBiometricKey()
+            cipher.init(Cipher.ENCRYPT_MODE, generateBiometricKey())
+            cipher
+        } catch (_: java.security.UnrecoverableKeyException) {
+            deleteBiometricKey()
+            cipher.init(Cipher.ENCRYPT_MODE, generateBiometricKey())
+            cipher
+        } catch (_: java.security.InvalidKeyException) {
             deleteBiometricKey()
             cipher.init(Cipher.ENCRYPT_MODE, generateBiometricKey())
             cipher

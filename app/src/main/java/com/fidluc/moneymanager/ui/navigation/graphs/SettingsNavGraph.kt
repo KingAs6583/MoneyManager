@@ -101,17 +101,20 @@ fun NavGraphBuilder.settingsNavGraph(
             factory = StatsHealthViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                investmentRepository = app.investmentRepository
+                investmentRepository = app.investmentRepository,
+                fiscalYearStartMonthFlow = app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
             )
         )
         val splitViewModel: StatsSplitViewModel = viewModel(
             factory = StatsSplitViewModel.Factory(
-                transactionRepository = app.transactionRepository
+                transactionRepository = app.transactionRepository,
+                fiscalYearStartMonthFlow = app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
             )
         )
         val trendsViewModel: StatsTrendsViewModel = viewModel(
             factory = StatsTrendsViewModel.Factory(
-                transactionRepository = app.transactionRepository
+                transactionRepository = app.transactionRepository,
+                fiscalYearStartMonthFlow = app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
             )
         )
 

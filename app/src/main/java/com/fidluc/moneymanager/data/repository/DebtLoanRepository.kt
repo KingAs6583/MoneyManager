@@ -92,6 +92,9 @@ class DebtLoanRepository(
     fun observeRepaymentHistory(accountId: Long): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForAccount(accountId).distinctUntilChanged()
 
+    fun observeTotalInterestPaidForLoan(accountId: Long): Flow<Double> =
+        debtLoanDao.observeTotalInterestPaidForLoan(accountId).distinctUntilChanged()
+
     /**
      * Create a friend loan or formal bank loan with an automatically provisioned dedicated account
      * (e.g. "Receivable: Alex", "Payable: Sam", or "Loan: City Bank") and atomic double-entry ledger funding.

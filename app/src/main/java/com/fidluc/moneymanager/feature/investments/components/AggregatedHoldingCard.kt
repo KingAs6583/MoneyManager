@@ -175,7 +175,7 @@ fun AggregatedHoldingCard(
                     text = holding.name,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }

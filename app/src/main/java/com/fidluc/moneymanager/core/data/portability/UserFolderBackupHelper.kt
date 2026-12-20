@@ -60,16 +60,17 @@ object UserFolderBackupHelper {
         context: Context,
         treeUri: Uri
     ): List<UserFolderBackupItem> = withContext(Dispatchers.IO) {
-        val dir = UserWorkspaceFolders.resolveSubfolder(
+        val dir = UserWorkspaceFolders.findSubfolderReadOnly(
             context = context,
             treeUri = treeUri,
             subfolder = WorkspaceSubfolder.BACKUPS
-        ) ?: return@withContext emptyList()
-
+        )
         val rootDocs = DocumentFile.fromTreeUri(context, treeUri)
+        if (dir == null && rootDocs == null) return@withContext emptyList()
+
         val candidates = buildList {
-            addAll(dir.listFiles())
-            if (rootDocs != null && rootDocs.uri != dir.uri) {
+            if (dir != null) addAll(dir.listFiles())
+            if (rootDocs != null && rootDocs.uri != dir?.uri) {
                 addAll(rootDocs.listFiles())
             }
         }

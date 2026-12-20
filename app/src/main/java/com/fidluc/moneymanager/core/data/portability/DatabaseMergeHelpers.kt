@@ -215,6 +215,7 @@ internal object DatabaseMergeHelpers {
         var totalDebits = 0.0
         var totalCredits = 0.0
         for (leg in candidateLegs) {
+            if (!leg.amount.isFinite() || leg.amount <= 0.0) return false
             when (leg.entryType) {
                 EntryType.DEBIT -> totalDebits += leg.amount
                 EntryType.CREDIT -> totalCredits += leg.amount
@@ -336,9 +337,31 @@ internal object DatabaseMergeHelpers {
             querySingleInt(
                 sdb,
                 """
+                WITH planned_updates AS (
+                    SELECT b.id, b.timestamp, b.description, b.tax_amount, b.frictional_cost,
+                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) AS debit_sum
+                    FROM backup_db.journal_entries b
+                    INNER JOIN main.journal_entries m
+                      ON m.id = b.id AND m.created_at = b.created_at
+                    WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
+                ),
+                effective_main AS (
+                    SELECT m.id, m.created_at,
+                           COALESCE(u.timestamp, m.timestamp) AS timestamp,
+                           COALESCE(u.description, m.description) AS description,
+                           COALESCE(u.tax_amount, m.tax_amount) AS tax_amount,
+                           COALESCE(u.frictional_cost, m.frictional_cost) AS frictional_cost,
+                           COALESCE(
+                               u.debit_sum,
+                               (SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'),
+                               0.0
+                           ) AS debit_sum
+                    FROM main.journal_entries m
+                    LEFT JOIN planned_updates u ON u.id = m.id
+                )
                 SELECT COUNT(*) FROM backup_db.journal_entries b
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM main.journal_entries m
+                    SELECT 1 FROM effective_main m
                     WHERE (m.id = b.id AND m.created_at = b.created_at)
                        OR (
                            m.timestamp = b.timestamp
@@ -346,7 +369,7 @@ internal object DatabaseMergeHelpers {
                            AND ABS(m.tax_amount - b.tax_amount) < 0.001
                            AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
                            AND ABS(
-                               COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                               m.debit_sum -
                                COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
                            ) < 0.001
                        )

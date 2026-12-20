@@ -1,12 +1,15 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -645,6 +648,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         val uiState by stockViewModel.uiState.collectAsStateWithLifecycle()
         val currentQty = uiState.holding?.totalQuantity ?: 0.0
         val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        var submissionResetKey by remember { mutableStateOf(0) }
         LaunchedEffect(stockViewModel) {
             stockViewModel.corporateActionCompletedEvent.collect {
                 navController.popBackStack()
@@ -652,6 +656,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         LaunchedEffect(stockViewModel) {
             stockViewModel.userMessage.collect { msg ->
+                submissionResetKey++
                 snackbarHostState.showSnackbar(msg)
             }
         }
@@ -670,7 +675,8 @@ fun NavGraphBuilder.investmentsNavGraph(
             onRecordBonus = { brokerId, num, den, notes ->
                 stockViewModel.recordBonusShares(brokerId, num, den, notes)
             },
-            snackbarHostState = snackbarHostState
+            snackbarHostState = snackbarHostState,
+            submissionResetKey = submissionResetKey
         )
     }
 
@@ -717,12 +723,47 @@ fun NavGraphBuilder.investmentsNavGraph(
                 achievementEngine = app.achievementEngine
             )
         )
-        val fixedIncomeHoldings by investmentsViewModel.fixedIncomeHoldingsState.collectAsStateWithLifecycle()
         val auxiliaryState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-        val holding = remember(fixedIncomeHoldings, route.holdingId) {
-            fixedIncomeHoldings.firstOrNull { it.positionId == route.holdingId }
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
         }
-        if (holding != null) {
+        var loadedPosition by remember(route.holdingId) {
+            mutableStateOf<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity?>(
+                null
+            )
+        }
+        var isLoadingPosition by remember(route.holdingId) { mutableStateOf(true) }
+        LaunchedEffect(route.holdingId) {
+            loadedPosition = app.investmentRepository.getPositionById(route.holdingId)
+            isLoadingPosition = false
+        }
+        val pos = loadedPosition
+        if (pos != null) {
+            val totalCost = pos.quantity * pos.averageBuyPrice
+            val marketValue = pos.quantity * pos.currentPrice
+            val unrealized = marketValue - totalCost
+            val returnPct = if (totalCost > 0.0) (unrealized / totalCost) * 100.0 else 0.0
+            val holding = remember(pos) {
+                com.fidluc.moneymanager.data.database.model.AggregatedHolding(
+                    symbol = pos.symbol,
+                    name = pos.name,
+                    assetType = pos.assetType,
+                    totalQuantity = pos.quantity,
+                    weightedAveragePrice = pos.averageBuyPrice,
+                    currentPrice = pos.currentPrice,
+                    totalInvestedAmount = totalCost,
+                    currentMarketValue = marketValue,
+                    unrealizedPnl = unrealized,
+                    returnPercentage = returnPct,
+                    brokerBadges = emptyList(),
+                    positionId = pos.id,
+                    interestRate = pos.interestRate,
+                    maturityDate = pos.maturityDate
+                )
+            }
             LiquidateFixedIncomeScreen(
                 holding = holding,
                 bankAccounts = auxiliaryState.bankAccounts,
@@ -734,7 +775,40 @@ fun NavGraphBuilder.investmentsNavGraph(
                         finalSettlementAmount = amount,
                         onSuccess = { navController.popBackStack() }
                     )
-                }
+                },
+                snackbarHostState = snackbarHostState
+            )
+        } else if (!isLoadingPosition) {
+            MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun MissingFixedIncomePositionState(onNavigateBack: () -> Unit) {
+    com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
+        topBar = {
+            com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
+                title = "Liquidate Position",
+                subtitle = "Not found",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = false
+            )
+        },
+        isStandalone = true
+    ) { innerPadding ->
+        androidx.compose.foundation.layout.Box(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.material3.Text(
+                text = "This fixed-income position is no longer available.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

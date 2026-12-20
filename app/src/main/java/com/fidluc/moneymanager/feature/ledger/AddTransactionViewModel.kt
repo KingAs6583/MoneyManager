@@ -376,8 +376,12 @@ class AddTransactionViewModel(
                     val balances = envelopeRepository.observeEnvelopeBalances().first()
                         .associate { it.envelopeId to it.currentBalance }
 
+                    val netDeposit =
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            amount - taxAmount - frictionalCost
+                        )
                     val result = EnvelopeAllocationEngine.calculateAllocations(
-                        incomeAmount = amount,
+                        incomeAmount = netDeposit.coerceAtLeast(0.0),
                         activeRules = categoryRules,
                         envelopeMap = activeEnvelopes,
                         currentBalances = balances
@@ -466,7 +470,7 @@ class AddTransactionViewModel(
     fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> {
         return combine(
             transactionRepository.observeTransactionById(journalId),
-            accountRepository.observeAllActiveAccounts()
+            accountRepository.observeAllAccountsIncludingArchived()
         ) { journalWithLegs, accounts ->
             if (journalWithLegs == null) return@combine null
 

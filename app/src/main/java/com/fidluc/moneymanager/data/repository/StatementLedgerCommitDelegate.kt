@@ -204,6 +204,15 @@ internal class StatementLedgerCommitDelegate(
                             ledgerRef
                         )
                     )
+                    existingRefOrFp.add(
+                        BankStatementParser.computeLegacyUtcFingerprint(
+                            accId,
+                            tx.journal.timestamp,
+                            leg.amount,
+                            tx.journal.description,
+                            ledgerRef
+                        )
+                    )
                 }
                 accountWindows[accId] = AccountLedgerDupWindow(existingRefOrFp, existingSignedCents)
             }

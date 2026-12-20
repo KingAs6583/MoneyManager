@@ -39,7 +39,8 @@ class LocalAutoBackupWorker(
         }
 
         val treeUri = rawTreeUri.toUri()
-        val tempSnapshotFile = File(applicationContext.cacheDir, "local_auto_backup_stage.db")
+        val tempSnapshotFile =
+            File.createTempFile("local_auto_backup_", ".db", applicationContext.cacheDir)
         return@withContext try {
             FileOutputStream(tempSnapshotFile).use { out ->
                 app.dataPortabilityRepository.exportDatabaseToStream(

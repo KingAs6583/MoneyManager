@@ -62,6 +62,15 @@ class AccountRepository(
             flowOf(emptyList())
         }
 
+    fun observeAllAccountsIncludingArchived(): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeAllAccountsIncludingArchived()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
     fun observeAccount(id: Long): Flow<AccountEntity?> =
         try {
             accountDao.observeAccountById(id)

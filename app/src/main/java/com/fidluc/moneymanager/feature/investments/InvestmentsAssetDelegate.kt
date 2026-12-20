@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.investments
 
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
@@ -243,28 +242,28 @@ internal class InvestmentsAssetDelegate(
         val asset = assetRepository.getAssetById(schedule.assetId)
             ?: throw IllegalArgumentException("Asset not found")
 
-        val journal = JournalEntryEntity(
-            timestamp = schedule.periodTimestamp,
-            description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})",
-            sourceType = SourceType.DEPRECIATION
-        )
+        val description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})"
 
-        val journalId = transactionRepository.recordExpense(
-            amount = schedule.depreciationAmount,
-            fromAccountId = asset.accountId,
-            categoryAccountId = expenseAccountId,
-            description = journal.description,
-            timestamp = schedule.periodTimestamp
-        )
-
-        assetRepository.markScheduleExecuted(schedule.id, journalId)
-
-        if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
-            envelopeRepository.allocateFunds(
-                envelopeId = asset.reserveEnvelopeId,
+        assetRepository.executeAtomically {
+            val journalId = transactionRepository.recordExpense(
                 amount = schedule.depreciationAmount,
-                notes = "Depreciation Sinking Fund: ${asset.assetName}"
+                fromAccountId = asset.accountId,
+                categoryAccountId = expenseAccountId,
+                description = description,
+                linkedAssetId = asset.id,
+                timestamp = schedule.periodTimestamp,
+                sourceType = SourceType.DEPRECIATION
             )
+
+            assetRepository.markScheduleExecuted(schedule.id, journalId)
+
+            if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
+                envelopeRepository.allocateFunds(
+                    envelopeId = asset.reserveEnvelopeId,
+                    amount = schedule.depreciationAmount,
+                    notes = "Depreciation Sinking Fund: ${asset.assetName}"
+                )
+            }
         }
         return asset.assetName
     }

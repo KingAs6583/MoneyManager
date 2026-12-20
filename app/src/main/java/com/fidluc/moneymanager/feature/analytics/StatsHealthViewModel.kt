@@ -5,7 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -14,10 +15,13 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
@@ -28,10 +32,20 @@ import kotlinx.coroutines.flow.stateIn
 class StatsHealthViewModel(
     accountRepository: AccountRepository,
     transactionRepository: TransactionRepository,
-    investmentRepository: InvestmentRepository
+    investmentRepository: InvestmentRepository,
+    fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+        LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+    )
 ) : ViewModel() {
 
-    private val fyContext = FiscalYearContext()
+    private val fyStartMonthDistinct: Flow<FiscalYearStartMonth> =
+        fiscalYearStartMonthFlow.distinctUntilChanged()
+
+    private val _currentMonthKey = MutableStateFlow(currentMonthKey())
+
+    fun refreshCurrentPeriod() {
+        _currentMonthKey.value = currentMonthKey()
+    }
 
     private data class NetWorthSnapshot(
         val netWorth: Double,
@@ -66,18 +80,21 @@ class StatsHealthViewModel(
     )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val monthComparisonFlow: Flow<MonthComparisonSnapshot> = kotlinx.coroutines.flow.flow {
-        emit(Unit)
-    }.flatMapLatest {
+    private val monthComparisonFlow: Flow<MonthComparisonSnapshot> = combine(
+        fyStartMonthDistinct,
+        _currentMonthKey
+    ) { fyStart, monthKey ->
+        fyStart.calendarMonth to monthKey
+    }.distinctUntilChanged().flatMapLatest { (fyCalMonth, _) ->
         val lastClosed = StatsDateHelper.computePeriodBoundary(
             preset = SplitPeriodPreset.MONTH,
             offset = -1,
-            fyStartMonth = fyContext.startMonth.calendarMonth
+            fyStartMonth = fyCalMonth
         )
         val currentMtd = StatsDateHelper.computePeriodBoundary(
             preset = SplitPeriodPreset.MONTH,
             offset = 0,
-            fyStartMonth = fyContext.startMonth.calendarMonth
+            fyStartMonth = fyCalMonth
         )
         combine(
             transactionRepository.observeTotalIncomeBetween(
@@ -164,11 +181,17 @@ class StatsHealthViewModel(
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val netWorthTrajectoryFlow: Flow<NetWorthTrajectory> =
-        _trajectoryTimeframe.flatMapLatest { timeframe ->
+    private val netWorthTrajectoryFlow: Flow<Pair<TrendsTimeframe, NetWorthTrajectory>> =
+        combine(
+            _trajectoryTimeframe,
+            fyStartMonthDistinct,
+            _currentMonthKey
+        ) { timeframe, fyStart, monthKey ->
+            Triple(timeframe, fyStart.calendarMonth, monthKey)
+        }.distinctUntilChanged().flatMapLatest { (timeframe, fyCalMonth, _) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = timeframe,
-                fyStartMonth = fyContext.startMonth.calendarMonth
+                fyStartMonth = fyCalMonth
             )
             combine(
                 accountRepository.observeNetWorth(),
@@ -181,7 +204,7 @@ class StatsHealthViewModel(
                     schedule.endTime
                 )
             ) { currentNetWorth, incomeTuples, spendingTuples ->
-                StatsHealthCalculator.computeNetWorthTrajectory(
+                timeframe to StatsHealthCalculator.computeNetWorthTrajectory(
                     currentNetWorth = currentNetWorth,
                     schedule = schedule,
                     incomeTuples = incomeTuples,
@@ -196,8 +219,7 @@ class StatsHealthViewModel(
         tradingIntelFlow,
         accountRepository.observeCreditCardUtilization(),
         netWorthTrajectoryFlow
-    ) { nwSnapshot, monthComp, trading, creditCards, trajectory ->
-        val currentTrajectoryTimeframe = _trajectoryTimeframe.value
+    ) { nwSnapshot, monthComp, trading, creditCards, (currentTrajectoryTimeframe, trajectory) ->
         val digestSaved =
             (monthComp.lastMonthIncome - monthComp.lastMonthExpenses).coerceAtLeast(0.0)
         val digestSavingsRate = if (monthComp.lastMonthIncome > 0.0) {
@@ -285,13 +307,17 @@ class StatsHealthViewModel(
         fun Factory(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
-            investmentRepository: InvestmentRepository
+            investmentRepository: InvestmentRepository,
+            fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+                LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+            )
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 StatsHealthViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
-                    investmentRepository = investmentRepository
+                    investmentRepository = investmentRepository,
+                    fiscalYearStartMonthFlow = fiscalYearStartMonthFlow
                 )
             }
         }

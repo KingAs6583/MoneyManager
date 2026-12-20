@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
@@ -45,6 +46,9 @@ class AssetRepository(
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =
         transactionRunner?.run(block) ?: block()
+
+    suspend fun <T> executeAtomically(block: suspend () -> T): T =
+        runInTransaction(block)
 
     fun observeActiveAssets(): Flow<List<AssetHoldingEntity>> =
         assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).distinctUntilChanged()
@@ -202,16 +206,18 @@ class AssetRepository(
                     (purchaseCost - accumulated).coerceAtLeast(clampedSalvage)
                 )
                 calendar.add(java.util.Calendar.MONTH, 1)
-                schedules.add(
-                    DepreciationScheduleEntity(
-                        assetId = assetId,
-                        periodIndex = i,
-                        periodTimestamp = calendar.timeInMillis,
-                        depreciationAmount = periodAmount,
-                        accumulatedDepreciation = accumulated,
-                        bookValue = remainingBook
+                if (periodAmount > 0.0) {
+                    schedules.add(
+                        DepreciationScheduleEntity(
+                            assetId = assetId,
+                            periodIndex = i,
+                            periodTimestamp = calendar.timeInMillis,
+                            depreciationAmount = periodAmount,
+                            accumulatedDepreciation = accumulated,
+                            bookValue = remainingBook
+                        )
                     )
-                )
+                }
             }
             return schedules
         }
@@ -637,10 +643,10 @@ class AssetRepository(
             val remainingBookValue =
                 (asset.purchaseCost - accumulatedDepreciation).coerceAtLeast(0.0)
 
-            val netProceeds = if (disposalType == "SCRAPPED" || disposalType == "DONATED") {
+            val signedNetProceeds = if (disposalType == "SCRAPPED" || disposalType == "DONATED") {
                 0.0
             } else {
-                (grossSalePrice - sellingFees).coerceAtLeast(0.0)
+                FinancialMathUtils.roundFiat(grossSalePrice - sellingFees)
             }
 
             val legs = mutableListOf<LedgerEntryEntity>()
@@ -658,8 +664,8 @@ class AssetRepository(
                 )
             }
 
-            // 2. Debit Destination Account with net proceeds
-            if (netProceeds > 0.0) {
+            // 2. Debit Destination Account with positive proceeds, or Credit funding account when fees exceed proceeds
+            if (signedNetProceeds > 0.0) {
                 val destAccountId = requireNotNull(destinationAccountId) {
                     "Destination account is required when net proceeds are positive."
                 }
@@ -667,9 +673,22 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = destAccountId,
-                        amount = netProceeds,
+                        amount = signedNetProceeds,
                         entryType = EntryType.DEBIT,
                         notes = "Net Sale Proceeds"
+                    )
+                )
+            } else if (signedNetProceeds < 0.0) {
+                val fundingAccountId = requireNotNull(destinationAccountId) {
+                    "Funding account is required when selling fees exceed gross sale proceeds."
+                }
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = fundingAccountId,
+                        amount = kotlin.math.abs(signedNetProceeds),
+                        entryType = EntryType.CREDIT,
+                        notes = "Net Disposal Outflow (Fees Exceed Proceeds)"
                     )
                 )
             }

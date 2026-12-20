@@ -362,7 +362,8 @@ fun NavGraphBuilder.accountsNavGraph(
                 initialPeriod = com.fidluc.moneymanager.feature.accounts.CategoryPeriodScope.fromNameOrDefault(
                     route.initialPeriod
                 ),
-                initialMonthOffset = route.initialMonthOffset
+                initialMonthOffset = route.initialMonthOffset,
+                fiscalYearStartMonthFlow = app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
             )
         )
         CategoryDetailScreen(

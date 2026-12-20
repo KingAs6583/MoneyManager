@@ -8,7 +8,6 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 
 /**
  * Privacy scaler modes for viewing financial balances in public environments.
@@ -62,7 +61,10 @@ data class FinancialPrivacyFormatter(
     val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
     val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
 
-    private val decimalSeparator: Char = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    private val symbols: DecimalFormatSymbols = DecimalFormatSymbols.getInstance(locale)
+    private val decimalSeparator: Char = symbols.decimalSeparator
+    private val zeroDigit: Char = symbols.zeroDigit
+    private val zeroOffset: Int = zeroDigit - '0'
 
     private fun resolveDecimalFormat(): DecimalFormat {
         val cache = decimalFormatCache.get() ?: mutableMapOf<String, DecimalFormat>().also {
@@ -83,8 +85,8 @@ data class FinancialPrivacyFormatter(
         get() = resolveDecimalFormat()
 
     companion object {
-        private val decimalFormatCache = ThreadLocal.withInitial {
-            mutableMapOf<String, DecimalFormat>()
+        private val decimalFormatCache = object : ThreadLocal<MutableMap<String, DecimalFormat>>() {
+            override fun initialValue(): MutableMap<String, DecimalFormat> = mutableMapOf()
         }
     }
 
@@ -215,17 +217,27 @@ data class FinancialPrivacyFormatter(
         suffix: String
     ): String {
         val factor = if (decimals == 2) 100L else 10L
-        val scaled = round(value * factor).toLong()
+        val scaled = kotlin.math.floor(value * factor + 0.5 + 1e-9).toLong()
         val whole = scaled / factor
         val frac = scaled % factor
+        fun StringBuilder.appendLocalizedDigits(number: Long) {
+            val raw = number.toString()
+            if (zeroOffset == 0) {
+                append(raw)
+            } else {
+                for (i in raw.indices) {
+                    append((raw[i] + zeroOffset))
+                }
+            }
+        }
         return buildString(prefix.length + 12 + suffix.length) {
             append(prefix)
-            append(whole)
+            appendLocalizedDigits(whole)
             append(decimalSeparator)
             if (decimals == 2 && frac < 10L) {
-                append('0')
+                append(zeroDigit)
             }
-            append(frac)
+            appendLocalizedDigits(frac)
             append(suffix)
         }
     }

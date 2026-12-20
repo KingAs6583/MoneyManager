@@ -59,7 +59,7 @@ private fun formatTwoDecimals(value: Double): String {
 
 private fun formatSignedOneDecimalPercent(value: Double): String {
     val scaled = round(value * 10.0).toLong()
-    val sign = if (scaled >= 0L) "+" else "-"
+    val sign = if (value >= 0.0) "+" else "-"
     val absScaled = abs(scaled)
     val whole = absScaled / 10L
     val tenths = absScaled % 10L
@@ -160,7 +160,7 @@ fun SwingTradeCard(
                             color = taxColor.copy(alpha = 0.12f)
                         ) {
                             Text(
-                                text = if (isLongTerm) "LTCG" else "STCG",
+                                text = if (isLongTerm) "Long-term" else "Short-term",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,

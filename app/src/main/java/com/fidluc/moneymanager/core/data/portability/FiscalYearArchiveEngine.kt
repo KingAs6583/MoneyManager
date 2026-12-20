@@ -131,7 +131,8 @@ object FiscalYearArchiveEngine {
         val snapshotDao = database.accountFiscalSnapshotDao()
 
         val allAccounts = accountDao.getAllAccounts()
-        val periodFlows = ledgerDao.getAccountPeriodFlowsBetween(fyStartMillis, fyEndMillis)
+        val periodFlows = ledgerDao
+            .getAccountPeriodFlowsExcludingCarryForwardBetween(fyStartMillis, fyEndMillis)
             .associateBy { it.accountId }
         val priorFlows = if (fyStartMillis > 0L) {
             ledgerDao.getAccountPeriodFlowsBetween(0L, fyStartMillis - 1L)
@@ -139,14 +140,17 @@ object FiscalYearArchiveEngine {
         } else {
             emptyMap()
         }
+        val latestClosedSnapshots = snapshotDao
+            .getLatestClosedSnapshotsBefore(fyStartMillis)
+            .associateBy { it.accountId }
 
         val snapshots = ArrayList<AccountFiscalSnapshotEntity>(allAccounts.size)
         val carryForwardBalances = ArrayList<Pair<AccountEntity, Double>>()
 
         for (account in allAccounts) {
-            val prevSnapshot = snapshotDao.getLatestClosedSnapshot(account.id)
+            val prevSnapshot = latestClosedSnapshots[account.id]
             val opening = when {
-                prevSnapshot != null && prevSnapshot.fyEndTimestamp < fyStartMillis -> prevSnapshot.closingBalance
+                prevSnapshot != null -> prevSnapshot.closingBalance
                 else -> {
                     val prior = priorFlows[account.id]
                     computeSignedNet(
@@ -190,6 +194,7 @@ object FiscalYearArchiveEngine {
             fiscalYearLabel = fiscalYearLabel,
             fyStartMillis = fyStartMillis,
             fyEndMillis = fyEndMillis,
+            snapshots = snapshots,
             exportOutputStream = exportOutputStream,
             password = password
         )
@@ -260,13 +265,13 @@ object FiscalYearArchiveEngine {
         fiscalYearLabel: String,
         fyStartMillis: Long,
         fyEndMillis: Long,
+        snapshots: List<AccountFiscalSnapshotEntity>,
         exportOutputStream: OutputStream,
         password: String?
     ) {
         DatabaseBackupEngine.checkpointWal(database)
         val liveDb = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-        val tempArchive = File(context.cacheDir, "temp_fy_archive_export.db")
-        val tempEncrypted = File(context.cacheDir, "temp_fy_archive_export.db.enc")
+        val tempArchive = File.createTempFile("fy_archive_export_", ".db", context.cacheDir)
         try {
             liveDb.copyTo(tempArchive, overwrite = true)
             SQLiteDatabase.openDatabase(
@@ -287,7 +292,9 @@ object FiscalYearArchiveEngine {
                 )
                 db.execSQL("DELETE FROM archive_metadata;")
                 db.execSQL(
-                    "INSERT INTO archive_metadata (archive_type, fiscal_year, fy_start, fy_end, exported_at) VALUES (?, ?, ?, ?, ?);",
+                    """
+                    INSERT INTO archive_metadata (archive_type, fiscal_year, fy_start, fy_end, exported_at) VALUES (?, ?, ?, ?, ?);
+                    """.trimIndent(),
                     arrayOf<Any>(
                         ARCHIVE_TYPE_FY,
                         fiscalYearLabel,
@@ -296,6 +303,37 @@ object FiscalYearArchiveEngine {
                         System.currentTimeMillis()
                     )
                 )
+                if (snapshots.isNotEmpty()) {
+                    db.beginTransaction()
+                    try {
+                        for (snap in snapshots) {
+                            db.execSQL(
+                                """
+                                INSERT OR REPLACE INTO account_fiscal_snapshots (
+                                    account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp,
+                                    opening_balance, total_debit, total_credit, closing_balance,
+                                    is_closed, last_recalculated_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                """.trimIndent(),
+                                arrayOf<Any>(
+                                    snap.accountId,
+                                    snap.fiscalYear,
+                                    snap.fyStartTimestamp,
+                                    snap.fyEndTimestamp,
+                                    snap.openingBalance,
+                                    snap.totalDebit,
+                                    snap.totalCredit,
+                                    snap.closingBalance,
+                                    if (snap.isClosed) 1 else 0,
+                                    snap.lastRecalculatedAt
+                                )
+                            )
+                        }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
                 db.execSQL(
                     """
                     DELETE FROM ledger_entries
@@ -355,9 +393,10 @@ object FiscalYearArchiveEngine {
             }
         } finally {
             BackupCryptoHelper.secureWipeAndDelete(tempArchive)
-            BackupCryptoHelper.secureWipeAndDelete(tempEncrypted)
-            File("${tempArchive.absolutePath}-wal").delete()
-            File("${tempArchive.absolutePath}-shm").delete()
+            val walFile = File("${tempArchive.absolutePath}-wal")
+            val shmFile = File("${tempArchive.absolutePath}-shm")
+            if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+            if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
         }
     }
 
@@ -366,8 +405,8 @@ object FiscalYearArchiveEngine {
         inputStream: InputStream,
         password: String? = null
     ): ArchiveLoadedData = withContext(Dispatchers.IO) {
-        val tempRaw = File(context.cacheDir, "audit_archive_raw.tmp")
-        val targetDb = File(context.cacheDir, RO_TEMP_NAME)
+        val tempRaw = File.createTempFile("audit_archive_raw_", ".tmp", context.cacheDir)
+        val targetDb = File.createTempFile("audit_archive_ro_", ".db", context.cacheDir)
         try {
             BackupCryptoHelper.copyStreamBounded(
                 inputStream = inputStream,
@@ -408,13 +447,20 @@ object FiscalYearArchiveEngine {
             throw e
         } finally {
             BackupCryptoHelper.secureWipeAndDelete(tempRaw)
+            BackupCryptoHelper.secureWipeAndDelete(targetDb)
+            val walFile = File("${targetDb.absolutePath}-wal")
+            val shmFile = File("${targetDb.absolutePath}-shm")
+            if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+            if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
         }
     }
 
     fun cleanupReadOnlyTempFiles(context: Context) {
         BackupCryptoHelper.secureWipeAndDelete(File(context.cacheDir, RO_TEMP_NAME))
-        File(context.cacheDir, "$RO_TEMP_NAME-wal").delete()
-        File(context.cacheDir, "$RO_TEMP_NAME-shm").delete()
+        val walFile = File(context.cacheDir, "$RO_TEMP_NAME-wal")
+        val shmFile = File(context.cacheDir, "$RO_TEMP_NAME-shm")
+        if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+        if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
     }
 
     suspend fun exportLoadedArchiveToCsv(
@@ -483,7 +529,13 @@ object FiscalYearArchiveEngine {
                    ELSE 0.0 END), 0.0) AS bal
             FROM accounts a
             LEFT JOIN ledger_entries l ON a.id = l.account_id
-            LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+            LEFT JOIN journal_entries j
+              ON l.journal_id = j.id
+             AND j.is_voided = 0
+             AND NOT EXISTS (
+                 SELECT 1 FROM journal_entries orig
+                 WHERE orig.id = j.reversal_of_id AND orig.is_voided = 1
+             )
             WHERE a.type IN ('ASSET', 'LIABILITY')
             GROUP BY a.id
             ORDER BY a.type ASC, a.name ASC

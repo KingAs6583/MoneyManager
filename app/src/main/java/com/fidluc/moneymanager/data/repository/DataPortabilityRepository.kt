@@ -45,23 +45,13 @@ class DataPortabilityRepository(
         endTime: Long,
         currencySymbol: String
     ): String = withContext(ioDispatcher) {
-        val txs = database.ledgerDao().getTransactionsForDateRangeSync(startTime, endTime)
-        val accounts = database.accountDao().getAllAccounts().associateBy { it.id }
-
-        val incomeMap = mutableMapOf<String, Double>()
-        for (tx in txs) {
-            for (leg in tx.legs) {
-                if (leg.entryType == EntryType.CREDIT) {
-                    val acc = accounts[leg.accountId]
-                    if (acc != null && acc.type == AccountType.INCOME) {
-                        incomeMap[acc.name] = (incomeMap[acc.name] ?: 0.0) + leg.amount
-                    }
-                }
-            }
-        }
-        val incomeList = incomeMap.toList().sortedByDescending { it.second }
+        val analyticsDao = database.ledgerAnalyticsDao()
+        val incomeList =
+            analyticsDao.observeCategoryIncomeBetween(startTime, endTime).first()
+                .map { it.categoryName to it.totalAmount }
+                .sortedByDescending { it.second }
         val expenseList =
-            database.ledgerAnalyticsDao().observeCategorySpendingBetween(startTime, endTime).first()
+            analyticsDao.observeCategorySpendingBetween(startTime, endTime).first()
 
         CsvReportGenerator.generatePnlCsv(
             startTime = startTime,

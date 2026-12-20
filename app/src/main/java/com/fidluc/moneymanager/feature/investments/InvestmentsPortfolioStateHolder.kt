@@ -165,7 +165,7 @@ internal class InvestmentsPortfolioStateHolder(
             .filter { it.accountType == AccountType.ASSET && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         val liabilitySum = balances
-            .filter { it.accountType == AccountType.LIABILITY }
+            .filter { it.accountType == AccountType.LIABILITY && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         NetWorthFlowData(netWorth = nw, totalAssets = assetSum, totalLiabilities = liabilitySum)
     }

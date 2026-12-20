@@ -137,7 +137,7 @@ fun formatFixed(value: Double, decimals: Int = 2): String {
         2 -> 100L
         else -> return String.format(Locale.US, "%.${decimals}f", value)
     }
-    val scaled = kotlin.math.round(kotlin.math.abs(value) * factor).toLong()
+    val scaled = kotlin.math.floor(kotlin.math.abs(value) * factor + 0.5 + 1e-9).toLong()
     val isNegative = value < 0.0 && scaled > 0L
     if (decimals == 0) {
         return if (isNegative) "-$scaled" else scaled.toString()

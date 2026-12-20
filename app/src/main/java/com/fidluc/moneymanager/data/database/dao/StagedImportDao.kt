@@ -605,8 +605,8 @@ interface StagedImportDao {
           AND (:batchId IS NULL OR batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
           AND (
-            (:readyOnly = 1 AND suggested_category_id IS NOT NULL AND suggested_category_id > 0)
-            OR (:readyOnly = 0 AND (suggested_category_id IS NULL OR suggested_category_id <= 0))
+            (:readyOnly = 1 AND ((suggested_category_id IS NOT NULL AND suggested_category_id > 0) OR capitalize_asset_name IS NOT NULL))
+            OR (:readyOnly = 0 AND (suggested_category_id IS NULL OR suggested_category_id <= 0) AND capitalize_asset_name IS NULL)
           )
         """
     )
@@ -617,6 +617,32 @@ interface StagedImportDao {
         includeRawInNotes: Boolean,
         updatedAt: Long = System.currentTimeMillis()
     )
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+        """
+    )
+    suspend fun getPendingCount(): Int
+
+    @Query(
+        """
+        SELECT id FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+          AND (:batchId IS NULL OR batch_id = :batchId)
+          AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
+          AND (
+            LOWER(description) LIKE '%' || :keyword || '%'
+            OR (custom_title IS NOT NULL AND LOWER(custom_title) LIKE '%' || :keyword || '%')
+          )
+        """
+    )
+    suspend fun getPendingIdsMatchingKeyword(
+        batchId: Long?,
+        accountIdFilter: Long?,
+        keyword: String
+    ): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMerchantRule(rule: MerchantRuleEntity)

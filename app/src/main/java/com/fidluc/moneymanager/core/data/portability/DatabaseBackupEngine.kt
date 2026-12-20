@@ -103,18 +103,39 @@ object DatabaseBackupEngine {
     fun checkpointWal(database: MoneyManagerDatabase) {
         try {
             val db = database.openHelper.writableDatabase
-            db.query("PRAGMA wal_checkpoint(FULL);").use { it.moveToFirst() }
-            db.query("PRAGMA wal_checkpoint(TRUNCATE);").use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val busy = cursor.getInt(0)
-                    val log = cursor.getInt(1)
-                    val checkpointed = cursor.getInt(2)
-                    AppLogger.d(
-                        TAG,
-                        "WAL Checkpoint executed: busy=$busy, log=$log, checkpointed=$checkpointed"
-                    )
+            val maxAttempts = 5
+            var lastBusy = 0
+            var lastLog = 0
+            var lastCheckpointed = 0
+            for (attempt in 1..maxAttempts) {
+                db.query("PRAGMA wal_checkpoint(FULL);").use { it.moveToFirst() }
+                db.query("PRAGMA wal_checkpoint(TRUNCATE);").use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        lastBusy = cursor.getInt(0)
+                        lastLog = cursor.getInt(1)
+                        lastCheckpointed = cursor.getInt(2)
+                    } else {
+                        lastBusy = 0
+                        lastLog = 0
+                        lastCheckpointed = 0
+                    }
+                }
+                AppLogger.d(
+                    TAG,
+                    "WAL Checkpoint attempt $attempt/$maxAttempts: busy=$lastBusy, log=$lastLog, checkpointed=$lastCheckpointed"
+                )
+                if (lastBusy == 0 && (lastLog <= 0 || lastCheckpointed >= lastLog)) {
+                    return
+                }
+                if (attempt < maxAttempts) {
+                    Thread.sleep(25L * attempt)
                 }
             }
+            throw IllegalStateException(
+                "WAL checkpoint incomplete after $maxAttempts attempts (busy=$lastBusy, log=$lastLog, checkpointed=$lastCheckpointed)"
+            )
+        } catch (e: IllegalStateException) {
+            throw e
         } catch (e: Exception) {
             AppLogger.e(TAG, "Error during WAL checkpointing", e)
             throw IllegalStateException("Failed to checkpoint SQLite WAL: ${e.message}", e)
@@ -278,8 +299,9 @@ object DatabaseBackupEngine {
                 throw IllegalArgumentException("This backup is encrypted with AES-256-GCM. Please enter the password to restore.")
             }
             onProgress?.invoke("Decrypting database with AES-256-GCM...", 0.30f)
-            val decryptedFile = File.createTempFile("dc_", ".db", context.cacheDir)
+            var decryptedFile: File? = null
             try {
+                decryptedFile = File.createTempFile("dc_", ".db", context.cacheDir)
                 FileInputStream(tempCandidateFile).use { inStream ->
                     FileOutputStream(decryptedFile).use { outStream ->
                         BackupCryptoHelper.decryptStream(
@@ -295,7 +317,7 @@ object DatabaseBackupEngine {
                 }
             } catch (e: Exception) {
                 secureWipeAndDelete(tempCandidateFile)
-                secureWipeAndDelete(decryptedFile)
+                if (decryptedFile != null) secureWipeAndDelete(decryptedFile)
                 throw IllegalArgumentException(
                     "Decryption failed. Incorrect password or corrupted backup file.",
                     e
@@ -331,7 +353,12 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Creating pre-restore safety snapshot...", 0.80f)
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-        val safetySnapshotFile = File.createTempFile("ss_", ".db", context.cacheDir)
+        val safetySnapshotFile = try {
+            File.createTempFile("ss_", ".db", context.cacheDir)
+        } catch (e: Exception) {
+            secureWipeAndDelete(workingSqliteFile)
+            throw e
+        }
 
         try {
             if (liveDbFile.exists()) {
@@ -342,10 +369,6 @@ object DatabaseBackupEngine {
             onProgress?.invoke("Replacing active database...", 0.90f)
             try {
                 MoneyManagerDatabase.closeInstance()
-                val walFile = File("${liveDbFile.absolutePath}-wal")
-                val shmFile = File("${liveDbFile.absolutePath}-shm")
-                if (walFile.exists()) walFile.delete()
-                if (shmFile.exists()) shmFile.delete()
 
                 val dbParent = liveDbFile.parentFile ?: context.cacheDir
                 val stagedLiveFile = File.createTempFile("staged_restore_", ".db", dbParent)
@@ -354,6 +377,10 @@ object DatabaseBackupEngine {
                     if (stagedLiveFile.length() != workingSqliteFile.length()) {
                         throw IllegalStateException("Staged database size mismatch (${stagedLiveFile.length()} != ${workingSqliteFile.length()}).")
                     }
+                    val walFile = File("${liveDbFile.absolutePath}-wal")
+                    val shmFile = File("${liveDbFile.absolutePath}-shm")
+                    if (walFile.exists()) walFile.delete()
+                    if (shmFile.exists()) shmFile.delete()
                     if (!stagedLiveFile.renameTo(liveDbFile)) {
                         stagedLiveFile.copyTo(liveDbFile, overwrite = true)
                         if (liveDbFile.length() != workingSqliteFile.length()) {
@@ -378,9 +405,21 @@ object DatabaseBackupEngine {
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Error during database swap; rolling back to safety snapshot", e)
                 if (safetySnapshotFile.exists()) {
-                    safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
-                    secureWipeAndDelete(safetySnapshotFile)
-                    MoneyManagerDatabase.resetInstance(context)
+                    try {
+                        safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
+                        secureWipeAndDelete(safetySnapshotFile)
+                        MoneyManagerDatabase.resetInstance(context)
+                    } catch (rollbackError: Exception) {
+                        AppLogger.e(
+                            TAG,
+                            "Rollback failed; retaining safety snapshot at ${safetySnapshotFile.absolutePath}",
+                            rollbackError
+                        )
+                        throw IllegalStateException(
+                            "Database restore failed: ${e.message}. Rollback also failed: ${rollbackError.message}. Safety snapshot retained at: ${safetySnapshotFile.absolutePath}",
+                            rollbackError
+                        )
+                    }
                 }
                 throw IllegalStateException(
                     "Database restore failed: ${e.message}. Live state was rolled back.",
@@ -388,7 +427,6 @@ object DatabaseBackupEngine {
                 )
             }
         } finally {
-            if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
             secureWipeAndDelete(workingSqliteFile)
         }
     }

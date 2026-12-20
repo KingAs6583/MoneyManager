@@ -43,7 +43,7 @@ class BaselineProfileGenerator {
 
             // Exercise primary navigation tabs, key sub-tabs, and scrollable lists.
             val tabSubTabs = linkedMapOf(
-                "Ledger" to emptyList(),
+                "Trans" to emptyList(),
                 "Accounts" to listOf("Accounts", "Categories", "Envelopes"),
                 "Wealth" to listOf("Overview", "Assets", "Debts", "Invest"),
                 "Stats" to listOf("Health", "Split", "Trends"),

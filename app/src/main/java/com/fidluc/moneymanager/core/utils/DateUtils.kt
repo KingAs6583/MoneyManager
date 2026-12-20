@@ -11,12 +11,12 @@ object DateUtils {
     const val DISPLAY_DATE_TIME_FORMAT = "dd MMM yyyy, HH:mm"
     const val MONTH_YEAR_FORMAT = "MMMM yyyy"
 
-    private val formatters = ThreadLocal.withInitial {
-        mutableMapOf<String, SimpleDateFormat>()
+    private val formatters = object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+        override fun initialValue(): MutableMap<String, SimpleDateFormat> = mutableMapOf()
     }
 
-    private val reusableDate = ThreadLocal.withInitial {
-        Date()
+    private val reusableDate = object : ThreadLocal<Date>() {
+        override fun initialValue(): Date = Date()
     }
 
     private fun getFormatter(pattern: String, locale: Locale): SimpleDateFormat {

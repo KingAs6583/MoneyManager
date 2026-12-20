@@ -580,6 +580,11 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (65, ${t.fourHundredDaysAgo}, 'Opening Balance: Legacy Office Desk & Chairs', 'OB-AST-09', 'MANUAL', 0, 9, ${t.fourHundredDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (65, 52, 'DEBIT', 25000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (65, 1, 'CREDIT', 25000.0)")
+
+        // Accumulated depreciation bringing Asset 9 from 25,000 down to 2,000 salvage value (Journal 66)
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (66, ${t.thirtyDaysAgo}, 'Accumulated Depreciation: Legacy Office Desk & Chairs', 'DEP-AST-09', 'DEPRECIATION', 0, 9, ${t.thirtyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (66, 42, 'DEBIT', 23000.0)")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (66, 52, 'CREDIT', 23000.0)")
     }
 
     // ==========================================
@@ -640,6 +645,7 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (63, 'Opening Balance: Enterprise Server Rack', 'OB-AST-07', 'Capitalized enterprise server rack opening balance')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (64, 'Opening Balance: Commercial Warehouse Leasehold', 'OB-AST-08', 'Capitalized warehouse leasehold opening balance')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (65, 'Opening Balance: Legacy Office Desk & Chairs', 'OB-AST-09', 'Capitalized legacy office furniture opening balance')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (66, 'Accumulated Depreciation: Legacy Office Desk & Chairs', 'DEP-AST-09', 'Fully amortized office furniture accumulated depreciation')")
     }
 
     // ==========================================
@@ -684,6 +690,7 @@ object DatabaseSeeder {
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (5, 3, 1, ${t.twentyFiveDaysAgo}, 5654.76, 5654.76, 819345.24, 0, NULL)")
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (6, 7, 1, ${t.tenDaysAgo}, 3000.0, 3000.0, 177000.0, 0, NULL)")
         db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (7, 8, 1, ${t.fifteenDaysAgo}, 2916.67, 2916.67, 347083.33, 0, NULL)")
+        db.execSQL("INSERT OR REPLACE INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (8, 9, 1, ${t.thirtyDaysAgo}, 23000.0, 23000.0, 2000.0, 1, 66)")
     }
 }
 

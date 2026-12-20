@@ -34,7 +34,14 @@ object UniversalAdvanceTaxEngine {
             // If milestone month is before the fiscal start month, it rolls into the next calendar year
             val milestoneYear =
                 if (item.month < profile.fiscalYearStartMonth) fyStartYear + 1 else fyStartYear
-            dueCal.set(milestoneYear, item.month - 1, item.day, 23, 59, 59)
+            dueCal.set(Calendar.YEAR, milestoneYear)
+            dueCal.set(Calendar.MONTH, item.month - 1)
+            dueCal.set(Calendar.DAY_OF_MONTH, 1)
+            val clampedDay = item.day.coerceIn(1, dueCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            dueCal.set(Calendar.DAY_OF_MONTH, clampedDay)
+            dueCal.set(Calendar.HOUR_OF_DAY, 23)
+            dueCal.set(Calendar.MINUTE, 59)
+            dueCal.set(Calendar.SECOND, 59)
             dueCal.set(Calendar.MILLISECOND, 999)
             val dueTimestamp = dueCal.timeInMillis
 

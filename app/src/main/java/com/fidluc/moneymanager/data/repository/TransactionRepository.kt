@@ -253,10 +253,16 @@ class TransactionRepository(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        sourceType: SourceType = SourceType.MANUAL
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Expense amount must be positive: $amount" }
-        val grossTotal = FinancialMathUtils.roundFiat(amount + taxAmount + frictionalCost)
+        require(amount.isFinite() && amount > 0.0) { "Expense amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be non-negative: $frictionalCost" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val grossTotal = FinancialMathUtils.roundFiat(roundedAmount + roundedTax + roundedFriction)
         val sanitizedDesc = description.toSentenceCase().ifBlank { "Expense" }
         val sanitizedNotes = notes.trim()
         val sanitizedRefNo = referenceNo.trim()
@@ -265,22 +271,22 @@ class TransactionRepository(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
+            sourceType = sourceType,
             linkedAssetId = linkedAssetId,
-            taxAmount = taxAmount,
-            frictionalCost = frictionalCost
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
         )
 
         val legs = updateHelper.buildExpenseLegs(
             journalId = 0L,
-            amount = amount,
+            amount = roundedAmount,
             grossTotal = grossTotal,
             fromAccountId = fromAccountId,
             categoryAccountId = categoryAccountId,
             envelopeId = envelopeId,
             sanitizedNotes = sanitizedNotes,
-            taxAmount = taxAmount,
-            frictionalCost = frictionalCost,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction,
             taxAccountId = taxAccountId
         )
 

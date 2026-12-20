@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
@@ -139,23 +138,21 @@ class LoanDetailViewModel(
             initialValue = LoanCoreUiState(isLoading = true)
         )
 
+    private val totalInterestPaidFlow: Flow<Double> = summaryFlow
+        .map { it?.accountId }
+        .distinctUntilChanged()
+        .flatMapLatest { accId ->
+            if (accId != null && accId > 0L) {
+                debtLoanRepository.observeTotalInterestPaidForLoan(accId)
+            } else {
+                flowOf(0.0)
+            }
+        }
+
     val repaymentState: StateFlow<LoanRepaymentUiState> = combine(
         historyFlow,
-        interestExpenseIdsFlow
-    ) { history, interestExpenseIds ->
-        val totalInterestPaid = history
-            .filter { !it.journal.isVoided && it.journal.reversalOfId == null }
-            .sumOf { journalWithLegs ->
-                journalWithLegs.legs
-                    .filter { leg ->
-                        leg.entryType == EntryType.DEBIT &&
-                                (leg.accountId in interestExpenseIds ||
-                                        leg.notes.contains("interest", ignoreCase = true)) &&
-                                !leg.notes.contains("foreclosure", ignoreCase = true) &&
-                                !leg.notes.contains("frictional", ignoreCase = true)
-                    }
-                    .sumOf { it.amount }
-            }
+        totalInterestPaidFlow
+    ) { history, totalInterestPaid ->
         LoanRepaymentUiState(
             repaymentHistory = history,
             totalInterestPaid = totalInterestPaid

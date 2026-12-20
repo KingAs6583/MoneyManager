@@ -86,7 +86,10 @@ fun SmartEmiRepaymentSheet(
 
     // Initial default total: prefilled emiAmount if set and <= currentBalance, else currentBalance
     val defaultTotal = if (debt.emiAmount != null && debt.emiAmount > 0.0) {
-        debt.emiAmount
+        if (debt.currentBalance > 0.0) minOf(
+            debt.emiAmount,
+            debt.currentBalance
+        ) else debt.emiAmount
     } else {
         debt.currentBalance
     }

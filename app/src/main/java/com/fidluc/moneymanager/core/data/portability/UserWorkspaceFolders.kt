@@ -66,6 +66,24 @@ object UserWorkspaceFolders {
         }
     }
 
+    /**
+     * Read-only subfolder lookup: never checks canWrite() and never creates directories.
+     */
+    fun findSubfolderReadOnly(
+        context: Context,
+        treeUri: Uri,
+        subfolder: WorkspaceSubfolder
+    ): DocumentFile? {
+        val selectedRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+        if (selectedRoot.name.equals(subfolder.folderName, ignoreCase = true)) return selectedRoot
+        val appRoot = if (selectedRoot.name.equals(APP_FOLDER_NAME, ignoreCase = true)) {
+            selectedRoot
+        } else {
+            selectedRoot.findFile(APP_FOLDER_NAME)?.takeIf { it.isDirectory } ?: selectedRoot
+        }
+        return appRoot.findFile(subfolder.folderName)?.takeIf { it.isDirectory }
+    }
+
     fun resolveSubfolderUri(
         context: Context,
         treeUri: Uri?,

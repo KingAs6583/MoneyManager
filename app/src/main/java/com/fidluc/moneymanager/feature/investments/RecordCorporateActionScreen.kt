@@ -67,7 +67,8 @@ fun RecordCorporateActionScreen(
     onRecordDividend: (brokerAccountId: Long?, destinationBankId: Long, grossAmount: Double, taxWithheld: Double, notes: String) -> Unit,
     onRecordSplit: (brokerAccountId: Long?, ratioNumerator: Double, ratioDenominator: Double, notes: String) -> Unit,
     onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    submissionResetKey: Int = 0
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -114,26 +115,38 @@ fun RecordCorporateActionScreen(
     }
 
     var showCorporateActionConfirm by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(submissionResetKey) {
+        if (submissionResetKey > 0) {
+            isSubmitting = false
+        }
+    }
     val commitAction: () -> Unit = {
-        when (selectedMode) {
-            CorporateActionMode.DIVIDEND -> {
-                selectedBankId?.let { bankId ->
-                    onRecordDividend(
-                        selectedBrokerId,
-                        bankId,
-                        grossAmount,
-                        tdsAmount,
-                        notesInput
-                    )
+        if (!isSubmitting) {
+            isSubmitting = true
+            when (selectedMode) {
+                CorporateActionMode.DIVIDEND -> {
+                    val bankId = selectedBankId
+                    if (bankId != null) {
+                        onRecordDividend(
+                            selectedBrokerId,
+                            bankId,
+                            grossAmount,
+                            tdsAmount,
+                            notesInput
+                        )
+                    } else {
+                        isSubmitting = false
+                    }
                 }
-            }
 
-            CorporateActionMode.STOCK_SPLIT -> {
-                onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
-            }
+                CorporateActionMode.STOCK_SPLIT -> {
+                    onRecordSplit(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                }
 
-            CorporateActionMode.BONUS_SHARES -> {
-                onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                CorporateActionMode.BONUS_SHARES -> {
+                    onRecordBonus(selectedBrokerId, ratioNum, ratioDen, notesInput)
+                }
             }
         }
     }
@@ -170,7 +183,7 @@ fun RecordCorporateActionScreen(
                                     showCorporateActionConfirm = true
                                 }
                             },
-                            enabled = canSubmit,
+                            enabled = canSubmit && !isSubmitting,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.income else MaterialTheme.colorScheme.primary

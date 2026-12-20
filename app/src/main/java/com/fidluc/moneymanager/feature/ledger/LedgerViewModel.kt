@@ -218,13 +218,22 @@ class LedgerViewModel(
         initialValue = LedgerKpiUiState()
     )
 
+    private val activeFilterFlow = combine(
+        _selectedTransactionType,
+        _selectedAccountId,
+        debouncedSearchQuery
+    ) { typeFilter, accountId, query ->
+        Triple(typeFilter, accountId, query)
+    }
+
     val transactionsUiState: StateFlow<LedgerTransactionsUiState> = combine(
         transactionsFlow,
         activeAccountsFlow,
-        _selectedTransactionType,
+        activeFilterFlow,
         dailyCashFlowFlow,
         dateFormatFlow
-    ) { rawTransactions, accounts, typeFilter, dailyCashFlows, dateFormatPattern ->
+    ) { rawTransactions, accounts, (typeFilter, selectedAccountId, searchQuery), dailyCashFlows, dateFormatPattern ->
+        val isUnfiltered = selectedAccountId == null && typeFilter == null && searchQuery.isBlank()
         val accMap = accounts.associateBy { it.id }
         val typeFilteredTransactions = if (typeFilter != null) {
             rawTransactions.filter { tx ->
@@ -268,7 +277,7 @@ class LedgerViewModel(
                         }
                 }
 
-                val dayCashFlow = cashFlowMap[dayKey]
+                val dayCashFlow = if (isUnfiltered) cashFlowMap[dayKey] else null
                 var dayIncome = 0.0
                 var dayExpense = 0.0
                 if (dayCashFlow != null) {

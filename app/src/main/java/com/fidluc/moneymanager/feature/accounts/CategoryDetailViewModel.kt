@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -95,8 +99,14 @@ class CategoryDetailViewModel(
     private val transactionRepository: TransactionRepository,
     private val envelopeRepository: EnvelopeRepository,
     initialPeriod: CategoryPeriodScope = CategoryPeriodScope.MONTH,
-    initialMonthOffset: Int = 0
+    initialMonthOffset: Int = 0,
+    fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+        LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+    )
 ) : ViewModel() {
+
+    private val fyStartMonthDistinct: Flow<FiscalYearStartMonth> =
+        fiscalYearStartMonthFlow.distinctUntilChanged()
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
@@ -133,7 +143,11 @@ class CategoryDetailViewModel(
         )
     }
 
-    private fun getPeriodRange(period: CategoryPeriodScope, monthOffset: Int): Pair<Long, Long> {
+    private fun getPeriodRange(
+        period: CategoryPeriodScope,
+        monthOffset: Int,
+        fyStartMonth: FiscalYearStartMonth
+    ): Pair<Long, Long> {
         val cal = java.util.Calendar.getInstance()
         return when (period) {
             CategoryPeriodScope.MONTH -> {
@@ -157,7 +171,7 @@ class CategoryDetailViewModel(
             }
 
             CategoryPeriodScope.THIS_FISCAL_YEAR -> {
-                com.fidluc.moneymanager.core.utils.FiscalYearContext().getFiscalYearRange()
+                FiscalYearContext(fyStartMonth).getFiscalYearRange()
             }
 
             CategoryPeriodScope.ALL_TIME -> 0L to Long.MAX_VALUE
@@ -167,10 +181,10 @@ class CategoryDetailViewModel(
     val summaryUiState: StateFlow<CategorySummaryUiState> = combine(
         accountRepository.observeAccount(categoryId),
         accountRepository.observeHierarchicalTree(),
-        combine(_selectedPeriod, _monthOffset) { period, offset ->
-            period to offset
-        }.flatMapLatest { (period, offset) ->
-            val (start, end) = getPeriodRange(period, offset)
+        combine(_selectedPeriod, _monthOffset, fyStartMonthDistinct) { period, offset, fyStart ->
+            Triple(period, offset, fyStart)
+        }.flatMapLatest { (period, offset, fyStart) ->
+            val (start, end) = getPeriodRange(period, offset, fyStart)
             val label = formatMonthLabel(offset)
             combine(
                 accountRepository.observeCategorySpendingForPeriod(categoryId, start, end),
@@ -223,6 +237,15 @@ class CategoryDetailViewModel(
                     )
                 } else {
                     mappedSubs
+                }
+            } else if (isParent && metrics.period != CategoryPeriodScope.ALL_TIME) {
+                targetNode.children.map { child ->
+                    SubcategoryShare(
+                        accountId = child.accountId,
+                        name = child.name,
+                        balance = 0.0,
+                        percentageOfParent = 0.0
+                    )
                 }
             } else {
                 val mappedSubs = targetNode.children.map { child ->
@@ -298,16 +321,26 @@ class CategoryDetailViewModel(
     )
 
     private val allRelevantTransactions: Flow<List<JournalWithLegs>> =
-        combine(categoryAccountMap, _selectedPeriod, _monthOffset) { accMap, period, offset ->
-            Triple(accMap, period, offset)
-        }.flatMapLatest { (accMap, period, offset) ->
+        combine(
+            categoryAccountMap,
+            combine(
+                _selectedPeriod,
+                _monthOffset,
+                fyStartMonthDistinct
+            ) { period, offset, fyStart ->
+                Triple(period, offset, fyStart)
+            }
+        ) { accMap, (period, offset, fyStart) ->
+            accMap to Triple(period, offset, fyStart)
+        }.flatMapLatest { (accMap, periodTriple) ->
+            val (period, offset, fyStart) = periodTriple
             val ids = accMap.keys.toList()
             if (ids.isEmpty()) flowOf(emptyList())
             else {
                 if (period == CategoryPeriodScope.ALL_TIME) {
                     transactionRepository.observeTransactionsForAccounts(ids, limit = 500)
                 } else {
-                    val (start, end) = getPeriodRange(period, offset)
+                    val (start, end) = getPeriodRange(period, offset, fyStart)
                     transactionRepository.observeTransactionsForAccountsInRange(
                         accountIds = ids,
                         startTime = start,
@@ -399,7 +432,10 @@ class CategoryDetailViewModel(
             transactionRepository: TransactionRepository,
             envelopeRepository: EnvelopeRepository,
             initialPeriod: CategoryPeriodScope = CategoryPeriodScope.MONTH,
-            initialMonthOffset: Int = 0
+            initialMonthOffset: Int = 0,
+            fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+                LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+            )
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CategoryDetailViewModel(
@@ -408,7 +444,8 @@ class CategoryDetailViewModel(
                     transactionRepository = transactionRepository,
                     envelopeRepository = envelopeRepository,
                     initialPeriod = initialPeriod,
-                    initialMonthOffset = initialMonthOffset
+                    initialMonthOffset = initialMonthOffset,
+                    fiscalYearStartMonthFlow = fiscalYearStartMonthFlow
                 )
             }
         }

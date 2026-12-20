@@ -415,6 +415,9 @@ interface LedgerDao {
      */
     @Transaction
     suspend fun deleteTransaction(journalId: Long) {
+        if (findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot delete a depreciation-linked journal entry")
+        }
         deleteFtsIndex(journalId)
         deleteJournalEntryById(journalId)
     }
@@ -432,6 +435,9 @@ interface LedgerDao {
         }
         if (original.reversalOfId != null) {
             throw IllegalStateException("Cannot void a reversal transaction")
+        }
+        if (findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot void a depreciation-linked journal entry")
         }
         val originalLegs = getLedgerEntriesByJournalId(journalId)
 
@@ -757,6 +763,31 @@ interface LedgerDao {
     """
     )
     suspend fun getAccountPeriodFlowsBetween(
+        startTime: Long,
+        endTime: Long
+    ): List<AccountPeriodFlowTuple>
+
+    /**
+     * Same as [getAccountPeriodFlowsBetween], excluding synthetic FY carry-forward
+     * "Opening Balance (Post FY ...)" entries so consecutive FY closes never double-count
+     * balances already represented by the prior closed snapshot.
+     */
+    @Query(
+        """
+        SELECT l.account_id AS accountId,
+               COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS totalDebit,
+               COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS totalCredit
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        WHERE j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime
+          AND j.timestamp <= :endTime
+          AND NOT (j.source_type = 'MANUAL' AND j.description LIKE 'Opening Balance (Post FY %)')
+        GROUP BY l.account_id
+    """
+    )
+    suspend fun getAccountPeriodFlowsExcludingCarryForwardBetween(
         startTime: Long,
         endTime: Long
     ): List<AccountPeriodFlowTuple>

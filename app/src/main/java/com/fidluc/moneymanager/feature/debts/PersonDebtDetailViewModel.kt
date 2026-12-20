@@ -65,11 +65,13 @@ class PersonDebtDetailViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
-    private val monthFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     }
-    private val dayFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
     }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())

@@ -273,12 +273,14 @@ interface LedgerAnalyticsDao {
         SELECT
             COALESCE(SUM(CASE
                 WHEN LOWER(a.name) LIKE '%advance tax%'
+                  OR LOWER(a.name) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%advance tax%'
                   OR LOWER(l.notes) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%challan 280%'
                 THEN l.amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
             COALESCE(SUM(CASE
                 WHEN NOT (LOWER(a.name) LIKE '%advance tax%'
+                  OR LOWER(a.name) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%advance tax%'
                   OR LOWER(l.notes) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%challan 280%')
@@ -321,8 +323,10 @@ interface LedgerAnalyticsDao {
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
           AND (
               LOWER(a.name) LIKE '%advance tax%'
+              OR LOWER(a.name) LIKE '%estimated tax%'
               OR LOWER(l.notes) LIKE '%advance tax%'
               OR LOWER(l.notes) LIKE '%estimated tax%'
+              OR LOWER(l.notes) LIKE '%challan 280%'
               OR LOWER(a.name) LIKE '%tds%'
               OR LOWER(a.name) LIKE '%withholding%'
               OR LOWER(l.notes) LIKE '%tds%'
@@ -379,7 +383,7 @@ interface LedgerAnalyticsDao {
     @Query(
         """
         SELECT COALESCE(SUM(
-            CASE WHEN a.type = 'ASSET' THEN
+            CASE WHEN a.type IN ('ASSET', 'EXPENSE') THEN
                 CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
             ELSE
                 CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END

@@ -149,6 +149,24 @@ class StatementSandboxRepository(
         applyToBothDirections
     )
 
+    suspend fun getPendingCount(): Int = withContext(ioDispatcher) {
+        database.stagedImportDao().getPendingCount()
+    }
+
+    suspend fun getPendingIdsMatchingKeyword(
+        batchId: Long?,
+        accountIdFilter: Long?,
+        keyword: String
+    ): List<Long> = withContext(ioDispatcher) {
+        val needle = keyword.trim().lowercase()
+        if (needle.isEmpty()) return@withContext emptyList()
+        database.stagedImportDao().getPendingIdsMatchingKeyword(
+            batchId = batchId,
+            accountIdFilter = accountIdFilter,
+            keyword = needle
+        )
+    }
+
     private fun normalizeExplicitPattern(raw: String): String =
         ruleAndDedupDelegate.normalizeExplicitPattern(raw)
 

@@ -621,7 +621,8 @@ internal object DatabaseMergeEngine {
                            COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
                        ) < 0.001
                    )
-            );
+            )
+            ORDER BY CASE WHEN b.reversal_of_id IS NULL THEN 0 ELSE 1 END, b.id;
             """.trimIndent()
         } else {
             """
@@ -636,7 +637,8 @@ internal object DatabaseMergeEngine {
                       COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
                       COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
                   ) < 0.001
-            );
+            )
+            ORDER BY CASE WHEN b.reversal_of_id IS NULL THEN 0 ELSE 1 END, b.id;
             """.trimIndent()
         }
 

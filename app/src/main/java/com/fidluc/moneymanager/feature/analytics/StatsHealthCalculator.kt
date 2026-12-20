@@ -25,7 +25,9 @@ internal object StatsHealthCalculator {
 
     private const val MILLIS_PER_DAY = 1000.0 * 60.0 * 60.0 * 24.0
     private const val DAYS_PER_YEAR = 365.25
-    private val dayKeyFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    private val dayKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     fun computeLiquidRunwayDays(liquidCash: Double, monthlyExpenses: Double): Double {
         if (liquidCash <= 0.0 || monthlyExpenses <= 0.0) return 0.0

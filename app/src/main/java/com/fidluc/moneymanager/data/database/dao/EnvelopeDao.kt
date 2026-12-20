@@ -7,12 +7,14 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.roundToLong
 
 /**
  * Data Access Object for virtual envelopes, allocation rules, and inter-bucket transfers.
@@ -247,7 +249,8 @@ interface EnvelopeDao {
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'ASSET'
-          AND a.sub_type IN ('BANK', 'CASH', 'WALLET')
+          AND a.sub_type IN ('BANK', 'CASH')
+          AND a.include_in_net_worth = 1
           AND a.is_active = 1
           AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
     """
@@ -283,11 +286,13 @@ interface EnvelopeDao {
         notes: String,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        require(amount > 0.0) { "Allocation amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
         val liquidCash = getLiquidCashTotalSync()
         val allocatedCash = getTotalEnvelopeAllocatedCashSync()
         val availablePool = liquidCash - allocatedCash
-        if (amount > availablePool + 0.01) {
+        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
+        val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
+        if (requestedMinor > availableMinor) {
             throw IllegalStateException(
                 "Insufficient unallocated cash in pool (available: $availablePool, requested: $amount)"
             )
@@ -309,9 +314,11 @@ interface EnvelopeDao {
         notes: String,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        require(amount > 0.0) { "Release amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
         val currentBalance = getEnvelopeBalanceSync(envelopeId)
-        if (amount > currentBalance + 0.01) {
+        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
+        val currentMinor = (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
+        if (requestedMinor > currentMinor) {
             throw IllegalStateException(
                 "Insufficient envelope balance (available: $currentBalance, requested: $amount)"
             )
@@ -335,7 +342,8 @@ interface EnvelopeDao {
         now: Long = System.currentTimeMillis()
     ) {
         val balance = getEnvelopeBalanceSync(envelopeId)
-        if (balance > 0.01) {
+        val balanceMinor = (FinancialMathUtils.roundFiat(balance) * 100.0).roundToLong()
+        if (balanceMinor > 0L) {
             insertEnvelopeTransaction(
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
@@ -360,7 +368,7 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis(),
         notes: String = "Inter-envelope transfer"
     ) {
-        require(amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
         val sourceEnvelope = getEnvelopeById(fromEnvelopeId)

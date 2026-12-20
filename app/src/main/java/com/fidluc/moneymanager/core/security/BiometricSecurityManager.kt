@@ -55,10 +55,15 @@ class BiometricSecurityManager(
     init {
         scope.launch {
             appSettingsDataStore.biometricLockFlow.collect { enabled ->
+                val wasEnabled = isBiometricEnabledCached
                 isBiometricEnabledCached = enabled
                 prefs?.edit { putBoolean("biometric_enabled", enabled) }
                 if (!enabled) {
                     _isAppLocked.value = false
+                } else if (!wasEnabled) {
+                    // Mid-session toggle ON from Settings: do not immediately lock the user out.
+                    // Lock will engage on the next background resume or cold start.
+                    hasUnlockedInSession = true
                 } else if (!hasUnlockedInSession) {
                     _isAppLocked.value = true
                 }
@@ -89,7 +94,7 @@ class BiometricSecurityManager(
      * Temporarily suppresses auto-lock transitions when launching external system activities
      * such as Storage Access Framework file pickers, system share sheets, or Google OAuth.
      */
-    fun suppressNextAutoLock(durationMs: Long = 45_000L) {
+    fun suppressNextAutoLock(durationMs: Long = 120_000L) {
         autoLockSuppressedUntil = getMonotonicTimestamp() + durationMs
     }
 

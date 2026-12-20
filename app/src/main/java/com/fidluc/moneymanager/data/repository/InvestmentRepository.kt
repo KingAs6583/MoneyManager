@@ -206,17 +206,19 @@ class InvestmentRepository(
                     val now = System.currentTimeMillis()
                     val accrued = if (isFixedIncome && primaryPos != null) {
                         if (scripAssetType == "BOND" || !primaryPos.isCumulative) {
-                            val basePrincipal = if (primaryPos.faceValue > 0.0) {
-                                primaryPos.faceValue * primaryPos.quantity
-                            } else {
-                                totalCost
+                            scripPositions.sumOf { pos ->
+                                val posPrincipal = if (pos.faceValue > 0.0) {
+                                    pos.faceValue * pos.quantity
+                                } else {
+                                    pos.quantity * pos.averageBuyPrice
+                                }
+                                FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                                    principal = posPrincipal,
+                                    annualRatePercent = pos.interestRate,
+                                    startDate = pos.startDate,
+                                    currentDate = now
+                                )
                             }
-                            FixedIncomeCalculator.calculateSimpleAccruedInterest(
-                                principal = basePrincipal,
-                                annualRatePercent = interestRate,
-                                startDate = primaryPos.startDate,
-                                currentDate = now
-                            )
                         } else {
                             val compoundingPerYear =
                                 FixedIncomeCalculator.parseCompoundingPerYear(primaryPos.compoundingFrequency)
@@ -267,17 +269,26 @@ class InvestmentRepository(
         assetType: String
     ): Flow<List<AggregatedHolding>> = observeAggregatedHoldings(brokerAccountId, listOf(assetType))
 
+    suspend fun getPositionById(positionId: Long): InvestmentPositionEntity? =
+        withContext(ioDispatcher) { investmentDao.getPositionById(positionId) }
+
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId) ?: return@withContext
-        val updatedPnl =
-            FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
-        investmentDao.updatePosition(
-            pos.copy(
-                currentPrice = newPrice,
-                unrealizedPnl = updatedPnl,
-                updatedAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
+            .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
+        val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
+        toUpdate.forEach { target ->
+            val updatedPnl =
+                FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
+            investmentDao.updatePosition(
+                target.copy(
+                    currentPrice = newPrice,
+                    unrealizedPnl = updatedPnl,
+                    updatedAt = now
+                )
             )
-        )
+        }
     }
 
     suspend fun updatePriceForSymbol(symbol: String, newPrice: Double) = withContext(ioDispatcher) {

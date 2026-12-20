@@ -441,12 +441,20 @@ class CalendarViewModel(
             cursor.timeInMillis = rule.nextDueDate
             normalizeStartOfDay(cursor)
 
+            if (cursor.timeInMillis < window.gridStartMillis && rule.frequency == com.fidluc.moneymanager.data.database.model.RecurrenceFrequency.DAILY) {
+                val stepMs = step.toLong() * 86_400_000L
+                val diffMs = window.gridStartMillis - cursor.timeInMillis
+                val jumps = (diffMs + stepMs - 1L) / stepMs
+                cursor.timeInMillis += jumps * stepMs
+                normalizeStartOfDay(cursor)
+            }
             var guard = 0
-            while (cursor.timeInMillis < window.gridStartMillis && guard < 400) {
+            while (cursor.timeInMillis < window.gridStartMillis && guard < 10_000) {
                 advanceByFrequency(cursor, rule.frequency, step)
                 guard++
             }
-            while (cursor.timeInMillis <= window.gridEndMillis && guard < 500) {
+            var emitted = 0
+            while (cursor.timeInMillis <= window.gridEndMillis && emitted < 500) {
                 val key = formatKey(cursor)
                 result.getOrPut(key) { mutableListOf() }.add(
                     CalendarRecurringOccurrence(
@@ -459,7 +467,7 @@ class CalendarViewModel(
                     )
                 )
                 advanceByFrequency(cursor, rule.frequency, step)
-                guard++
+                emitted++
             }
         }
         return result

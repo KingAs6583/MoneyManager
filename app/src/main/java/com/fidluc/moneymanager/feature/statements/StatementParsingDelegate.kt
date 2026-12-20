@@ -50,8 +50,8 @@ internal class StatementParsingDelegate(
     private val sandboxRepository: StatementSandboxRepository
 ) {
 
-    private val previewDateFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("dd MMM yyyy", Locale.US)
+    private val previewDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
     }
 
     fun buildPreviewFromStaged(
@@ -265,7 +265,9 @@ internal class StatementParsingDelegate(
 
         if (preview.validRows.isEmpty()) return StatementStageResult.EmptyRows
 
-        rawDescriptionMap.clear()
+        if (sandboxRepository.getPendingCount() == 0) {
+            rawDescriptionMap.clear()
+        }
         preview.validRows.forEach { row ->
             rawDescriptionMap[row.fingerprint] = row.rawDescription to row.extractedReference
         }

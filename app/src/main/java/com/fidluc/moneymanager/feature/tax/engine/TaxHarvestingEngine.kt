@@ -52,11 +52,14 @@ object TaxHarvestingEngine {
                     pos.assetType.equals("MUTUAL_FUND", ignoreCase = true) ||
                     pos.assetType.equals("ETF", ignoreCase = true)
 
-            val holdingDays = TimeUnit.MILLISECONDS.toDays(
-                (currentTimestamp - pos.startDate).coerceAtLeast(0L)
-            )
-            val isLongTerm =
-                if (isEquityOrMutualFund) holdingDays >= equityThreshold else holdingDays >= otherThreshold
+            val hasValidStartDate = pos.startDate > 0L
+            val holdingDays = if (hasValidStartDate) {
+                TimeUnit.MILLISECONDS.toDays(
+                    (currentTimestamp - pos.startDate).coerceAtLeast(0L)
+                )
+            } else 0L
+            val isLongTerm = hasValidStartDate &&
+                    (if (isEquityOrMutualFund) holdingDays >= equityThreshold else holdingDays >= otherThreshold)
 
             val pnl = pos.unrealizedPnl
 

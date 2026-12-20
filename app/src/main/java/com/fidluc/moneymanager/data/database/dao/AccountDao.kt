@@ -200,6 +200,9 @@ interface AccountDao {
     )
     fun observeTotalLiquidCash(): Flow<Double>
 
+    @Query("SELECT * FROM accounts ORDER BY type ASC, name ASC")
+    fun observeAllAccountsIncludingArchived(): Flow<List<AccountEntity>>
+
     @Query("SELECT COUNT(*) FROM accounts")
     suspend fun getAccountCount(): Int
 

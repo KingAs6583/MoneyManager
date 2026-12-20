@@ -36,12 +36,10 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 @Composable
 internal fun MoveToEnvelopeSheet(
     envelopes: List<EnvelopeEntity>,
-    categories: List<AccountEntity>,
     onDismiss: () -> Unit,
-    onConfirm: (envelopeId: Long, categoryId: Long, amount: Double, notes: String) -> Unit
+    onConfirm: (envelopeId: Long, amount: Double, notes: String) -> Unit
 ) {
     var selectedEnvelopeId by remember { mutableLongStateOf(envelopes.firstOrNull()?.id ?: 0L) }
-    var selectedCategoryId by remember { mutableLongStateOf(categories.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
@@ -73,18 +71,6 @@ internal fun MoveToEnvelopeSheet(
                 placeholder = "Select Envelope"
             )
 
-            val selectedCat = categories.firstOrNull { it.id == selectedCategoryId }
-            SearchableBottomSheetSelector(
-                label = "Expense/Funding Category",
-                items = categories,
-                selectedItem = selectedCat,
-                onSelect = { selectedCategoryId = it.id },
-                itemLabel = { it.name },
-                itemKey = { it.id },
-                searchPlaceholder = "Search category...",
-                placeholder = "Select Category"
-            )
-
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
@@ -101,13 +87,12 @@ internal fun MoveToEnvelopeSheet(
             )
 
             val amountVal = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
-            val canConfirm = selectedEnvelopeId > 0L && selectedCategoryId > 0L && amountVal > 0.0
+            val canConfirm = selectedEnvelopeId > 0L && amountVal > 0.0
 
             Button(
                 onClick = {
                     onConfirm(
                         selectedEnvelopeId,
-                        selectedCategoryId,
                         amountVal,
                         notesText
                     )
