@@ -444,7 +444,7 @@ class CalendarViewModel(
             if (cursor.timeInMillis < window.gridStartMillis && rule.frequency == com.fidluc.moneymanager.data.database.model.RecurrenceFrequency.DAILY) {
                 val stepMs = step.toLong() * 86_400_000L
                 val diffMs = window.gridStartMillis - cursor.timeInMillis
-                val jumps = (diffMs + stepMs - 1L) / stepMs
+                val jumps = (diffMs / stepMs).coerceAtLeast(0L)
                 cursor.timeInMillis += jumps * stepMs
                 normalizeStartOfDay(cursor)
             }

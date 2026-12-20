@@ -633,8 +633,8 @@ interface StagedImportDao {
           AND (:batchId IS NULL OR batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
           AND (
-            LOWER(description) LIKE '%' || :keyword || '%'
-            OR (custom_title IS NOT NULL AND LOWER(custom_title) LIKE '%' || :keyword || '%')
+            LOWER(description) LIKE '%' || :keyword || '%' ESCAPE '\'
+            OR (custom_title IS NOT NULL AND LOWER(custom_title) LIKE '%' || :keyword || '%' ESCAPE '\')
           )
         """
     )

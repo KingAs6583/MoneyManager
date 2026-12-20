@@ -67,7 +67,7 @@ fun InvestmentsPortfolioTab(
     modifier: Modifier = Modifier,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)? = null,
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
-    onNavigateToStockDetail: (symbol: String) -> Unit = {},
+    onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit = { _, _ -> },
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
     onNavigateToContractNote: (tradeId: Long) -> Unit = {},

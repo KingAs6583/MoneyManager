@@ -55,7 +55,6 @@ internal class StatementSandboxActionsDelegate(
         includeRawInNotes: Boolean = true,
         updateIncludeRaw: Boolean = false
     ) {
-        val previewState = previewStateProvider()
         val needle = keywordPattern?.trim()?.lowercase().orEmpty()
         val batchScope =
             if (wizardState.value.isAllSandboxMode || wizardState.value.sandboxAccountFilterId != null) {
@@ -66,10 +65,14 @@ internal class StatementSandboxActionsDelegate(
         val accountScope = wizardState.value.sandboxAccountFilterId
         scope.launch {
             val matchingAllIds = if (applyToAllMatching && needle.isNotEmpty()) {
+                val escapedNeedle = needle
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_")
                 sandboxRepository.getPendingIdsMatchingKeyword(
                     batchId = batchScope,
                     accountIdFilter = accountScope,
-                    keyword = needle
+                    keyword = escapedNeedle
                 )
             } else {
                 emptyList()

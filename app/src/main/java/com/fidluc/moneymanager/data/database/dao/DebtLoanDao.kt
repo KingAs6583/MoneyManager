@@ -167,7 +167,12 @@ interface DebtLoanDao {
               WHERE loan_leg.journal_id = j.id AND loan_leg.account_id = :loanAccountId
           )
           AND (
-              (a.type = 'EXPENSE' AND LOWER(a.name) LIKE '%interest%')
+              (
+                  a.type = 'EXPENSE'
+                  AND LOWER(a.name) LIKE '%interest%'
+                  AND LOWER(le.notes) NOT LIKE '%foreclosure%'
+                  AND LOWER(le.notes) NOT LIKE '%frictional%'
+              )
               OR (
                   a.type = 'EXPENSE'
                   AND LOWER(le.notes) LIKE '%interest%'

@@ -855,7 +855,6 @@ class StatementImportViewModel(
 
     override fun onCleared() {
         rawDescriptionMap.clear()
-        super.onCleared()
     }
 
     fun createCategoryInline(

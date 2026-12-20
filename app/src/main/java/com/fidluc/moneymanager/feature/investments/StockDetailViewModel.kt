@@ -45,7 +45,8 @@ data class StockDetailUiState(
 class StockDetailViewModel(
     val symbol: String,
     private val investmentRepository: InvestmentRepository,
-    accountRepository: AccountRepository
+    accountRepository: AccountRepository,
+    private val assetType: String? = null
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)
@@ -64,8 +65,13 @@ class StockDetailViewModel(
             assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
         ).map { holdings ->
             val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
-            matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
-                ?: matching.firstOrNull()
+            if (!assetType.isNullOrBlank()) {
+                matching.firstOrNull { it.assetType.equals(assetType, ignoreCase = true) }
+                    ?: matching.firstOrNull()
+            } else {
+                matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
+                    ?: matching.firstOrNull()
+            }
         }
     }.flowOn(Dispatchers.Default)
 
@@ -246,10 +252,11 @@ class StockDetailViewModel(
         fun Factory(
             symbol: String,
             investmentRepository: InvestmentRepository,
-            accountRepository: AccountRepository
+            accountRepository: AccountRepository,
+            assetType: String? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                StockDetailViewModel(symbol, investmentRepository, accountRepository)
+                StockDetailViewModel(symbol, investmentRepository, accountRepository, assetType)
             }
         }
     }

@@ -125,6 +125,7 @@ interface AssetDao {
                   AND acc.type = 'EXPENSE' 
                   AND je.is_voided = 0
                   AND je.reversal_of_id IS NULL
+                  AND je.source_type != 'DEPRECIATION'
                   AND le.entry_type = 'DEBIT'
             ) AS lifetime_maintenance_cost
         FROM asset_holdings a
@@ -151,6 +152,7 @@ interface AssetDao {
           AND a.type = 'EXPENSE' 
           AND je.is_voided = 0
           AND je.reversal_of_id IS NULL
+          AND je.source_type != 'DEPRECIATION'
           AND le.entry_type = 'DEBIT'
     """
     )

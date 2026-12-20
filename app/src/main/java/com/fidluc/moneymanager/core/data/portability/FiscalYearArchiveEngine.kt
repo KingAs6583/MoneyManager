@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.data.portability
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.Immutable
+import androidx.core.database.sqlite.transaction
 import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -304,34 +305,33 @@ object FiscalYearArchiveEngine {
                     )
                 )
                 if (snapshots.isNotEmpty()) {
-                    db.beginTransaction()
-                    try {
-                        for (snap in snapshots) {
-                            db.execSQL(
-                                """
+                    db.transaction {
+                        try {
+                            for (snap in snapshots) {
+                                execSQL(
+                                    """
                                 INSERT OR REPLACE INTO account_fiscal_snapshots (
                                     account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp,
                                     opening_balance, total_debit, total_credit, closing_balance,
                                     is_closed, last_recalculated_at
                                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                                 """.trimIndent(),
-                                arrayOf<Any>(
-                                    snap.accountId,
-                                    snap.fiscalYear,
-                                    snap.fyStartTimestamp,
-                                    snap.fyEndTimestamp,
-                                    snap.openingBalance,
-                                    snap.totalDebit,
-                                    snap.totalCredit,
-                                    snap.closingBalance,
-                                    if (snap.isClosed) 1 else 0,
-                                    snap.lastRecalculatedAt
+                                    arrayOf<Any>(
+                                        snap.accountId,
+                                        snap.fiscalYear,
+                                        snap.fyStartTimestamp,
+                                        snap.fyEndTimestamp,
+                                        snap.openingBalance,
+                                        snap.totalDebit,
+                                        snap.totalCredit,
+                                        snap.closingBalance,
+                                        if (snap.isClosed) 1 else 0,
+                                        snap.lastRecalculatedAt
+                                    )
                                 )
-                            )
+                            }
+                        } finally {
                         }
-                        db.setTransactionSuccessful()
-                    } finally {
-                        db.endTransaction()
                     }
                 }
                 db.execSQL(

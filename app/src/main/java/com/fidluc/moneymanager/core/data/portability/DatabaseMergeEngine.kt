@@ -569,8 +569,11 @@ internal object DatabaseMergeEngine {
                     )
                 }
                 try {
-                    val mergedNotes =
-                        candidateLegs.firstOrNull { it.notes.isNotBlank() }?.notes.orEmpty()
+                    val mergedNotes = candidateLegs.asSequence()
+                        .map { it.notes.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .joinToString(" ")
                     sdb.execSQL(
                         "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
                         arrayOf<Any>(row.id, row.description, row.referenceNo, mergedNotes)

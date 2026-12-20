@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,8 +144,10 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCreateDebtLoan = { initialType ->
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = initialType))
             },
-            onNavigateToStockDetail = { symbol ->
-                navController.navigate(AppRoutes.StockDetailRoute(symbol))
+            onNavigateToStockDetail = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.StockDetailRoute(symbol = symbol, assetType = assetType)
+                )
             },
             onNavigateToTradingPnL = {
                 navController.navigate(AppRoutes.TradingPnLRoute)
@@ -488,7 +491,8 @@ fun NavGraphBuilder.investmentsNavGraph(
             factory = StockDetailViewModel.Factory(
                 symbol = route.symbol,
                 investmentRepository = app.investmentRepository,
-                accountRepository = app.accountRepository
+                accountRepository = app.accountRepository,
+                assetType = route.assetType
             )
         )
         StockDetailScreen(
@@ -623,8 +627,10 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToRecordTrade = { brokerId ->
                 navController.navigate(AppRoutes.RecordTradeRoute(initialBrokerId = brokerId))
             },
-            onNavigateToStockDetail = { symbol ->
-                navController.navigate(AppRoutes.StockDetailRoute(symbol = symbol))
+            onNavigateToStockDetail = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.StockDetailRoute(symbol = symbol, assetType = assetType)
+                )
             },
             onNavigateToTransactionDetail = { journalId ->
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId = journalId))
@@ -648,7 +654,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         val uiState by stockViewModel.uiState.collectAsStateWithLifecycle()
         val currentQty = uiState.holding?.totalQuantity ?: 0.0
         val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-        var submissionResetKey by remember { mutableStateOf(0) }
+        var submissionResetKey by remember { mutableIntStateOf(0) }
         LaunchedEffect(stockViewModel) {
             stockViewModel.corporateActionCompletedEvent.collect {
                 navController.popBackStack()
@@ -743,10 +749,41 @@ fun NavGraphBuilder.investmentsNavGraph(
         val pos = loadedPosition
         if (pos != null) {
             val totalCost = pos.quantity * pos.averageBuyPrice
-            val marketValue = pos.quantity * pos.currentPrice
-            val unrealized = marketValue - totalCost
+            val isFixedIncome =
+                pos.assetType == "FIXED_DEPOSIT" || pos.assetType == "BOND"
+            val now = System.currentTimeMillis()
+            val accrued = if (isFixedIncome) {
+                if (pos.assetType == "BOND" || !pos.isCumulative) {
+                    val principal = if (pos.faceValue > 0.0) {
+                        pos.faceValue * pos.quantity
+                    } else {
+                        totalCost
+                    }
+                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                        principal = principal,
+                        annualRatePercent = pos.interestRate,
+                        startDate = pos.startDate,
+                        currentDate = now
+                    )
+                } else {
+                    val compoundingPerYear =
+                        com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.parseCompoundingPerYear(
+                            pos.compoundingFrequency
+                        )
+                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateAccruedInterest(
+                        principal = totalCost,
+                        annualRatePercent = pos.interestRate,
+                        startDate = pos.startDate,
+                        currentDate = now,
+                        compoundingPerYear = compoundingPerYear
+                    )
+                }
+            } else 0.0
+            val marketValue =
+                if (isFixedIncome) totalCost + accrued else pos.quantity * pos.currentPrice
+            val unrealized = if (isFixedIncome) accrued else marketValue - totalCost
             val returnPct = if (totalCost > 0.0) (unrealized / totalCost) * 100.0 else 0.0
-            val holding = remember(pos) {
+            val holding = remember(pos, marketValue, unrealized, returnPct) {
                 com.fidluc.moneymanager.data.database.model.AggregatedHolding(
                     symbol = pos.symbol,
                     name = pos.name,

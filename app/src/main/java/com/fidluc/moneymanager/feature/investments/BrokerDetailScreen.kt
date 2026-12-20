@@ -85,7 +85,7 @@ fun BrokerDetailScreen(
     viewModel: BrokerDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: (brokerId: Long) -> Unit,
-    onNavigateToStockDetail: (symbol: String) -> Unit,
+    onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditBroker: (brokerId: Long) -> Unit,
     onNavigateToContractNote: (tradeId: Long) -> Unit = {}
@@ -445,7 +445,12 @@ fun BrokerDetailScreen(
                                     ) { holding ->
                                         AggregatedHoldingCard(
                                             holding = holding,
-                                            onClick = { onNavigateToStockDetail(holding.symbol) },
+                                            onClick = {
+                                                onNavigateToStockDetail(
+                                                    holding.symbol,
+                                                    holding.assetType
+                                                )
+                                            },
                                             onBuyMoreClick = { onNavigateToRecordTrade(viewModel.brokerId) }
                                         )
                                     }

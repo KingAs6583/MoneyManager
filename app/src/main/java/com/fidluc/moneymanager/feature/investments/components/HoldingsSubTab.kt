@@ -33,7 +33,7 @@ internal fun LazyListScope.holdingsSubTabItems(
     selectedSort: HoldingSort,
     onFilterChange: (HoldingFilter) -> Unit,
     onCycleSort: () -> Unit,
-    onNavigateToStockDetail: (String) -> Unit,
+    onNavigateToStockDetail: (String, String?) -> Unit,
     onSelectLiquidate: (AggregatedHolding) -> Unit,
     onSelectUpdatePrice: (AggregatedHolding) -> Unit,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)?
@@ -131,7 +131,7 @@ internal fun LazyListScope.holdingsSubTabItems(
         ) { holding ->
             AggregatedHoldingCard(
                 holding = holding,
-                onClick = { onNavigateToStockDetail(holding.symbol) },
+                onClick = { onNavigateToStockDetail(holding.symbol, holding.assetType) },
                 onLiquidateClick = { onSelectLiquidate(it) },
                 onUpdatePriceClick = { onSelectUpdatePrice(it) },
                 onBuyMoreClick = { h ->

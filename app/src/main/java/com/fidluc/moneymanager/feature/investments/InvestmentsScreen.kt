@@ -64,7 +64,7 @@ fun InvestmentsScreen(
     onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
     onNavigateToDebtDetail: (debtId: Long) -> Unit = {},
     onNavigateToCreateDebtLoan: (initialType: String) -> Unit = {},
-    onNavigateToStockDetail: (symbol: String) -> Unit = {},
+    onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit = { _, _ -> },
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToImportPortfolio: () -> Unit = {},
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},

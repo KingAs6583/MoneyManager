@@ -423,11 +423,14 @@ class AddTransactionViewModel(
                     Pair(id, null)
                 }
 
+                val netDeposit = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                    amount - taxAmount - frictionalCost
+                ).coerceAtLeast(0.0)
                 _postIncomeAllocationEvent.emit(
                     IncomeAllocationPostSaveSummary(
                         journalId = journalId,
                         categoryName = categoryName,
-                        totalAmount = amount,
+                        totalAmount = netDeposit,
                         allocationResult = allocationResult
                     )
                 )
@@ -688,13 +691,15 @@ class AddTransactionViewModel(
                 subType = subType
             )
             if (initialBalance > 0.0) {
-                val accounts = accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                val allAccounts = accountRepository.observeAllAccountsIncludingArchived().first()
+                val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
                 val equityId = accounts.firstOrNull {
-                    it.name.contains(
-                        "Opening Balances Equity",
-                        ignoreCase = true
-                    )
+                    it.isActive && it.name.contains("Opening Balances Equity", ignoreCase = true)
                 }?.id
+                    ?: accounts.firstOrNull {
+                        it.name.contains("Opening Balances Equity", ignoreCase = true)
+                    }?.id
+                    ?: accounts.firstOrNull { it.isActive }?.id
                     ?: accounts.firstOrNull()?.id
                     ?: accountRepository.createAccount(
                         name = "Opening Balances Equity",

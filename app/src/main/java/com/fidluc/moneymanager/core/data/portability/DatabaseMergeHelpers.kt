@@ -344,6 +344,8 @@ internal object DatabaseMergeHelpers {
                     INNER JOIN main.journal_entries m
                       ON m.id = b.id AND m.created_at = b.created_at
                     WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
+                      AND b.linked_asset_id IS NULL
+                      AND m.linked_asset_id IS NULL
                 ),
                 effective_main AS (
                     SELECT m.id, m.created_at,

@@ -175,6 +175,7 @@ internal class StatementRuleAndDedupDelegate(
         if (pending.isEmpty()) return@withContext 0
 
         val rules = database.stagedImportDao().getAllMerchantRules()
+            .sortedByDescending { it.normalizedPattern.trim().length }
         val batchIndex = StatementCategoryMatcher.CategoryMatcherIndex(
             expenseCategories = expenseCategories,
             incomeCategories = incomeCategories,

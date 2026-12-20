@@ -184,7 +184,10 @@ sealed interface AppRoutes {
 
     // Full-Screen Detail Route: Stock / Security
     @Serializable
-    data class StockDetailRoute(val symbol: String) : AppRoutes
+    data class StockDetailRoute(
+        val symbol: String,
+        val assetType: String? = null
+    ) : AppRoutes
 
     @Serializable
     data class RecordCorporateActionRoute(val symbol: String) : AppRoutes

@@ -56,6 +56,7 @@ class LedgerViewModel(
 ) : ViewModel() {
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
+    private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(LedgerViewMode.DAY)
@@ -228,7 +229,7 @@ class LedgerViewModel(
 
     val transactionsUiState: StateFlow<LedgerTransactionsUiState> = combine(
         transactionsFlow,
-        activeAccountsFlow,
+        allAccountsFlow,
         activeFilterFlow,
         dailyCashFlowFlow,
         dateFormatFlow

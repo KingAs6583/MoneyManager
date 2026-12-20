@@ -1,14 +1,8 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,11 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,15 +32,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
-import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
@@ -72,7 +60,7 @@ import kotlinx.coroutines.launch
  * FAB Pattern (Rule-Based Hybrid):
  * - Accounts tab (4+ categorized options): opens [AddAccountTypeSelectionSheet].
  * - Categories tab (1 action): direct FAB to CreateCategoryRoute.
- * - Envelopes tab (2 flat actions): SpeedDial (+ Envelope / + Goal).
+ * - Envelopes tab (1 action): direct FAB to CreateEnvelopeRoute (envelopes replace goals).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,13 +92,7 @@ fun AccountCategoryHubScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
 
     var isSearchActive by remember { mutableStateOf(false) }
-    var showEnvelopeSpeedDial by remember { mutableStateOf(false) }
     var showAddAccountSheet by remember { mutableStateOf(false) }
-    var pendingDeleteGoal by remember {
-        mutableStateOf<com.fidluc.moneymanager.data.database.entity.GoalEntity?>(
-            null
-        )
-    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -120,7 +102,6 @@ fun AccountCategoryHubScreen(
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
-        showEnvelopeSpeedDial = false
         viewModel.setActiveTab(pagerState.currentPage)
         if (isSearchActive || searchQuery.isNotEmpty()) {
             isSearchActive = false
@@ -224,97 +205,26 @@ fun AccountCategoryHubScreen(
         },
         floatingActionButton = {
             if (!isSearchActive) {
-                if (pagerState.currentPage == 2) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AnimatedVisibility(visible = showEnvelopeSpeedDial) {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = finColors.gold,
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier.clickable {
-                                        showEnvelopeSpeedDial = false
-                                        onNavigateToCreateGoal()
-                                    }
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(
-                                            horizontal = 14.dp,
-                                            vertical = 8.dp
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "+ Goal",
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.Black,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = finColors.walletBlue,
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier.clickable {
-                                        showEnvelopeSpeedDial = false
-                                        onNavigateToCreateEnvelope()
-                                    }
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(
-                                            horizontal = 14.dp,
-                                            vertical = 8.dp
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "+ Envelope",
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                            }
+                FloatingActionButton(
+                    onClick = {
+                        when (pagerState.currentPage) {
+                            0 -> showAddAccountSheet = true
+                            1 -> onNavigateToCreateCategory(null)
+                            else -> onNavigateToCreateEnvelope()
                         }
-
-                        FloatingActionButton(
-                            onClick = { showEnvelopeSpeedDial = !showEnvelopeSpeedDial },
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shape = CircleShape
-                        ) {
-                            Icon(
-                                imageVector = if (showEnvelopeSpeedDial) Icons.Default.Close else Icons.Default.Add,
-                                contentDescription = "Add Budget Item"
-                            )
+                    },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = when (pagerState.currentPage) {
+                            0 -> "Add Account or Asset"
+                            1 -> "Add Category"
+                            else -> "Add Envelope"
                         }
-                    }
-                } else {
-                    FloatingActionButton(
-                        onClick = {
-                            when (pagerState.currentPage) {
-                                0 -> showAddAccountSheet = true
-                                else -> onNavigateToCreateCategory(null)
-                            }
-                        },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = CircleShape
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = if (pagerState.currentPage == 0) "Add Account or Asset" else "Add Category"
-                        )
-                    }
+                    )
                 }
             }
         },
@@ -403,35 +313,13 @@ fun AccountCategoryHubScreen(
                                 onFundEnvelope = { envelopeId, amount, note ->
                                     viewModel.fundEnvelope(envelopeId, amount, note)
                                 },
-                                onNavigateToCreateGoal = onNavigateToCreateGoal,
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
-                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
-                                onEditGoal = { onNavigateToEditGoal(it.id) },
-                                onDeleteGoal = { pendingDeleteGoal = it },
-                                onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) },
-                                onContributeGoal = { goal, amt ->
-                                    viewModel.contributeToGoal(
-                                        goal,
-                                        amt
-                                    )
-                                }
+                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules
                             )
                         }
                     }
                 }
-            }
-
-            if (showEnvelopeSpeedDial) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.32f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { showEnvelopeSpeedDial = false }
-                )
             }
         }
     }
@@ -442,20 +330,6 @@ fun AccountCategoryHubScreen(
             onSelectCreateAccount = onNavigateToCreateAccount,
             onSelectCreateAsset = onNavigateToCreateAsset,
             onSelectCreateDebtLoan = onNavigateToCreateDebtLoan
-        )
-    }
-
-    pendingDeleteGoal?.let { goal ->
-        ConfirmationDialog(
-            title = "Delete Savings Goal",
-            message = "Delete '${goal.name}'? Existing ledger balances and envelope funds will not be altered.",
-            confirmButtonText = "Delete",
-            isDestructive = true,
-            onConfirm = {
-                viewModel.deleteGoal(goal)
-                pendingDeleteGoal = null
-            },
-            onDismiss = { pendingDeleteGoal = null }
         )
     }
 }

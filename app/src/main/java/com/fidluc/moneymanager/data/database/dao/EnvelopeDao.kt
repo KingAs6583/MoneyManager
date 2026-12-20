@@ -287,20 +287,22 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis()
     ) {
         require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val requestedMinor = (roundedAmount * 100.0).roundToLong()
+        require(requestedMinor > 0L) { "Allocation amount must be at least 0.01: $amount" }
         val liquidCash = getLiquidCashTotalSync()
         val allocatedCash = getTotalEnvelopeAllocatedCashSync()
         val availablePool = liquidCash - allocatedCash
-        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
         val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
         if (requestedMinor > availableMinor) {
             throw IllegalStateException(
-                "Insufficient unallocated cash in pool (available: $availablePool, requested: $amount)"
+                "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedAmount)"
             )
         }
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 timestamp = timestamp,
                 notes = notes
             )

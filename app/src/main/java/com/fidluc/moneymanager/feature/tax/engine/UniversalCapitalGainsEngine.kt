@@ -139,11 +139,18 @@ object UniversalCapitalGainsEngine {
         val positiveEquityLtcg = netEquityLtcg.coerceAtLeast(0.0)
         val positiveOtherLtcg = netOtherLtcg.coerceAtLeast(0.0)
         val remainingExemption = profile.ltcgAnnualExemption.coerceAtLeast(0.0)
-        val exemptLtcg = if (positiveEquityLtcg > 0.0 && remainingExemption > 0.0) {
+        val isEquityOnlyExemption = profile.countryCode.equals("IN", ignoreCase = true)
+        val exemptEquityLtcg = if (positiveEquityLtcg > 0.0 && remainingExemption > 0.0) {
             minOf(positiveEquityLtcg, remainingExemption)
         } else 0.0
+        val exemptOtherLtcg = if (!isEquityOnlyExemption && positiveOtherLtcg > 0.0) {
+            val leftoverExemption = (remainingExemption - exemptEquityLtcg).coerceAtLeast(0.0)
+            minOf(positiveOtherLtcg, leftoverExemption)
+        } else 0.0
+        val exemptLtcg = exemptEquityLtcg + exemptOtherLtcg
 
-        val taxableLtcg = ((positiveEquityLtcg - exemptLtcg).coerceAtLeast(0.0) + positiveOtherLtcg)
+        val taxableLtcg = (positiveEquityLtcg - exemptEquityLtcg).coerceAtLeast(0.0) +
+                (positiveOtherLtcg - exemptOtherLtcg).coerceAtLeast(0.0)
         val taxableStcg = netStcg.coerceAtLeast(0.0)
 
         val ltcgTax = FinancialMathUtils.roundFiat(taxableLtcg * profile.ltcgRate)

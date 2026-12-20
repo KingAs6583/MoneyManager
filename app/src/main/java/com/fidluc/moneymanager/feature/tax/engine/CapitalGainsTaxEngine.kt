@@ -106,7 +106,6 @@ object CapitalGainsTaxEngine {
         if (remainingStcl > 0.0 && netOtherLtcgPos > 0.0) {
             val absorbed = kotlin.math.min(remainingStcl, netOtherLtcgPos)
             netOtherLtcgPos -= absorbed
-            remainingStcl -= absorbed
         }
 
         val positiveEquityStcg = netEquityStcg.coerceAtLeast(0.0)

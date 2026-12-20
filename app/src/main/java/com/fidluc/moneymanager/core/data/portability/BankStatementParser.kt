@@ -706,7 +706,14 @@ object BankStatementParser {
         reference: String? = null
     ): String {
         val dayBucket = CalendarDayDeduplicator.toEpochDay(timestamp)
-        return computeFingerprintWithDayBucket(accountId, dayBucket, amount, description, reference)
+        return computeFingerprintWithDayBucket(
+            accountId = accountId,
+            dayBucket = dayBucket,
+            amount = amount,
+            description = description,
+            reference = reference,
+            versionPrefix = "v2"
+        )
     }
 
     /**
@@ -721,7 +728,14 @@ object BankStatementParser {
         reference: String? = null
     ): String {
         val dayBucket = Math.floorDiv(timestamp, 86_400_000L)
-        return computeFingerprintWithDayBucket(accountId, dayBucket, amount, description, reference)
+        return computeFingerprintWithDayBucket(
+            accountId = accountId,
+            dayBucket = dayBucket,
+            amount = amount,
+            description = description,
+            reference = reference,
+            versionPrefix = null
+        )
     }
 
     private fun computeFingerprintWithDayBucket(
@@ -729,16 +743,18 @@ object BankStatementParser {
         dayBucket: Long,
         amount: Double,
         description: String,
-        reference: String?
+        reference: String?,
+        versionPrefix: String?
     ): String {
         val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
         val amountStr = formatFixed(amount, 2)
         val descNorm = description.trim().lowercase(Locale.ROOT)
-        val normalized = if (refPart != null) {
+        val basePayload = if (refPart != null) {
             "$accountId|$dayBucket|$amountStr|$descNorm|$refPart"
         } else {
             "$accountId|$dayBucket|$amountStr|$descNorm"
         }
+        val normalized = if (versionPrefix != null) "$versionPrefix|$basePayload" else basePayload
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
         return toHexLower(bytes)

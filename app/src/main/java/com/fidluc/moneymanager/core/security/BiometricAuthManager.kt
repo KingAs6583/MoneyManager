@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.security
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -47,17 +48,29 @@ class BiometricAuthManager(private val context: Context) {
             BiometricManager.Authenticators.BIOMETRIC_STRONG
         }
 
+    private fun isLegacyDeviceSecure(): Boolean {
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return keyguardManager?.isDeviceSecure == true
+    }
+
     /**
      * Determine whether the device possesses biometric sensors or device lock credentials.
      */
     fun checkBiometricAvailability(): BiometricStatus {
         val biometricManager = BiometricManager.from(context)
-        return when (biometricManager.canAuthenticate(authenticators)) {
+        val status = when (biometricManager.canAuthenticate(authenticators)) {
             BiometricManager.BIOMETRIC_SUCCESS -> BiometricStatus.AVAILABLE
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricStatus.NONE_ENROLLED
             BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricStatus.NO_HARDWARE
             else -> BiometricStatus.UNSUPPORTED
         }
+        if (status != BiometricStatus.AVAILABLE &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+            isLegacyDeviceSecure()
+        ) {
+            return BiometricStatus.AVAILABLE
+        }
+        return status
     }
 
     /**
@@ -72,6 +85,43 @@ class BiometricAuthManager(private val context: Context) {
         onError: (errorCode: Int, errString: CharSequence) -> Unit,
         onCancel: () -> Unit = {}
     ) {
+        val executor = ContextCompat.getMainExecutor(activity)
+
+        // Legacy API 24-29 fallback for users with device PIN/pattern/password and no strong biometrics.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+            BiometricManager.from(context)
+                .canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS &&
+            isLegacyDeviceSecure()
+        ) {
+            val legacyCallback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        onCancel()
+                    } else {
+                        onError(errorCode, errString)
+                    }
+                }
+            }
+
+            @Suppress("DEPRECATION")
+            val legacyPromptInfo = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setDeviceCredentialAllowed(true)
+                .build()
+            BiometricPrompt(activity, executor, legacyCallback).authenticate(legacyPromptInfo)
+            return
+        }
+
         val cryptoObject = try {
             BiometricPrompt.CryptoObject(createInitializedCipher())
         } catch (e: Exception) {
@@ -87,8 +137,6 @@ class BiometricAuthManager(private val context: Context) {
             )
             return
         }
-
-        val executor = ContextCompat.getMainExecutor(activity)
 
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
