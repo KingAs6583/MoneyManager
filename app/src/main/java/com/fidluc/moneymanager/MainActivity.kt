@@ -3,10 +3,14 @@ package com.fidluc.moneymanager
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.ui.App
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,6 +25,9 @@ class MainActivity : FragmentActivity() {
     private val securityManager get() = app.biometricSecurityManager
     private val authManager get() = app.biometricAuthManager
 
+    private var lockErrorMessage by mutableStateOf<String?>(null)
+    private var canDisableLockToRecover by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -28,7 +35,10 @@ class MainActivity : FragmentActivity() {
             val isLocked by securityManager.isAppLocked.collectAsStateWithLifecycle()
             App(
                 isLocked = isLocked,
-                onUnlockRequested = { promptUnlock() }
+                onUnlockRequested = { promptUnlock() },
+                lockErrorMessage = lockErrorMessage,
+                canDisableLockToRecover = canDisableLockToRecover,
+                onDisableLockAndRecover = { disableLockAndRecover() }
             )
         }
     }
@@ -55,18 +65,38 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun disableLockAndRecover() {
+        lifecycleScope.launch {
+            app.appSettingsDataStore.setBiometricLockEnabled(false)
+            lockErrorMessage = null
+            canDisableLockToRecover = false
+            securityManager.unlock()
+            securityManager.updateWindowSecurity(this@MainActivity, isForeground = true)
+            triggerMilestoneEvaluationSafe()
+        }
+    }
+
     private fun promptUnlock() {
+        lockErrorMessage = null
+        canDisableLockToRecover = false
         authManager.authenticate(
             activity = this,
             title = "Unlock Money Manager",
             subtitle = "Verify your identity to view your finances",
             onSuccess = {
+                lockErrorMessage = null
+                canDisableLockToRecover = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
             },
-            onError = { _, _ ->
-                // Remain on lock screen overlay
+            onError = { errorCode, errString ->
+                lockErrorMessage = errString.toString()
+                    .ifBlank { "Unable to verify your identity. Please try again." }
+                canDisableLockToRecover =
+                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                            errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS ||
+                            authManager.checkBiometricAvailability() != BiometricStatus.AVAILABLE
             },
             onCancel = {
                 // Remain on lock screen overlay

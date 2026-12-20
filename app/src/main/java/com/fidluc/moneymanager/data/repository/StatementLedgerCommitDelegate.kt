@@ -75,7 +75,9 @@ internal class StatementLedgerCommitDelegate(
     }
 
     private class AccountLedgerDupWindow(
-        val existingRefOrFp: HashSet<String>,
+        val existingRefs: HashSet<String>,
+        val existingCurrentFp: HashSet<String>,
+        val existingLegacyFp: HashSet<String>,
         val existingSignedCents: HashMap<Long, MutableList<Long>>
     )
 
@@ -184,18 +186,20 @@ internal class StatementLedgerCommitDelegate(
                     startTime = minTs - oneDayMs,
                     endTime = maxTs + oneDayMs
                 )
-                val existingRefOrFp = HashSet<String>(windowTx.size * 2)
+                val existingRefs = HashSet<String>(windowTx.size)
+                val existingCurrentFp = HashSet<String>(windowTx.size)
+                val existingLegacyFp = HashSet<String>(windowTx.size)
                 val existingSignedCents = HashMap<Long, MutableList<Long>>(windowTx.size)
                 for (tx in windowTx) {
                     val ref = tx.journal.referenceNo
-                    if (ref.startsWith("REF-")) existingRefOrFp.add(ref)
+                    if (ref.startsWith("REF-")) existingRefs.add(ref)
                     val leg = tx.legs.firstOrNull { it.accountId == accId } ?: continue
                     val cents = (FinancialMathUtils.roundFiat(leg.amount) * 100.0).roundToLong()
                     val signedCents = if (leg.entryType == EntryType.DEBIT) cents else -cents
                     existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                         .add(tx.journal.timestamp)
                     val ledgerRef = ref.takeIf { it.startsWith("REF-") }?.removePrefix("REF-")
-                    existingRefOrFp.add(
+                    existingCurrentFp.add(
                         BankStatementParser.computeFingerprint(
                             accId,
                             tx.journal.timestamp,
@@ -204,7 +208,7 @@ internal class StatementLedgerCommitDelegate(
                             ledgerRef
                         )
                     )
-                    existingRefOrFp.add(
+                    existingLegacyFp.add(
                         BankStatementParser.computeLegacyUtcFingerprint(
                             accId,
                             tx.journal.timestamp,
@@ -214,7 +218,12 @@ internal class StatementLedgerCommitDelegate(
                         )
                     )
                 }
-                accountWindows[accId] = AccountLedgerDupWindow(existingRefOrFp, existingSignedCents)
+                accountWindows[accId] = AccountLedgerDupWindow(
+                    existingRefs = existingRefs,
+                    existingCurrentFp = existingCurrentFp,
+                    existingLegacyFp = existingLegacyFp,
+                    existingSignedCents = existingSignedCents
+                )
             }
 
             for (chunk in page.chunked(100)) {
@@ -246,10 +255,30 @@ internal class StatementLedgerCommitDelegate(
                             (roundedCredit * 100.0).roundToLong()
                         }
 
+                        val rowAmount = if (roundedDebit > 0.0) roundedDebit else roundedCredit
+                        val ledgerRef = refNo.takeIf { it.startsWith("REF-") }?.removePrefix("REF-")
+                        val rowCurrentFp = BankStatementParser.computeFingerprint(
+                            rowTargetAccountId,
+                            row.timestamp,
+                            rowAmount,
+                            row.description,
+                            ledgerRef
+                        )
+                        val rowLegacyFp = BankStatementParser.computeLegacyUtcFingerprint(
+                            rowTargetAccountId,
+                            row.timestamp,
+                            rowAmount,
+                            row.description,
+                            ledgerRef
+                        )
+                        val isFpDup = when (row.fingerprint) {
+                            rowCurrentFp -> row.fingerprint in accWindow.existingCurrentFp
+                            rowLegacyFp -> row.fingerprint in accWindow.existingLegacyFp
+                            else -> row.fingerprint in accWindow.existingCurrentFp
+                        }
                         // O(1) commit-time duplicate safety net per target account
                         val isRefOrFpDup =
-                            (refNo.startsWith("REF-") && refNo in accWindow.existingRefOrFp) ||
-                                    (row.fingerprint in accWindow.existingRefOrFp)
+                            (refNo.startsWith("REF-") && refNo in accWindow.existingRefs) || isFpDup
                         val isConfirmedExactDup =
                             row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE &&
                                     accWindow.existingSignedCents[signedCents]?.any { abs(it - row.timestamp) <= oneDayMs } == true
@@ -325,8 +354,9 @@ internal class StatementLedgerCommitDelegate(
                                     )
                                 )
                                 database.ledgerDao().insertBalancedTransaction(capJournal, capLegs)
-                                if (refNo.startsWith("REF-")) accWindow.existingRefOrFp.add(refNo)
-                                accWindow.existingRefOrFp.add(row.fingerprint)
+                                if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
+                                accWindow.existingCurrentFp.add(rowCurrentFp)
+                                accWindow.existingLegacyFp.add(rowLegacyFp)
                                 accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                                     .add(row.timestamp)
                                 chunkHandledIds.add(row.id)
@@ -475,8 +505,9 @@ internal class StatementLedgerCommitDelegate(
                             movedCount++
                         }
 
-                        if (refNo.startsWith("REF-")) accWindow.existingRefOrFp.add(refNo)
-                        accWindow.existingRefOrFp.add(row.fingerprint)
+                        if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
+                        accWindow.existingCurrentFp.add(rowCurrentFp)
+                        accWindow.existingLegacyFp.add(rowLegacyFp)
                         accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                             .add(row.timestamp)
                     }

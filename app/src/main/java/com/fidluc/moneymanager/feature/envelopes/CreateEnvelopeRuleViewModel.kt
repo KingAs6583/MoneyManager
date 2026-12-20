@@ -71,7 +71,7 @@ class CreateEnvelopeRuleViewModel(
         viewModelScope.launch {
             try {
                 if (!allocationValue.isFinite() || allocationValue <= 0.0) {
-                    _userMessage.trySend("Allocation value must be strictly positive.")
+                    _userMessage.trySend("Allocation value must be finite and positive.")
                     return@launch
                 }
                 if (ruleType == RuleType.PERCENTAGE && allocationValue > 100.0) {

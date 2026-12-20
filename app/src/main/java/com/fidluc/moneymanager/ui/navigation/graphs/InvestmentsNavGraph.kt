@@ -779,9 +779,20 @@ fun NavGraphBuilder.investmentsNavGraph(
                     )
                 }
             } else 0.0
-            val marketValue =
-                if (isFixedIncome) totalCost + accrued else pos.quantity * pos.currentPrice
-            val unrealized = if (isFixedIncome) accrued else marketValue - totalCost
+            val marketValue = when {
+                pos.assetType == "BOND" -> {
+                    val liveBondValue = pos.quantity * pos.currentPrice
+                    if (liveBondValue > 0.0) liveBondValue else totalCost + accrued
+                }
+
+                isFixedIncome -> totalCost + accrued
+                else -> pos.quantity * pos.currentPrice
+            }
+            val unrealized = when {
+                pos.assetType == "BOND" -> marketValue - totalCost
+                isFixedIncome -> accrued
+                else -> marketValue - totalCost
+            }
             val returnPct = if (totalCost > 0.0) (unrealized / totalCost) * 100.0 else 0.0
             val holding = remember(pos, marketValue, unrealized, returnPct) {
                 com.fidluc.moneymanager.data.database.model.AggregatedHolding(
@@ -798,7 +809,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                     brokerBadges = emptyList(),
                     positionId = pos.id,
                     interestRate = pos.interestRate,
-                    maturityDate = pos.maturityDate
+                    maturityDate = pos.maturityDate,
+                    accruedInterest = accrued
                 )
             }
             LiquidateFixedIncomeScreen(

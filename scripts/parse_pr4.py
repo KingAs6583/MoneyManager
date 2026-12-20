@@ -1,8 +1,13 @@
+import argparse
 import json
 import pathlib
 import collections
 
-s = pathlib.Path(r'C:\Users\kinga\.gemini\antigravity\brain\b1d3f783-6b22-4fc3-aeec-ebba607bee14\scratch')
+parser = argparse.ArgumentParser(description='Summarize CodeQL annotations and PR #4 comments')
+parser.add_argument('directory', nargs='?', default='.', help='Directory containing codeql_annotations.json and pr4_comments.json')
+args = parser.parse_args()
+
+s = pathlib.Path(args.directory)
 
 def load_list(name):
     data = json.loads((s / name).read_text(encoding='utf-8-sig'))

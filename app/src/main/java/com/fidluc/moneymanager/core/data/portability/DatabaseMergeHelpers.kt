@@ -334,6 +334,21 @@ internal object DatabaseMergeHelpers {
         } else 0
 
         val newTxCount = if (isSameDevice) {
+            val hasEnvelopeTxTable = tableExists(sdb, "backup_db", "envelope_transactions")
+            val unresolvedEnvelopeTxCheck = if (hasEnvelopeTxTable) {
+                """
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backup_db.envelope_transactions bet
+                      WHERE bet.journal_entry_id = b.id
+                        AND (
+                            bet.envelope_id NOT IN (SELECT id FROM main.envelopes)
+                            OR (bet.transfer_to_envelope_id IS NOT NULL AND bet.transfer_to_envelope_id NOT IN (SELECT id FROM main.envelopes))
+                        )
+                  )
+                """.trimIndent()
+            } else {
+                ""
+            }
             querySingleInt(
                 sdb,
                 """
@@ -346,6 +361,23 @@ internal object DatabaseMergeHelpers {
                     WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
                       AND b.linked_asset_id IS NULL
                       AND m.linked_asset_id IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM backup_db.ledger_entries bl
+                          WHERE bl.journal_id = b.id
+                            AND bl.envelope_id IS NOT NULL
+                            AND bl.envelope_id NOT IN (SELECT id FROM main.envelopes)
+                      )
+                      $unresolvedEnvelopeTxCheck
+                      AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM backup_db.ledger_entries bl
+                          WHERE bl.journal_id = b.id
+                            AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
+                      )
+                      AND ABS(
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
+                      ) < 0.0001
                 ),
                 effective_main AS (
                     SELECT m.id, m.created_at,

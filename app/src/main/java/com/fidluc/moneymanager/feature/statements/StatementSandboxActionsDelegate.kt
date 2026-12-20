@@ -65,14 +65,10 @@ internal class StatementSandboxActionsDelegate(
         val accountScope = wizardState.value.sandboxAccountFilterId
         scope.launch {
             val matchingAllIds = if (applyToAllMatching && needle.isNotEmpty()) {
-                val escapedNeedle = needle
-                    .replace("\\", "\\\\")
-                    .replace("%", "\\%")
-                    .replace("_", "\\_")
                 sandboxRepository.getPendingIdsMatchingKeyword(
                     batchId = batchScope,
                     accountIdFilter = accountScope,
-                    keyword = escapedNeedle
+                    keyword = needle
                 )
             } else {
                 emptyList()

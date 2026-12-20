@@ -126,7 +126,7 @@ internal fun LazyListScope.holdingsSubTabItems(
         val keyPrefix = if (isMutualFund) "mf_" else "holding_"
         items(
             items = holdings,
-            key = { "$keyPrefix${it.symbol}" },
+            key = { "$keyPrefix${it.assetType}_${it.symbol}" },
             contentType = { "holding_card" }
         ) { holding ->
             AggregatedHoldingCard(

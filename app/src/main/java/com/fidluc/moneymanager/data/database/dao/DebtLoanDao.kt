@@ -166,19 +166,14 @@ interface DebtLoanDao {
               SELECT 1 FROM ledger_entries loan_leg
               WHERE loan_leg.journal_id = j.id AND loan_leg.account_id = :loanAccountId
           )
+          AND a.type = 'EXPENSE'
+          AND LOWER(a.name) NOT LIKE '%foreclosure%'
+          AND LOWER(a.name) NOT LIKE '%frictional%'
+          AND LOWER(le.notes) NOT LIKE '%(foreclosure charges)'
+          AND LOWER(le.notes) NOT LIKE 'loan foreclosure%'
           AND (
-              (
-                  a.type = 'EXPENSE'
-                  AND LOWER(a.name) LIKE '%interest%'
-                  AND LOWER(le.notes) NOT LIKE '%foreclosure%'
-                  AND LOWER(le.notes) NOT LIKE '%frictional%'
-              )
-              OR (
-                  a.type = 'EXPENSE'
-                  AND LOWER(le.notes) LIKE '%interest%'
-                  AND LOWER(le.notes) NOT LIKE '%foreclosure%'
-                  AND LOWER(le.notes) NOT LIKE '%frictional%'
-              )
+              LOWER(a.name) LIKE '%interest%'
+              OR LOWER(le.notes) LIKE '%interest%'
           )
         """
     )
