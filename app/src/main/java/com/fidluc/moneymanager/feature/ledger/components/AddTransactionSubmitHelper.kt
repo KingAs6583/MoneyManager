@@ -72,6 +72,7 @@ internal fun submitAddTransaction(
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     taxAmount = taxAmount,
+                    taxAccountId = selectedTaxAccountId,
                     frictionalCost = frictionalCost,
                     timestamp = selectedTimestamp
                 )

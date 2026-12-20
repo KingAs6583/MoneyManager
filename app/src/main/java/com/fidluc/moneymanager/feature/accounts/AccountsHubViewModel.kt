@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -286,7 +287,10 @@ class AccountCategoryHubViewModel(
         viewModelScope.launch {
             try {
                 val availablePool = envelopesUiState.value.unallocatedCash
-                if (amount > availablePool) {
+                if (!amount.isFinite() || FinancialMathUtils.roundFiat(amount) > FinancialMathUtils.roundFiat(
+                        availablePool
+                    )
+                ) {
                     _userMessage.trySend("Cannot allocate more than available unallocated cash")
                     return@launch
                 }
@@ -330,7 +334,7 @@ class AccountCategoryHubViewModel(
                 )
 
                 val created = accountRepository.getAccountById(newAccountId)
-                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
+                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || paymentDueDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
                     accountRepository.updateAccount(
                         created.copy(
                             creditLimit = creditLimit,

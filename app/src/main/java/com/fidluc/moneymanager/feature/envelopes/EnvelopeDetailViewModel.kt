@@ -125,11 +125,13 @@ class EnvelopeDetailViewModel(
     }
 
     fun fundEnvelope(amount: Double, notes: String) {
-        if (amount <= 0.0) {
+        if (!amount.isFinite() || amount <= 0.0) {
             _userMessage.trySend("Amount must be greater than zero")
             return
         }
-        if (amount > unallocatedCash.value + 0.0001) {
+        if (com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(unallocatedCash.value)
+        ) {
             _userMessage.trySend("Amount exceeds available unallocated cash")
             return
         }
@@ -149,7 +151,10 @@ class EnvelopeDetailViewModel(
 
     fun releaseToPool(amount: Double, notes: String) {
         val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
-        if (amount <= 0.0 || amount > currentBal + 0.0001) {
+        if (!amount.isFinite() || amount <= 0.0 ||
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(currentBal)
+        ) {
             _userMessage.trySend("Amount exceeds envelope balance")
             return
         }

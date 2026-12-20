@@ -190,7 +190,10 @@ sealed interface AppRoutes {
     ) : AppRoutes
 
     @Serializable
-    data class RecordCorporateActionRoute(val symbol: String) : AppRoutes
+    data class RecordCorporateActionRoute(
+        val symbol: String,
+        val assetType: String? = null
+    ) : AppRoutes
 
     @Serializable
     data class TradeContractNoteRoute(val tradeId: Long) : AppRoutes

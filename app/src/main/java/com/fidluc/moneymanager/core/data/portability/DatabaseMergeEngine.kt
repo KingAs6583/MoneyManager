@@ -780,8 +780,10 @@ internal object DatabaseMergeEngine {
                         }
                     }
                     try {
-                        val mergedNotes =
-                            legsWithJournalId.firstOrNull { it.notes.isNotBlank() }?.notes.orEmpty()
+                        val mergedNotes = legsWithJournalId
+                            .mapNotNull { it.notes.takeIf(String::isNotBlank) }
+                            .distinct()
+                            .joinToString(" ")
                         sdb.execSQL(
                             "INSERT OR REPLACE INTO transactions_fts (rowid, description, reference_no, notes) VALUES (?, ?, ?, ?);",
                             arrayOf<Any>(

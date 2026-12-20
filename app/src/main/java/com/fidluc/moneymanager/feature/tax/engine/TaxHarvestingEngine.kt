@@ -25,7 +25,7 @@ object TaxHarvestingEngine {
         currentTimestamp: Long = System.currentTimeMillis()
     ): TaxHarvestingSummary {
         val annualLimit = profile?.ltcgAnnualExemption ?: config.ltcgExemptionLimit
-        val realizedLtcgSoFar = realizedCgSummary.equityLtcg.coerceAtLeast(0.0)
+        val realizedLtcgSoFar = realizedCgSummary.exemptLtcg.coerceAtLeast(0.0)
         val remainingLtcgExemption = FinancialMathUtils.roundTo(
             (annualLimit - realizedLtcgSoFar).coerceAtLeast(0.0),
             2
@@ -111,7 +111,12 @@ object TaxHarvestingEngine {
 
                 val recommendation = if (isIndia) {
                     if (isLongTerm) {
-                        "Long-Term Loss: Can legally set off against taxable LTCG exceeding 1.25L"
+                        val limitLabel = if (annualLimit >= 100_000.0) {
+                            String.format(java.util.Locale.ROOT, "%.2fL", annualLimit / 100_000.0)
+                        } else {
+                            String.format(java.util.Locale.ROOT, "%.0f", annualLimit)
+                        }
+                        "Long-Term Loss: Can legally set off against taxable LTCG exceeding $limitLabel"
                     } else {
                         "Short-Term Loss: Can legally set off against both STCG and taxable LTCG"
                     }

@@ -507,8 +507,13 @@ fun NavGraphBuilder.investmentsNavGraph(
                     )
                 )
             },
-            onNavigateToCorporateAction = { symbol ->
-                navController.navigate(AppRoutes.RecordCorporateActionRoute(symbol = symbol))
+            onNavigateToCorporateAction = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.RecordCorporateActionRoute(
+                        symbol = symbol,
+                        assetType = assetType
+                    )
+                )
             },
             onNavigateToContractNote = { tradeId ->
                 navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
@@ -648,11 +653,18 @@ fun NavGraphBuilder.investmentsNavGraph(
             factory = StockDetailViewModel.Factory(
                 symbol = route.symbol,
                 investmentRepository = app.investmentRepository,
-                accountRepository = app.accountRepository
+                accountRepository = app.accountRepository,
+                assetType = route.assetType
             )
         )
         val uiState by stockViewModel.uiState.collectAsStateWithLifecycle()
         val currentQty = uiState.holding?.totalQuantity ?: 0.0
+        val brokerQuantities = remember(uiState.holding?.brokerBadges) {
+            uiState.holding?.brokerBadges
+                ?.groupBy { it.accountId }
+                ?.mapValues { (_, badges) -> badges.sumOf { it.quantity } }
+                .orEmpty()
+        }
         val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
         var submissionResetKey by remember { mutableIntStateOf(0) }
         LaunchedEffect(stockViewModel) {
@@ -682,7 +694,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                 stockViewModel.recordBonusShares(brokerId, num, den, notes)
             },
             snackbarHostState = snackbarHostState,
-            submissionResetKey = submissionResetKey
+            submissionResetKey = submissionResetKey,
+            brokerQuantities = brokerQuantities
         )
     }
 

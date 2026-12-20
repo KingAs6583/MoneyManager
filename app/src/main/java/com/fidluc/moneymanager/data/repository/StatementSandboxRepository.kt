@@ -156,13 +156,15 @@ class StatementSandboxRepository(
     suspend fun getPendingIdsMatchingKeyword(
         batchId: Long?,
         accountIdFilter: Long?,
-        keyword: String
+        keyword: String,
+        isDebit: Boolean
     ): List<Long> = withContext(ioDispatcher) {
         val needle = keyword.trim().lowercase()
         if (needle.isEmpty()) return@withContext emptyList()
         database.stagedImportDao().getPendingKeywordCandidates(
             batchId = batchId,
-            accountIdFilter = accountIdFilter
+            accountIdFilter = accountIdFilter,
+            isDebit = isDebit
         ).filter { row ->
             row.description.lowercase().contains(needle) ||
                     row.customTitle?.lowercase()?.contains(needle) == true

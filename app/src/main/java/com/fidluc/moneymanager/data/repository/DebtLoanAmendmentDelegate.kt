@@ -51,6 +51,9 @@ internal class DebtLoanAmendmentDelegate(
 
             val existing = ledgerDao.getJournalWithLegsById(journalId)
                 ?: throw IllegalArgumentException("Transaction not found: $journalId")
+            require(!existing.journal.isVoided && existing.journal.reversalOfId == null) {
+                "Voided or reversal transactions cannot be edited."
+            }
 
             val targetDebtType = when (action) {
                 PersonalIouAction.LEND, PersonalIouAction.RECEIVE -> DebtType.LENT_TO_OTHER
@@ -207,6 +210,9 @@ internal class DebtLoanAmendmentDelegate(
             require(roundedAmount > 0.0) { "Top-up amount must be positive: $roundedAmount" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
                 ?: throw IllegalArgumentException("Loan not found: $debtId")
+            require(debt.debtType != DebtType.LENT_TO_OTHER) {
+                "Loan top-ups are not supported for money lent to others."
+            }
 
             val cleanNotes =
                 notes.trim().ifBlank { "Loan Top-Up / Disbursal: ${debt.counterpartyName}" }

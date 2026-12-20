@@ -9,7 +9,6 @@ import com.fidluc.moneymanager.core.data.portability.EncryptedStatementFileExcep
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
-import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -86,20 +85,8 @@ class StatementImportViewModel(
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     val userMessage = _userMessage.receiveAsFlow()
 
-    val statementsFolderInitialUri: StateFlow<Uri?> = appSettingsDataStore.userWorkspaceTreeUriFlow
-        .map { raw ->
-            UserWorkspaceFolders.resolveSubfolderUri(
-                context = appContext,
-                treeUri = raw?.let(Uri::parse),
-                subfolder = WorkspaceSubfolder.STATEMENTS
-            )
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = null
-        )
+    val statementsFolderInitialUri: StateFlow<Uri?> =
+        MutableStateFlow(UserWorkspaceFolders.buildDefaultDownloadsInitialUri()).asStateFlow()
 
     private val triageRowsFlow = _wizardState
         .map { StagedQueryKey(it.activeBatchId, it.isAllSandboxMode) }

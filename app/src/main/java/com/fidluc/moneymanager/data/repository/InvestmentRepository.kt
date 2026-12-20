@@ -646,7 +646,8 @@ class InvestmentRepository(
         grossAmount: Double,
         taxWithheld: Double = 0.0,
         dividendDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = runInTransaction {
         corporateActionProcessor.recordDividendForSymbolWithDoubleEntry(
             symbol = symbol,
@@ -655,7 +656,8 @@ class InvestmentRepository(
             grossAmount = grossAmount,
             taxWithheld = taxWithheld,
             dividendDate = dividendDate,
-            notes = notes
+            notes = notes,
+            assetType = assetType
         )
     }
 
@@ -665,7 +667,8 @@ class InvestmentRepository(
         ratioNumerator: Double,
         ratioDenominator: Double,
         splitDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = positionMutationMutex.withLock {
         runInTransaction {
             corporateActionProcessor.recordStockSplit(
@@ -674,7 +677,8 @@ class InvestmentRepository(
                 ratioNumerator = ratioNumerator,
                 ratioDenominator = ratioDenominator,
                 splitDate = splitDate,
-                notes = notes
+                notes = notes,
+                assetType = assetType
             )
         }
     }
@@ -685,7 +689,8 @@ class InvestmentRepository(
         bonusRatioNumerator: Double,
         bonusRatioDenominator: Double,
         bonusDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = positionMutationMutex.withLock {
         runInTransaction {
             corporateActionProcessor.recordBonusShares(
@@ -694,7 +699,8 @@ class InvestmentRepository(
                 bonusRatioNumerator = bonusRatioNumerator,
                 bonusRatioDenominator = bonusRatioDenominator,
                 bonusDate = bonusDate,
-                notes = notes
+                notes = notes,
+                assetType = assetType
             )
         }
     }

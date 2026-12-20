@@ -584,9 +584,13 @@ object FiscalYearArchiveEngine {
             SELECT j.id, j.timestamp, j.description, j.is_voided,
                    MAX(CASE WHEN l.entry_type = 'DEBIT' THEN a.name ELSE '' END) AS debit_acc,
                    MAX(CASE WHEN l.entry_type = 'CREDIT' THEN a.name ELSE '' END) AS credit_acc,
-                   MAX(CASE WHEN a.type = 'INCOME' THEN 'INCOME'
-                            WHEN a.type = 'EXPENSE' THEN 'EXPENSE'
-                            ELSE 'TRANSFER' END) AS kind,
+                   CASE MAX(CASE WHEN a.type = 'EXPENSE' THEN 3
+                                 WHEN a.type = 'INCOME' THEN 2
+                                 ELSE 1 END)
+                       WHEN 3 THEN 'EXPENSE'
+                       WHEN 2 THEN 'INCOME'
+                       ELSE 'TRANSFER'
+                   END AS kind,
                    COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS amt
             FROM journal_entries j
             INNER JOIN ledger_entries l ON j.id = l.journal_id
@@ -631,17 +635,17 @@ object FiscalYearArchiveEngine {
     private suspend fun ensureOpeningBalanceEquityAccount(
         accountDao: com.fidluc.moneymanager.data.database.dao.AccountDao
     ): Long {
-        val existing = accountDao.getAllAccounts()
-            .firstOrNull {
-                it.type == AccountType.EQUITY && it.name.equals(
-                    "Opening Balances",
-                    ignoreCase = true
-                )
-            }
+        val equityAccounts = accountDao.getAllAccounts()
+            .filter { it.type == AccountType.EQUITY }
+        val existing = equityAccounts.firstOrNull {
+            it.name.equals("Opening Balances Equity", ignoreCase = true)
+        } ?: equityAccounts.firstOrNull {
+            it.name.equals("Opening Balances", ignoreCase = true)
+        }
         if (existing != null) return existing.id
         return accountDao.insertAccount(
             AccountEntity(
-                name = "Opening Balances",
+                name = "Opening Balances Equity",
                 type = AccountType.EQUITY,
                 subType = AccountSubType.CAPITAL,
                 includeInNetWorth = false

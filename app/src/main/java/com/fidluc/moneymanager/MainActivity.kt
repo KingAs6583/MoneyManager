@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.ui.App
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,6 +30,19 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        authManager.reattachPendingLegacyCredential(
+            activity = this,
+            onSuccess = {
+                lockErrorMessage = null
+                canDisableLockToRecover = false
+                securityManager.unlock()
+                securityManager.updateWindowSecurity(this, isForeground = true)
+                triggerMilestoneEvaluationSafe()
+            },
+            onCancel = {
+                // Remain on lock screen overlay
+            }
+        )
         setContent {
             val isLocked by securityManager.isAppLocked.collectAsStateWithLifecycle()
             App(
@@ -94,9 +106,7 @@ class MainActivity : FragmentActivity() {
                 lockErrorMessage = errString.toString()
                     .ifBlank { "Unable to verify your identity. Please try again." }
                 canDisableLockToRecover =
-                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
-                            errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS ||
-                            authManager.checkBiometricAvailability() != BiometricStatus.AVAILABLE
+                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
             },
             onCancel = {
                 // Remain on lock screen overlay

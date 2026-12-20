@@ -69,71 +69,102 @@ internal object GoalToEnvelopeMigration {
             return
         }
 
-        if (unlinkedGoals.isEmpty()) return
-
         db.beginTransaction()
         try {
-            val usedNames = HashSet<String>()
-            var nextOrderIndex = 0
-            db.query("SELECT name, order_index FROM envelopes").use { cursor ->
-                val nameIdx = cursor.getColumnIndexOrThrow("name")
-                val orderIdx = cursor.getColumnIndexOrThrow("order_index")
-                while (cursor.moveToNext()) {
-                    usedNames.add(cursor.getString(nameIdx).orEmpty().trim().lowercase(Locale.ROOT))
-                    val order = cursor.getInt(orderIdx)
-                    if (order >= nextOrderIndex) nextOrderIndex = order + 1
-                }
-            }
-
             val now = System.currentTimeMillis()
-            for (goal in unlinkedGoals) {
-                val baseName = goal.name.trim().ifBlank { "Goal ${goal.id}" }
-                var candidate = baseName
-                var suffix = 2
-                while (usedNames.contains(candidate.lowercase(Locale.ROOT))) {
-                    candidate = if (suffix == 2) "$baseName (Goal)" else "$baseName (Goal $suffix)"
-                    suffix++
-                }
-                usedNames.add(candidate.lowercase(Locale.ROOT))
+            // Backfill linked goal targets onto envelopes that have no cap set yet,
+            // without duplicating saved_amount into already-funded envelopes.
+            db.execSQL(
+                """
+                UPDATE envelopes
+                SET cap_amount = (
+                    SELECT MAX(g.target_amount)
+                    FROM financial_goals g
+                    WHERE g.envelope_id = envelopes.id
+                      AND g.target_amount > 0.0
+                ),
+                updated_at = ?
+                WHERE cap_amount <= 0.0
+                  AND EXISTS (
+                      SELECT 1
+                      FROM financial_goals g
+                      WHERE g.envelope_id = envelopes.id
+                        AND g.target_amount > 0.0
+                  )
+                """.trimIndent(),
+                arrayOf<Any>(now)
+            )
 
-                val envValues = ContentValues().apply {
-                    put("name", candidate)
-                    put("color_hex", goal.colorHex)
-                    put("icon_name", goal.iconName)
-                    put("target_monthly_budget", 0.0)
-                    put("cap_amount", goal.targetAmount.coerceAtLeast(0.0))
-                    put("rollover_mode", "ACCUMULATE")
-                    put("envelope_type", "SAVINGS_GOAL")
-                    put("is_protected", 0)
-                    put("order_index", nextOrderIndex++)
-                    put("is_archived", goal.isCompleted)
-                    put("created_at", if (goal.createdAt > 0L) goal.createdAt else now)
-                    put("updated_at", now)
-                }
-                val newEnvelopeId = db.insert("envelopes", SQLiteDatabase.CONFLICT_ABORT, envValues)
-                if (newEnvelopeId > 0L) {
-                    if (goal.savedAmount > 0.0) {
-                        val txValues = ContentValues().apply {
-                            put("envelope_id", newEnvelopeId)
-                            putNull("journal_entry_id")
-                            put("amount", goal.savedAmount)
-                            putNull("transfer_to_envelope_id")
-                            put("timestamp", if (goal.createdAt > 0L) goal.createdAt else now)
-                            put("notes", "Migrated from goal: $baseName")
-                        }
-                        db.insert("envelope_transactions", SQLiteDatabase.CONFLICT_ABORT, txValues)
+            if (unlinkedGoals.isNotEmpty()) {
+                val usedNames = HashSet<String>()
+                var nextOrderIndex = 0
+                db.query("SELECT name, order_index FROM envelopes").use { cursor ->
+                    val nameIdx = cursor.getColumnIndexOrThrow("name")
+                    val orderIdx = cursor.getColumnIndexOrThrow("order_index")
+                    while (cursor.moveToNext()) {
+                        usedNames.add(
+                            cursor.getString(nameIdx).orEmpty().trim().lowercase(Locale.ROOT)
+                        )
+                        val order = cursor.getInt(orderIdx)
+                        if (order >= nextOrderIndex) nextOrderIndex = order + 1
                     }
-                    val goalUpdate = ContentValues().apply {
-                        put("envelope_id", newEnvelopeId)
+                }
+
+                for (goal in unlinkedGoals) {
+                    val baseName = goal.name.trim().ifBlank { "Goal ${goal.id}" }
+                    var candidate = baseName
+                    var suffix = 2
+                    while (usedNames.contains(candidate.lowercase(Locale.ROOT))) {
+                        candidate =
+                            if (suffix == 2) "$baseName (Goal)" else "$baseName (Goal $suffix)"
+                        suffix++
+                    }
+                    usedNames.add(candidate.lowercase(Locale.ROOT))
+
+                    val envValues = ContentValues().apply {
+                        put("name", candidate)
+                        put("color_hex", goal.colorHex)
+                        put("icon_name", goal.iconName)
+                        put("target_monthly_budget", 0.0)
+                        put("cap_amount", goal.targetAmount.coerceAtLeast(0.0))
+                        put("rollover_mode", "ACCUMULATE")
+                        put("envelope_type", "SAVINGS_GOAL")
+                        put("is_protected", 0)
+                        put("order_index", nextOrderIndex++)
+                        put("is_archived", goal.isCompleted)
+                        put("created_at", if (goal.createdAt > 0L) goal.createdAt else now)
                         put("updated_at", now)
                     }
-                    db.update(
-                        "financial_goals",
-                        SQLiteDatabase.CONFLICT_ABORT,
-                        goalUpdate,
-                        "id = ?",
-                        arrayOf(goal.id)
-                    )
+                    val newEnvelopeId =
+                        db.insert("envelopes", SQLiteDatabase.CONFLICT_ABORT, envValues)
+                    if (newEnvelopeId > 0L) {
+                        if (goal.savedAmount > 0.0) {
+                            val txValues = ContentValues().apply {
+                                put("envelope_id", newEnvelopeId)
+                                putNull("journal_entry_id")
+                                put("amount", goal.savedAmount)
+                                putNull("transfer_to_envelope_id")
+                                put("timestamp", if (goal.createdAt > 0L) goal.createdAt else now)
+                                put("notes", "Migrated from goal: $baseName")
+                            }
+                            db.insert(
+                                "envelope_transactions",
+                                SQLiteDatabase.CONFLICT_ABORT,
+                                txValues
+                            )
+                        }
+                        val goalUpdate = ContentValues().apply {
+                            put("envelope_id", newEnvelopeId)
+                            put("updated_at", now)
+                        }
+                        db.update(
+                            "financial_goals",
+                            SQLiteDatabase.CONFLICT_ABORT,
+                            goalUpdate,
+                            "id = ?",
+                            arrayOf(goal.id)
+                        )
+                    }
                 }
             }
             db.setTransactionSuccessful()

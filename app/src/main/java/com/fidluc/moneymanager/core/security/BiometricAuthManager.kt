@@ -175,6 +175,19 @@ class BiometricAuthManager(private val context: Context) {
         prompt.authenticate(promptBuilder.build(), cryptoObject)
     }
 
+    fun reattachPendingLegacyCredential(
+        activity: FragmentActivity,
+        onSuccess: () -> Unit,
+        onCancel: () -> Unit = {}
+    ): Boolean {
+        val existing = activity.supportFragmentManager
+            .findFragmentByTag(LEGACY_CREDENTIAL_FRAGMENT_TAG) as? LegacyCredentialFragment
+            ?: return false
+        existing.onAuthenticated = onSuccess
+        existing.onCanceled = onCancel
+        return true
+    }
+
     private fun launchLegacyDeviceCredentialConfirm(
         activity: FragmentActivity,
         title: String,
@@ -183,6 +196,15 @@ class BiometricAuthManager(private val context: Context) {
         onError: (errorCode: Int, errString: CharSequence) -> Unit,
         onCancel: () -> Unit
     ) {
+        val fm = activity.supportFragmentManager
+        val existing =
+            fm.findFragmentByTag(LEGACY_CREDENTIAL_FRAGMENT_TAG) as? LegacyCredentialFragment
+        if (existing != null) {
+            existing.onAuthenticated = onSuccess
+            existing.onCanceled = onCancel
+            return
+        }
+
         val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
 
         @Suppress("DEPRECATION")
@@ -194,13 +216,6 @@ class BiometricAuthManager(private val context: Context) {
                 "Device credential confirmation is unavailable"
             )
             return
-        }
-
-        val fm = activity.supportFragmentManager
-        val existing =
-            fm.findFragmentByTag(LEGACY_CREDENTIAL_FRAGMENT_TAG) as? LegacyCredentialFragment
-        if (existing != null) {
-            fm.beginTransaction().remove(existing).commitNowAllowingStateLoss()
         }
 
         val fragment = LegacyCredentialFragment().apply {
@@ -238,17 +253,30 @@ class BiometricAuthManager(private val context: Context) {
                 }
             }
 
+        override fun onSaveInstanceState(outState: Bundle) {
+            super.onSaveInstanceState(outState)
+            outState.putBoolean(KEY_LAUNCHED, launched)
+        }
+
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
+            if (savedInstanceState != null) {
+                launched = savedInstanceState.getBoolean(KEY_LAUNCHED, false)
+            }
             val intent = pendingIntent
             if (!launched && intent != null) {
                 launched = true
                 launcher.launch(intent)
-            } else if (savedInstanceState != null && isAdded) {
+            } else if (!launched && savedInstanceState != null && isAdded) {
+                // Only clean up if the credential prompt was never launched before recreation.
                 parentFragmentManager.beginTransaction()
                     .remove(this)
                     .commitAllowingStateLoss()
             }
+        }
+
+        private companion object {
+            const val KEY_LAUNCHED = "mm_legacy_credential_launched"
         }
     }
 

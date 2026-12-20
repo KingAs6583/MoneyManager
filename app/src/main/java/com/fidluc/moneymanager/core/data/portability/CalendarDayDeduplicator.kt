@@ -45,7 +45,8 @@ object CalendarDayDeduplicator {
             HashMap<String, CalendarCandidate>(ledgerCandidates.size + pendingSandboxCandidates.size)
         private val byReference = HashMap<String, CalendarCandidate>(ledgerCandidates.size)
         private val byDaySignedKey = HashMap<DaySignedKey, ArrayDeque<MutableCandidateEntry>>()
-        private val ledgerFuzzyWindow = ArrayList<ExistingLedgerCandidate>(ledgerCandidates.size)
+        private val ledgerFuzzyWindow =
+            ArrayList<Pair<ExistingLedgerCandidate, MutableCandidateEntry>>(ledgerCandidates.size)
 
         init {
             val combined =
@@ -60,11 +61,12 @@ object CalendarDayDeduplicator {
                 if (cand.referenceNo.startsWith("REF-")) {
                     byReference.putIfAbsent(cand.referenceNo, cand)
                 }
+                val entry = MutableCandidateEntry(cand)
                 val cents = toSignedCents(cand.amount, cand.isDebit)
                 if (cents != 0L) {
                     val key = DaySignedKey(toEpochDay(cand.timestamp, timeZone), cents)
                     byDaySignedKey.getOrPut(key) { ArrayDeque(2) }
-                        .addLast(MutableCandidateEntry(cand))
+                        .addLast(entry)
                 }
                 if (cand.journalId != null) {
                     ledgerFuzzyWindow.add(
@@ -73,8 +75,9 @@ object CalendarDayDeduplicator {
                             timestamp = cand.timestamp,
                             amount = cand.amount,
                             description = cand.description,
-                            fingerprint = cand.fingerprint
-                        )
+                            fingerprint = cand.fingerprint,
+                            isDebit = cand.isDebit
+                        ) to entry
                     )
                 }
             }
@@ -168,18 +171,30 @@ object CalendarDayDeduplicator {
                 }
             }
 
-            // Secondary ±2 day settlement-lag fuzzy match against committed Ledger entries
+            // Secondary ±2 day settlement-lag fuzzy match against unconsumed committed Ledger entries
             if (ledgerFuzzyWindow.isNotEmpty()) {
-                val fuzzy = FuzzyDuplicateMatcher.matchCandidate(
-                    timestamp = timestamp,
-                    amount = amount,
-                    description = description,
-                    fingerprint = "",
-                    existingByFingerprint = emptyMap(),
-                    existingWindow = ledgerFuzzyWindow
-                )
-                if (fuzzy.status != StagedDuplicateStatus.NONE) {
-                    return fuzzy
+                val availableWindow = ArrayList<ExistingLedgerCandidate>(ledgerFuzzyWindow.size)
+                for ((existing, entry) in ledgerFuzzyWindow) {
+                    if (!entry.consumed && existing.isDebit == isDebit) {
+                        availableWindow.add(existing)
+                    }
+                }
+                if (availableWindow.isNotEmpty()) {
+                    val fuzzy = FuzzyDuplicateMatcher.matchCandidate(
+                        timestamp = timestamp,
+                        amount = amount,
+                        description = description,
+                        fingerprint = "",
+                        existingByFingerprint = emptyMap(),
+                        existingWindow = availableWindow,
+                        isDebit = isDebit
+                    )
+                    if (fuzzy.status != StagedDuplicateStatus.NONE) {
+                        ledgerFuzzyWindow.firstOrNull { (existing, entry) ->
+                            !entry.consumed && existing.journalId == fuzzy.matchedJournalId
+                        }?.second?.consumed = true
+                        return fuzzy
+                    }
                 }
             }
 

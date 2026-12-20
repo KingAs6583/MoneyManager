@@ -66,6 +66,7 @@ data class TransactionEditPrefill(
     val description: String,
     val notes: String,
     val taxAmount: Double,
+    val taxAccountId: Long? = null,
     val frictionalCost: Double,
     val linkedAssetId: Long?,
     val timestamp: Long
@@ -623,6 +624,7 @@ class AddTransactionViewModel(
         description: String,
         notes: String,
         taxAmount: Double = 0.0,
+        taxAccountId: Long? = null,
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
@@ -636,6 +638,7 @@ class AddTransactionViewModel(
                     description = description.ifBlank { "Income" },
                     notes = notes,
                     taxAmount = taxAmount,
+                    taxAccountId = taxAccountId,
                     frictionalCost = frictionalCost,
                     timestamp = timestamp
                 )

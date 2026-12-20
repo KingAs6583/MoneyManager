@@ -68,7 +68,8 @@ fun RecordCorporateActionScreen(
     onRecordSplit: (brokerAccountId: Long?, ratioNumerator: Double, ratioDenominator: Double, notes: String) -> Unit,
     onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    submissionResetKey: Int = 0
+    submissionResetKey: Int = 0,
+    brokerQuantities: Map<Long, Double> = emptyMap()
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -98,14 +99,16 @@ fun RecordCorporateActionScreen(
     val ratioNum = ratioNumeratorInput.toDoubleOrNull() ?: 1.0
     val ratioDen = ratioDenominatorInput.toDoubleOrNull() ?: 1.0
 
+    val displayedQuantity = selectedBrokerId?.let { brokerQuantities[it] } ?: currentQuantity
+
     val calculatedNewQty = when (selectedMode) {
-        CorporateActionMode.DIVIDEND -> currentQuantity
+        CorporateActionMode.DIVIDEND -> displayedQuantity
         CorporateActionMode.STOCK_SPLIT -> {
-            if (ratioDen > 0.0) currentQuantity * (ratioNum / ratioDen) else currentQuantity
+            if (ratioDen > 0.0) displayedQuantity * (ratioNum / ratioDen) else displayedQuantity
         }
 
         CorporateActionMode.BONUS_SHARES -> {
-            if (ratioDen > 0.0) currentQuantity + (currentQuantity * (ratioNum / ratioDen)) else currentQuantity
+            if (ratioDen > 0.0) displayedQuantity + (displayedQuantity * (ratioNum / ratioDen)) else displayedQuantity
         }
     }
 
@@ -155,7 +158,7 @@ fun RecordCorporateActionScreen(
         topBar = {
             DrilldownTopBar(
                 title = "Corporate Action",
-                subtitle = "$symbol • Holding $currentQuantity Qty",
+                subtitle = "$symbol • Holding $displayedQuantity Qty",
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true
             )
@@ -457,7 +460,7 @@ fun RecordCorporateActionScreen(
                                         .toString()
                                     else String.format(Locale.US, "%.2f", calculatedNewQty)
                                 Text(
-                                    text = "$currentQuantity → $formattedNewQty Qty",
+                                    text = "$displayedQuantity → $formattedNewQty Qty",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary

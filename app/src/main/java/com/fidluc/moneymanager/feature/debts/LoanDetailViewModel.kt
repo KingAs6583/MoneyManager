@@ -88,15 +88,6 @@ class LoanDetailViewModel(
     private val expenseCategoriesFlow: Flow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.EXPENSE)
 
-    private val interestExpenseIdsFlow: Flow<Set<Long>> = expenseCategoriesFlow
-        .map { expenses ->
-            expenses
-                .filter { it.name.contains("interest", ignoreCase = true) }
-                .map { it.id }
-                .toSet()
-        }
-        .distinctUntilChanged()
-
     val loanCoreState: StateFlow<LoanCoreUiState> = combine(
         summaryFlow,
         linkedAssetWithSchedulesFlow

@@ -26,9 +26,18 @@ object UserWorkspaceFolders {
     const val RECOMMENDED_FOLDER_HINT = "Documents/MoneyManager"
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
+    private fun isWorkspaceSubfolder(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
+        return WorkspaceSubfolder.entries.any { it.folderName.equals(name, ignoreCase = true) }
+    }
+
     private fun resolveAppRootFolder(selectedRoot: DocumentFile): DocumentFile? {
         if (!selectedRoot.canWrite()) return null
-        if (selectedRoot.name.equals(APP_FOLDER_NAME, ignoreCase = true)) return selectedRoot
+        if (selectedRoot.name.equals(APP_FOLDER_NAME, ignoreCase = true) ||
+            isWorkspaceSubfolder(selectedRoot.name)
+        ) {
+            return selectedRoot
+        }
         val existingAppDir = selectedRoot.findFile(APP_FOLDER_NAME)
         return if (existingAppDir != null && existingAppDir.isDirectory) {
             existingAppDir
@@ -41,6 +50,7 @@ object UserWorkspaceFolders {
         withContext(Dispatchers.IO) {
             val selectedRoot =
                 DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext false
+            if (isWorkspaceSubfolder(selectedRoot.name)) return@withContext selectedRoot.canWrite()
             val appRoot = resolveAppRootFolder(selectedRoot) ?: return@withContext false
             WorkspaceSubfolder.entries.forEach { sub ->
                 if (appRoot.findFile(sub.folderName)?.isDirectory != true) {
@@ -56,8 +66,10 @@ object UserWorkspaceFolders {
         subfolder: WorkspaceSubfolder
     ): DocumentFile? {
         val selectedRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return null
-        val appRoot = resolveAppRootFolder(selectedRoot) ?: return null
+        if (!selectedRoot.canWrite()) return null
         if (selectedRoot.name.equals(subfolder.folderName, ignoreCase = true)) return selectedRoot
+        if (isWorkspaceSubfolder(selectedRoot.name)) return selectedRoot
+        val appRoot = resolveAppRootFolder(selectedRoot) ?: return null
         val existing = appRoot.findFile(subfolder.folderName)
         return if (existing != null && existing.isDirectory) {
             existing
@@ -105,6 +117,10 @@ object UserWorkspaceFolders {
 
     fun buildDefaultDocumentsInitialUri(): Uri? {
         return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents")
+    }
+
+    fun buildDefaultDownloadsInitialUri(): Uri? {
+        return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Download")
     }
 
     fun persistTreePermission(context: Context, uri: Uri) {

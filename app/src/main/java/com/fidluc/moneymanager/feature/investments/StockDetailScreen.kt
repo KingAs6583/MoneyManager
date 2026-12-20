@@ -71,7 +71,7 @@ fun StockDetailScreen(
     viewModel: StockDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: ((symbol: String, name: String, price: Double) -> Unit)? = null,
-    onNavigateToCorporateAction: ((symbol: String) -> Unit)? = null,
+    onNavigateToCorporateAction: ((symbol: String, assetType: String?) -> Unit)? = null,
     onNavigateToContractNote: ((tradeId: Long) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -191,7 +191,8 @@ fun StockDetailScreen(
                                 onClick = {
                                     showOverflowMenu = false
                                     onNavigateToCorporateAction?.invoke(
-                                        holding?.symbol ?: viewModel.symbol
+                                        holding?.symbol ?: viewModel.symbol,
+                                        holding?.assetType
                                     )
                                 }
                             )
@@ -236,7 +237,8 @@ fun StockDetailScreen(
                 StockDetailBottomBar(
                     onCorpActionClick = {
                         onNavigateToCorporateAction?.invoke(
-                            holding?.symbol ?: viewModel.symbol
+                            holding?.symbol ?: viewModel.symbol,
+                            holding?.assetType
                         )
                     },
                     onRecordTradeClick = {

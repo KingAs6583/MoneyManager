@@ -645,9 +645,9 @@ enum class HelpTopic(
         title = "Encrypted Vault & Cloud Backup",
         summary = "Your entire financial database is encrypted with AES-256-GCM using your passphrase before leaving your device.",
         bullets = listOf(
-            "Zero-Knowledge: Neither cloud storage nor anyone else can read your backup without your passphrase.",
+            "End-to-End Encrypted: Neither cloud storage nor anyone else can read your backup without your passphrase.",
             "Export locally to your phone storage or optionally sync to your own cloud drive.",
-            "Never lose your passphrase-encrypted backups cannot be recovered without it."
+            "Never lose your passphrase — encrypted backups cannot be recovered without it."
         ),
         exampleBuilder = { _ ->
             "Even if someone accesses your backup file, they only see scrambled ciphertext unless they enter your exact passphrase."

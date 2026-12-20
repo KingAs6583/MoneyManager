@@ -186,7 +186,8 @@ class StockDetailViewModel(
                     grossAmount = grossAmount,
                     taxWithheld = taxWithheld,
                     dividendDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
                 _corporateActionCompletedEvent.send(Unit)
@@ -210,7 +211,8 @@ class StockDetailViewModel(
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
                     splitDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."
@@ -236,7 +238,8 @@ class StockDetailViewModel(
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,
                     bonusDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."

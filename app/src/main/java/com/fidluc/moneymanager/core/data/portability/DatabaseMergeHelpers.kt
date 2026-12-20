@@ -321,19 +321,7 @@ internal object DatabaseMergeHelpers {
         }
 
         val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
-        val updatedTxCount = if (isSameDevice) {
-            querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.journal_entries b
-                INNER JOIN main.journal_entries m
-                  ON m.id = b.id AND m.created_at = b.created_at
-                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
-                """.trimIndent()
-            )
-        } else 0
-
-        val newTxCount = if (isSameDevice) {
+        val (updatedTxCount, newTxCount) = if (isSameDevice) {
             val hasEnvelopeTxTable = tableExists(sdb, "backup_db", "envelope_transactions")
             val unresolvedEnvelopeTxCheck = if (hasEnvelopeTxTable) {
                 """
@@ -349,10 +337,8 @@ internal object DatabaseMergeHelpers {
             } else {
                 ""
             }
-            querySingleInt(
-                sdb,
-                """
-                WITH planned_updates AS (
+            val plannedUpdatesCte = """
+                planned_updates AS (
                     SELECT b.id, b.timestamp, b.description, b.tax_amount, b.frictional_cost,
                            COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) AS debit_sum
                     FROM backup_db.journal_entries b
@@ -378,7 +364,19 @@ internal object DatabaseMergeHelpers {
                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
                       ) < 0.0001
-                ),
+                )
+            """.trimIndent()
+            val upd = querySingleInt(
+                sdb,
+                """
+                WITH $plannedUpdatesCte
+                SELECT COUNT(*) FROM planned_updates;
+                """.trimIndent()
+            )
+            val newTx = querySingleInt(
+                sdb,
+                """
+                WITH $plannedUpdatesCte,
                 effective_main AS (
                     SELECT m.id, m.created_at,
                            COALESCE(u.timestamp, m.timestamp) AS timestamp,
@@ -410,8 +408,9 @@ internal object DatabaseMergeHelpers {
                 );
                 """.trimIndent()
             )
+            upd to newTx
         } else {
-            querySingleInt(
+            val newTx = querySingleInt(
                 sdb,
                 """
                 SELECT COUNT(*) FROM backup_db.journal_entries b
@@ -428,6 +427,7 @@ internal object DatabaseMergeHelpers {
                 );
                 """.trimIndent()
             )
+            0 to newTx
         }
 
         val duplicateTxCount = (totalBackupTx - newTxCount - updatedTxCount).coerceAtLeast(0)

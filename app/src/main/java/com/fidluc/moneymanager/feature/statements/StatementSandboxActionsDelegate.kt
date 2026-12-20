@@ -68,7 +68,8 @@ internal class StatementSandboxActionsDelegate(
                 sandboxRepository.getPendingIdsMatchingKeyword(
                     batchId = batchScope,
                     accountIdFilter = accountScope,
-                    keyword = needle
+                    keyword = needle,
+                    isDebit = isExpense
                 )
             } else {
                 emptyList()
@@ -347,7 +348,7 @@ internal class StatementSandboxActionsDelegate(
     }
 
     fun commitImportedTransactions(onlyCategorized: Boolean = false) {
-        if (isLoading.value) return
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val wizard = wizardStateProvider()
         val previewState = previewStateProvider()
         val accountFilter = previewState.sandboxAccountFilterId
@@ -362,6 +363,7 @@ internal class StatementSandboxActionsDelegate(
         val preview = previewState.livePreview ?: wizard.importPreview
 
         if (!hasStagedRows && (preview == null || preview.validRows.none { it.isIncluded })) {
+            isLoading.value = false
             wizardState.update {
                 it.copy(errorMessage = "No transactions available to move into ledger.")
             }
@@ -371,6 +373,7 @@ internal class StatementSandboxActionsDelegate(
             ?: wizard.selectedTargetAccountId
             ?: previewState.sandboxAccountSummaries.firstOrNull()?.accountId
         if (fallbackTargetId == null) {
+            isLoading.value = false
             wizardState.update {
                 it.copy(errorMessage = "Please select a target account for statement ingestion.")
             }
@@ -385,7 +388,6 @@ internal class StatementSandboxActionsDelegate(
         }
 
         scope.launch(Dispatchers.IO) {
-            isLoading.value = true
             try {
                 val count = parsingDelegate.commitToLedger(
                     batchId = effectiveBatchId,

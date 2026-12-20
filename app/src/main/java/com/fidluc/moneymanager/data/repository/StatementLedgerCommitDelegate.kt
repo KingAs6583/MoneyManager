@@ -274,7 +274,8 @@ internal class StatementLedgerCommitDelegate(
                         val isFpDup = when (row.fingerprint) {
                             rowCurrentFp -> row.fingerprint in accWindow.existingCurrentFp
                             rowLegacyFp -> row.fingerprint in accWindow.existingLegacyFp
-                            else -> row.fingerprint in accWindow.existingCurrentFp
+                            else -> row.fingerprint in accWindow.existingCurrentFp ||
+                                    row.fingerprint in accWindow.existingLegacyFp
                         }
                         // O(1) commit-time duplicate safety net per target account
                         val isRefOrFpDup =
@@ -356,6 +357,11 @@ internal class StatementLedgerCommitDelegate(
                                 database.ledgerDao().insertBalancedTransaction(capJournal, capLegs)
                                 if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
                                 accWindow.existingCurrentFp.add(rowCurrentFp)
+                                if (row.fingerprint == rowLegacyFp && row.fingerprint != rowCurrentFp) {
+                                    accWindow.existingLegacyFp.add(row.fingerprint)
+                                } else {
+                                    accWindow.existingCurrentFp.add(row.fingerprint)
+                                }
                                 accWindow.existingLegacyFp.add(rowLegacyFp)
                                 accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                                     .add(row.timestamp)
@@ -507,6 +513,11 @@ internal class StatementLedgerCommitDelegate(
 
                         if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
                         accWindow.existingCurrentFp.add(rowCurrentFp)
+                        if (row.fingerprint == rowLegacyFp && row.fingerprint != rowCurrentFp) {
+                            accWindow.existingLegacyFp.add(row.fingerprint)
+                        } else {
+                            accWindow.existingCurrentFp.add(row.fingerprint)
+                        }
                         accWindow.existingLegacyFp.add(rowLegacyFp)
                         accWindow.existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                             .add(row.timestamp)

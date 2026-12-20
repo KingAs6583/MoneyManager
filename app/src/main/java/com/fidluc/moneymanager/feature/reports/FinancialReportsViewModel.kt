@@ -190,9 +190,8 @@ class FinancialReportsViewModel(
     }
 
     fun exportReportToUri(uri: Uri) {
-        if (_isExporting.value) return
+        if (!_isExporting.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch(Dispatchers.IO) {
-            _isExporting.value = true
             try {
                 val state = uiState.value
                 val startTime = state.computedStartDate

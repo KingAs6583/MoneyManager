@@ -242,9 +242,10 @@ class TaxEngineTest {
             )
         )
 
-        // Case A: Realized LTCG is 25,000 so remaining exemption = 100,000
+        // Case A: Realized LTCG is 25,000 (exemptLtcg consumed = 25,000) so remaining exemption = 100,000
         val cgSummaryA = com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary(
-            equityLtcg = 25_000.0
+            equityLtcg = 25_000.0,
+            exemptLtcg = 25_000.0
         )
         val summaryA =
             com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine.computeHarvestingOpportunities(
@@ -271,9 +272,10 @@ class TaxEngineTest {
         assertEquals(-20_000.0, wiproLoss.unrealizedPnl, 0.01)
         assertEquals(20_000.0, summaryA.totalUnrealizedLosses, 0.01)
 
-        // Case B: Realized LTCG is already 125,000 (quota exhausted)
+        // Case B: Realized LTCG is already 125,000 (exemptLtcg consumed = 125,000; quota exhausted)
         val cgSummaryB = com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary(
-            equityLtcg = 125_000.0
+            equityLtcg = 125_000.0,
+            exemptLtcg = 125_000.0
         )
         val summaryB =
             com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine.computeHarvestingOpportunities(

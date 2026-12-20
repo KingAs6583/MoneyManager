@@ -218,9 +218,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Tier 2: Privacy & Bank-Grade Security
+            // Tier 2: Privacy & Device Security
             item(key = "tier_2_security") {
-                SettingsGroup(title = "Privacy & Bank-Grade Security") {
+                SettingsGroup(title = "Privacy & Device Security") {
                     SettingsSwitchItem(
                         title = "Biometric / PIN Screen Lock",
                         subtitle = "Enforce device authentication to view finances",

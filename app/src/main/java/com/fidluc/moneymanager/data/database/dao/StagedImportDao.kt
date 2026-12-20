@@ -632,11 +632,14 @@ interface StagedImportDao {
         WHERE status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
+          AND ((:isDebit = 1 AND (debit_amount > 0.0 OR credit_amount = 0.0))
+               OR (:isDebit = 0 AND credit_amount > 0.0 AND debit_amount <= 0.0))
         """
     )
     suspend fun getPendingKeywordCandidates(
         batchId: Long?,
-        accountIdFilter: Long?
+        accountIdFilter: Long?,
+        isDebit: Boolean
     ): List<PendingKeywordCandidateTuple>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
