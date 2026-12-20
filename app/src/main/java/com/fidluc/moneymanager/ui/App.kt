@@ -69,7 +69,10 @@ private const val DRILLDOWN_SLIDE_DIVISOR = 12
 fun App(
     modifier: Modifier = Modifier,
     isLocked: Boolean = false,
-    onUnlockRequested: () -> Unit = {}
+    onUnlockRequested: () -> Unit = {},
+    lockErrorMessage: String? = null,
+    canDisableLockToRecover: Boolean = false,
+    onDisableLockAndRecover: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MoneyManagerApplication
@@ -301,7 +304,10 @@ fun App(
             // Full-screen biometric security barrier overlay
             if (isLocked) {
                 BiometricLockOverlay(
-                    onUnlockRequested = onUnlockRequested
+                    onUnlockRequested = onUnlockRequested,
+                    errorMessage = lockErrorMessage,
+                    canDisableLockToRecover = canDisableLockToRecover,
+                    onDisableLockAndRecover = onDisableLockAndRecover
                 )
             }
 

@@ -160,11 +160,13 @@ class StatementSandboxRepository(
     ): List<Long> = withContext(ioDispatcher) {
         val needle = keyword.trim().lowercase()
         if (needle.isEmpty()) return@withContext emptyList()
-        database.stagedImportDao().getPendingIdsMatchingKeyword(
+        database.stagedImportDao().getPendingKeywordCandidates(
             batchId = batchId,
-            accountIdFilter = accountIdFilter,
-            keyword = needle
-        )
+            accountIdFilter = accountIdFilter
+        ).filter { row ->
+            row.description.lowercase().contains(needle) ||
+                    row.customTitle?.lowercase()?.contains(needle) == true
+        }.map { it.id }
     }
 
     private fun normalizeExplicitPattern(raw: String): String =

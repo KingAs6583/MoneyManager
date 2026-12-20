@@ -1,6 +1,10 @@
-import json, pathlib, re
+import argparse, json, pathlib, re
 
-s = pathlib.Path(r'C:\Users\kinga\.gemini\antigravity\brain\b1d3f783-6b22-4fc3-aeec-ebba607bee14\scratch')
+parser = argparse.ArgumentParser(description='Strip noisy HTML/comments from pr4_comments.json')
+parser.add_argument('directory', nargs='?', default='.', help='Directory containing pr4_comments.json')
+args = parser.parse_args()
+
+s = pathlib.Path(args.directory)
 data = json.loads((s / 'pr4_comments.json').read_text(encoding='utf-8-sig'))
 if isinstance(data, dict) and 'value' in data:
     data = data['value']

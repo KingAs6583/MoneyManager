@@ -628,22 +628,23 @@ interface StagedImportDao {
 
     @Query(
         """
-        SELECT id FROM staged_transactions
+        SELECT id, description, custom_title AS customTitle FROM staged_transactions
         WHERE status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
-          AND (
-            LOWER(description) LIKE '%' || :keyword || '%' ESCAPE '\'
-            OR (custom_title IS NOT NULL AND LOWER(custom_title) LIKE '%' || :keyword || '%' ESCAPE '\')
-          )
         """
     )
-    suspend fun getPendingIdsMatchingKeyword(
+    suspend fun getPendingKeywordCandidates(
         batchId: Long?,
-        accountIdFilter: Long?,
-        keyword: String
-    ): List<Long>
+        accountIdFilter: Long?
+    ): List<PendingKeywordCandidateTuple>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMerchantRule(rule: MerchantRuleEntity)
 }
+
+data class PendingKeywordCandidateTuple(
+    val id: Long,
+    val description: String,
+    val customTitle: String?
+)

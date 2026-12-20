@@ -430,7 +430,7 @@ class AddTransactionViewModel(
                     IncomeAllocationPostSaveSummary(
                         journalId = journalId,
                         categoryName = categoryName,
-                        totalAmount = netDeposit,
+                        totalAmount = allocationResult?.totalIncome ?: netDeposit,
                         allocationResult = allocationResult
                     )
                 )

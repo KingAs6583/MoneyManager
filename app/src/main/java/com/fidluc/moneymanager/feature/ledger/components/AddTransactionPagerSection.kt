@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.icons.RateReview
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -150,7 +151,9 @@ internal fun AddTransactionPagerSection(
                             onToggleSplit = onToggleSplit,
                             splitMode = splitMode,
                             onSplitModeChange = onSplitModeChange,
-                            totalBillAmount = amountText.toDoubleOrNull() ?: 0.0,
+                            totalBillAmount = FinancialMathUtils.roundFiat(
+                                (amountText.toDoubleOrNull() ?: 0.0) + taxAmount + frictionalCost
+                            ),
                             participants = splitParticipants,
                             onParticipantExactShareChange = onParticipantExactShareChange,
                             onRemoveParticipant = onRemoveSplitParticipant,
@@ -229,7 +232,9 @@ internal fun AddTransactionPagerSection(
                             onToggleSplit = onToggleSplit,
                             splitMode = splitMode,
                             onSplitModeChange = onSplitModeChange,
-                            totalBillAmount = amountText.toDoubleOrNull() ?: 0.0,
+                            totalBillAmount = FinancialMathUtils.roundFiat(
+                                (amountText.toDoubleOrNull() ?: 0.0) + taxAmount + frictionalCost
+                            ),
                             participants = splitParticipants,
                             onParticipantExactShareChange = onParticipantExactShareChange,
                             onRemoveParticipant = onRemoveSplitParticipant,

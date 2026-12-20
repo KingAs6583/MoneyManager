@@ -116,16 +116,35 @@ internal fun submitAddTransaction(
                     timestamp = selectedTimestamp
                 )
             } else if (isSplitEnabled && splitParticipants.isNotEmpty()) {
-                val splitCalc = computeSplitShares(finalAmount, splitMode, splitParticipants)
+                val hasExtraCosts = taxAmount > 0.0 || frictionalCost > 0.0
+                val totalBill =
+                    FinancialMathUtils.roundFiat(finalAmount + taxAmount + frictionalCost)
+                val splitCalc = computeSplitShares(totalBill, splitMode, splitParticipants)
                 if (!splitCalc.isValid) {
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar("Check split amounts: your share and each friend's share must be > 0 and sum to total")
                     }
                     return
                 }
+                val (myBaseShare, myTaxShare, myFeeShare) = if (hasExtraCosts) {
+                    val ratio = (splitCalc.myShare / totalBill).coerceIn(0.0, 1.0)
+                    val allocTax = FinancialMathUtils.roundFiat(taxAmount * ratio)
+                    val allocFee = FinancialMathUtils.roundFiat(frictionalCost * ratio)
+                    val allocBase =
+                        FinancialMathUtils.roundFiat(splitCalc.myShare - allocTax - allocFee)
+                    if (allocBase <= 0.0) {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Your share must be large enough to cover its allocated tax and fee")
+                        }
+                        return
+                    }
+                    Triple(allocBase, allocTax, allocFee)
+                } else {
+                    Triple(splitCalc.myShare, 0.0, 0.0)
+                }
                 onSetSubmitting(true)
                 viewModel.saveSplitExpense(
-                    myShare = splitCalc.myShare,
+                    myShare = myBaseShare,
                     friendShares = splitCalc.friendShares,
                     fromAccountId = selectedAssetAccountId,
                     categoryAccountId = selectedExpenseCategoryId,
@@ -133,8 +152,8 @@ internal fun submitAddTransaction(
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     linkedAssetId = selectedLinkedAssetId,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
+                    taxAmount = myTaxShare,
+                    frictionalCost = myFeeShare,
                     taxAccountId = selectedTaxAccountId,
                     timestamp = selectedTimestamp
                 )

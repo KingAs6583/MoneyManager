@@ -1,14 +1,19 @@
 package com.fidluc.moneymanager.core.security
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
@@ -36,6 +41,7 @@ class BiometricAuthManager(private val context: Context) {
     private companion object {
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val KEY_ALIAS = "money_manager_biometric_auth_key"
+        const val LEGACY_CREDENTIAL_FRAGMENT_TAG = "mm_legacy_device_credential_frag"
         const val TRANSFORMATION =
             "${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_GCM}/${KeyProperties.ENCRYPTION_PADDING_NONE}"
         val VERIFICATION_PAYLOAD = "money_manager_unlock_check".toByteArray(StandardCharsets.UTF_8)
@@ -87,38 +93,21 @@ class BiometricAuthManager(private val context: Context) {
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
 
-        // Legacy API 24-29 fallback for users with device PIN/pattern/password and no strong biometrics.
+        // Legacy API 24-29 fallback: dedicated KeyguardManager device-credential confirmation
+        // (PIN/pattern/password only) so Class 2 biometrics cannot unlock the app.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
             BiometricManager.from(context)
                 .canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS &&
             isLegacyDeviceSecure()
         ) {
-            val legacyCallback = object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    super.onAuthenticationSucceeded(result)
-                    onSuccess()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    super.onAuthenticationError(errorCode, errString)
-                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
-                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
-                        errorCode == BiometricPrompt.ERROR_CANCELED
-                    ) {
-                        onCancel()
-                    } else {
-                        onError(errorCode, errString)
-                    }
-                }
-            }
-
-            @Suppress("DEPRECATION")
-            val legacyPromptInfo = BiometricPrompt.PromptInfo.Builder()
-                .setTitle(title)
-                .setSubtitle(subtitle)
-                .setDeviceCredentialAllowed(true)
-                .build()
-            BiometricPrompt(activity, executor, legacyCallback).authenticate(legacyPromptInfo)
+            launchLegacyDeviceCredentialConfirm(
+                activity = activity,
+                title = title,
+                subtitle = subtitle,
+                onSuccess = onSuccess,
+                onError = onError,
+                onCancel = onCancel
+            )
             return
         }
 
@@ -184,6 +173,83 @@ class BiometricAuthManager(private val context: Context) {
 
         val prompt = BiometricPrompt(activity, executor, callback)
         prompt.authenticate(promptBuilder.build(), cryptoObject)
+    }
+
+    private fun launchLegacyDeviceCredentialConfirm(
+        activity: FragmentActivity,
+        title: String,
+        subtitle: String,
+        onSuccess: () -> Unit,
+        onError: (errorCode: Int, errString: CharSequence) -> Unit,
+        onCancel: () -> Unit
+    ) {
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+
+        @Suppress("DEPRECATION")
+        val credentialIntent: Intent? =
+            keyguardManager?.createConfirmDeviceCredentialIntent(title, subtitle)
+        if (credentialIntent == null) {
+            onError(
+                BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                "Device credential confirmation is unavailable"
+            )
+            return
+        }
+
+        val fm = activity.supportFragmentManager
+        val existing =
+            fm.findFragmentByTag(LEGACY_CREDENTIAL_FRAGMENT_TAG) as? LegacyCredentialFragment
+        if (existing != null) {
+            fm.beginTransaction().remove(existing).commitNowAllowingStateLoss()
+        }
+
+        val fragment = LegacyCredentialFragment().apply {
+            pendingIntent = credentialIntent
+            onAuthenticated = onSuccess
+            onCanceled = onCancel
+        }
+        fm.beginTransaction()
+            .add(fragment, LEGACY_CREDENTIAL_FRAGMENT_TAG)
+            .commitNowAllowingStateLoss()
+    }
+
+    internal class LegacyCredentialFragment : Fragment() {
+        var pendingIntent: Intent? = null
+        var onAuthenticated: (() -> Unit)? = null
+        var onCanceled: (() -> Unit)? = null
+        private var launched = false
+
+        private val launcher =
+            registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val successCb = onAuthenticated
+                val cancelCb = onCanceled
+                onAuthenticated = null
+                onCanceled = null
+                pendingIntent = null
+                if (isAdded) {
+                    parentFragmentManager.beginTransaction()
+                        .remove(this)
+                        .commitAllowingStateLoss()
+                }
+                if (result.resultCode == Activity.RESULT_OK) {
+                    successCb?.invoke()
+                } else {
+                    cancelCb?.invoke()
+                }
+            }
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            val intent = pendingIntent
+            if (!launched && intent != null) {
+                launched = true
+                launcher.launch(intent)
+            } else if (savedInstanceState != null && isAdded) {
+                parentFragmentManager.beginTransaction()
+                    .remove(this)
+                    .commitAllowingStateLoss()
+            }
+        }
     }
 
     private fun createInitializedCipher(): Cipher {

@@ -78,11 +78,25 @@ fun computeSplitShares(
     return when (splitMode) {
         SplitMode.EQUAL -> {
             val headcount = 1 + participants.size
-            val perPerson = FinancialMathUtils.roundFiat(totalBill / headcount)
-            val friendShares = participants.map { it.name to perPerson }
-            val friendsSum = FinancialMathUtils.roundFiat(perPerson * participants.size)
-            val myShare = FinancialMathUtils.roundFiat(totalBill - friendsSum)
-            val valid = myShare > 0.0 && perPerson > 0.0
+            val totalCents =
+                kotlin.math.round(FinancialMathUtils.roundFiat(totalBill) * 100.0).toLong()
+            if (totalCents < headcount) {
+                return SplitCalculationResult(
+                    myShare = 0.0,
+                    friendShares = participants.map { it.name to 0.0 },
+                    isValid = false
+                )
+            }
+            val baseCents = totalCents / headcount
+            val remainder = (totalCents % headcount).toInt()
+            // Distribute remainder cents one per person (starting with my share) so sum == totalBill exactly
+            val myShareCents = baseCents + if (remainder > 0) 1L else 0L
+            val friendShares = participants.mapIndexed { index, p ->
+                val shareCents = baseCents + if (index + 1 < remainder) 1L else 0L
+                p.name to FinancialMathUtils.roundFiat(shareCents / 100.0)
+            }
+            val myShare = FinancialMathUtils.roundFiat(myShareCents / 100.0)
+            val valid = myShare > 0.0 && friendShares.all { it.second > 0.0 }
             SplitCalculationResult(myShare = myShare, friendShares = friendShares, isValid = valid)
         }
 

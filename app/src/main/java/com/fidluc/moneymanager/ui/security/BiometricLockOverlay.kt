@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +37,10 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun BiometricLockOverlay(
     onUnlockRequested: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    errorMessage: String? = null,
+    canDisableLockToRecover: Boolean = false,
+    onDisableLockAndRecover: () -> Unit = {}
 ) {
     // Auto-prompt on appearance
     LaunchedEffect(Unit) {
@@ -104,6 +108,17 @@ fun BiometricLockOverlay(
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(40.dp))
 
             Button(
@@ -118,10 +133,27 @@ fun BiometricLockOverlay(
                     .height(52.dp)
             ) {
                 Text(
-                    text = "Unlock with Biometrics",
+                    text = if (!errorMessage.isNullOrBlank()) "Try Again" else "Unlock with Biometrics",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+
+            if (canDisableLockToRecover) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onDisableLockAndRecover,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .height(52.dp)
+                ) {
+                    Text(
+                        text = "Disable Lock & Continue",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

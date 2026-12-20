@@ -30,7 +30,7 @@ internal fun LazyListScope.fixedIncomeSubTabItems(
 
     items(
         items = fixedIncomeHoldings,
-        key = { "fixed_income_${it.symbol}" },
+        key = { "fixed_income_${it.assetType}_${it.symbol}" },
         contentType = { "holding_card" }
     ) { holding ->
         AggregatedHoldingCard(
