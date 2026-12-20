@@ -50,11 +50,27 @@ data class LedgerKpiUiState(
 )
 
 /**
+ * Pre-grouped, immutable day section for the Ledger LazyColumn stream.
+ * Computed on Dispatchers.Default in [LedgerViewModel] to avoid UI-thread grouping
+ * and extra produceState layout passes.
+ */
+@Immutable
+data class LedgerDayGroup(
+    val dayKey: String,
+    val dayTimestamp: Long,
+    val dayHeaderTitle: String,
+    val dayIncome: Double,
+    val dayExpense: Double,
+    val transactions: ImmutableList<JournalWithLegs>
+)
+
+/**
  * Sliced UI State for Ledger Transactions Journal Stream
  */
 @Immutable
 data class LedgerTransactionsUiState(
     val transactions: ImmutableList<JournalWithLegs> = persistentListOf(),
+    val dayGroups: ImmutableList<LedgerDayGroup> = persistentListOf(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val isLoading: Boolean = true
 )

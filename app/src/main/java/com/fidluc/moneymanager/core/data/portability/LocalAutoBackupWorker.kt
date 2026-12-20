@@ -9,6 +9,8 @@ import com.fidluc.moneymanager.core.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Periodic offline WorkManager worker that saves a rolling SQLite snapshot
@@ -37,16 +39,21 @@ class LocalAutoBackupWorker(
         }
 
         val treeUri = rawTreeUri.toUri()
+        val tempSnapshotFile =
+            File.createTempFile("local_auto_backup_", ".db", applicationContext.cacheDir)
         return@withContext try {
-            val snapshot = app.dataPortabilityRepository.createQuickDatabaseBackup(
-                context = applicationContext,
-                password = null
-            )
+            FileOutputStream(tempSnapshotFile).use { out ->
+                app.dataPortabilityRepository.exportDatabaseToStream(
+                    context = applicationContext,
+                    outputStream = out,
+                    password = null
+                )
+            }
             val fileName = UserFolderBackupHelper.buildAutoBackupFileName(isEncrypted = false)
             val writeResult = UserFolderBackupHelper.writeBackupToUserFolder(
                 context = applicationContext,
                 treeUri = treeUri,
-                sourceFile = snapshot.file,
+                sourceFile = tempSnapshotFile,
                 fileName = fileName
             )
             if (writeResult.isSuccess) {
@@ -63,6 +70,8 @@ class LocalAutoBackupWorker(
         } catch (e: Exception) {
             AppLogger.e(TAG, "LocalAutoBackupWorker error: ${e.message}", e)
             Result.retry()
+        } finally {
+            DatabaseBackupEngine.secureWipeAndDelete(tempSnapshotFile)
         }
     }
 }

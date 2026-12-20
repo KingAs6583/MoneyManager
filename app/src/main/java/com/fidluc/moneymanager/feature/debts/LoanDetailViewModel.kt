@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
@@ -23,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -32,25 +32,26 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
-data class LoanDetailUiState(
+data class LoanCoreUiState(
     val summary: DebtLoanSummaryTuple? = null,
     val linkedAsset: AssetHoldingEntity? = null,
-    val bankAccounts: List<AccountEntity> = emptyList(),
-    val expenseCategories: List<AccountEntity> = emptyList(),
-    val expenseAccountIds: Set<Long> = emptySet(),
-    val repaymentHistory: List<JournalWithLegs> = emptyList(),
     val totalPrincipalRepaid: Double = 0.0,
-    val totalInterestPaid: Double = 0.0,
     val amortizationProgress: Float = 0.0f,
     val ownerNetEquity: Double = 0.0,
     val isLoading: Boolean = false
+)
+
+@Immutable
+data class LoanRepaymentUiState(
+    val repaymentHistory: List<JournalWithLegs> = emptyList(),
+    val totalInterestPaid: Double = 0.0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoanDetailViewModel(
     private val debtLoanId: Long,
     private val debtLoanRepository: DebtLoanRepository,
-    private val accountRepository: AccountRepository,
+    accountRepository: AccountRepository,
     private val assetRepository: AssetRepository
 ) : ViewModel() {
 
@@ -60,10 +61,12 @@ class LoanDetailViewModel(
     private val summaryFlow: Flow<DebtLoanSummaryTuple?> = debtLoanRepository
         .observeDebtLoanSummaries()
         .map { list -> list.firstOrNull { it.id == debtLoanId } }
+        .distinctUntilChanged()
 
     private val linkedAssetWithSchedulesFlow = summaryFlow
-        .flatMapLatest { summary ->
-            val assetId = summary?.assetId
+        .map { it?.assetId }
+        .distinctUntilChanged()
+        .flatMapLatest { assetId ->
             if (assetId != null && assetId > 0L) {
                 assetRepository.observeAssetWithSchedules(assetId)
             } else {
@@ -72,8 +75,9 @@ class LoanDetailViewModel(
         }
 
     private val historyFlow: Flow<List<JournalWithLegs>> = summaryFlow
-        .flatMapLatest { summary ->
-            val accId = summary?.accountId
+        .map { it?.accountId }
+        .distinctUntilChanged()
+        .flatMapLatest { accId ->
             if (accId != null && accId > 0L) {
                 debtLoanRepository.observeRepaymentHistory(accId)
             } else {
@@ -81,36 +85,25 @@ class LoanDetailViewModel(
             }
         }
 
-    val uiState: StateFlow<LoanDetailUiState> = combine(
+    private val expenseCategoriesFlow: Flow<List<AccountEntity>> =
+        accountRepository.observeAccountsByType(AccountType.EXPENSE)
+
+    val loanCoreState: StateFlow<LoanCoreUiState> = combine(
         summaryFlow,
-        linkedAssetWithSchedulesFlow,
-        accountRepository.observeAccountsByType(AccountType.ASSET),
-        accountRepository.observeAccountsByType(AccountType.EXPENSE),
-        historyFlow
-    ) { summary, assetWithSchedules, assets, expenses, history ->
+        linkedAssetWithSchedulesFlow
+    ) { summary, assetWithSchedules ->
         if (summary == null) {
-            LoanDetailUiState(isLoading = false)
+            LoanCoreUiState(isLoading = false)
         } else {
-            val eligibleBanks = assets.filter {
-                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
-            }
             val principalRepaid =
                 (summary.principalAmount - summary.currentBalance).coerceAtLeast(0.0)
             val amortizationProg = if (summary.principalAmount > 0.0) {
                 (principalRepaid / summary.principalAmount).toFloat().coerceIn(0f, 1f)
             } else 1f
 
-            val expenseAccountIds = expenses.map { it.id }.toSet()
-            val totalInterestPaid = history.sumOf { journalWithLegs ->
-                journalWithLegs.legs
-                    .filter { it.entryType == EntryType.DEBIT && it.accountId in expenseAccountIds }
-                    .sumOf { it.amount }
-            }
-
-            val now = System.currentTimeMillis()
             val currentBookValue = assetWithSchedules?.let { aws ->
-                val pastSchedules = aws.schedules.filter { it.periodTimestamp <= now }
-                val latest = pastSchedules.maxByOrNull { it.periodTimestamp }
+                val executedSchedules = aws.schedules.filter { it.isExecuted }
+                val latest = executedSchedules.maxByOrNull { it.periodIndex }
                 latest?.bookValue ?: aws.asset.purchaseCost
             } ?: 0.0
 
@@ -118,25 +111,84 @@ class LoanDetailViewModel(
                 currentBookValue - summary.currentBalance
             } else 0.0
 
-            LoanDetailUiState(
+            LoanCoreUiState(
                 summary = summary,
                 linkedAsset = assetWithSchedules?.asset,
-                bankAccounts = eligibleBanks,
-                expenseCategories = expenses,
-                expenseAccountIds = expenseAccountIds,
-                repaymentHistory = history,
                 totalPrincipalRepaid = principalRepaid,
-                totalInterestPaid = totalInterestPaid,
                 amortizationProgress = amortizationProg,
                 ownerNetEquity = ownerNetEquity,
                 isLoading = false
             )
         }
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = LoanDetailUiState(isLoading = true)
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = LoanCoreUiState(isLoading = true)
+        )
+
+    private val totalInterestPaidFlow: Flow<Double> = summaryFlow
+        .map { it?.accountId }
+        .distinctUntilChanged()
+        .flatMapLatest { accId ->
+            if (accId != null && accId > 0L) {
+                debtLoanRepository.observeTotalInterestPaidForLoan(accId)
+            } else {
+                flowOf(0.0)
+            }
+        }
+
+    val repaymentState: StateFlow<LoanRepaymentUiState> = combine(
+        historyFlow,
+        totalInterestPaidFlow
+    ) { history, totalInterestPaid ->
+        LoanRepaymentUiState(
+            repaymentHistory = history,
+            totalInterestPaid = totalInterestPaid
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = LoanRepaymentUiState()
+        )
+
+    val eligibleBanks: StateFlow<List<AccountEntity>> = accountRepository
+        .observeAccountsByType(AccountType.ASSET)
+        .map { assets ->
+            assets.filter {
+                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val expenseCategories: StateFlow<List<AccountEntity>> = expenseCategoriesFlow
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val expenseAccountIds: StateFlow<Set<Long>> = expenseCategoriesFlow
+        .map { expenses -> expenses.map { it.id }.toSet() }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptySet()
+        )
 
     fun recordLoanEmiRepayment(
         principalAmount: Double,
@@ -145,7 +197,7 @@ class LoanDetailViewModel(
         bankAccountId: Long,
         notes: String = ""
     ) {
-        val currentSummary = uiState.value.summary ?: return
+        val currentSummary = loanCoreState.value.summary ?: return
         viewModelScope.launch {
             try {
                 debtLoanRepository.recordLoanEmiRepayment(

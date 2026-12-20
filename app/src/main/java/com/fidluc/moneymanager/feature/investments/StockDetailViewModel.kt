@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,7 +45,8 @@ data class StockDetailUiState(
 class StockDetailViewModel(
     val symbol: String,
     private val investmentRepository: InvestmentRepository,
-    accountRepository: AccountRepository
+    accountRepository: AccountRepository,
+    private val assetType: String? = null
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)
@@ -54,18 +56,21 @@ class StockDetailViewModel(
     private val _convertedToSwingEvent = Channel<Unit>(Channel.BUFFERED)
     val convertedToSwingEvent = _convertedToSwingEvent.receiveAsFlow()
 
+    private val _corporateActionCompletedEvent = Channel<Unit>(Channel.BUFFERED)
+    val corporateActionCompletedEvent = _corporateActionCompletedEvent.receiveAsFlow()
+
     private val holdingFlow = _activeSymbol.flatMapLatest { activeSym ->
-        combine(
-            investmentRepository.observeAggregatedHoldings(null, "EQUITY"),
-            investmentRepository.observeAggregatedHoldings(null, "MUTUAL_FUND"),
-            investmentRepository.observeAggregatedHoldings(null, "ETF"),
-            investmentRepository.observeAggregatedHoldings(null, "CRYPTO")
-        ) { equities, mfs, etfs, cryptos ->
-            (equities + mfs + etfs + cryptos).firstOrNull {
-                it.symbol.equals(
-                    activeSym,
-                    ignoreCase = true
-                )
+        investmentRepository.observeAggregatedHoldings(
+            brokerAccountId = null,
+            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
+        ).map { holdings ->
+            val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
+            if (!assetType.isNullOrBlank()) {
+                matching.firstOrNull { it.assetType.equals(assetType, ignoreCase = true) }
+                    ?: matching.firstOrNull()
+            } else {
+                matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
+                    ?: matching.firstOrNull()
             }
         }
     }.flowOn(Dispatchers.Default)
@@ -181,9 +186,11 @@ class StockDetailViewModel(
                     grossAmount = grossAmount,
                     taxWithheld = taxWithheld,
                     dividendDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record dividend")
             }
@@ -204,11 +211,13 @@ class StockDetailViewModel(
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
                     splitDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."
                 )
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record stock split")
             }
@@ -229,11 +238,13 @@ class StockDetailViewModel(
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,
                     bonusDate = System.currentTimeMillis(),
-                    notes = notes
+                    notes = notes,
+                    assetType = assetType
                 )
                 _userMessage.trySend(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."
                 )
+                _corporateActionCompletedEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record bonus shares")
             }
@@ -244,10 +255,11 @@ class StockDetailViewModel(
         fun Factory(
             symbol: String,
             investmentRepository: InvestmentRepository,
-            accountRepository: AccountRepository
+            accountRepository: AccountRepository,
+            assetType: String? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                StockDetailViewModel(symbol, investmentRepository, accountRepository)
+                StockDetailViewModel(symbol, investmentRepository, accountRepository, assetType)
             }
         }
     }

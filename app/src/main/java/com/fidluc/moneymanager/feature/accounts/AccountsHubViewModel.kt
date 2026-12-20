@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -107,12 +109,26 @@ class AccountCategoryHubViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _searchQuery = MutableStateFlow("")
+    private val _activeTab = MutableStateFlow(0)
     private val _isLoading = MutableStateFlow(false)
     private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
 
     private val debouncedSearchQuery = _searchQuery
         .debounce(250L.milliseconds)
         .distinctUntilChanged()
+
+    private fun queryForTab(tabIndex: Int): Flow<String> = _activeTab
+        .map { it == tabIndex }
+        .distinctUntilChanged()
+        .flatMapLatest { isActive ->
+            if (isActive) debouncedSearchQuery else flowOf("")
+        }
+
+    fun setActiveTab(index: Int) {
+        if (_activeTab.value != index) {
+            _activeTab.value = index
+        }
+    }
 
     val searchQuery: StateFlow<String> = _searchQuery
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
@@ -137,7 +153,7 @@ class AccountCategoryHubViewModel(
             accountRepository.observeCreditCardUtilization(),
             ::AccountsLiquiditySnapshot
         ),
-        debouncedSearchQuery
+        queryForTab(0)
     ) { assets, liabilities, accountBalances, liquidity, query ->
         AccountHubMappers.buildAccountsTabUiState(
             assets = assets,
@@ -173,7 +189,7 @@ class AccountCategoryHubViewModel(
                 accountRepository.observeHierarchicalTree(AccountType.INCOME),
                 expensePeriodFlow,
                 incomePeriodFlow,
-                debouncedSearchQuery
+                queryForTab(1)
             ) { expenseCats, incomeCats, expPeriod, incPeriod, query ->
                 val scopedExpenses =
                     AccountHubMappers.overlayCategoryPeriodTotals(expenseCats, expPeriod)
@@ -202,9 +218,8 @@ class AccountCategoryHubViewModel(
     val envelopesUiState: StateFlow<EnvelopesTabUiState> = combine(
         envelopeRepository.observeEnvelopeBalances(),
         accountRepository.observeAccountBalances(),
-        goalRepository?.observeAllGoals() ?: flowOf(emptyList()),
-        debouncedSearchQuery
-    ) { envs, accountBalances, goalsList, query ->
+        queryForTab(2)
+    ) { envs, accountBalances, query ->
         var liquidCash = 0.0
         for (b in accountBalances) {
             if ((b.accountSubType == AccountSubType.BANK || b.accountSubType == AccountSubType.CASH) && b.includeInNetWorth) {
@@ -221,16 +236,8 @@ class AccountCategoryHubViewModel(
             it.envelopeName.contains(query, ignoreCase = true)
         }
 
-        val filteredGoals = if (query.isBlank()) goalsList else goalsList.filter {
-            it.name.contains(query, ignoreCase = true)
-        }
-        val activeGoals = filteredGoals.filter { !it.isCompleted }
-        val completedGoals = filteredGoals.filter { it.isCompleted }
-
         EnvelopesTabUiState(
             envelopes = filteredEnvelopes,
-            goals = activeGoals,
-            completedGoals = completedGoals,
             totalLiquidCash = liquidCash,
             totalAllocatedEnvelopes = totalAllocated,
             unallocatedCash = unallocated,
@@ -280,7 +287,10 @@ class AccountCategoryHubViewModel(
         viewModelScope.launch {
             try {
                 val availablePool = envelopesUiState.value.unallocatedCash
-                if (amount > availablePool) {
+                if (!amount.isFinite() || FinancialMathUtils.roundFiat(amount) > FinancialMathUtils.roundFiat(
+                        availablePool
+                    )
+                ) {
                     _userMessage.trySend("Cannot allocate more than available unallocated cash")
                     return@launch
                 }
@@ -324,7 +334,7 @@ class AccountCategoryHubViewModel(
                 )
 
                 val created = accountRepository.getAccountById(newAccountId)
-                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
+                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || paymentDueDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
                     accountRepository.updateAccount(
                         created.copy(
                             creditLimit = creditLimit,
@@ -347,7 +357,12 @@ class AccountCategoryHubViewModel(
                             ignoreCase = true
                         )
                     }?.id
-                        ?: accounts.firstOrNull()?.id ?: 1L
+                        ?: accounts.firstOrNull()?.id
+                        ?: accountRepository.createAccount(
+                            name = "Opening Balances Equity",
+                            type = AccountType.EQUITY,
+                            subType = AccountSubType.CAPITAL
+                        )
 
                     val openingTimestamp = java.util.Calendar.getInstance().apply {
                         set(java.util.Calendar.HOUR_OF_DAY, 0)
@@ -413,7 +428,11 @@ class AccountCategoryHubViewModel(
                             accountRepository.observeAccountsByType(AccountType.EQUITY).first()
                         val equityId = accounts.firstOrNull {
                             it.name.contains("Opening Balances Equity", ignoreCase = true)
-                        }?.id ?: accounts.firstOrNull()?.id ?: 1L
+                        }?.id ?: accounts.firstOrNull()?.id ?: accountRepository.createAccount(
+                            name = "Opening Balances Equity",
+                            type = AccountType.EQUITY,
+                            subType = AccountSubType.CAPITAL
+                        )
 
                         transactionRepository.setOrUpdateOpeningBalance(
                             accountId = accountId,

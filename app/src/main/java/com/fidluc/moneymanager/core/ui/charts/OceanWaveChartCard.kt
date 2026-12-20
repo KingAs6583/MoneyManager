@@ -50,20 +50,37 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import java.util.Locale
+import com.fidluc.moneymanager.core.utils.formatFixed
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 data class WavePoint(val label: String, val value: Float)
 
+private fun formatCompactScaledUnit(value: Double, suffix: String): String {
+    val scaled = round(abs(value) * 10.0).toLong()
+    val isNegative = value < 0.0 && scaled > 0L
+    val whole = scaled / 10L
+    val frac = scaled % 10L
+    return buildString(12) {
+        if (isNegative) append('-')
+        append(whole)
+        if (frac != 0L) {
+            append('.')
+            append(frac)
+        }
+        append(suffix)
+    }
+}
+
 private fun formatCompactChartNumber(number: Double): String {
     val absNum = abs(number)
     return when {
-        absNum >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", number / 1_000_000_000.0)
-        absNum >= 1_000_000 -> String.format(Locale.US, "%.1fM", number / 1_000_000.0)
-        absNum >= 1_000 -> String.format(Locale.US, "%.1fK", number / 1_000.0)
-        else -> String.format(Locale.US, "%.0f", number)
-    }.replace(".0K", "K").replace(".0M", "M").replace(".0B", "B")
+        absNum >= 1_000_000_000 -> formatCompactScaledUnit(number / 1_000_000_000.0, "B")
+        absNum >= 1_000_000 -> formatCompactScaledUnit(number / 1_000_000.0, "M")
+        absNum >= 1_000 -> formatCompactScaledUnit(number / 1_000.0, "K")
+        else -> formatFixed(number, 0)
+    }
 }
 
 /**

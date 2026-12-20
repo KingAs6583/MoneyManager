@@ -50,12 +50,12 @@ enum class BadgeTier(
     ),
     SILVER(
         displayName = "Silver",
-        borderGradientColors = listOf(Color(0xFFE0E0E0), Color(0xFF9E9E9E)),
-        badgeGlowColor = Color(0xFFB0BEC5),
-        darkContainerColor = Color(0xFF263238),
-        lightContainerColor = Color(0xFFF1F5F9),
-        onContainerDark = Color(0xFFECEFF1),
-        onContainerLight = Color(0xFF334155)
+        borderGradientColors = listOf(Color(0xFFCBD5E1), Color(0xFF64748B)),
+        badgeGlowColor = Color(0xFFCBD5E1),
+        darkContainerColor = Color(0xFF334155),
+        lightContainerColor = Color(0xFFE2E8F0),
+        onContainerDark = Color(0xFFF8FAFC),
+        onContainerLight = Color(0xFF1E293B)
     ),
     TITANIUM(
         displayName = "Titanium",
@@ -111,11 +111,11 @@ enum class AchievementBadge(
 ) {
     FIRST_STEP(
         title = "First Step",
-        description = "Logged your first ledger transaction or created an initial account.",
+        description = "Logged your first transaction in the journal.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.STARTER,
-        criteriaMetExplanation = "Completed initial setup and recorded your first financial account or transaction.",
-        howToUnlock = "Add an account or record your first transaction in the Ledger.",
+        criteriaMetExplanation = "Completed onboarding and recorded your first transaction.",
+        howToUnlock = "Record your first transaction in Trans.",
         celebrationTagline = "Your financial journey begins!"
     ),
     STREAK_7(

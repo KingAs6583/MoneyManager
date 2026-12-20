@@ -84,28 +84,18 @@ enum class SandboxRowFilter(val label: String) {
 }
 
 /**
- * UI State for the Bank Statement Ingestion & Reconciliation Wizard.
- * Features 4 progressive steps:
- * 1. File & Target Account Selection (auto Bank/Credit Card detection)
- * 2. Header Column Mapping & Date Format
- * 3. Guided Triage (Charges, EMIs & Loans, Salary/Dividend/Interest Income, Utilities & Bills)
- * 4. Final Sandbox Review & Atomic Batch Commit
+ * Sliced UI State 1/3: Wizard controls, Step 1-2 mapping/file metadata, filter/search chrome,
+ * password prompt, and error/status indicators.
  */
 @Immutable
-data class StatementImportUiState(
+data class StatementWizardUiState(
     val importStep: Int = 1,
     val selectedTargetAccountId: Long? = null,
     val selectedFallbackCategoryId: Long? = null,
     val selectedFallbackIncomeCategoryId: Long? = null,
     val columnMapping: StatementColumnMapping = StatementColumnMapping(),
-    val sampleRows: ImmutableList<List<String>> = persistentListOf(),
+    val sampleRows: ImmutableList<ImmutableList<String>> = persistentListOf(),
     val importPreview: StatementImportPreview? = null,
-    val activeAccounts: ImmutableList<AccountEntity> = persistentListOf(),
-    val expenseCategories: ImmutableList<AccountEntity> = persistentListOf(),
-    val incomeCategories: ImmutableList<AccountEntity> = persistentListOf(),
-    val assetAccounts: ImmutableList<AccountEntity> = persistentListOf(),
-    val liabilityAccounts: ImmutableList<AccountEntity> = persistentListOf(),
-    val capitalAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
     val currencySymbol: String = "₹",
     val isLoading: Boolean = false,
     val userMessage: String? = null,
@@ -114,7 +104,6 @@ data class StatementImportUiState(
     val activeBatchId: Long? = null,
     val selectedFileName: String = "",
     val detectedFileFormat: String = "",
-    val pendingSandboxCount: Int = 0,
     val showUncategorizedOnly: Boolean = false,
     val searchQuery: String = "",
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
@@ -129,25 +118,47 @@ data class StatementImportUiState(
     val isPasswordPromptVisible: Boolean = false,
     val passwordError: String? = null,
     val errorMessage: String? = null,
-    val activeTriageStage: TriageStage = TriageStage.CHARGES,
-    val triageSummary: TriageStageSummary = TriageStageSummary(),
-    val formalLoanSummaries: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
-    val merchantRules: ImmutableList<MerchantRuleEntity> = persistentListOf(),
     val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
-    val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
-    val sandboxAccountFilterId: Long? = null,
-    val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
-    val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val sandboxPageLimit: Int = 60,
-    val hasMoreSandboxRows: Boolean = false,
     val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
-    val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),
     val readyCategoryFilterId: Long? = null,
-    val groupByCleanDescription: Boolean = false,
-    val uncategorizedGroups: ImmutableList<SandboxDescriptionGroup> = persistentListOf()
+    val groupByCleanDescription: Boolean = false
 ) {
     val detectedStatementKind: StatementKind get() = columnMapping.statementKind
 }
+
+/**
+ * Sliced UI State 2/3: Live DB-backed sandbox preview, triage summary, pagination, and breakdowns.
+ */
+@Immutable
+data class StatementSandboxPreviewUiState(
+    val pendingSandboxCount: Int = 0,
+    val activeTriageStage: TriageStage = TriageStage.CHARGES,
+    val triageSummary: TriageStageSummary = TriageStageSummary(),
+    val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
+    val sandboxAccountFilterId: Long? = null,
+    val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
+    val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
+    val hasMoreSandboxRows: Boolean = false,
+    val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),
+    val uncategorizedGroups: ImmutableList<SandboxDescriptionGroup> = persistentListOf(),
+    val livePreview: StatementImportPreview? = null
+)
+
+/**
+ * Sliced UI State 3/3: Shared reference collections (accounts, categories, capital assets, loans, rules).
+ */
+@Immutable
+data class StatementTriageAuxUiState(
+    val activeAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val expenseCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val incomeCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val assetAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val liabilityAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val capitalAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
+    val formalLoanSummaries: ImmutableList<DebtLoanSummaryTuple> = persistentListOf(),
+    val merchantRules: ImmutableList<MerchantRuleEntity> = persistentListOf()
+)

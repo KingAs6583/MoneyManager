@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.investments
 
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
@@ -17,6 +16,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate handling capitalized asset registration, updates, disposal,
@@ -30,6 +30,7 @@ internal class InvestmentsAssetDelegate(
     private val coroutineScope: CoroutineScope,
     private val onMessage: (String) -> Unit
 ) {
+    private val isRegisterInFlight = AtomicBoolean(false)
 
     fun registerCapitalizedAsset(
         name: String,
@@ -53,8 +54,10 @@ internal class InvestmentsAssetDelegate(
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
         notes: String = "",
-        purchaseDate: Long = System.currentTimeMillis()
+        purchaseDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) {
+        if (!isRegisterInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val isNonDepreciating =
@@ -94,8 +97,11 @@ internal class InvestmentsAssetDelegate(
                         "Asset \"$name\" capitalized successfully."
                     }
                 )
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to register asset")
+            } finally {
+                isRegisterInFlight.set(false)
             }
         }
     }
@@ -236,28 +242,28 @@ internal class InvestmentsAssetDelegate(
         val asset = assetRepository.getAssetById(schedule.assetId)
             ?: throw IllegalArgumentException("Asset not found")
 
-        val journal = JournalEntryEntity(
-            timestamp = schedule.periodTimestamp,
-            description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})",
-            sourceType = SourceType.DEPRECIATION
-        )
+        val description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})"
 
-        val journalId = transactionRepository.recordExpense(
-            amount = schedule.depreciationAmount,
-            fromAccountId = asset.accountId,
-            categoryAccountId = expenseAccountId,
-            description = journal.description,
-            timestamp = schedule.periodTimestamp
-        )
-
-        assetRepository.markScheduleExecuted(schedule.id, journalId)
-
-        if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
-            envelopeRepository.allocateFunds(
-                envelopeId = asset.reserveEnvelopeId,
+        assetRepository.executeAtomically {
+            val journalId = transactionRepository.recordExpense(
                 amount = schedule.depreciationAmount,
-                notes = "Depreciation Sinking Fund: ${asset.assetName}"
+                fromAccountId = asset.accountId,
+                categoryAccountId = expenseAccountId,
+                description = description,
+                linkedAssetId = asset.id,
+                timestamp = schedule.periodTimestamp,
+                sourceType = SourceType.DEPRECIATION
             )
+
+            assetRepository.markScheduleExecuted(schedule.id, journalId)
+
+            if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
+                envelopeRepository.allocateFunds(
+                    envelopeId = asset.reserveEnvelopeId,
+                    amount = schedule.depreciationAmount,
+                    notes = "Depreciation Sinking Fund: ${asset.assetName}"
+                )
+            }
         }
         return asset.assetName
     }

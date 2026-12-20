@@ -61,12 +61,32 @@ data class FinancialPrivacyFormatter(
     val titleMaxLines: Int get() = if (wrapListItemText) 3 else 1
     val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
 
-    private val decimalFormat: DecimalFormat by lazy {
-        val symbols = DecimalFormatSymbols(locale)
-        if (numberScaleSystem == NumberScaleSystem.INDIAN) {
-            DecimalFormat("#,##,##0.00", symbols)
-        } else {
-            DecimalFormat("#,##0.00", symbols)
+    private val symbols: DecimalFormatSymbols = DecimalFormatSymbols.getInstance(locale)
+    private val decimalSeparator: Char = symbols.decimalSeparator
+    private val zeroDigit: Char = symbols.zeroDigit
+    private val zeroOffset: Int = zeroDigit - '0'
+
+    private fun resolveDecimalFormat(): DecimalFormat {
+        val cache = decimalFormatCache.get() ?: mutableMapOf<String, DecimalFormat>().also {
+            decimalFormatCache.set(it)
+        }
+        val key = "${locale.toLanguageTag()}|${numberScaleSystem.name}"
+        return cache.getOrPut(key) {
+            val symbols = DecimalFormatSymbols(locale)
+            if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+                DecimalFormat("#,##,##0.00", symbols)
+            } else {
+                DecimalFormat("#,##0.00", symbols)
+            }
+        }
+    }
+
+    private val decimalFormat: DecimalFormat
+        get() = resolveDecimalFormat()
+
+    companion object {
+        private val decimalFormatCache = object : ThreadLocal<MutableMap<String, DecimalFormat>>() {
+            override fun initialValue(): MutableMap<String, DecimalFormat> = mutableMapOf()
         }
     }
 
@@ -136,45 +156,89 @@ data class FinancialPrivacyFormatter(
         return when (numberScaleSystem) {
             NumberScaleSystem.INDIAN -> {
                 when {
-                    absVal >= 10_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fCr",
+                    absVal >= 10_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 10_000_000.0
+                        absVal / 10_000_000.0,
+                        2,
+                        "Cr"
                     )
 
-                    absVal >= 100_000.0 -> String.format(
-                        locale,
-                        "%s%.2fL",
+                    absVal >= 100_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 100_000.0
+                        absVal / 100_000.0,
+                        2,
+                        "L"
                     )
 
-                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    absVal >= 1_000.0 -> formatCompactScaled(
+                        prefix,
+                        absVal / 1_000.0,
+                        1,
+                        "k"
+                    )
+
                     else -> format(amount, currencySymbol)
                 }
             }
 
             NumberScaleSystem.INTERNATIONAL -> {
                 when {
-                    absVal >= 1_000_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fB",
+                    absVal >= 1_000_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 1_000_000_000.0
+                        absVal / 1_000_000_000.0,
+                        2,
+                        "B"
                     )
 
-                    absVal >= 1_000_000.0 -> String.format(
-                        locale,
-                        "%s%.2fM",
+                    absVal >= 1_000_000.0 -> formatCompactScaled(
                         prefix,
-                        absVal / 1_000_000.0
+                        absVal / 1_000_000.0,
+                        2,
+                        "M"
                     )
 
-                    absVal >= 1_000.0 -> String.format(locale, "%s%.1fk", prefix, absVal / 1_000.0)
+                    absVal >= 1_000.0 -> formatCompactScaled(
+                        prefix,
+                        absVal / 1_000.0,
+                        1,
+                        "k"
+                    )
+
                     else -> format(amount, currencySymbol)
                 }
             }
+        }
+    }
+
+    private fun formatCompactScaled(
+        prefix: String,
+        value: Double,
+        decimals: Int,
+        suffix: String
+    ): String {
+        val factor = if (decimals == 2) 100L else 10L
+        val scaled = kotlin.math.floor(value * factor + 0.5 + 1e-9).toLong()
+        val whole = scaled / factor
+        val frac = scaled % factor
+        fun StringBuilder.appendLocalizedDigits(number: Long) {
+            val raw = number.toString()
+            if (zeroOffset == 0) {
+                append(raw)
+            } else {
+                for (i in raw.indices) {
+                    append((raw[i] + zeroOffset))
+                }
+            }
+        }
+        return buildString(prefix.length + 12 + suffix.length) {
+            append(prefix)
+            appendLocalizedDigits(whole)
+            append(decimalSeparator)
+            if (decimals == 2 && frac < 10L) {
+                append(zeroDigit)
+            }
+            appendLocalizedDigits(frac)
+            append(suffix)
         }
     }
 }

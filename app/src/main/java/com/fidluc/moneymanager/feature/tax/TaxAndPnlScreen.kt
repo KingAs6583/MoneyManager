@@ -82,6 +82,8 @@ private enum class ProfilePickerMode {
     COMPARISON
 }
 
+private val TAX_PNL_TABS = listOf("Tax & Regimes", "P&L & Flows")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaxAndPnlScreen(
@@ -109,7 +111,7 @@ fun TaxAndPnlScreen(
     var profilePickerMode by remember { mutableStateOf<ProfilePickerMode?>(null) }
     var recordingAdvanceTaxMilestone by remember { mutableStateOf<AdvanceTaxMilestone?>(null) }
 
-    val tabs = remember { listOf("Tax & Regimes", "P&L & Flows") }
+    val tabs = TAX_PNL_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -119,7 +121,6 @@ fun TaxAndPnlScreen(
         if (uri != null) {
             regimesViewModel.exportFiscalYearXlsx(
                 uri = uri,
-                context = context,
                 exportTaxpayerType = pendingExportTaxpayerType
             )
         }

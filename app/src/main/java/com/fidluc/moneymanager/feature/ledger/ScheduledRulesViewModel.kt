@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,10 +35,20 @@ class ScheduledRulesViewModel(
 ) : ViewModel() {
 
     private val _isLoading = MutableStateFlow(false)
+    private val _dueCutoffMillis = MutableStateFlow(System.currentTimeMillis())
+
+    fun refreshDueReminders() {
+        _dueCutoffMillis.value = System.currentTimeMillis()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val dueRemindersFlow = _dueCutoffMillis.flatMapLatest { cutoff ->
+        recurringRepo.observeDueReminders(cutoff)
+    }
 
     val uiState: StateFlow<ScheduledRulesUiState> = combine(
         recurringRepo.observeAllRecurring(),
-        recurringRepo.observeDueReminders(System.currentTimeMillis()),
+        dueRemindersFlow,
         accountRepo.observeAllActiveAccounts(),
         _isLoading
     ) { rules, dueReminders, accounts, loading ->

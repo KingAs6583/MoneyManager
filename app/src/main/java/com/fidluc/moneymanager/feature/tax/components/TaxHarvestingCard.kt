@@ -67,7 +67,7 @@ fun TaxHarvestingCard(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                 ) {
                     Text(
-                        text = "Sec 112A Limit: ${formatter.format(summary.annualLtcgExemptionLimit)}",
+                        text = "Sec 112A Limit: ${formatter.formatOverview(summary.annualLtcgExemptionLimit)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -129,12 +129,12 @@ fun TaxHarvestingCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Realized: ${formatter.format(summary.realizedLtcgSoFar)}",
+                        text = "Realized: ${formatter.formatOverview(summary.realizedLtcgSoFar)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Remaining Free: ${formatter.format(summary.remainingLtcgExemption)}",
+                        text = "Remaining Free: ${formatter.formatExact(summary.remainingLtcgExemption)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = finColors.income

@@ -65,6 +65,13 @@ class FinancialReportsViewModel(
         val isLoading: Boolean = true
     )
 
+    private data class ResolvedReportRange(
+        val config: ReportsConfig,
+        val fyMonth: String,
+        val startTime: Long,
+        val endTime: Long
+    )
+
     private val _reportsConfig = MutableStateFlow(ReportsConfig())
     private val _isExporting = MutableStateFlow(false)
     private val _userMessage = Channel<String>(Channel.BUFFERED)
@@ -103,15 +110,20 @@ class FinancialReportsViewModel(
             customEnd = config.customEndDate,
             fiscalYearStartMonth = fyMonth
         )
-        Triple(config, fyMonth, start to end)
+        ResolvedReportRange(
+            config = config,
+            fyMonth = fyMonth,
+            startTime = start,
+            endTime = end
+        )
     }.flowOn(Dispatchers.Default)
 
     private val previewFlow = resolvedRangeFlow
-        .map { (config, _, range) ->
+        .map { resolved ->
             PreviewQueryKey(
-                config.selectedReportType,
-                range.first,
-                range.second
+                resolved.config.selectedReportType,
+                resolved.startTime,
+                resolved.endTime
             )
         }
         .distinctUntilChanged()
@@ -132,15 +144,15 @@ class FinancialReportsViewModel(
         appSettingsDataStore.currencySymbolFlow,
         previewFlow,
         _isExporting
-    ) { (config, fyMonth, range), currency, previewState, exporting ->
+    ) { resolved, currency, previewState, exporting ->
         FinancialReportsUiState(
-            selectedReportType = config.selectedReportType,
-            selectedDatePreset = config.selectedDatePreset,
-            customStartDate = config.customStartDate,
-            customEndDate = config.customEndDate,
-            computedStartDate = range.first,
-            computedEndDate = range.second,
-            fiscalYearStartMonth = fyMonth,
+            selectedReportType = resolved.config.selectedReportType,
+            selectedDatePreset = resolved.config.selectedDatePreset,
+            customStartDate = resolved.config.customStartDate,
+            customEndDate = resolved.config.customEndDate,
+            computedStartDate = resolved.startTime,
+            computedEndDate = resolved.endTime,
+            fiscalYearStartMonth = resolved.fyMonth,
             currencySymbol = currency,
             preview = previewState.summary,
             isLoadingPreview = previewState.isLoading,
@@ -178,9 +190,8 @@ class FinancialReportsViewModel(
     }
 
     fun exportReportToUri(uri: Uri) {
-        if (_isExporting.value) return
+        if (!_isExporting.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch(Dispatchers.IO) {
-            _isExporting.value = true
             try {
                 val state = uiState.value
                 val startTime = state.computedStartDate

@@ -50,6 +50,7 @@ fun TemplateItemCard(
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
+    val formatter = com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
     val badgeColor = when (template.transactionType.uppercase()) {
         "INCOME" -> finColors.income
         "TRANSFER" -> finColors.transfer
@@ -114,7 +115,7 @@ fun TemplateItemCard(
                         text = template.title,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -143,7 +144,7 @@ fun TemplateItemCard(
                     text = "$fromAccountName -> $toAccountName${if (envelopeName != null) " • $envelopeName" else ""}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = formatter.subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)

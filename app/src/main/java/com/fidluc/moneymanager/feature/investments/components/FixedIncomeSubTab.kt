@@ -7,7 +7,7 @@ import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 internal fun LazyListScope.fixedIncomeSubTabItems(
     fixedIncomeHoldings: List<AggregatedHolding>,
     searchQuery: String,
-    onNavigateToStockDetail: (String) -> Unit,
+    onNavigateToStockDetail: (String, String?) -> Unit,
     onSelectLiquidate: (AggregatedHolding) -> Unit,
     onSelectUpdatePrice: (AggregatedHolding) -> Unit,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)?
@@ -30,12 +30,12 @@ internal fun LazyListScope.fixedIncomeSubTabItems(
 
     items(
         items = fixedIncomeHoldings,
-        key = { "fixed_income_${it.symbol}" },
+        key = { "fixed_income_${it.assetType}_${it.symbol}" },
         contentType = { "holding_card" }
     ) { holding ->
         AggregatedHoldingCard(
             holding = holding,
-            onClick = { onNavigateToStockDetail(holding.symbol) },
+            onClick = { onNavigateToStockDetail(holding.symbol, holding.assetType) },
             onLiquidateClick = { onSelectLiquidate(it) },
             onUpdatePriceClick = { onSelectUpdatePrice(it) }
         )

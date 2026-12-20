@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.investments
 
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -22,10 +23,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class InvestmentsViewModelTest : BaseDatabaseTest() {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var investmentRepository: InvestmentRepository
     private lateinit var assetRepository: AssetRepository

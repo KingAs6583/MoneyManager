@@ -40,6 +40,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
@@ -49,8 +50,6 @@ import com.fidluc.moneymanager.feature.investments.components.AssetMaintenanceTa
 import com.fidluc.moneymanager.feature.investments.components.AssetSinkingFundBasketCard
 import com.fidluc.moneymanager.feature.investments.components.UpdateAssetRateBottomSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
  * Dedicated Full-Screen Screen for inspecting Asset History:
@@ -68,7 +67,7 @@ fun AssetHistoryScreen(
     onNavigateToEditAsset: (assetId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
@@ -263,7 +262,7 @@ fun AssetHistoryScreen(
                         now = now,
                         accumulatedDeprec = accumulatedDeprec,
                         netBookValue = netBookValue,
-                        dateFormat = dateFormat,
+                        dateFormatPattern = dateFormatPattern,
                         onApproveSingle = { viewModel.approveDepreciation(it) },
                         onApproveAll = { viewModel.approveAllPendingDepreciation(it) },
                         modifier = Modifier.weight(1f)
@@ -272,7 +271,7 @@ fun AssetHistoryScreen(
                     1 -> AssetMaintenanceTab(
                         maintenanceHistory = maintenanceHistory,
                         lifetimeMaintenanceCost = assetBookValue?.lifetimeMaintenanceCost ?: 0.0,
-                        dateFormat = dateFormat,
+                        dateFormatPattern = dateFormatPattern,
                         onNavigateToTransactionDetail = onNavigateToTransactionDetail,
                         modifier = Modifier.weight(1f)
                     )
@@ -288,7 +287,7 @@ fun AssetHistoryScreen(
                 AssetMaintenanceTab(
                     maintenanceHistory = maintenanceHistory,
                     lifetimeMaintenanceCost = assetBookValue?.lifetimeMaintenanceCost ?: 0.0,
-                    dateFormat = dateFormat,
+                    dateFormatPattern = dateFormatPattern,
                     onNavigateToTransactionDetail = onNavigateToTransactionDetail,
                     modifier = Modifier.weight(1f)
                 )

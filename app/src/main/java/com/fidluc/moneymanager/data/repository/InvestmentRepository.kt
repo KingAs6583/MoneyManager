@@ -67,6 +67,7 @@ class InvestmentRepository(
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =
         transactionRunner?.run(block) ?: block()
+
     private val positionMutationMutex = Mutex()
 
     fun observeAllPositions(): Flow<List<InvestmentPositionEntity>> =
@@ -172,12 +173,14 @@ class InvestmentRepository(
 
         return combine(positionsFlow, accountsFlow) { positions, accounts ->
             val accountNameMap = accounts.associate { it.id to it.name }
-            positions.groupBy { it.symbol.trim().uppercase() }
-                .map { (symbol, scripPositions) ->
+            positions.groupBy { it.symbol.trim().uppercase() to it.assetType.trim().uppercase() }
+                .map { (groupKey, scripPositions) ->
+                    val symbol = groupKey.first
                     val totalQty = scripPositions.sumOf { it.quantity }
                     val totalCost = scripPositions.sumOf { it.quantity * it.averageBuyPrice }
                     val weightedAvg = if (totalQty > 0.0) totalCost / totalQty else 0.0
-                    val currentPrice = scripPositions.maxOfOrNull { it.currentPrice } ?: weightedAvg
+                    val currentPrice =
+                        scripPositions.maxByOrNull { it.updatedAt }?.currentPrice ?: weightedAvg
                     val currentMarketValue = totalQty * currentPrice
                     val unrealizedPnl = currentMarketValue - totalCost
                     val returnPct =
@@ -202,12 +205,31 @@ class InvestmentRepository(
                     val maturityDate = primaryPos?.maturityDate
                     val now = System.currentTimeMillis()
                     val accrued = if (isFixedIncome && primaryPos != null) {
-                        FixedIncomeCalculator.calculateAccruedInterest(
-                            principal = totalCost,
-                            annualRatePercent = interestRate,
-                            startDate = primaryPos.startDate,
-                            currentDate = now
-                        )
+                        if (scripAssetType == "BOND" || !primaryPos.isCumulative) {
+                            scripPositions.sumOf { pos ->
+                                val posPrincipal = if (pos.faceValue > 0.0) {
+                                    pos.faceValue * pos.quantity
+                                } else {
+                                    pos.quantity * pos.averageBuyPrice
+                                }
+                                FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                                    principal = posPrincipal,
+                                    annualRatePercent = pos.interestRate,
+                                    startDate = pos.startDate,
+                                    currentDate = now
+                                )
+                            }
+                        } else {
+                            val compoundingPerYear =
+                                FixedIncomeCalculator.parseCompoundingPerYear(primaryPos.compoundingFrequency)
+                            FixedIncomeCalculator.calculateAccruedInterest(
+                                principal = totalCost,
+                                annualRatePercent = interestRate,
+                                startDate = primaryPos.startDate,
+                                currentDate = now,
+                                compoundingPerYear = compoundingPerYear
+                            )
+                        }
                     } else 0.0
 
                     AggregatedHolding(
@@ -247,23 +269,34 @@ class InvestmentRepository(
         assetType: String
     ): Flow<List<AggregatedHolding>> = observeAggregatedHoldings(brokerAccountId, listOf(assetType))
 
+    suspend fun getPositionById(positionId: Long): InvestmentPositionEntity? =
+        withContext(ioDispatcher) { investmentDao.getPositionById(positionId) }
+
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
         val pos = investmentDao.getPositionById(positionId) ?: return@withContext
-        val updatedPnl = (newPrice - pos.averageBuyPrice) * pos.quantity
-        investmentDao.updatePosition(
-            pos.copy(
-                currentPrice = newPrice,
-                unrealizedPnl = updatedPnl,
-                updatedAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
+            .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
+        val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
+        toUpdate.forEach { target ->
+            val updatedPnl =
+                FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
+            investmentDao.updatePosition(
+                target.copy(
+                    currentPrice = newPrice,
+                    unrealizedPnl = updatedPnl,
+                    updatedAt = now
+                )
             )
-        )
+        }
     }
 
     suspend fun updatePriceForSymbol(symbol: String, newPrice: Double) = withContext(ioDispatcher) {
         val positions = investmentDao.getPositionsBySymbol(symbol)
         val now = System.currentTimeMillis()
         positions.forEach { pos ->
-            val updatedPnl = (newPrice - pos.averageBuyPrice) * pos.quantity
+            val updatedPnl =
+                FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
             investmentDao.updatePosition(
                 pos.copy(
                     currentPrice = newPrice,
@@ -613,7 +646,8 @@ class InvestmentRepository(
         grossAmount: Double,
         taxWithheld: Double = 0.0,
         dividendDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = runInTransaction {
         corporateActionProcessor.recordDividendForSymbolWithDoubleEntry(
             symbol = symbol,
@@ -622,7 +656,8 @@ class InvestmentRepository(
             grossAmount = grossAmount,
             taxWithheld = taxWithheld,
             dividendDate = dividendDate,
-            notes = notes
+            notes = notes,
+            assetType = assetType
         )
     }
 
@@ -632,7 +667,8 @@ class InvestmentRepository(
         ratioNumerator: Double,
         ratioDenominator: Double,
         splitDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = positionMutationMutex.withLock {
         runInTransaction {
             corporateActionProcessor.recordStockSplit(
@@ -641,7 +677,8 @@ class InvestmentRepository(
                 ratioNumerator = ratioNumerator,
                 ratioDenominator = ratioDenominator,
                 splitDate = splitDate,
-                notes = notes
+                notes = notes,
+                assetType = assetType
             )
         }
     }
@@ -652,7 +689,8 @@ class InvestmentRepository(
         bonusRatioNumerator: Double,
         bonusRatioDenominator: Double,
         bonusDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = positionMutationMutex.withLock {
         runInTransaction {
             corporateActionProcessor.recordBonusShares(
@@ -661,7 +699,8 @@ class InvestmentRepository(
                 bonusRatioNumerator = bonusRatioNumerator,
                 bonusRatioDenominator = bonusRatioDenominator,
                 bonusDate = bonusDate,
-                notes = notes
+                notes = notes,
+                assetType = assetType
             )
         }
     }

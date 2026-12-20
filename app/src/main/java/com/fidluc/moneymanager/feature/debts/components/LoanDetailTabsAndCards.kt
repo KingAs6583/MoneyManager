@@ -34,7 +34,7 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.feature.debts.LoanDetailUiState
+import com.fidluc.moneymanager.feature.debts.LoanCoreUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlin.math.ceil
@@ -81,7 +81,8 @@ internal fun LoanRepaymentsTab(
 @Composable
 internal fun LoanDetailsAndCollateralTab(
     summary: DebtLoanSummaryTuple,
-    uiState: LoanDetailUiState,
+    coreState: LoanCoreUiState,
+    totalInterestPaid: Double,
     linkedAsset: AssetHoldingEntity?,
     onNavigateToAssetDetail: (assetId: Long) -> Unit
 ) {
@@ -111,17 +112,17 @@ internal fun LoanDetailsAndCollateralTab(
                     )
                     DetailSummaryRow(
                         "Principal Repaid",
-                        formatter.formatExact(uiState.totalPrincipalRepaid),
+                        formatter.formatExact(coreState.totalPrincipalRepaid),
                         finColors.income
                     )
                     DetailSummaryRow(
                         "Interest Paid (Cost)",
-                        formatter.formatExact(uiState.totalInterestPaid),
+                        formatter.formatExact(totalInterestPaid),
                         finColors.expense
                     )
                     DetailSummaryRow(
                         "Total Cash Serviced",
-                        formatter.formatExact(uiState.totalPrincipalRepaid + uiState.totalInterestPaid),
+                        formatter.formatExact(coreState.totalPrincipalRepaid + totalInterestPaid),
                         MaterialTheme.colorScheme.onSurface
                     )
                     if (estEmisLeft > 0) {
@@ -198,10 +199,10 @@ internal fun LoanDetailsAndCollateralTab(
 
                         DetailSummaryRow(
                             label = "Owner Net Equity",
-                            value = (if (uiState.ownerNetEquity >= 0) "+" else "") + formatter.formatExact(
-                                uiState.ownerNetEquity
+                            value = (if (coreState.ownerNetEquity >= 0) "+" else "") + formatter.formatExact(
+                                coreState.ownerNetEquity
                             ),
-                            valueColor = if (uiState.ownerNetEquity >= 0) finColors.income else finColors.expense
+                            valueColor = if (coreState.ownerNetEquity >= 0) finColors.income else finColors.expense
                         )
                     }
                 }

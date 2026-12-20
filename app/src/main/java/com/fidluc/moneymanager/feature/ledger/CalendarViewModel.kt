@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
@@ -22,17 +23,22 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class CalendarMonthWindow(
     val year: Int,
@@ -43,6 +49,11 @@ private data class CalendarMonthWindow(
     val monthEndMillis: Long,
     val monthMillis: Long,
     val firstDayOfWeek: FirstDayOfWeek
+)
+
+private data class YearMonthKey(
+    val year: Int,
+    val month: Int
 )
 
 private data class CalendarLayerFlags(
@@ -71,19 +82,19 @@ class CalendarViewModel(
             if (initialYearMonthMillis != null && initialYearMonthMillis > 0L) {
                 timeInMillis = initialYearMonthMillis
             }
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        }.let { cal ->
+            YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+        }
     )
+
+    private val clockTrigger = MutableStateFlow(0L)
 
     private val _showTransactions = MutableStateFlow(true)
     private val _showRecurring = MutableStateFlow(false)
     private val _showDueDates = MutableStateFlow(false)
     private val _selectedDayMillis = MutableStateFlow<Long?>(null)
     private val _selectedDateKey = MutableStateFlow<String?>(null)
+    val selectedDateKey: StateFlow<String?> = _selectedDateKey.asStateFlow()
 
     private val layerFlagsFlow = combine(
         _showTransactions,
@@ -95,10 +106,11 @@ class CalendarViewModel(
 
     private val monthWindowFlow = combine(
         _monthAnchor,
-        appSettingsDataStore.firstDayOfWeekFlow
-    ) { anchorMillis, firstDay ->
-        computeMonthWindow(anchorMillis, firstDay)
-    }.flowOn(Dispatchers.Default)
+        appSettingsDataStore.firstDayOfWeekFlow,
+        clockTrigger
+    ) { yearMonth, firstDay, _ ->
+        computeMonthWindow(yearMonth, firstDay)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
 
@@ -131,8 +143,7 @@ class CalendarViewModel(
         gridCashFlow,
         layerFlagsFlow
     ) { window, dailyCashFlows, flags ->
-        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-            .format(window.monthMillis)
+        val monthLabel = DateUtils.formatDate(window.monthMillis, DateUtils.MONTH_YEAR_FORMAT)
         var monthIncome = 0.0
         var monthExpense = 0.0
         if (flags.showTransactions) {
@@ -180,15 +191,37 @@ class CalendarViewModel(
         else projectDueEventsToGrid(window, debts, accounts)
     }.flowOn(Dispatchers.Default)
 
+    fun onClockOrTimezoneChanged() {
+        clockTrigger.value = System.currentTimeMillis()
+    }
+
+    private val todayKeyFlow: Flow<String> = clockTrigger.flatMapLatest {
+        flow {
+            while (true) {
+                val now = Calendar.getInstance()
+                emit(formatKey(now))
+                val nextMidnight = (now.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 50)
+                }
+                val delayMs = (nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
+                delay(delayMs.milliseconds)
+            }
+        }
+    }.distinctUntilChanged()
+
     val gridUiState: StateFlow<CalendarGridUiState> = combine(
         monthWindowFlow,
         gridCashFlow,
         projectedRecurringFlow,
         projectedDueEventsFlow,
-        _selectedDateKey
-    ) { window, cashFlows, recurringMap, dueMap, selectedKey ->
+        todayKeyFlow
+    ) { window, cashFlows, recurringMap, dueMap, _ ->
+        val currentTodayKey = formatKey(Calendar.getInstance())
         val cashMap = cashFlows.associateBy { it.dateKey }
-        val todayKey = formatKey(Calendar.getInstance())
         val cells = ArrayList<CalendarDayCell>(42)
         val cursor = Calendar.getInstance().apply { timeInMillis = window.gridStartMillis }
         for (i in 0 until 42) {
@@ -205,7 +238,7 @@ class CalendarViewModel(
                     dayStartMillis = cursor.timeInMillis,
                     isCurrentMonth = cursor.get(Calendar.MONTH) == window.month &&
                             cursor.get(Calendar.YEAR) == window.year,
-                    isToday = key == todayKey,
+                    isToday = key == currentTodayKey,
                     incomeAmount = cf?.incomeAmount ?: 0.0,
                     expenseAmount = cf?.expenseAmount ?: 0.0,
                     recurringCount = recCount,
@@ -216,7 +249,6 @@ class CalendarViewModel(
         }
         CalendarGridUiState(
             cells = cells.toImmutableList(),
-            selectedDateKey = selectedKey,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -278,27 +310,30 @@ class CalendarViewModel(
     )
 
     fun previousMonth() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            timeInMillis = _monthAnchor.value
+        val current = _monthAnchor.value
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, current.year)
+            set(Calendar.MONTH, current.month)
+            set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, -1)
-        }.timeInMillis
+        }
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun nextMonth() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            timeInMillis = _monthAnchor.value
+        val current = _monthAnchor.value
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, current.year)
+            set(Calendar.MONTH, current.month)
+            set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, 1)
-        }.timeInMillis
+        }
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun jumpToToday() {
-        _monthAnchor.value = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val cal = Calendar.getInstance()
+        _monthAnchor.value = YearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun toggleTransactions() {
@@ -337,11 +372,12 @@ class CalendarViewModel(
     }
 
     private fun computeMonthWindow(
-        anchorMillis: Long,
+        yearMonth: YearMonthKey,
         firstDay: FirstDayOfWeek
     ): CalendarMonthWindow {
         val monthCal = Calendar.getInstance().apply {
-            timeInMillis = anchorMillis
+            set(Calendar.YEAR, yearMonth.year)
+            set(Calendar.MONTH, yearMonth.month)
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -405,12 +441,20 @@ class CalendarViewModel(
             cursor.timeInMillis = rule.nextDueDate
             normalizeStartOfDay(cursor)
 
+            if (cursor.timeInMillis < window.gridStartMillis && rule.frequency == com.fidluc.moneymanager.data.database.model.RecurrenceFrequency.DAILY) {
+                val stepMs = step.toLong() * 86_400_000L
+                val diffMs = window.gridStartMillis - cursor.timeInMillis
+                val jumps = (diffMs / stepMs).coerceAtLeast(0L)
+                cursor.timeInMillis += jumps * stepMs
+                normalizeStartOfDay(cursor)
+            }
             var guard = 0
-            while (cursor.timeInMillis < window.gridStartMillis && guard < 400) {
+            while (cursor.timeInMillis < window.gridStartMillis && guard < 10_000) {
                 advanceByFrequency(cursor, rule.frequency, step)
                 guard++
             }
-            while (cursor.timeInMillis <= window.gridEndMillis && guard < 500) {
+            var emitted = 0
+            while (cursor.timeInMillis <= window.gridEndMillis && emitted < 500) {
                 val key = formatKey(cursor)
                 result.getOrPut(key) { mutableListOf() }.add(
                     CalendarRecurringOccurrence(
@@ -423,7 +467,7 @@ class CalendarViewModel(
                     )
                 )
                 advanceByFrequency(cursor, rule.frequency, step)
-                guard++
+                emitted++
             }
         }
         return result

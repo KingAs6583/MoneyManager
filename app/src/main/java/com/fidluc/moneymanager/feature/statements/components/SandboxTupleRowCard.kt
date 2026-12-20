@@ -29,18 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.feature.statements.SandboxDescriptionGroup
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-
-internal val previewRowDateFormat = ThreadLocal.withInitial {
-    SimpleDateFormat("dd MMM yyyy", Locale.US)
-}
 
 @Composable
 internal fun SandboxTupleRowCard(
@@ -56,7 +51,7 @@ internal fun SandboxTupleRowCard(
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
     val dateLabel = remember(row.timestamp) {
-        previewRowDateFormat.get()!!.format(Date(row.timestamp))
+        DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
     }
     val previewTitle = remember(
         row.customTitle,
@@ -338,7 +333,7 @@ internal fun SandboxDescriptionGroupCard(
             if (expanded) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 group.rows.forEach { row ->
-                    val dateText = previewRowDateFormat.get()!!.format(Date(row.timestamp))
+                    val dateText = DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
                     val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     Row(
                         modifier = Modifier
@@ -420,7 +415,7 @@ internal fun SandboxDescriptionGroupCard(
                 }
             } else {
                 group.rows.take(2).forEach { sample ->
-                    val dateText = previewRowDateFormat.get()!!.format(Date(sample.timestamp))
+                    val dateText = DateUtils.formatDate(sample.timestamp, "dd MMM yyyy", Locale.US)
                     Text(
                         text = "$dateText · ${sample.description}",
                         style = MaterialTheme.typography.labelSmall,

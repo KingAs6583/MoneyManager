@@ -128,9 +128,15 @@ class CorporateActionProcessor(
         grossAmount: Double,
         taxWithheld: Double = 0.0,
         dividendDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long {
-        val positions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val rawPositions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val positions = if (!assetType.isNullOrBlank()) {
+            rawPositions.filter { it.assetType.equals(assetType, ignoreCase = true) }
+        } else {
+            rawPositions
+        }
         val targetPos = if (brokerAccountId != null) {
             positions.firstOrNull { it.accountId == brokerAccountId }
         } else {
@@ -152,11 +158,17 @@ class CorporateActionProcessor(
         ratioNumerator: Double,
         ratioDenominator: Double,
         splitDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = withContext(ioDispatcher) {
         require(ratioNumerator > 0.0 && ratioDenominator > 0.0) { "Split ratios must be positive" }
         val multiplier = ratioNumerator / ratioDenominator
-        val positions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val rawPositions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val positions = if (!assetType.isNullOrBlank()) {
+            rawPositions.filter { it.assetType.equals(assetType, ignoreCase = true) }
+        } else {
+            rawPositions
+        }
         val targetPositions = if (brokerAccountId != null) {
             positions.filter { it.accountId == brokerAccountId }
         } else {
@@ -208,11 +220,17 @@ class CorporateActionProcessor(
         bonusRatioNumerator: Double,
         bonusRatioDenominator: Double,
         bonusDate: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        assetType: String? = null
     ): Long = withContext(ioDispatcher) {
         require(bonusRatioNumerator > 0.0 && bonusRatioDenominator > 0.0) { "Bonus ratios must be positive" }
         val bonusRatio = bonusRatioNumerator / bonusRatioDenominator
-        val positions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val rawPositions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
+        val positions = if (!assetType.isNullOrBlank()) {
+            rawPositions.filter { it.assetType.equals(assetType, ignoreCase = true) }
+        } else {
+            rawPositions
+        }
         val targetPositions = if (brokerAccountId != null) {
             positions.filter { it.accountId == brokerAccountId }
         } else {

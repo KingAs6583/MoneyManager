@@ -1,5 +1,10 @@
 package com.fidluc.moneymanager.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -40,6 +46,18 @@ import com.fidluc.moneymanager.ui.theme.MoneyManagerTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+private fun NavDestination?.isTopLevelDestination(): Boolean = this?.let { dest ->
+    dest.hasRoute<AppRoutes.LedgerRoute>() ||
+            dest.hasRoute<AppRoutes.AccountCategoryHubRoute>() ||
+            dest.hasRoute<AppRoutes.InvestmentsRoute>() ||
+            dest.hasRoute<AppRoutes.SettingsRoute>() ||
+            dest.hasRoute<AppRoutes.DashboardRoute>()
+} ?: false
+
+private const val TAB_TRANSITION_MS = 150
+private const val DRILLDOWN_TRANSITION_MS = 180
+private const val DRILLDOWN_SLIDE_DIVISOR = 12
+
 /**
  * Root Application Composable with Type-Safe Jetpack Compose Navigation,
  * Single Root Scaffold, AppBottomNavBar, and BiometricLockOverlay.
@@ -51,7 +69,10 @@ import kotlinx.coroutines.launch
 fun App(
     modifier: Modifier = Modifier,
     isLocked: Boolean = false,
-    onUnlockRequested: () -> Unit = {}
+    onUnlockRequested: () -> Unit = {},
+    lockErrorMessage: String? = null,
+    canDisableLockToRecover: Boolean = false,
+    onDisableLockAndRecover: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MoneyManagerApplication
@@ -185,13 +206,7 @@ fun App(
         settingsActions = settingsActions
     ) {
         // Show bottom navigation bar only on top-level routes
-        val isTopLevelRoute = currentDestination?.let { dest ->
-            dest.hasRoute<AppRoutes.LedgerRoute>() ||
-                    dest.hasRoute<AppRoutes.AccountCategoryHubRoute>() ||
-                    dest.hasRoute<AppRoutes.InvestmentsRoute>() ||
-                    dest.hasRoute<AppRoutes.SettingsRoute>() ||
-                    dest.hasRoute<AppRoutes.DashboardRoute>()
-        } ?: false
+        val isTopLevelRoute = currentDestination.isTopLevelDestination()
 
         val startDestination: AppRoutes = remember {
             if (isOnboardingCompletedSync) {
@@ -215,6 +230,46 @@ fun App(
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
+                    enterTransition = {
+                        if (initialState.destination.isTopLevelDestination() &&
+                            targetState.destination.isTopLevelDestination()
+                        ) {
+                            fadeIn(tween(TAB_TRANSITION_MS))
+                        } else {
+                            slideInHorizontally(tween(DRILLDOWN_TRANSITION_MS)) {
+                                it / DRILLDOWN_SLIDE_DIVISOR
+                            } + fadeIn(tween(DRILLDOWN_TRANSITION_MS))
+                        }
+                    },
+                    exitTransition = {
+                        if (initialState.destination.isTopLevelDestination() &&
+                            targetState.destination.isTopLevelDestination()
+                        ) {
+                            fadeOut(tween(TAB_TRANSITION_MS))
+                        } else {
+                            fadeOut(tween(DRILLDOWN_TRANSITION_MS))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.isTopLevelDestination() &&
+                            targetState.destination.isTopLevelDestination()
+                        ) {
+                            fadeIn(tween(TAB_TRANSITION_MS))
+                        } else {
+                            fadeIn(tween(DRILLDOWN_TRANSITION_MS))
+                        }
+                    },
+                    popExitTransition = {
+                        if (initialState.destination.isTopLevelDestination() &&
+                            targetState.destination.isTopLevelDestination()
+                        ) {
+                            fadeOut(tween(TAB_TRANSITION_MS))
+                        } else {
+                            slideOutHorizontally(tween(DRILLDOWN_TRANSITION_MS)) {
+                                it / DRILLDOWN_SLIDE_DIVISOR
+                            } + fadeOut(tween(DRILLDOWN_TRANSITION_MS))
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     onboardingNavGraph(navController = navController, app = app)
@@ -249,7 +304,10 @@ fun App(
             // Full-screen biometric security barrier overlay
             if (isLocked) {
                 BiometricLockOverlay(
-                    onUnlockRequested = onUnlockRequested
+                    onUnlockRequested = onUnlockRequested,
+                    errorMessage = lockErrorMessage,
+                    canDisableLockToRecover = canDisableLockToRecover,
+                    onDisableLockAndRecover = onDisableLockAndRecover
                 )
             }
 

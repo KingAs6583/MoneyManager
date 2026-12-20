@@ -5,7 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -30,7 +32,10 @@ import java.util.Locale
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsSplitViewModel(
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+        LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+    )
 ) : ViewModel() {
 
     private data class SplitPeriodState(
@@ -48,49 +53,72 @@ class StatsSplitViewModel(
         val fourth: D
     )
 
-    private val fyContext = FiscalYearContext()
+    private val fyStartMonthDistinct: Flow<FiscalYearStartMonth> =
+        fiscalYearStartMonthFlow.distinctUntilChanged()
+    private val _currentMonthKey = MutableStateFlow(currentMonthKey())
     private val _splitPeriodState = MutableStateFlow(SplitPeriodState())
     private val _breakdownDomain = MutableStateFlow(BreakdownDomain.EXPENSES)
     private val _selectedCategory = MutableStateFlow<CategoryBreakdownItem?>(null)
 
+    fun refreshCurrentPeriod() {
+        _currentMonthKey.value = currentMonthKey()
+    }
+
     val selectedCategoryState: StateFlow<CategoryBreakdownItem?> = _selectedCategory.asStateFlow()
     val breakdownDomainState: StateFlow<BreakdownDomain> = _breakdownDomain.asStateFlow()
 
-    private val periodBoundaryFlow: Flow<PeriodBoundary> = _splitPeriodState
-        .map { sp ->
-            StatsDateHelper.computePeriodBoundary(
-                preset = sp.preset,
-                offset = sp.offset,
-                customStart = sp.customRange?.first,
-                customEnd = sp.customRange?.second,
-                comparisonBaseline = sp.comparisonBaseline,
-                customCompStart = sp.customCompRange?.first,
-                customCompEnd = sp.customCompRange?.second,
-                fyStartMonth = fyContext.startMonth.calendarMonth
-            )
-        }
-        .flowOn(Dispatchers.Default)
-
-    private val sparklineSchedule by lazy {
-        StatsDateHelper.computeTrendsSchedule(
-            timeframe = TrendsTimeframe.SIX_M,
-            fyStartMonth = fyContext.startMonth.calendarMonth
+    private val periodBoundaryFlow: Flow<PeriodBoundary> = combine(
+        _splitPeriodState,
+        fyStartMonthDistinct,
+        _currentMonthKey
+    ) { sp, fyStart, _ ->
+        Triple(sp, fyStart.calendarMonth, 0)
+    }.map { (sp, fyCalMonth, _) ->
+        StatsDateHelper.computePeriodBoundary(
+            preset = sp.preset,
+            offset = sp.offset,
+            customStart = sp.customRange?.first,
+            customEnd = sp.customRange?.second,
+            comparisonBaseline = sp.comparisonBaseline,
+            customCompStart = sp.customCompRange?.first,
+            customCompEnd = sp.customCompRange?.second,
+            fyStartMonth = fyCalMonth
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
-    private val twelveMonthCategorySchedule by lazy {
-        StatsDateHelper.computeTrendsSchedule(
-            timeframe = TrendsTimeframe.TWELVE_M,
-            fyStartMonth = fyContext.startMonth.calendarMonth
-        )
-    }
+    private val fyAndMonthKeyFlow: Flow<Pair<Int, Int>> = combine(
+        fyStartMonthDistinct,
+        _currentMonthKey
+    ) { fyStart, monthKey ->
+        fyStart.calendarMonth to monthKey
+    }.distinctUntilChanged()
+
+    private data class BreakdownTrigger(
+        val boundary: PeriodBoundary,
+        val domain: BreakdownDomain,
+        val periodState: SplitPeriodState,
+        val selectedCategory: CategoryBreakdownItem?,
+        val fyCalMonth: Int
+    )
 
     val breakdownUiState: StateFlow<StatsBreakdownUiState> = combine(
-        periodBoundaryFlow,
-        _breakdownDomain,
-        _splitPeriodState
-    ) { boundary, domain, sp -> Triple(boundary, domain, sp) }
-        .flatMapLatest { (boundary, domain, sp) ->
+        combine(
+            periodBoundaryFlow,
+            _breakdownDomain,
+            _splitPeriodState,
+            _selectedCategory
+        ) { boundary, domain, sp, selectedCat ->
+            QuadrupleSplit(boundary, domain, sp, selectedCat)
+        },
+        fyAndMonthKeyFlow
+    ) { (boundary, domain, sp, selectedCat), (fyCalMonth, _) ->
+        BreakdownTrigger(boundary, domain, sp, selectedCat, fyCalMonth)
+    }
+        .flatMapLatest { (boundary, domain, sp, selectedCat, fyCalMonth) ->
+            val sparklineSchedule = StatsDateHelper.computeTrendsSchedule(
+                timeframe = TrendsTimeframe.SIX_M,
+                fyStartMonth = fyCalMonth
+            )
             val isExpense = domain == BreakdownDomain.EXPENSES
             val activeCurrentFlow = if (isExpense) {
                 transactionRepository.observeCategorySpendingBetween(
@@ -206,7 +234,7 @@ class StatsSplitViewModel(
                     domain = domain,
                     items = items.toImmutableList(),
                     totalAmount = activeTotal,
-                    selectedCategory = _selectedCategory.value,
+                    selectedCategory = selectedCat,
                     monthlyIncome = monthlyIncome,
                     monthlyExpenses = monthlyExpenses,
                     netBalance = monthlyIncome - monthlyExpenses,
@@ -235,13 +263,19 @@ class StatsSplitViewModel(
 
     val selectedCategoryTrendBars: StateFlow<List<CategoryTrendBar>> = combine(
         _selectedCategory,
-        _breakdownDomain
-    ) { cat, domain -> cat to domain }
-        .flatMapLatest { (cat, domain) ->
+        _breakdownDomain,
+        fyAndMonthKeyFlow
+    ) { cat, domain, (fyCalMonth, monthKey) ->
+        QuadrupleSplit(cat, domain, fyCalMonth, monthKey)
+    }
+        .flatMapLatest { (cat, domain, fyCalMonth, _) ->
             if (cat == null) {
                 flowOf(emptyList())
             } else {
-                val schedule = twelveMonthCategorySchedule
+                val schedule = StatsDateHelper.computeTrendsSchedule(
+                    timeframe = TrendsTimeframe.TWELVE_M,
+                    fyStartMonth = fyCalMonth
+                )
                 transactionRepository.observeSingleCategoryMonthlyTotalsBetween(
                     categoryId = cat.categoryId,
                     isExpense = domain == BreakdownDomain.EXPENSES,
@@ -351,10 +385,16 @@ class StatsSplitViewModel(
 
     companion object {
         fun Factory(
-            transactionRepository: TransactionRepository
+            transactionRepository: TransactionRepository,
+            fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+                LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+            )
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                StatsSplitViewModel(transactionRepository = transactionRepository)
+                StatsSplitViewModel(
+                    transactionRepository = transactionRepository,
+                    fiscalYearStartMonthFlow = fiscalYearStartMonthFlow
+                )
             }
         }
     }

@@ -366,11 +366,11 @@ fun SavedTemplatesScreen(
                             val taxAmount =
                                 FinancialMathUtils.roundFiat(bookingAmt * (taxRate / 100.0))
                             val netDeposit = FinancialMathUtils.roundFiat(bookingAmt - taxAmount)
-                            "Withholding Split: Net Deposit ${formatter.formatOverview(netDeposit)} + Tax Deducted ${
-                                formatter.formatOverview(
+                            "Withholding Split: Net Deposit ${formatter.formatExact(netDeposit)} + Tax Deducted ${
+                                formatter.formatExact(
                                     taxAmount
                                 )
-                            } = Gross Income ${formatter.formatOverview(bookingAmt)}"
+                            } = Gross Income ${formatter.formatExact(bookingAmt)}"
                         } else {
                             val isInc = template.taxMode.equals("INCLUSIVE", ignoreCase = true)
                             val breakdown = if (isInc) {
@@ -381,11 +381,11 @@ fun SavedTemplatesScreen(
                                     template.taxRate
                                 )
                             }
-                            "Tax Split: Net ${formatter.formatOverview(breakdown.baseAmount)} + Tax ${
-                                formatter.formatOverview(
+                            "Tax Split: Net ${formatter.formatExact(breakdown.baseAmount)} + Tax ${
+                                formatter.formatExact(
                                     breakdown.gstAmount
                                 )
-                            } = Total ${formatter.formatOverview(breakdown.totalAmount)}"
+                            } = Total ${formatter.formatExact(breakdown.totalAmount)}"
                         }
 
                         Text(

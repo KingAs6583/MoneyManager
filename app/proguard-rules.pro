@@ -11,9 +11,9 @@
     public static *** i(...);
 }
 -assumenosideeffects class com.fidluc.moneymanager.core.utils.AppLogger {
-    public static *** d(...);
-    public static *** i(...);
-    public static *** w(...);
+    public *** d(...);
+    public *** i(...);
+    public *** w(...);
 }
 
 # Room SQLite Database, DAOs & Entities

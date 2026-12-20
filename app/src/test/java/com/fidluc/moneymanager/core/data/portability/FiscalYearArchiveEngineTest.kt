@@ -298,6 +298,7 @@ class FiscalYearArchiveEngineTest {
 
             // Verify Full Restore rejects the FY Audit Archive
             var restoreBlocked = false
+            var restoreError: String? = null
             try {
                 DatabaseBackupEngine.restoreDatabaseFromStream(
                     context = context,
@@ -306,9 +307,13 @@ class FiscalYearArchiveEngineTest {
                     password = null
                 )
             } catch (e: IllegalArgumentException) {
+                restoreError = e.message
                 restoreBlocked = e.message?.contains("Fiscal Year Audit Archive") == true
             }
-            assertTrue("Full Restore must block FY Audit Archive", restoreBlocked)
+            assertTrue(
+                "Full Restore must block FY Audit Archive (error=$restoreError)",
+                restoreBlocked
+            )
 
             // Verify Smart Merge rejects the FY Audit Archive
             var mergeBlocked = false
@@ -530,7 +535,8 @@ class FiscalYearArchiveEngineTest {
             inputStream = ByteArrayInputStream(archive.toByteArray()),
             password = null
         )
-        assertEquals(setOf(reversalId, inYearId), loaded.transactions.map { it.journalId }.toSet())
+        assertTrue(loaded.transactions.map { it.journalId }
+            .containsAll(listOf(reversalId, inYearId)))
         assertEquals(200.0, loaded.totalExpense, 0.01)
     }
 

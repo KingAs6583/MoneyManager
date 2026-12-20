@@ -26,6 +26,7 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -35,6 +36,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -43,7 +47,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * ViewModel managing dual-intent investment portfolio holdings (LONG_TERM vs TRADING),
  * valuations, corporate actions, and capitalized asset depreciation amortization runs.
  */
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class InvestmentsViewModel(
     private val investmentRepository: InvestmentRepository,
     private val assetRepository: AssetRepository,
@@ -66,11 +70,25 @@ class InvestmentsViewModel(
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     private val _searchQuery = MutableStateFlow("")
+    private val _activeTab = MutableStateFlow(0)
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val debouncedSearchQuery = _searchQuery
         .debounce(250L.milliseconds)
         .distinctUntilChanged()
+
+    private fun queryForTab(tabIndex: Int): Flow<String> = _activeTab
+        .map { it == tabIndex }
+        .distinctUntilChanged()
+        .flatMapLatest { isActive ->
+            if (isActive) debouncedSearchQuery else flowOf("")
+        }
+
+    fun setActiveTab(index: Int) {
+        if (_activeTab.value != index) {
+            _activeTab.value = index
+        }
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -89,7 +107,9 @@ class InvestmentsViewModel(
         envelopeRepository = envelopeRepository,
         debtLoanRepository = debtLoanRepository,
         portfolioTradingDelegate = portfolioTradingDelegate,
-        debouncedSearchQuery = debouncedSearchQuery,
+        assetsQuery = queryForTab(1),
+        debtsQuery = queryForTab(2),
+        portfolioQuery = queryForTab(3),
         scope = viewModelScope
     )
 
@@ -158,11 +178,13 @@ class InvestmentsViewModel(
         compoundingFrequency: String = "QUARTERLY",
         isCumulative: Boolean = true,
         faceValue: Double = 0.0,
-        payoutBankAccountId: Long? = null
+        payoutBankAccountId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.addSecurityPosition(
         symbol, name, assetType, intentTag, quantity, buyPrice, currentPrice,
         brokerageAccountId, brokerageFee, taxes, isOpeningBalance, interestRate,
-        maturityDate, startDate, compoundingFrequency, isCumulative, faceValue, payoutBankAccountId
+        maturityDate, startDate, compoundingFrequency, isCumulative, faceValue, payoutBankAccountId,
+        onSuccess
     )
 
     fun importPortfolioHoldings(
@@ -180,9 +202,10 @@ class InvestmentsViewModel(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.liquidateFixedIncomePosition(
-        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate
+        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate, onSuccess
     )
 
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
@@ -210,13 +233,14 @@ class InvestmentsViewModel(
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
         notes: String = "",
-        purchaseDate: Long = System.currentTimeMillis()
+        purchaseDate: Long = System.currentTimeMillis(),
+        onSuccess: () -> Unit = {}
     ) = assetDelegate.registerCapitalizedAsset(
         name, category, baseCost, frictionalCost, usefulLifeMonths, salvageValue,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance,
         downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
         loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
-        notes, purchaseDate
+        notes, purchaseDate, onSuccess
     )
 
     suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)
@@ -302,10 +326,12 @@ class InvestmentsViewModel(
         gst: Double = 0.0,
         dpCharges: Double = 0.0,
         notes: String = "",
-        sinkingFundAssetId: Long? = null
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) = tradeDelegate.recordTradeFromMode(
         brokerId, symbol, companyName, assetType, mode, quantity, price, exitPrice,
-        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId
+        brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId,
+        onSuccess
     )
 
     suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =

@@ -58,20 +58,20 @@ fun VisoAreaLineChart(
         }
     } else null
 
+    val areaFillBrush = remember(lineColor) {
+        Brush.verticalGradient(
+            listOf(
+                lineColor.copy(alpha = 0.45f),
+                lineColor.copy(alpha = 0.05f),
+            )
+        )
+    }
+
     val lineLayer = rememberLineCartesianLayer(
         lineProvider = LineCartesianLayer.LineProvider.series(
             LineCartesianLayer.rememberLine(
                 fill = LineCartesianLayer.LineFill.single(Fill(lineColor)),
-                areaFill = LineCartesianLayer.AreaFill.single(
-                    Fill(
-                        Brush.verticalGradient(
-                            listOf(
-                                lineColor.copy(alpha = 0.45f),
-                                lineColor.copy(alpha = 0.05f),
-                            )
-                        )
-                    )
-                ),
+                areaFill = LineCartesianLayer.AreaFill.single(Fill(areaFillBrush)),
                 pointProvider = pointProvider,
                 interpolator = interpolator,
             )

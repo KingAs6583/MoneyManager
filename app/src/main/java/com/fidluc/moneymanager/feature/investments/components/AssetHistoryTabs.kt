@@ -41,13 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
-import java.util.Date
 
 @Composable
 internal fun AssetDepreciationScheduleTab(
@@ -57,7 +56,7 @@ internal fun AssetDepreciationScheduleTab(
     now: Long,
     accumulatedDeprec: Double,
     netBookValue: Double,
-    dateFormat: SimpleDateFormat,
+    dateFormatPattern: String,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
     onApproveAll: (List<DepreciationScheduleEntity>) -> Unit,
     modifier: Modifier = Modifier
@@ -208,7 +207,10 @@ internal fun AssetDepreciationScheduleTab(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = dateFormat.format(Date(schedule.periodTimestamp)),
+                            text = DateUtils.formatDate(
+                                schedule.periodTimestamp,
+                                dateFormatPattern
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -326,7 +328,7 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
 internal fun AssetMaintenanceTab(
     maintenanceHistory: List<JournalWithLegs>,
     lifetimeMaintenanceCost: Double,
-    dateFormat: SimpleDateFormat,
+    dateFormatPattern: String,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -391,7 +393,7 @@ internal fun AssetMaintenanceTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = dateFormat.format(Date(tx.journal.timestamp)),
+                            text = DateUtils.formatDate(tx.journal.timestamp, dateFormatPattern),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

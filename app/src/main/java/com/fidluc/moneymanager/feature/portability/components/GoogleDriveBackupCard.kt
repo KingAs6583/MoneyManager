@@ -48,10 +48,9 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.Restore
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Enterprise Google Drive Cloud Backup & Restore Card. */
 @Composable
@@ -107,21 +106,23 @@ fun GoogleDriveBackupCard(
                 }
             } else {
                 DriveAccountRow(accountEmail = accountEmail, onDisconnectClick = onDisconnectClick)
-                val lastSyncedLabel = remember(lastSyncedTimestamp) {
+                val dateFormatPattern = LocalDateFormat.current
+                val lastSyncedLabel = remember(lastSyncedTimestamp, dateFormatPattern) {
                     if (lastSyncedTimestamp == null) "Never synced"
                     else {
                         val sameDay = (System.currentTimeMillis() - lastSyncedTimestamp) < 86400000L
                         if (sameDay) "Last synced today at ${
-                            SimpleDateFormat(
-                                "HH:mm",
-                                Locale.getDefault()
-                            ).format(Date(lastSyncedTimestamp))
+                            DateUtils.formatDate(
+                                lastSyncedTimestamp,
+                                "HH:mm"
+                            )
                         }"
                         else "Last synced ${
-                            SimpleDateFormat(
-                                "dd MMM, HH:mm",
-                                Locale.getDefault()
-                            ).format(Date(lastSyncedTimestamp))
+                            DateUtils.formatDateWithTime(
+                                lastSyncedTimestamp,
+                                dateFormatPattern,
+                                "HH:mm"
+                            )
                         }"
                     }
                 }

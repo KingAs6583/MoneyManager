@@ -108,11 +108,17 @@ class AccountDetailViewModel(
     val accountId: Long,
     accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    envelopeRepository: EnvelopeRepository
+    private val envelopeRepository: EnvelopeRepository
 ) : ViewModel() {
 
-    private val dayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-    private val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    }
+    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
@@ -150,7 +156,7 @@ class AccountDetailViewModel(
                 endCal.set(Calendar.MILLISECOND, 999)
                 endTime = endCal.timeInMillis
 
-                label = monthFormat.format(monthCal.time)
+                label = monthFormat.get()!!.format(monthCal.time)
             }
 
             else -> {
@@ -168,7 +174,7 @@ class AccountDetailViewModel(
                 endCal.set(Calendar.MILLISECOND, 999)
                 endTime = endCal.timeInMillis
 
-                label = dayFormat.format(dayCal.time)
+                label = dayFormat.get()!!.format(dayCal.time)
             }
         }
 
@@ -183,7 +189,7 @@ class AccountDetailViewModel(
                 accountId,
                 startTime,
                 endTime,
-                limit = 100
+                limit = Int.MAX_VALUE
             ),
             transactionRepository.observeAccountLegTotalInRange(
                 accountId,
@@ -356,16 +362,16 @@ class AccountDetailViewModel(
         val accName = state.account?.name ?: "Contact"
         val balance = state.balance
         val positionText = when {
-            balance > 0.0 -> "Owes You: $currencySymbol${String.format(Locale.US, "%.2f", balance)}"
-            balance < 0.0 -> "You Owe: $currencySymbol${String.format(Locale.US, "%.2f", -balance)}"
+            balance > 0.0 -> "Owes You: $currencySymbol${FinancialMathUtils.formatCurrency(balance)}"
+            balance < 0.0 -> "You Owe: $currencySymbol${FinancialMathUtils.formatCurrency(-balance)}"
             else -> "Settled in Full ($currencySymbol 0.00)"
         }
         return """
             Statement with $accName
             Status: $positionText
             Period: ${state.selectedDateLabel}
-            Inflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodInflow)}
-            Outflow: $currencySymbol${String.format(Locale.US, "%.2f", state.periodOutflow)}
+            Inflow: $currencySymbol${FinancialMathUtils.formatCurrency(state.periodInflow)}
+            Outflow: $currencySymbol${FinancialMathUtils.formatCurrency(state.periodOutflow)}
             
             Generated via Money Manager
         """.trimIndent()
@@ -412,23 +418,19 @@ class AccountDetailViewModel(
 
     fun transferToEnvelope(
         envelopeId: Long,
-        categoryAccountId: Long,
         amount: Double,
         notes: String
     ) {
         viewModelScope.launch {
             try {
-                transactionRepository.recordExpense(
-                    amount = amount,
-                    fromAccountId = accountId,
-                    categoryAccountId = categoryAccountId,
+                envelopeRepository.allocateFunds(
                     envelopeId = envelopeId,
-                    description = notes.ifBlank { "Move to Envelope" },
-                    notes = notes
+                    amount = amount,
+                    notes = notes.ifBlank { "Allocated from account" }
                 )
-                _userMessage.trySend("Funds transferred to envelope successfully.")
+                _userMessage.trySend("Funds allocated to envelope successfully.")
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to transfer to envelope")
+                _userMessage.trySend(e.message ?: "Failed to allocate funds to envelope")
             }
         }
     }

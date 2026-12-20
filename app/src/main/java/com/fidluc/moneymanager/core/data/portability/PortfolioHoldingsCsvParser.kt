@@ -38,6 +38,8 @@ data class PortfolioCsvParseResult(
  */
 object PortfolioHoldingsCsvParser {
 
+    private val multiSpaceRegex = Regex("\\s+")
+
     fun parseTableSource(openStream: () -> InputStream): List<List<String>> {
         return StatementFileSource.readAllRows(openStream)
     }
@@ -170,7 +172,7 @@ object PortfolioHoldingsCsvParser {
             .removeSuffix("-BE")
             .removeSuffix(".NS")
             .removeSuffix(".BO")
-        return cleaned.replace(Regex("\\s+"), " ").trim()
+        return cleaned.replace(multiSpaceRegex, " ").trim()
     }
 
     fun sanitizeNumber(raw: String): Double? {
@@ -196,32 +198,4 @@ object PortfolioHoldingsCsvParser {
         }
     }
 
-    private fun splitCsvLine(line: String): List<String> {
-        val result = mutableListOf<String>()
-        val current = StringBuilder()
-        var inQuotes = false
-        var i = 0
-        while (i < line.length) {
-            when (val ch = line[i]) {
-                '"' -> {
-                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
-                        current.append('"')
-                        i++
-                    } else {
-                        inQuotes = !inQuotes
-                    }
-                }
-
-                ',' if !inQuotes -> {
-                    result.add(current.toString().trim())
-                    current.clear()
-                }
-
-                else -> current.append(ch)
-            }
-            i++
-        }
-        result.add(current.toString().trim())
-        return result
-    }
 }

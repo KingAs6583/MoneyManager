@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.formatFixed
 import java.io.InputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -559,24 +560,8 @@ object BankStatementParser {
         return bestDelimiter
     }
 
-    fun parseCsvLine(line: String, delimiter: Char = ','): List<String> {
-        val result = mutableListOf<String>()
-        val sb = StringBuilder()
-        var inQuotes = false
-        for (ch in line) {
-            when (ch) {
-                '"' -> inQuotes = !inQuotes
-                delimiter if !inQuotes -> {
-                    result.add(sb.toString().trim())
-                    sb.clear()
-                }
-
-                else -> sb.append(ch)
-            }
-        }
-        result.add(sb.toString().trim())
-        return result
-    }
+    fun parseCsvLine(line: String, delimiter: Char = ','): List<String> =
+        StatementFileSource.parseCsvLine(line, delimiter)
 
     private val NEWLINE_REGEX = Regex("\\r?\\n")
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
@@ -628,7 +613,7 @@ object BankStatementParser {
 
     private val whitespaceOrNbspRegex = Regex("""[\s\u00A0\u2007\u202F]+""")
     private val currencyPrefixSuffixRegex = Regex("""(?i)(?:inr|rs\.?|usd|eur|gbp|[₹$€£])""")
-    private val crDrMarkerRegex = Regex("""(?i)\(?\b(?:cr|dr)\.?\)?""")
+    private val crDrMarkerRegex = Regex("""(?i)\(?(?:\b|(?<=\d))(?:cr|dr)\.?\)?(?=\s|$|\))""")
 
     private fun parseSignedAmount(raw: String): Double? {
         if (raw.isBlank()) return null
@@ -701,6 +686,18 @@ object BankStatementParser {
         return null
     }
 
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+    private fun toHexLower(bytes: ByteArray): String {
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
+    }
+
     fun computeFingerprint(
         accountId: Long,
         timestamp: Long,
@@ -708,26 +705,58 @@ object BankStatementParser {
         description: String,
         reference: String? = null
     ): String {
+        val dayBucket = CalendarDayDeduplicator.toEpochDay(timestamp)
+        return computeFingerprintWithDayBucket(
+            accountId = accountId,
+            dayBucket = dayBucket,
+            amount = amount,
+            description = description,
+            reference = reference,
+            versionPrefix = "v2"
+        )
+    }
+
+    /**
+     * Legacy UTC-day fingerprint retained for commit-time compatibility with pending staged rows
+     * created before day bucketing switched to device-local calendar days.
+     */
+    fun computeLegacyUtcFingerprint(
+        accountId: Long,
+        timestamp: Long,
+        amount: Double,
+        description: String,
+        reference: String? = null
+    ): String {
+        val dayBucket = Math.floorDiv(timestamp, 86_400_000L)
+        return computeFingerprintWithDayBucket(
+            accountId = accountId,
+            dayBucket = dayBucket,
+            amount = amount,
+            description = description,
+            reference = reference,
+            versionPrefix = null
+        )
+    }
+
+    private fun computeFingerprintWithDayBucket(
+        accountId: Long,
+        dayBucket: Long,
+        amount: Double,
+        description: String,
+        reference: String?,
+        versionPrefix: String?
+    ): String {
         val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
-        val normalized = if (refPart != null) {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
-                String.format(
-                    Locale.US,
-                    "%.2f",
-                    amount
-                )
-            }|${description.trim().lowercase(Locale.ROOT)}|$refPart"
+        val amountStr = formatFixed(amount, 2)
+        val descNorm = description.trim().lowercase(Locale.ROOT)
+        val basePayload = if (refPart != null) {
+            "$accountId|$dayBucket|$amountStr|$descNorm|$refPart"
         } else {
-            "${accountId}|${timestamp / (1000 * 60 * 60 * 24)}|${
-                String.format(
-                    Locale.US,
-                    "%.2f",
-                    amount
-                )
-            }|${description.trim().lowercase(Locale.ROOT)}"
+            "$accountId|$dayBucket|$amountStr|$descNorm"
         }
+        val normalized = if (versionPrefix != null) "$versionPrefix|$basePayload" else basePayload
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return toHexLower(bytes)
     }
 }

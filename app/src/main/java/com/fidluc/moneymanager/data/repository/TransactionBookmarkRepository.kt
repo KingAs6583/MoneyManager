@@ -58,7 +58,7 @@ class TransactionBookmarkRepository(
         val template = bookmarkDao.getBookmarkById(templateId)
             ?: throw IllegalArgumentException("Template $templateId not found")
 
-        val effectiveAmount = customAmount ?: template.amount
+        val effectiveAmount = FinancialMathUtils.roundFiat(customAmount ?: template.amount)
         require(effectiveAmount > 0.0) { "Transaction amount must be strictly greater than 0" }
 
         val activeProfile = if (template.inheritTaxFromProfile && taxTemplateRepository != null) {
@@ -90,10 +90,15 @@ class TransactionBookmarkRepository(
         val (principalAmount, taxAmount, totalAmount) = if (hasTax) {
             if (template.transactionType.equals("INCOME", ignoreCase = true)) {
                 // Withholding Tax (TDS / PAYE): Deducted from Gross Income
-                val roundedGross = FinancialMathUtils.roundFiat(effectiveAmount)
+                val roundedGross = effectiveAmount
                 val roundedTax =
                     FinancialMathUtils.roundFiat(roundedGross * (effectiveTaxRate / 100.0))
                 val netDeposit = FinancialMathUtils.roundFiat(roundedGross - roundedTax)
+                if (roundedTax > 0.0 && netDeposit <= 0.0) {
+                    throw IllegalArgumentException(
+                        "Withholding tax rate ($effectiveTaxRate%) cannot leave a zero or negative net deposit."
+                    )
+                }
                 Triple(netDeposit, roundedTax, roundedGross)
             } else if (isInclusive) {
                 val breakdown =
@@ -108,16 +113,18 @@ class TransactionBookmarkRepository(
             Triple(effectiveAmount, 0.0, effectiveAmount)
         }
 
+        val effectiveHasTax = hasTax && taxAmount > 0.0 && principalAmount > 0.0
         val journal = JournalEntryEntity(
             timestamp = timestamp,
             description = template.title,
             referenceNo = "",
-            sourceType = SourceType.MANUAL
+            sourceType = SourceType.MANUAL,
+            taxAmount = if (effectiveHasTax) taxAmount else 0.0
         )
 
         val legs = when (template.transactionType.uppercase()) {
             "INCOME" -> {
-                if (hasTax) {
+                if (effectiveHasTax) {
                     listOf(
                         LedgerEntryEntity(
                             journalId = 0,
@@ -162,7 +169,7 @@ class TransactionBookmarkRepository(
             }
 
             "TRANSFER" -> {
-                if (hasTax) {
+                if (effectiveHasTax) {
                     listOf(
                         LedgerEntryEntity(
                             journalId = 0,
@@ -207,7 +214,7 @@ class TransactionBookmarkRepository(
             }
 
             else -> { // "EXPENSE"
-                if (hasTax) {
+                if (effectiveHasTax) {
                     listOf(
                         LedgerEntryEntity(
                             journalId = 0,
@@ -252,12 +259,14 @@ class TransactionBookmarkRepository(
             }
         }
 
-        val envelopeAllocations = if (template.envelopeId != null) {
+        val txTypeUpper = template.transactionType.uppercase()
+        val envelopeAllocations =
+            if (template.envelopeId != null && (txTypeUpper == "INCOME" || txTypeUpper == "EXPENSE")) {
             listOf(
                 EnvelopeTransactionEntity(
                     envelopeId = template.envelopeId,
                     journalEntryId = 0,
-                    amount = if (template.transactionType.uppercase() == "INCOME") principalAmount else -totalAmount,
+                    amount = if (txTypeUpper == "INCOME") principalAmount else -totalAmount,
                     timestamp = timestamp,
                     notes = template.notes
                 )

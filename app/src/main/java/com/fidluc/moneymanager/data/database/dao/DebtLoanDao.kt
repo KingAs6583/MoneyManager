@@ -149,6 +149,36 @@ interface DebtLoanDao {
     @Query("SELECT * FROM debt_loans ORDER BY start_date DESC")
     suspend fun getAllDebts(): List<DebtLoanEntity>
 
+    /**
+     * Exact SQLite aggregate for total interest paid on a loan across all non-voided
+     * repayment journals (never truncated by the 50-row UI history limit).
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(le.amount), 0.0)
+        FROM ledger_entries le
+        INNER JOIN journal_entries j ON le.journal_id = j.id
+        INNER JOIN accounts a ON le.account_id = a.id
+        WHERE j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND le.entry_type = 'DEBIT'
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries loan_leg
+              WHERE loan_leg.journal_id = j.id AND loan_leg.account_id = :loanAccountId
+          )
+          AND a.type = 'EXPENSE'
+          AND LOWER(a.name) NOT LIKE '%foreclosure%'
+          AND LOWER(a.name) NOT LIKE '%frictional%'
+          AND LOWER(le.notes) NOT LIKE '%(foreclosure charges)'
+          AND LOWER(le.notes) NOT LIKE 'loan foreclosure%'
+          AND (
+              LOWER(a.name) LIKE '%interest%'
+              OR LOWER(le.notes) LIKE '%interest%'
+          )
+        """
+    )
+    fun observeTotalInterestPaidForLoan(loanAccountId: Long): Flow<Double>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebtLoans(debts: List<DebtLoanEntity>): List<Long>
 

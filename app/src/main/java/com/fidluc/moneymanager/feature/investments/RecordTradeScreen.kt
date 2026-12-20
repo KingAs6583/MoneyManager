@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +101,7 @@ fun RecordTradeScreen(
     initialPrice: Double? = null,
     initialSinkingFundAssetId: Long? = null,
     editingTrade: InvestmentTradeEntity? = null,
+    snackbarHostState: SnackbarHostState? = null,
     onVoidTrade: ((Long) -> Unit)? = null,
     onSaveTrade: (
         brokerId: Long,
@@ -332,6 +334,7 @@ fun RecordTradeScreen(
             )
         },
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(

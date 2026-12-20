@@ -62,6 +62,15 @@ class AccountRepository(
             flowOf(emptyList())
         }
 
+    fun observeAllAccountsIncludingArchived(): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeAllAccountsIncludingArchived()
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
     fun observeAccount(id: Long): Flow<AccountEntity?> =
         try {
             accountDao.observeAccountById(id)
@@ -225,13 +234,7 @@ class AccountRepository(
 
     suspend fun archiveAccount(account: AccountEntity) = withContext(ioDispatcher) {
         val now = System.currentTimeMillis()
-        accountDao.updateAccount(account.copy(isActive = false, updatedAt = now))
-        // Cascade archive any active child subcategories so they are not orphaned
-        val children =
-            accountDao.getAllAccounts().filter { it.parentId == account.id && it.isActive }
-        children.forEach { child ->
-            accountDao.updateAccount(child.copy(isActive = false, updatedAt = now))
-        }
+        accountDao.archiveAccountWithChildren(account.id, now)
     }
 
     suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {

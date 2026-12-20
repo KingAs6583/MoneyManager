@@ -83,21 +83,32 @@ object CapitalGainsTaxEngine {
 
         var netLtcg = netEquityLtcg.coerceAtLeast(0.0)
         var netOtherLtcgPos = netOtherLtcg.coerceAtLeast(0.0)
-        var netStcg = equityStcg
-        if (netStcg < 0.0 && netLtcg > 0.0) {
-            val stclAbs = kotlin.math.abs(netStcg)
-            val absorbed = kotlin.math.min(stclAbs, netLtcg)
-            netLtcg -= absorbed
-            netStcg += absorbed
+        var netEquityStcg = equityStcg
+        var netOtherStcg = otherStcg
+        // Country-independent STCL cross-offset between short-term buckets before spilling to LTCG;
+        // keep non-equity STCG out of equityStcg's template stcgRate calculation.
+        if (netEquityStcg < 0.0 && netOtherStcg > 0.0) {
+            val absorbed = kotlin.math.min(kotlin.math.abs(netEquityStcg), netOtherStcg)
+            netOtherStcg -= absorbed
+            netEquityStcg += absorbed
+        } else if (netOtherStcg < 0.0 && netEquityStcg > 0.0) {
+            val absorbed = kotlin.math.min(kotlin.math.abs(netOtherStcg), netEquityStcg)
+            netEquityStcg -= absorbed
+            netOtherStcg += absorbed
         }
-        if (netStcg < 0.0 && netOtherLtcgPos > 0.0) {
-            val stclAbs = kotlin.math.abs(netStcg)
-            val absorbed = kotlin.math.min(stclAbs, netOtherLtcgPos)
+        var remainingStcl = (if (netEquityStcg < 0.0) kotlin.math.abs(netEquityStcg) else 0.0) +
+                (if (netOtherStcg < 0.0) kotlin.math.abs(netOtherStcg) else 0.0)
+        if (remainingStcl > 0.0 && netLtcg > 0.0) {
+            val absorbed = kotlin.math.min(remainingStcl, netLtcg)
+            netLtcg -= absorbed
+            remainingStcl -= absorbed
+        }
+        if (remainingStcl > 0.0 && netOtherLtcgPos > 0.0) {
+            val absorbed = kotlin.math.min(remainingStcl, netOtherLtcgPos)
             netOtherLtcgPos -= absorbed
-            netStcg += absorbed
         }
 
-        val positiveEquityStcg = netStcg.coerceAtLeast(0.0)
+        val positiveEquityStcg = netEquityStcg.coerceAtLeast(0.0)
         val positiveEquityLtcg = netLtcg
         val positiveOtherLtcg = netOtherLtcgPos
 

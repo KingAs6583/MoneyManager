@@ -47,6 +47,7 @@ import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
 import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
+import com.fidluc.moneymanager.data.database.migration.GoalToEnvelopeMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -246,6 +247,11 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         DefaultDataSeeder.injectProductionDefaults(db)
+                    }
+
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        GoalToEnvelopeMigration.migrateUnlinkedGoalsIfNeeded(db)
                     }
                 })
             if (BuildConfig.DEBUG) {

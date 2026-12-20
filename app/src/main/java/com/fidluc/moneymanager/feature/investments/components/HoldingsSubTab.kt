@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.investments.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +33,7 @@ internal fun LazyListScope.holdingsSubTabItems(
     selectedSort: HoldingSort,
     onFilterChange: (HoldingFilter) -> Unit,
     onCycleSort: () -> Unit,
-    onNavigateToStockDetail: (String) -> Unit,
+    onNavigateToStockDetail: (String, String?) -> Unit,
     onSelectLiquidate: (AggregatedHolding) -> Unit,
     onSelectUpdatePrice: (AggregatedHolding) -> Unit,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)?
@@ -64,18 +66,25 @@ internal fun LazyListScope.holdingsSubTabItems(
 
     item(key = if (isMutualFund) "mf_filter_row" else "holdings_filter_row") {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HoldingFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = selectedFilter == filter,
-                        onClick = { onFilterChange(filter) },
-                        label = { Text(filter.label, fontSize = 11.sp) }
-                    )
-                }
+            HoldingFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { onFilterChange(filter) },
+                    label = {
+                        Text(
+                            text = filter.label,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                )
             }
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -87,9 +96,12 @@ internal fun LazyListScope.holdingsSubTabItems(
                 Text(
                     text = "Sort: ${selectedSort.label}",
                     style = MaterialTheme.typography.labelSmall,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                 )
             }
         }
@@ -114,12 +126,12 @@ internal fun LazyListScope.holdingsSubTabItems(
         val keyPrefix = if (isMutualFund) "mf_" else "holding_"
         items(
             items = holdings,
-            key = { "$keyPrefix${it.symbol}" },
+            key = { "$keyPrefix${it.assetType}_${it.symbol}" },
             contentType = { "holding_card" }
         ) { holding ->
             AggregatedHoldingCard(
                 holding = holding,
-                onClick = { onNavigateToStockDetail(holding.symbol) },
+                onClick = { onNavigateToStockDetail(holding.symbol, holding.assetType) },
                 onLiquidateClick = { onSelectLiquidate(it) },
                 onUpdatePriceClick = { onSelectUpdatePrice(it) },
                 onBuyMoreClick = { h ->

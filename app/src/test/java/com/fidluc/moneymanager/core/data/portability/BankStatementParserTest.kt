@@ -432,4 +432,47 @@ class BankStatementParserTest {
             preview.validRows[1].fingerprint
         )
     }
+
+    @Test
+    fun computeFingerprint_usesLocalTimezoneDayBucket() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            val ist = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+            java.util.TimeZone.setDefault(ist)
+            val cal = java.util.Calendar.getInstance(ist)
+            cal.set(2026, java.util.Calendar.JUNE, 15, 0, 15, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            val afterMidnightIst = cal.timeInMillis // 2026-06-14 18:45 UTC
+
+            cal.set(2026, java.util.Calendar.JUNE, 15, 6, 15, 0)
+            val morningIst = cal.timeInMillis // 2026-06-15 00:45 UTC
+
+            cal.set(2026, java.util.Calendar.JUNE, 14, 23, 45, 0)
+            val priorNightIst = cal.timeInMillis // 2026-06-14 18:15 UTC
+
+            val fpAfterMidnight = BankStatementParser.computeFingerprint(
+                accountId = 7L,
+                timestamp = afterMidnightIst,
+                amount = 500.0,
+                description = "Coffee"
+            )
+            val fpMorning = BankStatementParser.computeFingerprint(
+                accountId = 7L,
+                timestamp = morningIst,
+                amount = 500.0,
+                description = "Coffee"
+            )
+            val fpPriorNight = BankStatementParser.computeFingerprint(
+                accountId = 7L,
+                timestamp = priorNightIst,
+                amount = 500.0,
+                description = "Coffee"
+            )
+
+            assertEquals(fpAfterMidnight, fpMorning)
+            org.junit.Assert.assertNotEquals(fpAfterMidnight, fpPriorNight)
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
 }

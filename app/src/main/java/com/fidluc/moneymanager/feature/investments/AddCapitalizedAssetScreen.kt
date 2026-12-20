@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,6 +73,7 @@ fun AddCapitalizedAssetScreen(
     assetId: Long? = null,
     existingAsset: AssetHoldingEntity? = null,
     canEditCost: Boolean = false,
+    snackbarHostState: SnackbarHostState? = null,
     onUpdate: ((
         name: String,
         category: AssetCategory,
@@ -217,6 +219,7 @@ fun AddCapitalizedAssetScreen(
             )
         },
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.utils.formatFixed
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -123,8 +124,7 @@ fun CustomCanvasPieChart(
 
     val precomputedSliceLabels = remember(slices, totalValue, labelTextStyle) {
         slices.map { slice ->
-            val pctText =
-                String.format(java.util.Locale.US, "%.1f%%", (slice.value / totalValue) * 100f)
+            val pctText = "${formatFixed(((slice.value / totalValue) * 100f).toDouble(), 1)}%"
             textMeasurer.measure(pctText, style = labelTextStyle)
         }
     }
@@ -345,24 +345,14 @@ fun CustomCanvasPieChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = activeSlice?.let {
-                            String.format(
-                                java.util.Locale.US,
-                                "%.0f",
-                                it.value
-                            )
-                        }
-                            ?: String.format(java.util.Locale.US, "%.0f", totalValue),
+                        text = activeSlice?.let { formatFixed(it.value.toDouble(), 0) }
+                            ?: formatFixed(totalValue.toDouble(), 0),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = activeSlice?.color ?: MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = activeSlice?.let {
-                            String.format(
-                                java.util.Locale.US,
-                                "%.1f%%",
-                                (it.value / totalValue) * 100f
-                            )
+                            "${formatFixed(((it.value / totalValue) * 100f).toDouble(), 1)}%"
                         } ?: "100%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -423,12 +413,11 @@ fun CustomCanvasPieChart(
                             }
                             Text(
                                 text = "${
-                                    String.format(
-                                        java.util.Locale.US,
-                                        "%.0f",
-                                        slice.value
+                                    formatFixed(
+                                        slice.value.toDouble(),
+                                        0
                                     )
-                                } (${String.format(java.util.Locale.US, "%.1f", pct)}%)",
+                                } (${formatFixed(pct.toDouble(), 1)}%)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -40,7 +40,8 @@ object FuzzyDuplicateMatcher {
         description: String,
         fingerprint: String,
         existingByFingerprint: Map<String, ExistingLedgerCandidate>,
-        existingWindow: List<ExistingLedgerCandidate>
+        existingWindow: List<ExistingLedgerCandidate>,
+        isDebit: Boolean? = null
     ): DuplicateMatchResult {
         existingByFingerprint[fingerprint]?.let { exact ->
             return DuplicateMatchResult(
@@ -58,6 +59,7 @@ object FuzzyDuplicateMatcher {
         var bestScore = 0.0
 
         for (existing in existingWindow) {
+            if (isDebit != null && existing.isDebit != isDebit) continue
             if (abs(existing.timestamp - timestamp) > TWO_DAYS_MILLIS) continue
             if (abs(existing.amount - amount) > AMOUNT_EPSILON) continue
 

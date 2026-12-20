@@ -63,7 +63,6 @@ data class CalendarHeaderUiState(
 @Immutable
 data class CalendarGridUiState(
     val cells: ImmutableList<CalendarDayCell> = persistentListOf(),
-    val selectedDateKey: String? = null,
     val isLoading: Boolean = true
 )
 

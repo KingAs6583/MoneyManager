@@ -28,8 +28,9 @@ object UserFolderBackupHelper {
 
     const val MAX_ROLLING_BACKUPS = 5
     private const val BUFFER_SIZE = 64 * 1024
-    private val fileNameTimeFormat = ThreadLocal.withInitial {
-        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+    private val fileNameTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
     }
 
     fun buildAutoBackupFileName(
@@ -59,16 +60,17 @@ object UserFolderBackupHelper {
         context: Context,
         treeUri: Uri
     ): List<UserFolderBackupItem> = withContext(Dispatchers.IO) {
-        val dir = UserWorkspaceFolders.resolveSubfolder(
+        val dir = UserWorkspaceFolders.findSubfolderReadOnly(
             context = context,
             treeUri = treeUri,
             subfolder = WorkspaceSubfolder.BACKUPS
-        ) ?: return@withContext emptyList()
-
+        )
         val rootDocs = DocumentFile.fromTreeUri(context, treeUri)
+        if (dir == null && rootDocs == null) return@withContext emptyList()
+
         val candidates = buildList {
-            addAll(dir.listFiles())
-            if (rootDocs != null && rootDocs.uri != dir.uri) {
+            if (dir != null) addAll(dir.listFiles())
+            if (rootDocs != null && rootDocs.uri != dir?.uri) {
                 addAll(rootDocs.listFiles())
             }
         }
@@ -95,6 +97,7 @@ object UserFolderBackupHelper {
         sourceFile: File,
         fileName: String
     ): Result<Uri> = withContext(Dispatchers.IO) {
+        var targetDoc: DocumentFile? = null
         try {
             val backupDir = UserWorkspaceFolders.resolveSubfolder(
                 context = context,
@@ -107,16 +110,19 @@ object UserFolderBackupHelper {
                 return@withContext Result.failure(IllegalStateException("Folder write permission lost"))
             }
 
-            val mimeType = if (fileName.endsWith(".enc", ignoreCase = true)) {
-                "application/octet-stream"
-            } else {
-                "application/x-sqlite3"
-            }
+            // Use octet-stream to avoid older DocumentsProviders rewriting .db to .db.bin
+            val mimeType = "application/octet-stream"
 
-            val targetDoc = backupDir.createFile(mimeType, fileName)
+            targetDoc = backupDir.createFile(mimeType, fileName)
                 ?: return@withContext Result.failure(IllegalStateException("Failed to create backup file"))
 
-            context.contentResolver.openOutputStream(targetDoc.uri)?.use { out ->
+            val outStream = context.contentResolver.openOutputStream(targetDoc.uri, "wt")
+            if (outStream == null) {
+                targetDoc.delete()
+                return@withContext Result.failure(IllegalStateException("Unable to open output stream"))
+            }
+
+            outStream.use { out ->
                 FileInputStream(sourceFile).use { input ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     while (true) {
@@ -127,26 +133,35 @@ object UserFolderBackupHelper {
                     out.flush()
                 }
             }
-                ?: return@withContext Result.failure(IllegalStateException("Unable to open output stream"))
 
             pruneRollingBackups(backupDir)
             Result.success(targetDoc.uri)
         } catch (e: Exception) {
+            runCatching { targetDoc?.delete() }
             Result.failure(e)
         }
     }
 
+    internal fun isAutoBackupFileName(name: String?): Boolean {
+        return name?.startsWith("mmbackup_", ignoreCase = true) == true &&
+                isSupportedBackupFileName(name)
+    }
+
     private fun pruneRollingBackups(backupDir: DocumentFile) {
         val sortedAutoBackups = backupDir.listFiles()
-            .filter { it.isFile && isSupportedBackupFileName(it.name) }
-            .sortedByDescending { it.lastModified() }
+            .mapNotNull { doc ->
+                val name = doc.name
+                if (doc.isFile && isAutoBackupFileName(name)) {
+                    doc to doc.lastModified()
+                } else {
+                    null
+                }
+            }
+            .sortedByDescending { it.second }
 
         if (sortedAutoBackups.size <= MAX_ROLLING_BACKUPS) return
-        val namesToDelete = selectFilesToPrune(sortedAutoBackups.mapNotNull { it.name }).toSet()
-        for (doc in sortedAutoBackups.drop(MAX_ROLLING_BACKUPS)) {
-            if (doc.name in namesToDelete) {
-                doc.delete()
-            }
+        for ((doc, _) in sortedAutoBackups.drop(MAX_ROLLING_BACKUPS)) {
+            doc.delete()
         }
     }
 }

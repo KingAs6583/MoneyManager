@@ -42,10 +42,11 @@ class TaxHarvestingEngineTest {
             )
         )
 
-        // Realized LTCG so far = 25,000 -> Remaining exemption out of 1,25,000 is 1,00,000
+        // Realized LTCG so far = 25,000 (exemptLtcg consumed = 25,000) -> Remaining exemption out of 1,25,000 is 1,00,000
         val realizedSummary = CapitalGainsSummary(
             equityLtcg = 25000.0,
-            equityStcg = 0.0
+            equityStcg = 0.0,
+            exemptLtcg = 25000.0
         )
 
         val summary = TaxHarvestingEngine.computeHarvestingOpportunities(

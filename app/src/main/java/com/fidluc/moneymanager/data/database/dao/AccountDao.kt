@@ -200,6 +200,9 @@ interface AccountDao {
     )
     fun observeTotalLiquidCash(): Flow<Double>
 
+    @Query("SELECT * FROM accounts ORDER BY type ASC, name ASC")
+    fun observeAllAccountsIncludingArchived(): Flow<List<AccountEntity>>
+
     @Query("SELECT COUNT(*) FROM accounts")
     suspend fun getAccountCount(): Int
 
@@ -320,6 +323,9 @@ interface AccountDao {
         startTime: Long,
         endTime: Long
     ): Flow<List<com.fidluc.moneymanager.data.database.model.SubcategorySpendingTuple>>
+
+    @Query("UPDATE accounts SET is_active = 0, updated_at = :now WHERE id = :accountId OR parent_id = :accountId")
+    suspend fun archiveAccountWithChildren(accountId: Long, now: Long = System.currentTimeMillis())
 
     @Query("UPDATE accounts SET default_envelope_id = NULL, updated_at = :updatedAt")
     suspend fun clearDefaultEnvelopes(updatedAt: Long = System.currentTimeMillis())

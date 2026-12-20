@@ -56,6 +56,7 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
@@ -220,10 +221,12 @@ fun CloseSwingTradeScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val dateFormatPattern = LocalDateFormat.current
                                 Text(
                                     text = "$brokerName • Entered ${
-                                        DateUtils.formatDisplayDate(
-                                            currentTrade.tradeTimestamp
+                                        DateUtils.formatDate(
+                                            currentTrade.tradeTimestamp,
+                                            dateFormatPattern
                                         )
                                     }",
                                     style = MaterialTheme.typography.bodySmall,
@@ -348,7 +351,7 @@ fun CloseSwingTradeScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    DateUtils.formatDisplayDate(exitTimestamp),
+                                    DateUtils.formatDate(exitTimestamp, LocalDateFormat.current),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

@@ -70,11 +70,15 @@ fun AchievementsScreen(
     var selectedMilestoneForDetail by remember { mutableStateOf<AchievementItem?>(null) }
 
     val displayedAchievements = remember(achievements, selectedCategory) {
-        if (selectedCategory == null) {
+        val filtered = if (selectedCategory == null) {
             achievements
         } else {
             achievements.filter { it.category == selectedCategory }
         }
+        filtered.sortedWith(
+            compareByDescending<AchievementItem> { it.isUnlocked }
+                .thenByDescending { it.progressRatio }
+        )
     }
 
     val unlockedCount = achievements.count { it.isUnlocked }

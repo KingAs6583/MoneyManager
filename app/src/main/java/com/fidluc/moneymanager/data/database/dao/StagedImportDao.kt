@@ -605,8 +605,8 @@ interface StagedImportDao {
           AND (:batchId IS NULL OR batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
           AND (
-            (:readyOnly = 1 AND suggested_category_id IS NOT NULL AND suggested_category_id > 0)
-            OR (:readyOnly = 0 AND (suggested_category_id IS NULL OR suggested_category_id <= 0))
+            (:readyOnly = 1 AND ((suggested_category_id IS NOT NULL AND suggested_category_id > 0) OR capitalize_asset_name IS NOT NULL))
+            OR (:readyOnly = 0 AND (suggested_category_id IS NULL OR suggested_category_id <= 0) AND capitalize_asset_name IS NULL)
           )
         """
     )
@@ -618,6 +618,36 @@ interface StagedImportDao {
         updatedAt: Long = System.currentTimeMillis()
     )
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+        """
+    )
+    suspend fun getPendingCount(): Int
+
+    @Query(
+        """
+        SELECT id, description, custom_title AS customTitle FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+          AND (:batchId IS NULL OR batch_id = :batchId)
+          AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
+          AND ((:isDebit = 1 AND (debit_amount > 0.0 OR credit_amount = 0.0))
+               OR (:isDebit = 0 AND credit_amount > 0.0 AND debit_amount <= 0.0))
+        """
+    )
+    suspend fun getPendingKeywordCandidates(
+        batchId: Long?,
+        accountIdFilter: Long?,
+        isDebit: Boolean
+    ): List<PendingKeywordCandidateTuple>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMerchantRule(rule: MerchantRuleEntity)
 }
+
+data class PendingKeywordCandidateTuple(
+    val id: Long,
+    val description: String,
+    val customTitle: String?
+)

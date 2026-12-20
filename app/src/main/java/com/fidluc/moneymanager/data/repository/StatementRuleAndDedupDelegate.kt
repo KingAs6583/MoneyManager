@@ -23,10 +23,14 @@ internal class StatementRuleAndDedupDelegate(
     private val database: MoneyManagerDatabase,
     private val ioDispatcher: CoroutineDispatcher
 ) {
+    private companion object {
+        val multiSpaceRegex = Regex("\\s+")
+    }
+
     fun normalizeExplicitPattern(raw: String): String {
         return raw.trim()
             .lowercase(Locale.ROOT)
-            .replace(Regex("\\s+"), " ")
+            .replace(multiSpaceRegex, " ")
     }
 
     suspend fun upsertMerchantRuleInternal(
@@ -112,6 +116,7 @@ internal class StatementRuleAndDedupDelegate(
                 pendingSandboxCandidates = peerSandbox
             )
             database.withTransaction {
+                val seenSandboxDupKeys = HashSet<String>()
                 for (row in accRows) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -123,20 +128,40 @@ internal class StatementRuleAndDedupDelegate(
                         fingerprint = row.fingerprint,
                         excludeStagedId = row.id
                     )
+                    // Keep the first row of an identical sandbox pair active so both aren't dropped
+                    val sandboxDupKey = if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
+                        match.matchedJournalId == null
+                    ) {
+                        val day = CalendarDayDeduplicator.toEpochDay(row.timestamp)
+                        val cents = CalendarDayDeduplicator.toSignedCents(amount, isDebit)
+                        "$day|$cents|${row.fingerprint}|${match.matchedDescription.orEmpty()}"
+                    } else {
+                        null
+                    }
+                    val effectiveStatus =
+                        if (sandboxDupKey != null && seenSandboxDupKeys.add(sandboxDupKey)) {
+                            StagedDuplicateStatus.NONE
+                        } else {
+                            match.status
+                        }
                     val shouldSelect =
-                        match.status != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
-                    if (match.status != StagedDuplicateStatus.NONE) {
+                        effectiveStatus != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
+                    if (effectiveStatus != StagedDuplicateStatus.NONE) {
                         duplicateCount++
                     }
-                    if (match.status != row.duplicateStatus ||
-                        match.matchedJournalId != row.matchedJournalId ||
-                        match.matchedDescription != row.matchedDescription
+                    val effectiveMatchedJournalId =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedJournalId
+                    val effectiveMatchedDescription =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedDescription
+                    if (effectiveStatus != row.duplicateStatus ||
+                        effectiveMatchedJournalId != row.matchedJournalId ||
+                        effectiveMatchedDescription != row.matchedDescription
                     ) {
                         database.stagedImportDao().updateRowDuplicateStatus(
                             id = row.id,
-                            duplicateStatus = match.status,
-                            matchedJournalId = match.matchedJournalId,
-                            matchedDescription = match.matchedDescription,
+                            duplicateStatus = effectiveStatus,
+                            matchedJournalId = effectiveMatchedJournalId,
+                            matchedDescription = effectiveMatchedDescription,
                             isSelectedForMove = shouldSelect,
                             updatedAt = now
                         )
@@ -171,6 +196,14 @@ internal class StatementRuleAndDedupDelegate(
         if (pending.isEmpty()) return@withContext 0
 
         val rules = database.stagedImportDao().getAllMerchantRules()
+            .sortedByDescending { it.normalizedPattern.trim().length }
+        val batchIndex = StatementCategoryMatcher.CategoryMatcherIndex(
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            formalLoans = formalLoans,
+            brokerageAccounts = brokerageAccounts,
+            learnedRules = rules
+        )
         val categoryDefaultAssetMap = expenseCategories.mapNotNull { cat ->
             cat.defaultAssetId?.let { cat.id to it }
         }.toMap()
@@ -182,7 +215,8 @@ internal class StatementRuleAndDedupDelegate(
                 val hasLearnedRule = StatementCategoryMatcher.hasLearnedRuleMatch(
                     description = row.description,
                     isCredit = !isExp,
-                    learnedRules = rules
+                    learnedRules = rules,
+                    batchIndex = batchIndex
                 )
                 if (overrideWithLearnedRules && !hasLearnedRule && (row.suggestedCategoryId
                         ?: 0L) > 0L
@@ -202,7 +236,8 @@ internal class StatementRuleAndDedupDelegate(
                     brokerageAccounts = brokerageAccounts,
                     primaryCashAccount = primaryCashAccount,
                     primaryBankAccount = primaryBankAccount,
-                    allTransferAccounts = allTransferAccounts
+                    allTransferAccounts = allTransferAccounts,
+                    batchIndex = batchIndex
                 )
                 if (suggestedId != null && suggestedId > 0L) {
                     val targetBucket =

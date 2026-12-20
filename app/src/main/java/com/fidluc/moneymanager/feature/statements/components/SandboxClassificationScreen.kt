@@ -670,7 +670,7 @@ fun SandboxClassificationScreen(
                                 OutlinedTextField(
                                     value = editableKeyword,
                                     onValueChange = { editableKeyword = it },
-                                    label = { Text("Rule Keyword (e.g. zerodha / dmart)") },
+                                    label = { Text("Rule Keyword (e.g. broker / grocery)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )

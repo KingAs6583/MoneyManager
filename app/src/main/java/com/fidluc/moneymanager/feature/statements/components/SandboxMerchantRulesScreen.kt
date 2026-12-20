@@ -141,7 +141,7 @@ fun SandboxMerchantRulesScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Automatically route future statement descriptions (e.g. 'zerodha', 'dmart', 'rahul') to any Category, Demat/Broker, Loan, or Friend.",
+                            text = "Automatically route future statement descriptions (e.g. 'broker', 'grocery', 'rent') to any Category, Demat/Broker, Loan, or Friend.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -150,7 +150,7 @@ fun SandboxMerchantRulesScreen(
                             value = keywordInput,
                             onValueChange = { keywordInput = it },
                             label = { Text("Description keyword or merchant") },
-                            placeholder = { Text("e.g. zerodha, dmart, swiggy") },
+                            placeholder = { Text("e.g. broker, grocery, dining") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

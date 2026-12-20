@@ -26,6 +26,12 @@ enum class TrendsTimeframe {
     CUSTOM
 }
 
+internal fun currentMonthKey(timestamp: Long = System.currentTimeMillis()): Int {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = timestamp
+    return cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
+}
+
 internal data class PeriodBoundary(
     val preset: SplitPeriodPreset,
     val offset: Int,
@@ -75,13 +81,24 @@ internal data class SixMonthSchedule(
  */
 internal object StatsDateHelper {
 
-    private val monthFormat = ThreadLocal.withInitial { SimpleDateFormat("MMMM yyyy", Locale.US) }
-    private val dateSubtitleFormat =
-        ThreadLocal.withInitial { SimpleDateFormat("d MMM yyyy", Locale.US) }
-    private val shortMonthFormat = ThreadLocal.withInitial { SimpleDateFormat("MMM", Locale.US) }
-    private val shortDayFormat = ThreadLocal.withInitial { SimpleDateFormat("d MMM", Locale.US) }
-    private val keyFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM", Locale.US) }
-    private val dayKeyFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
+    }
+    private val dateSubtitleFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM yyyy", Locale.US)
+    }
+    private val shortMonthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM", Locale.US)
+    }
+    private val shortDayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM", Locale.US)
+    }
+    private val keyFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
+    }
+    private val dayKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     private fun computeSinglePeriodRange(
         preset: SplitPeriodPreset,

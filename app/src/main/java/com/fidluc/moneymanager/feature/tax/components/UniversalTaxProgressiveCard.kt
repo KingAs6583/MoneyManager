@@ -90,7 +90,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(assessment.grossIncome),
+                        text = formatter.formatOverview(assessment.grossIncome),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -102,7 +102,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(assessment.taxableIncome),
+                        text = formatter.formatOverview(assessment.taxableIncome),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -120,7 +120,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(assessment.standardDeduction),
+                        text = formatter.formatOverview(assessment.standardDeduction),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -132,7 +132,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(assessment.totalTaxLiability),
+                        text = formatter.formatOverview(assessment.totalTaxLiability),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense
@@ -152,7 +152,7 @@ fun UniversalTaxProgressiveCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(assessment.prepaidCredits),
+                        text = formatter.formatOverview(assessment.prepaidCredits),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

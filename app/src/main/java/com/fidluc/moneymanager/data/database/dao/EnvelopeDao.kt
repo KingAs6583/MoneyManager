@@ -7,12 +7,14 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.roundToLong
 
 /**
  * Data Access Object for virtual envelopes, allocation rules, and inter-bucket transfers.
@@ -238,6 +240,124 @@ interface EnvelopeDao {
     )
     fun observeTotalEnvelopeAllocatedCash(): Flow<Double>
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(
+            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+        ), 0.0)
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.type = 'ASSET'
+          AND a.sub_type IN ('BANK', 'CASH')
+          AND a.include_in_net_worth = 1
+          AND a.is_active = 1
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getLiquidCashTotalSync(): Double
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(et.amount), 0.0)
+        FROM envelopes e
+        LEFT JOIN envelope_transactions et ON e.id = et.envelope_id
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE e.is_archived = 0 AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getTotalEnvelopeAllocatedCashSync(): Double
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(et.amount), 0.0)
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE et.envelope_id = :envelopeId
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getEnvelopeBalanceSync(envelopeId: Long): Double
+
+    @Transaction
+    suspend fun allocateFundsIfAvailable(
+        envelopeId: Long,
+        amount: Double,
+        notes: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val requestedMinor = (roundedAmount * 100.0).roundToLong()
+        require(requestedMinor > 0L) { "Allocation amount must be at least 0.01: $amount" }
+        val liquidCash = getLiquidCashTotalSync()
+        val allocatedCash = getTotalEnvelopeAllocatedCashSync()
+        val availablePool = liquidCash - allocatedCash
+        val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
+        if (requestedMinor > availableMinor) {
+            throw IllegalStateException(
+                "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedAmount)"
+            )
+        }
+        insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envelopeId,
+                amount = roundedAmount,
+                timestamp = timestamp,
+                notes = notes
+            )
+        )
+    }
+
+    @Transaction
+    suspend fun releaseToPoolIfAvailable(
+        envelopeId: Long,
+        amount: Double,
+        notes: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
+        val currentBalance = getEnvelopeBalanceSync(envelopeId)
+        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
+        val currentMinor = (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
+        if (requestedMinor > currentMinor) {
+            throw IllegalStateException(
+                "Insufficient envelope balance (available: $currentBalance, requested: $amount)"
+            )
+        }
+        insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envelopeId,
+                amount = -amount,
+                timestamp = timestamp,
+                notes = notes
+            )
+        )
+    }
+
+    @Query("UPDATE envelopes SET is_archived = 1, updated_at = :now WHERE id = :envelopeId")
+    suspend fun markEnvelopeArchived(envelopeId: Long, now: Long = System.currentTimeMillis())
+
+    @Transaction
+    suspend fun archiveEnvelopeAndReleaseBalance(
+        envelopeId: Long,
+        now: Long = System.currentTimeMillis()
+    ) {
+        val balance = getEnvelopeBalanceSync(envelopeId)
+        val balanceMinor = (FinancialMathUtils.roundFiat(balance) * 100.0).roundToLong()
+        if (balanceMinor > 0L) {
+            insertEnvelopeTransaction(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = -balance,
+                    timestamp = now,
+                    notes = "Auto-released on archive"
+                )
+            )
+        }
+        markEnvelopeArchived(envelopeId, now)
+    }
+
     /**
      * Atomic inter-envelope transfer: moves funds between virtual buckets without altering
      * the physical bank account or core double-entry ledger.
@@ -250,7 +370,7 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis(),
         notes: String = "Inter-envelope transfer"
     ) {
-        require(amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
         val sourceEnvelope = getEnvelopeById(fromEnvelopeId)

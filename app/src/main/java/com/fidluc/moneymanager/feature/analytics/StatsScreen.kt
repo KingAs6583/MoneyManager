@@ -18,6 +18,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDateRangeSheet
@@ -36,6 +40,7 @@ import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.analytics.components.BreakdownTabContent
 import com.fidluc.moneymanager.feature.analytics.components.CategoryTransactionSheet
 import com.fidluc.moneymanager.feature.analytics.components.StatsOverviewTabContent
@@ -46,6 +51,8 @@ import kotlinx.coroutines.launch
  * Dedicated 3-Tab Stats & Analytics Hub screen (Health, Split, Trends)
  * with focused per-tab ViewModels and deferred WhileSubscribed(5000L) collection.
  */
+private val STATS_TABS = listOf("Health", "Split", "Trends")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -61,8 +68,23 @@ fun DashboardScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val tabs = remember { listOf("Health", "Split", "Trends") }
+    DisposableEffect(lifecycleOwner, healthViewModel, splitViewModel, trendsViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                healthViewModel.refreshCurrentPeriod()
+                splitViewModel.refreshCurrentPeriod()
+                trendsViewModel.refreshCurrentPeriod()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val tabs = STATS_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     var rangeSheetTarget by remember { mutableStateOf<StatsRangeTarget?>(null) }
     var pendingCompareRangeA by remember { mutableStateOf<Pair<Long, Long>?>(null) }
@@ -271,12 +293,39 @@ fun DashboardScreen(
                             pendingCompareRangeA = newA
                             val rangeB = pendingCompareRangeB
                             if (rangeB != null) {
-                                val fmt = java.text.SimpleDateFormat("d MMM", java.util.Locale.US)
+                                val labelA =
+                                    "${
+                                        DateUtils.formatDate(
+                                            newA.first,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }-${
+                                        DateUtils.formatDate(
+                                            newA.second,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }"
+                                val labelB =
+                                    "${
+                                        DateUtils.formatDate(
+                                            rangeB.first,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }-${
+                                        DateUtils.formatDate(
+                                            rangeB.second,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }"
                                 trendsViewModel.setTrendsCustomComparison(
-                                    labelA = "${fmt.format(newA.first)}-${fmt.format(newA.second)}",
+                                    labelA = labelA,
                                     startA = newA.first,
                                     endA = newA.second,
-                                    labelB = "${fmt.format(rangeB.first)}-${fmt.format(rangeB.second)}",
+                                    labelB = labelB,
                                     startB = rangeB.first,
                                     endB = rangeB.second
                                 )
@@ -289,10 +338,34 @@ fun DashboardScreen(
                             pendingCompareRangeB = newB
                             val rangeA = pendingCompareRangeA
                             if (rangeA != null) {
-                                val fmt = java.text.SimpleDateFormat("d MMM", java.util.Locale.US)
                                 val labelA =
-                                    "${fmt.format(rangeA.first)}-${fmt.format(rangeA.second)}"
-                                val labelB = "${fmt.format(newB.first)}-${fmt.format(newB.second)}"
+                                    "${
+                                        DateUtils.formatDate(
+                                            rangeA.first,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }-${
+                                        DateUtils.formatDate(
+                                            rangeA.second,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }"
+                                val labelB =
+                                    "${
+                                        DateUtils.formatDate(
+                                            newB.first,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }-${
+                                        DateUtils.formatDate(
+                                            newB.second,
+                                            "d MMM",
+                                            java.util.Locale.US
+                                        )
+                                    }"
                                 trendsViewModel.setTrendsCustomComparison(
                                     labelA = labelA,
                                     startA = rangeA.first,

@@ -84,9 +84,22 @@ fun SmartEmiRepaymentSheet(
         }
     }
 
-    // Initial default total: prefilled emiAmount if set and <= currentBalance, else currentBalance
+    // Initial default total: prefilled emiAmount if set and <= estimated payoff (balance + 1 month interest), else currentBalance
+    val estimatedMonthlyInterest = if (debt.currentBalance > 0.0 && debt.interestRate > 0.0) {
+        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+            debt.currentBalance * (debt.interestRate / 1200.0)
+        )
+    } else {
+        0.0
+    }
+    val estimatedPayoff = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+        debt.currentBalance + estimatedMonthlyInterest
+    )
     val defaultTotal = if (debt.emiAmount != null && debt.emiAmount > 0.0) {
-        debt.emiAmount
+        if (estimatedPayoff > 0.0) minOf(
+            debt.emiAmount,
+            estimatedPayoff
+        ) else debt.emiAmount
     } else {
         debt.currentBalance
     }

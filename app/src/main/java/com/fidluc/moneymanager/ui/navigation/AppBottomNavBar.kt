@@ -31,7 +31,7 @@ import com.fidluc.moneymanager.core.ui.icons.Timeline
 /**
  * Top-level destination item data for the bottom navigation bar.
  * Ordered by user mental flow:
- * Daily Flow (Ledger) -> Operational (Accounts) -> Macro Wealth (Wealth) -> Analytics (Stats) -> System (Settings).
+ * Daily Flow (Trans) -> Operational (Accounts) -> Macro Wealth (Wealth) -> Analytics (Stats) -> System (Settings).
  * Labels are kept concise (<= 9 chars) to prevent wrapping at 11.sp on narrow screens.
  */
 data class TopLevelDestination(
@@ -42,7 +42,7 @@ data class TopLevelDestination(
 )
 
 val TOP_LEVEL_DESTINATIONS = listOf(
-    TopLevelDestination(AppRoutes.LedgerRoute, "Ledger", Icons.Outlined.ReceiptLong),
+    TopLevelDestination(AppRoutes.LedgerRoute, "Trans", Icons.Outlined.ReceiptLong),
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
     TopLevelDestination(AppRoutes.InvestmentsRoute(), "Wealth", Icons.Filled.Timeline),
     TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart, enabled = true),
@@ -82,13 +82,12 @@ fun AppBottomNavBar(
                 enabled = destination.enabled,
                 onClick = {
                     if (destination.enabled) {
-                        val isLedgerTarget = destination.route == AppRoutes.LedgerRoute
                         navController.navigate(destination.route) {
-                            popUpTo<AppRoutes.LedgerRoute> {
-                                saveState = !isLedgerTarget
+                            popUpTo(AppRoutes.LedgerRoute) {
+                                saveState = true
                             }
                             launchSingleTop = true
-                            restoreState = !isLedgerTarget
+                            restoreState = true
                         }
                     }
                 },

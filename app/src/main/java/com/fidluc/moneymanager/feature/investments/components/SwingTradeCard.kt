@@ -31,12 +31,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.round
+
+private const val MS_PER_DAY_LONG = 86_400_000L
+
+private fun formatTwoDecimals(value: Double): String {
+    val scaled = round(value * 100.0).toLong()
+    val sign = if (scaled < 0L) "-" else ""
+    val absScaled = abs(scaled)
+    val whole = absScaled / 100L
+    val frac = absScaled % 100L
+    return buildString(12) {
+        append(sign)
+        append(whole)
+        append('.')
+        if (frac < 10L) append('0')
+        append(frac)
+    }
+}
+
+private fun formatSignedOneDecimalPercent(value: Double): String {
+    val scaled = round(value * 10.0).toLong()
+    val sign = if (value >= 0.0) "+" else "-"
+    val absScaled = abs(scaled)
+    val whole = absScaled / 10L
+    val tenths = absScaled % 10L
+    return buildString(8) {
+        append(sign)
+        append(whole)
+        append('.')
+        append(tenths)
+        append('%')
+    }
+}
 
 @Composable
 fun SwingTradeCard(
@@ -53,8 +87,15 @@ fun SwingTradeCard(
     val qtyStr = if (trade.quantity % 1.0 == 0.0) {
         trade.quantity.toLong().toString()
     } else {
-        String.format(Locale.US, "%.2f", trade.quantity)
+        formatTwoDecimals(trade.quantity)
     }
+
+    val holdingDays = if (isClosed && trade.exitTimestamp != null) {
+        maxOf(1L, (trade.exitTimestamp - trade.tradeTimestamp) / MS_PER_DAY_LONG)
+    } else {
+        0L
+    }
+    val isLongTerm = isClosed && holdingDays > 365L
 
     val investedAmount = trade.quantity * trade.entryPrice
     val netPnl = if (isClosed) trade.netPnl else trade.grossPnl
@@ -108,21 +149,43 @@ fun SwingTradeCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isClosed) MaterialTheme.colorScheme.surfaceVariant else finColors.gold.copy(
-                        alpha = 0.15f
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isClosed) "CLOSED" else "OPEN",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isClosed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        maxLines = 1
-                    )
+                    if (isClosed && trade.exitTimestamp != null) {
+                        val taxColor = if (isLongTerm) finColors.income else finColors.walletBlue
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = taxColor.copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                text = if (isLongTerm) "Long-term" else "Short-term",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = taxColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isClosed) MaterialTheme.colorScheme.surfaceVariant else finColors.gold.copy(
+                            alpha = 0.15f
+                        )
+                    ) {
+                        Text(
+                            text = if (isClosed) "CLOSED" else "OPEN",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isClosed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -199,7 +262,7 @@ fun SwingTradeCard(
                             )
                         ) {
                             Text(
-                                text = String.format(Locale.US, "%+.1f%%", returnPct),
+                                text = formatSignedOneDecimalPercent(returnPct),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -235,14 +298,16 @@ fun SwingTradeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val dateFormatPattern = LocalDateFormat.current
                 val dateLabel = if (isClosed && trade.exitTimestamp != null) {
-                    val days = maxOf(
-                        1L,
-                        (trade.exitTimestamp - trade.tradeTimestamp) / (1000L * 60 * 60 * 24)
-                    )
-                    "${DateUtils.formatDisplayDate(trade.exitTimestamp)} • Held ${days}d"
+                    "${
+                        DateUtils.formatDate(
+                            trade.exitTimestamp,
+                            dateFormatPattern
+                        )
+                    } • Held ${holdingDays}d"
                 } else {
-                    "Entered ${DateUtils.formatDisplayDate(trade.tradeTimestamp)}"
+                    "Entered ${DateUtils.formatDate(trade.tradeTimestamp, dateFormatPattern)}"
                 }
                 Text(
                     text = dateLabel,

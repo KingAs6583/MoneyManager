@@ -37,7 +37,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE' 
           AND l.entry_type = 'DEBIT' 
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name, e.target_monthly_budget
         HAVING total_amount > 0.0
@@ -66,7 +66,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'INCOME' 
           AND l.entry_type = 'CREDIT' 
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name
         HAVING total_amount > 0.0
@@ -91,7 +91,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE' 
           AND l.entry_type = 'DEBIT' 
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
         ORDER BY monthKey ASC
@@ -115,7 +115,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'INCOME' 
           AND l.entry_type = 'CREDIT' 
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
         ORDER BY monthKey ASC
@@ -137,7 +137,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE'
           AND l.entry_type = 'DEBIT'
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
     """
     )
@@ -154,7 +154,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'INCOME'
           AND l.entry_type = 'CREDIT'
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
     """
     )
@@ -174,7 +174,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = :accountType
           AND l.entry_type = :entryType
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, monthKey
         ORDER BY monthKey ASC
@@ -201,7 +201,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.id = :categoryId
           AND l.entry_type = :entryType
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
         ORDER BY monthKey ASC
@@ -229,8 +229,7 @@ interface LedgerAnalyticsDao {
         FROM accounts a
         INNER JOIN ledger_entries l ON a.id = l.account_id
         INNER JOIN journal_entries j ON l.journal_id = j.id
-        WHERE j.is_voided = 0
-          AND j.reversal_of_id IS NULL
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
     """
     )
@@ -254,7 +253,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE'
           AND l.entry_type = 'DEBIT'
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         ORDER BY l.amount DESC
         LIMIT 1
@@ -274,32 +273,29 @@ interface LedgerAnalyticsDao {
         SELECT
             COALESCE(SUM(CASE
                 WHEN LOWER(a.name) LIKE '%advance tax%'
-                  OR LOWER(j.description) LIKE '%advance tax%'
+                  OR LOWER(a.name) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%advance tax%'
-                  OR LOWER(j.description) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%estimated tax%'
-                  OR LOWER(j.description) LIKE '%challan 280%'
+                  OR LOWER(l.notes) LIKE '%challan 280%'
                 THEN l.amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
             COALESCE(SUM(CASE
                 WHEN NOT (LOWER(a.name) LIKE '%advance tax%'
-                  OR LOWER(j.description) LIKE '%advance tax%'
+                  OR LOWER(a.name) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%advance tax%'
-                  OR LOWER(j.description) LIKE '%estimated tax%'
                   OR LOWER(l.notes) LIKE '%estimated tax%'
-                  OR LOWER(j.description) LIKE '%challan 280%')
+                  OR LOWER(l.notes) LIKE '%challan 280%')
                  AND (LOWER(a.name) LIKE '%tds%'
                   OR LOWER(a.name) LIKE '%withholding%'
-                  OR LOWER(j.description) LIKE '%tds%'
                   OR LOWER(l.notes) LIKE '%tds%'
                   OR LOWER(l.notes) LIKE '%tax deducted%'
-                  OR LOWER(j.description) LIKE '%withholding%'
                   OR LOWER(l.notes) LIKE '%withholding%')
                 THEN l.amount ELSE 0.0 END), 0.0) AS tdsWithheld
         FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
         INNER JOIN accounts a ON l.account_id = a.id
-        WHERE j.is_voided = 0
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND l.entry_type = 'DEBIT'
+          AND (a.type = 'EXPENSE' OR a.sub_type = 'RECEIVABLE')
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         """
     )
@@ -321,21 +317,20 @@ interface LedgerAnalyticsDao {
         FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
         INNER JOIN accounts a ON l.account_id = a.id
-        WHERE j.is_voided = 0
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND l.entry_type = 'DEBIT'
+          AND (a.type = 'EXPENSE' OR a.sub_type = 'RECEIVABLE')
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
           AND (
               LOWER(a.name) LIKE '%advance tax%'
-              OR LOWER(j.description) LIKE '%advance tax%'
+              OR LOWER(a.name) LIKE '%estimated tax%'
               OR LOWER(l.notes) LIKE '%advance tax%'
-              OR LOWER(j.description) LIKE '%estimated tax%'
               OR LOWER(l.notes) LIKE '%estimated tax%'
+              OR LOWER(l.notes) LIKE '%challan 280%'
               OR LOWER(a.name) LIKE '%tds%'
               OR LOWER(a.name) LIKE '%withholding%'
-              OR LOWER(j.description) LIKE '%tds%'
               OR LOWER(l.notes) LIKE '%tds%'
               OR LOWER(l.notes) LIKE '%tax deducted%'
-              OR LOWER(j.description) LIKE '%withholding%'
               OR LOWER(l.notes) LIKE '%withholding%'
           )
         ORDER BY j.timestamp DESC
@@ -356,7 +351,7 @@ interface LedgerAnalyticsDao {
         SELECT COALESCE(SUM(l.amount), 0.0)
         FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
-        WHERE j.is_voided = 0
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.source_type = 'DEPRECIATION'
           AND l.entry_type = 'DEBIT'
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
@@ -377,7 +372,7 @@ interface LedgerAnalyticsDao {
         FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         INNER JOIN accounts a ON l.account_id = a.id
-        WHERE j.is_voided = 0 AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY date_key
         ORDER BY date_key ASC
     """
@@ -388,7 +383,7 @@ interface LedgerAnalyticsDao {
     @Query(
         """
         SELECT COALESCE(SUM(
-            CASE WHEN a.type = 'ASSET' THEN
+            CASE WHEN a.type IN ('ASSET', 'EXPENSE') THEN
                 CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
             ELSE
                 CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
@@ -398,7 +393,7 @@ interface LedgerAnalyticsDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         INNER JOIN accounts a ON l.account_id = a.id
         WHERE l.account_id = :accountId
-          AND j.is_voided = 0
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp < :beforeTimestamp
     """
     )

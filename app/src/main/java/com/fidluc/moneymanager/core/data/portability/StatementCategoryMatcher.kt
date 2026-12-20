@@ -87,7 +87,8 @@ object StatementCategoryMatcher {
         "autopay",
         "auto pay",
         "billdesk",
-        "cred",
+        "cred pay",
+        "cred club",
         "card payment",
         "neft payment",
         "imps payment",
@@ -96,6 +97,7 @@ object StatementCategoryMatcher {
 
     private val refDigitsRegex = Regex("\\b\\d{4,}\\b")
     private val multiSpaceRegex = Regex("\\s+")
+    private val nonAlnumSpaceRegex = Regex("[^a-z0-9\\s]+")
     private val noiseTokens =
         setOf("upi", "neft", "imps", "rtgs", "pos", "atm", "ach", "nach", "dr", "cr")
     private val categoryStopwords = setOf(
@@ -195,43 +197,44 @@ object StatementCategoryMatcher {
         }
     }
 
-    internal class CategoryMatcherIndex(
+    class CategoryMatcherIndex(
         expenseCategories: List<AccountEntity>,
         incomeCategories: List<AccountEntity>,
         formalLoans: List<AccountEntity>,
         brokerageAccounts: List<AccountEntity>,
         learnedRules: List<MerchantRuleEntity>
     ) {
-        val expenseIndex = TokenPoolIndex(expenseCategories)
-        val incomeIndex = TokenPoolIndex(incomeCategories)
-        val formalLoanIndex = TokenPoolIndex(
+        internal val expenseIndex = TokenPoolIndex(expenseCategories)
+        internal val incomeIndex = TokenPoolIndex(incomeCategories)
+        internal val formalLoanIndex = TokenPoolIndex(
             formalLoans.filter { it.subType == AccountSubType.LOAN }
         )
-        val brokerageIndex = TokenPoolIndex(
+        internal val brokerageIndex = TokenPoolIndex(
             brokerageAccounts.filter { it.subType == AccountSubType.BROKERAGE && !it.isInternalSecurityAccount() }
         )
         val learnedExpenseByPattern = HashMap<String, MerchantRuleEntity>()
         val learnedIncomeByPattern = HashMap<String, MerchantRuleEntity>()
-        val learnedExpenseSorted: List<MerchantRuleEntity>
-        val learnedIncomeSorted: List<MerchantRuleEntity>
+        val learnedExpenseSorted: List<Pair<String, MerchantRuleEntity>>
+        val learnedIncomeSorted: List<Pair<String, MerchantRuleEntity>>
 
         init {
-            val expList = ArrayList<MerchantRuleEntity>()
-            val incList = ArrayList<MerchantRuleEntity>()
+            val expList = ArrayList<Pair<String, MerchantRuleEntity>>()
+            val incList = ArrayList<Pair<String, MerchantRuleEntity>>()
             for (rule in learnedRules) {
                 if (rule.normalizedPattern.isBlank()) continue
                 val normPat = rule.normalizedPattern.trim().lowercase(Locale.ROOT)
+                if (normPat.isEmpty()) continue
                 if (rule.isExpense) {
                     learnedExpenseByPattern[normPat] = rule
-                    expList.add(rule)
+                    expList.add(normPat to rule)
                 } else {
                     learnedIncomeByPattern[normPat] = rule
-                    incList.add(rule)
+                    incList.add(normPat to rule)
                 }
             }
             // Longest pattern first so explicit user patterns override shorter tokens
-            learnedExpenseSorted = expList.sortedByDescending { it.normalizedPattern.length }
-            learnedIncomeSorted = incList.sortedByDescending { it.normalizedPattern.length }
+            learnedExpenseSorted = expList.sortedByDescending { it.first.length }
+            learnedIncomeSorted = incList.sortedByDescending { it.first.length }
         }
     }
 
@@ -240,7 +243,7 @@ object StatementCategoryMatcher {
      */
     fun extractMerchantPattern(description: String): String {
         val cleaned = description.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9\\s]+"), " ")
+            .replace(nonAlnumSpaceRegex, " ")
             .replace(refDigitsRegex, " ")
             .replace(multiSpaceRegex, " ")
             .trim()
@@ -264,7 +267,8 @@ object StatementCategoryMatcher {
         formalLoans: List<AccountEntity> = emptyList(),
         brokerageAccounts: List<AccountEntity> = emptyList(),
         primaryCashAccount: AccountEntity? = null,
-        allTransferAccounts: List<AccountEntity> = emptyList()
+        allTransferAccounts: List<AccountEntity> = emptyList(),
+        batchIndex: CategoryMatcherIndex? = null
     ): Pair<Long?, String> = matchCategoryInternal(
         description = description,
         isCredit = isCredit,
@@ -280,7 +284,7 @@ object StatementCategoryMatcher {
         brokerageAccounts = brokerageAccounts,
         primaryCashAccount = primaryCashAccount,
         allTransferAccounts = allTransferAccounts,
-        batchIndex = null
+        batchIndex = batchIndex
     )
 
     private fun matchCategoryInternal(
@@ -413,23 +417,28 @@ object StatementCategoryMatcher {
         val exact = learnedMap?.get(merchantPattern)
         if (exact != null) return exact
 
-        val candidates = if (batchIndex != null) {
-            if (isCredit) batchIndex.learnedIncomeSorted else batchIndex.learnedExpenseSorted
-        } else {
-            learnedRules
-                .filter { it.isExpense == !isCredit && it.normalizedPattern.isNotBlank() }
-                .sortedByDescending { it.normalizedPattern.length }
+        if (batchIndex != null) {
+            val indexedCandidates =
+                if (isCredit) batchIndex.learnedIncomeSorted else batchIndex.learnedExpenseSorted
+            return indexedCandidates.firstOrNull { (pat, _) ->
+                pat == merchantPattern || normalizedDesc.contains(pat) || rawLower.contains(pat)
+            }?.second
         }
-        return candidates.firstOrNull { rule ->
-            val pat = rule.normalizedPattern.trim().lowercase(Locale.ROOT)
+        val candidates = learnedRules
+            .filter { it.isExpense == !isCredit && it.normalizedPattern.isNotBlank() }
+            .map { it.normalizedPattern.trim().lowercase(Locale.ROOT) to it }
+            .filter { it.first.isNotEmpty() }
+            .sortedByDescending { it.first.length }
+        return candidates.firstOrNull { (pat, _) ->
             pat == merchantPattern || normalizedDesc.contains(pat) || rawLower.contains(pat)
-        }
+        }?.second
     }
 
     fun hasLearnedRuleMatch(
         description: String,
         isCredit: Boolean,
-        learnedRules: List<MerchantRuleEntity>
+        learnedRules: List<MerchantRuleEntity>,
+        batchIndex: CategoryMatcherIndex? = null
     ): Boolean {
         if (learnedRules.isEmpty()) return false
         val merchantPattern = extractMerchantPattern(description)
@@ -440,7 +449,8 @@ object StatementCategoryMatcher {
             normalizedDesc = normalizedDesc,
             rawLower = rawLower,
             isCredit = isCredit,
-            learnedRules = learnedRules
+            learnedRules = learnedRules,
+            batchIndex = batchIndex
         ) != null
     }
 

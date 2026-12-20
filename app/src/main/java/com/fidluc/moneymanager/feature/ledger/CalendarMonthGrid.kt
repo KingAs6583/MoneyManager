@@ -41,13 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 private data class CalendarDay(
     val dayOfMonth: Int,
@@ -80,7 +78,10 @@ fun CalendarMonthGrid(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val todayKey = SimpleDateFormat("yyyy-MM-dd", LocalLocale.current.platformLocale).format(Date())
+    val currentLocale = LocalLocale.current.platformLocale
+    val todayKey = remember(currentLocale) {
+        DateUtils.formatDate(System.currentTimeMillis(), "yyyy-MM-dd", currentLocale)
+    }
 
     // Reconstruct Calendar from selected timestamp (or fallback parse of label)
     val cal = remember(selectedDateMillis, selectedMonthLabel) {
@@ -88,11 +89,8 @@ fun CalendarMonthGrid(
         if (selectedDateMillis > 0L) {
             c.timeInMillis = selectedDateMillis
         } else {
-            val parsed = runCatching {
-                SimpleDateFormat("MMMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
-            }.getOrNull() ?: runCatching {
-                SimpleDateFormat("MMM yyyy", Locale.getDefault()).parse(selectedMonthLabel)
-            }.getOrNull()
+            val parsed = DateUtils.parseDate(selectedMonthLabel, "MMMM yyyy", currentLocale)
+                ?: DateUtils.parseDate(selectedMonthLabel, "MMM yyyy", currentLocale)
             parsed?.let { c.time = it }
         }
         c
@@ -368,10 +366,23 @@ private fun DayCell(
 
 private fun formatCompact(amount: Double): String {
     return when {
-        amount >= 100_000 -> String.format(Locale.US, "%.0fL", amount / 100_000)
-        amount >= 1_000 -> String.format(Locale.US, "%.0fk", amount / 1_000)
+        amount >= 100_000 -> "${kotlin.math.round(amount / 100_000.0).toLong()}L"
+        amount >= 1_000 -> "${kotlin.math.round(amount / 1_000.0).toLong()}k"
         else -> amount.toLong().toString()
     }
+}
+
+private fun formatIsoDateKey(year: Int, monthOneBased: Int, day: Int): String = buildString(10) {
+    if (year < 1000) append('0')
+    if (year < 100) append('0')
+    if (year < 10) append('0')
+    append(year)
+    append('-')
+    if (monthOneBased < 10) append('0')
+    append(monthOneBased)
+    append('-')
+    if (day < 10) append('0')
+    append(day)
 }
 
 private fun buildCalendarGrid(
@@ -410,7 +421,7 @@ private fun buildCalendarGrid(
     // Leading padding days from previous month
     for (i in (leadingDaysCount - 1) downTo 0) {
         val d = daysInPrevMonth - i
-        val key = String.format(Locale.US, "%04d-%02d-%02d", prevYear, prevMonthIndex + 1, d)
+        val key = formatIsoDateKey(prevYear, prevMonthIndex + 1, d)
         list.add(
             CalendarDay(
                 dayOfMonth = d,
@@ -424,7 +435,7 @@ private fun buildCalendarGrid(
 
     // Days in current month
     for (d in 1..daysInMonth) {
-        val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, d)
+        val key = formatIsoDateKey(year, month + 1, d)
         list.add(
             CalendarDay(
                 dayOfMonth = d,
@@ -439,7 +450,7 @@ private fun buildCalendarGrid(
     // Trailing padding days to fill 7 columns
     val trailingCount = (7 - (list.size % 7)) % 7
     for (d in 1..trailingCount) {
-        val key = String.format(Locale.US, "%04d-%02d-%02d", nextYear, nextMonthIndex + 1, d)
+        val key = formatIsoDateKey(nextYear, nextMonthIndex + 1, d)
         list.add(
             CalendarDay(
                 dayOfMonth = d,

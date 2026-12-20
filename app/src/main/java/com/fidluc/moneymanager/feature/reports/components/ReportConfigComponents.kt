@@ -39,10 +39,9 @@ import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 
 @Composable
 internal fun ReportTypeSelectorCard(
@@ -126,7 +125,7 @@ internal fun DateScopingCard(
     fiscalYearStartMonth: String,
     computedStartDate: Long,
     computedEndDate: Long,
-    dateFormat: SimpleDateFormat,
+    dateFormatPattern: String,
     onSelectPreset: (DatePreset) -> Unit,
     onOpenCustomPicker: () -> Unit
 ) {
@@ -200,9 +199,15 @@ internal fun DateScopingCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Period: ${dateFormat.format(Date(computedStartDate))} -> ${
-                            dateFormat.format(
-                                Date(computedEndDate)
+                        text = "Period: ${
+                            DateUtils.formatDate(
+                                computedStartDate,
+                                dateFormatPattern
+                            )
+                        } -> ${
+                            DateUtils.formatDate(
+                                computedEndDate,
+                                dateFormatPattern
                             )
                         }",
                         style = MaterialTheme.typography.bodySmall,

@@ -453,7 +453,10 @@ internal fun TriageRowChecklist(
             .heightIn(max = 320.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(rows.size) { index ->
+        items(
+            count = rows.size,
+            key = { index -> rows[index].stagedId }
+        ) { index ->
             val row = rows[index]
             val checked = checkedMap[row.stagedId] != false
             Row(

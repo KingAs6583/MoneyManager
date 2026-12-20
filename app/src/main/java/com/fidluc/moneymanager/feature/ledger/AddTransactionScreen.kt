@@ -82,7 +82,6 @@ fun AddTransactionScreen(
     calculatorResult: Double? = null,
     onClearCalculatorResult: () -> Unit = {}
 ) {
-    val effectiveDebtHub = onNavigateToDebtHub ?: onNavigateToDebtLoan
     val paymentAccounts by viewModel.paymentAccountsState.collectAsStateWithLifecycle()
     val depositAccounts by viewModel.depositAccountsState.collectAsStateWithLifecycle()
     val transferAccounts by viewModel.transferAccountsState.collectAsStateWithLifecycle()
@@ -598,9 +597,6 @@ fun AddTransactionScreen(
                     inlineCategoryType = type
                     showInlineCategorySheet = true
                 },
-                onNavigateToAssetCreation = onNavigateToAssetCreation,
-                onNavigateToDebtHub = effectiveDebtHub,
-                onNavigateToInvestments = onNavigateToInvestments,
                 formatter = formatter,
                 showSplitSection = prefillJournalId == null,
                 isSplitEnabled = isSplitEnabled,

@@ -130,7 +130,7 @@ fun RegimeComparisonCard(
                     Text(
                         text = when {
                             !state.isCustomComparison -> "Comparing vs Own Profile"
-                            savings > 0 -> "$recName saves ${formatter.format(savings)}"
+                            savings > 0 -> "$recName saves ${formatter.formatOverview(savings)}"
                             else -> "Both Equal"
                         },
                         fontSize = 11.sp,
@@ -234,7 +234,7 @@ fun RegimeComparisonCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "80C, 80D, 24b: ${formatter.format(state.deductions.totalAllowable)}",
+                            text = "80C, 80D, 24b: ${formatter.formatOverview(state.deductions.totalAllowable)}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface

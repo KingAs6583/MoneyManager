@@ -125,7 +125,7 @@ fun EnvelopeMovementItem(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = formatter.titleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
 

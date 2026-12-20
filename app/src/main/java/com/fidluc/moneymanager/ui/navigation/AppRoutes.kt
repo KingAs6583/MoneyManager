@@ -86,7 +86,11 @@ sealed interface AppRoutes {
     data class BrokerDetailRoute(val brokerId: Long) : AppRoutes
 
     @Serializable
-    data class CategoryDetailRoute(val categoryId: Long) : AppRoutes
+    data class CategoryDetailRoute(
+        val categoryId: Long,
+        val initialPeriod: String = "MONTH",
+        val initialMonthOffset: Int = 0
+    ) : AppRoutes
 
     @Serializable
     data class CalculatorRoute(
@@ -180,10 +184,16 @@ sealed interface AppRoutes {
 
     // Full-Screen Detail Route: Stock / Security
     @Serializable
-    data class StockDetailRoute(val symbol: String) : AppRoutes
+    data class StockDetailRoute(
+        val symbol: String,
+        val assetType: String? = null
+    ) : AppRoutes
 
     @Serializable
-    data class RecordCorporateActionRoute(val symbol: String) : AppRoutes
+    data class RecordCorporateActionRoute(
+        val symbol: String,
+        val assetType: String? = null
+    ) : AppRoutes
 
     @Serializable
     data class TradeContractNoteRoute(val tradeId: Long) : AppRoutes

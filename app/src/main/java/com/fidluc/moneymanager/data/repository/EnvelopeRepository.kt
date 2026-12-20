@@ -115,12 +115,7 @@ class EnvelopeRepository(
     }
 
     suspend fun archiveEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelope(
-            envelope.copy(
-                isArchived = true,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
+        envelopeDao.archiveEnvelopeAndReleaseBalance(envelope.id, System.currentTimeMillis())
     }
 
     suspend fun restoreEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
@@ -139,17 +134,28 @@ class EnvelopeRepository(
         envelopeId: Long,
         amount: Double,
         notes: String = "Manual allocation",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        enforcePoolLimit: Boolean = true
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Allocation amount must be positive: $amount" }
-        envelopeDao.insertEnvelopeTransaction(
-            EnvelopeTransactionEntity(
+        if (enforcePoolLimit) {
+            envelopeDao.allocateFundsIfAvailable(
                 envelopeId = envelopeId,
                 amount = amount,
-                timestamp = timestamp,
-                notes = notes
+                notes = notes,
+                timestamp = timestamp
             )
-        )
+            0L
+        } else {
+            envelopeDao.insertEnvelopeTransaction(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = amount,
+                    timestamp = timestamp,
+                    notes = notes
+                )
+            )
+        }
     }
 
     /**
@@ -162,14 +168,13 @@ class EnvelopeRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount > 0.0) { "Release amount must be positive: $amount" }
-        envelopeDao.insertEnvelopeTransaction(
-            EnvelopeTransactionEntity(
-                envelopeId = envelopeId,
-                amount = -amount,
-                timestamp = timestamp,
-                notes = notes
-            )
+        envelopeDao.releaseToPoolIfAvailable(
+            envelopeId = envelopeId,
+            amount = amount,
+            notes = notes,
+            timestamp = timestamp
         )
+        0L
     }
 
     /**

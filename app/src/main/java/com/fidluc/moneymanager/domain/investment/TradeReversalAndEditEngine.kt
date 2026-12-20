@@ -117,11 +117,17 @@ class TradeReversalAndEditEngine(
     companion object {
         private const val QTY_EPSILON = 0.0001
 
+        private fun isConvertedSwingTrade(trade: InvestmentTradeEntity): Boolean {
+            return trade.intentTag == IntentTag.TRADING &&
+                    trade.notes.contains("Converted from Long-Term Holding", ignoreCase = true)
+        }
+
         fun isTradeEditable(trade: InvestmentTradeEntity): Boolean {
             if (trade.tradeStatus == TradeStatus.CANCELLED) return false
             if (trade.intentTag == IntentTag.TRADING && trade.tradeStatus == TradeStatus.CLOSED) {
                 return false
             }
+            if (isConvertedSwingTrade(trade)) return false
             return true
         }
 
@@ -131,6 +137,11 @@ class TradeReversalAndEditEngine(
             }
             if (trade.intentTag == IntentTag.TRADING && trade.tradeStatus == TradeStatus.CLOSED) {
                 throw IllegalStateException("Closed swing trades cannot be edited or voided.")
+            }
+            if (isConvertedSwingTrade(trade)) {
+                throw IllegalStateException(
+                    "Converted swing trades cannot be edited or voided directly."
+                )
             }
         }
 

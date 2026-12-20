@@ -66,14 +66,6 @@ enum class InterestCalculationType {
 }
 
 /**
- * Filter mode for debt & liability views (Active vs Historical Settled).
- */
-enum class DebtArchiveFilter {
-    ACTIVE,
-    SETTLED
-}
-
-/**
  * Status of debt or loan obligation.
  */
 enum class DebtStatus {

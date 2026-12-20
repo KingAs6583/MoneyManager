@@ -198,4 +198,65 @@ class AssetRepositoryTest : BaseDatabaseTest() {
             ).first().size
         )
     }
+
+    @Test
+    fun capitalizeAsset_reducingBalanceWithSalvage_generatesDecliningSchedulesToSalvage() =
+        runTest {
+            val bankAccountId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "WDV Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+
+            val assetId = assetRepository.capitalizeAssetWithFinancing(
+                assetName = "Server Rack WDV",
+                category = AssetCategory.ELECTRONICS,
+                purchaseCost = 100000.0,
+                usefulLifeMonths = 12,
+                salvageValue = 20000.0,
+                depreciationMethod = DepreciationMethod.REDUCING_BALANCE,
+                downPaymentAmount = 100000.0,
+                downPaymentAccountId = bankAccountId
+            )
+
+            val schedules = assetRepository.observeAssetWithSchedules(assetId).first()!!.schedules
+                .sortedBy { it.periodIndex }
+            assertEquals(12, schedules.size)
+            assertTrue(
+                "WDV first period depreciation should exceed second period",
+                schedules.first().depreciationAmount > schedules[1].depreciationAmount
+            )
+            assertEquals(20000.0, schedules.last().bookValue, 0.05)
+            assertEquals(80000.0, schedules.last().accumulatedDepreciation, 0.05)
+        }
+
+    @Test
+    fun capitalizeAsset_reducingBalanceZeroSalvage_usesAnnualFallbackRate() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "WDV Zero Salvage Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Zero Salvage Server",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 100000.0,
+            usefulLifeMonths = 12,
+            salvageValue = 0.0,
+            depreciationMethod = DepreciationMethod.REDUCING_BALANCE,
+            downPaymentAmount = 100000.0,
+            downPaymentAccountId = bankAccountId
+        )
+
+        val schedules = assetRepository.observeAssetWithSchedules(assetId).first()!!.schedules
+            .sortedBy { it.periodIndex }
+        assertEquals(12, schedules.size)
+        assertTrue(schedules.first().depreciationAmount > schedules[1].depreciationAmount)
+        assertEquals(0.0, schedules.last().bookValue, 0.05)
+    }
 }

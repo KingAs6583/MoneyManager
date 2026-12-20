@@ -130,7 +130,7 @@ fun CapitalizedAssetCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 10.sp,
-                                    maxLines = 1,
+                                    maxLines = formatter.subtitleMaxLines,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

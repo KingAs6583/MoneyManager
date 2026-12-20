@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.configDataStore by preferencesDataStore(name = "app_config_preferences")
 
@@ -68,7 +70,9 @@ class AppConfigDataStore(context: Context) {
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean = true) {
-        syncPrefs.edit().putBoolean("onboarding_completed", completed).apply()
+        withContext(Dispatchers.IO) {
+            syncPrefs.edit().putBoolean("onboarding_completed", completed).commit()
+        }
         dataStore.edit { prefs ->
             prefs[ONBOARDING_COMPLETED_KEY] = completed
         }

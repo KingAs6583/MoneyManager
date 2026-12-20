@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.core.data.portability
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.Immutable
+import androidx.core.database.sqlite.transaction
+import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -130,7 +132,8 @@ object FiscalYearArchiveEngine {
         val snapshotDao = database.accountFiscalSnapshotDao()
 
         val allAccounts = accountDao.getAllAccounts()
-        val periodFlows = ledgerDao.getAccountPeriodFlowsBetween(fyStartMillis, fyEndMillis)
+        val periodFlows = ledgerDao
+            .getAccountPeriodFlowsExcludingCarryForwardBetween(fyStartMillis, fyEndMillis)
             .associateBy { it.accountId }
         val priorFlows = if (fyStartMillis > 0L) {
             ledgerDao.getAccountPeriodFlowsBetween(0L, fyStartMillis - 1L)
@@ -138,14 +141,17 @@ object FiscalYearArchiveEngine {
         } else {
             emptyMap()
         }
+        val latestClosedSnapshots = snapshotDao
+            .getLatestClosedSnapshotsBefore(fyStartMillis)
+            .associateBy { it.accountId }
 
         val snapshots = ArrayList<AccountFiscalSnapshotEntity>(allAccounts.size)
         val carryForwardBalances = ArrayList<Pair<AccountEntity, Double>>()
 
         for (account in allAccounts) {
-            val prevSnapshot = snapshotDao.getLatestClosedSnapshot(account.id)
+            val prevSnapshot = latestClosedSnapshots[account.id]
             val opening = when {
-                prevSnapshot != null && prevSnapshot.fyEndTimestamp < fyStartMillis -> prevSnapshot.closingBalance
+                prevSnapshot != null -> prevSnapshot.closingBalance
                 else -> {
                     val prior = priorFlows[account.id]
                     computeSignedNet(
@@ -181,8 +187,6 @@ object FiscalYearArchiveEngine {
                 carryForwardBalances.add(account to closing)
             }
         }
-        snapshotDao.insertSnapshots(snapshots)
-
         // Step 3: Export standalone marked FY Archive .db / .enc via SAF
         onProgress?.invoke("Exporting marked FY Audit Archive...", 0.55f)
         exportMarkedFyArchive(
@@ -191,6 +195,7 @@ object FiscalYearArchiveEngine {
             fiscalYearLabel = fiscalYearLabel,
             fyStartMillis = fyStartMillis,
             fyEndMillis = fyEndMillis,
+            snapshots = snapshots,
             exportOutputStream = exportOutputStream,
             password = password
         )
@@ -207,34 +212,41 @@ object FiscalYearArchiveEngine {
                 if (id in protectedIds) preservedCount++ else toDelete.add(id)
             }
 
-            ledgerDao.pruneJournalEntriesSafely(toDelete)
-            prunedCount = toDelete.size
+            database.withTransaction {
+                snapshotDao.insertSnapshots(snapshots)
+                ledgerDao.pruneJournalEntriesSafely(toDelete)
+                prunedCount = toDelete.size
 
-            // Compute exact remaining balance from preserved journals up to fyEndMillis
-            // and post only the net delta needed so Closing Balance carries forward 100% accurately.
-            if (carryForwardBalances.isNotEmpty() && toDelete.isNotEmpty()) {
-                val remainingFlows = ledgerDao.getAccountPeriodFlowsBetween(0L, fyEndMillis)
-                    .associateBy { it.accountId }
-                val adjustments = carryForwardBalances.mapNotNull { (acc, targetClosing) ->
-                    val remFlow = remainingFlows[acc.id]
-                    val remBal = computeSignedNet(
-                        acc.type,
-                        remFlow?.totalDebit ?: 0.0,
-                        remFlow?.totalCredit ?: 0.0
-                    )
-                    val delta = FinancialMathUtils.roundFiat(targetClosing - remBal)
-                    if (kotlin.math.abs(delta) >= 0.01) acc to delta else null
+                // Compute exact remaining balance from preserved journals up to fyEndMillis
+                // and post only the net delta needed so Closing Balance carries forward 100% accurately.
+                if (carryForwardBalances.isNotEmpty() && toDelete.isNotEmpty()) {
+                    val remainingFlows = ledgerDao.getAccountPeriodFlowsBetween(0L, fyEndMillis)
+                        .associateBy { it.accountId }
+                    val adjustments = carryForwardBalances.mapNotNull { (acc, targetClosing) ->
+                        val remFlow = remainingFlows[acc.id]
+                        val remBal = computeSignedNet(
+                            acc.type,
+                            remFlow?.totalDebit ?: 0.0,
+                            remFlow?.totalCredit ?: 0.0
+                        )
+                        val delta = FinancialMathUtils.roundFiat(targetClosing - remBal)
+                        if (kotlin.math.abs(delta) >= 0.01) acc to delta else null
+                    }
+                    if (adjustments.isNotEmpty()) {
+                        val equityAccountId = ensureOpeningBalanceEquityAccount(accountDao)
+                        postOpeningBalanceEntry(
+                            ledgerDao = ledgerDao,
+                            equityAccountId = equityAccountId,
+                            carryForwardBalances = adjustments,
+                            timestamp = fyEndMillis + 1L,
+                            fiscalYearLabel = fiscalYearLabel
+                        )
+                    }
                 }
-                if (adjustments.isNotEmpty()) {
-                    val equityAccountId = ensureOpeningBalanceEquityAccount(accountDao)
-                    postOpeningBalanceEntry(
-                        ledgerDao = ledgerDao,
-                        equityAccountId = equityAccountId,
-                        carryForwardBalances = adjustments,
-                        timestamp = fyEndMillis + 1L,
-                        fiscalYearLabel = fiscalYearLabel
-                    )
-                }
+            }
+        } else {
+            database.withTransaction {
+                snapshotDao.insertSnapshots(snapshots)
             }
         }
 
@@ -254,13 +266,13 @@ object FiscalYearArchiveEngine {
         fiscalYearLabel: String,
         fyStartMillis: Long,
         fyEndMillis: Long,
+        snapshots: List<AccountFiscalSnapshotEntity>,
         exportOutputStream: OutputStream,
         password: String?
     ) {
         DatabaseBackupEngine.checkpointWal(database)
         val liveDb = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-        val tempArchive = File(context.cacheDir, "temp_fy_archive_export.db")
-        val tempEncrypted = File(context.cacheDir, "temp_fy_archive_export.db.enc")
+        val tempArchive = File.createTempFile("fy_archive_export_", ".db", context.cacheDir)
         try {
             liveDb.copyTo(tempArchive, overwrite = true)
             SQLiteDatabase.openDatabase(
@@ -281,7 +293,9 @@ object FiscalYearArchiveEngine {
                 )
                 db.execSQL("DELETE FROM archive_metadata;")
                 db.execSQL(
-                    "INSERT INTO archive_metadata (archive_type, fiscal_year, fy_start, fy_end, exported_at) VALUES (?, ?, ?, ?, ?);",
+                    """
+                    INSERT INTO archive_metadata (archive_type, fiscal_year, fy_start, fy_end, exported_at) VALUES (?, ?, ?, ?, ?);
+                    """.trimIndent(),
                     arrayOf<Any>(
                         ARCHIVE_TYPE_FY,
                         fiscalYearLabel,
@@ -290,9 +304,53 @@ object FiscalYearArchiveEngine {
                         System.currentTimeMillis()
                     )
                 )
+                if (snapshots.isNotEmpty()) {
+                    db.transaction {
+                        try {
+                            for (snap in snapshots) {
+                                execSQL(
+                                    """
+                                INSERT OR REPLACE INTO account_fiscal_snapshots (
+                                    account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp,
+                                    opening_balance, total_debit, total_credit, closing_balance,
+                                    is_closed, last_recalculated_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                """.trimIndent(),
+                                    arrayOf<Any>(
+                                        snap.accountId,
+                                        snap.fiscalYear,
+                                        snap.fyStartTimestamp,
+                                        snap.fyEndTimestamp,
+                                        snap.openingBalance,
+                                        snap.totalDebit,
+                                        snap.totalCredit,
+                                        snap.closingBalance,
+                                        if (snap.isClosed) 1 else 0,
+                                        snap.lastRecalculatedAt
+                                    )
+                                )
+                            }
+                        } finally {
+                        }
+                    }
+                }
                 db.execSQL(
-                    "DELETE FROM ledger_entries WHERE journal_id IN (SELECT id FROM journal_entries WHERE timestamp < ? OR timestamp > ?);",
-                    arrayOf<Any>(fyStartMillis, fyEndMillis)
+                    """
+                    DELETE FROM ledger_entries
+                    WHERE journal_id IN (
+                        SELECT id FROM journal_entries
+                        WHERE (timestamp < ? OR timestamp > ?)
+                          AND NOT (
+                              is_voided = 1
+                              AND id IN (
+                                  SELECT reversal_of_id FROM journal_entries
+                                  WHERE timestamp BETWEEN ? AND ?
+                                    AND reversal_of_id IS NOT NULL
+                              )
+                          )
+                    );
+                    """.trimIndent(),
+                    arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
                 )
                 db.execSQL(
                     """
@@ -335,9 +393,10 @@ object FiscalYearArchiveEngine {
             }
         } finally {
             BackupCryptoHelper.secureWipeAndDelete(tempArchive)
-            BackupCryptoHelper.secureWipeAndDelete(tempEncrypted)
-            File("${tempArchive.absolutePath}-wal").delete()
-            File("${tempArchive.absolutePath}-shm").delete()
+            val walFile = File("${tempArchive.absolutePath}-wal")
+            val shmFile = File("${tempArchive.absolutePath}-shm")
+            if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+            if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
         }
     }
 
@@ -346,12 +405,13 @@ object FiscalYearArchiveEngine {
         inputStream: InputStream,
         password: String? = null
     ): ArchiveLoadedData = withContext(Dispatchers.IO) {
-        val tempRaw = File(context.cacheDir, "audit_archive_raw.tmp")
-        val targetDb = File(context.cacheDir, RO_TEMP_NAME)
+        val tempRaw = File.createTempFile("audit_archive_raw_", ".tmp", context.cacheDir)
+        val targetDb = File.createTempFile("audit_archive_ro_", ".db", context.cacheDir)
         try {
-            FileOutputStream(tempRaw).use { out ->
-                inputStream.copyTo(out)
-            }
+            BackupCryptoHelper.copyStreamBounded(
+                inputStream = inputStream,
+                destFile = tempRaw
+            )
             if (BackupCryptoHelper.isEncryptedArchive(tempRaw)) {
                 if (password.isNullOrBlank()) {
                     throw IllegalArgumentException("ENCRYPTED_PASSWORD_REQUIRED")
@@ -387,13 +447,20 @@ object FiscalYearArchiveEngine {
             throw e
         } finally {
             BackupCryptoHelper.secureWipeAndDelete(tempRaw)
+            BackupCryptoHelper.secureWipeAndDelete(targetDb)
+            val walFile = File("${targetDb.absolutePath}-wal")
+            val shmFile = File("${targetDb.absolutePath}-shm")
+            if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+            if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
         }
     }
 
     fun cleanupReadOnlyTempFiles(context: Context) {
         BackupCryptoHelper.secureWipeAndDelete(File(context.cacheDir, RO_TEMP_NAME))
-        File(context.cacheDir, "$RO_TEMP_NAME-wal").delete()
-        File(context.cacheDir, "$RO_TEMP_NAME-shm").delete()
+        val walFile = File(context.cacheDir, "$RO_TEMP_NAME-wal")
+        val shmFile = File(context.cacheDir, "$RO_TEMP_NAME-shm")
+        if (walFile.exists()) BackupCryptoHelper.secureWipeAndDelete(walFile)
+        if (shmFile.exists()) BackupCryptoHelper.secureWipeAndDelete(shmFile)
     }
 
     suspend fun exportLoadedArchiveToCsv(
@@ -462,7 +529,13 @@ object FiscalYearArchiveEngine {
                    ELSE 0.0 END), 0.0) AS bal
             FROM accounts a
             LEFT JOIN ledger_entries l ON a.id = l.account_id
-            LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+            LEFT JOIN journal_entries j
+              ON l.journal_id = j.id
+             AND j.is_voided = 0
+             AND NOT EXISTS (
+                 SELECT 1 FROM journal_entries orig
+                 WHERE orig.id = j.reversal_of_id AND orig.is_voided = 1
+             )
             WHERE a.type IN ('ASSET', 'LIABILITY')
             GROUP BY a.id
             ORDER BY a.type ASC, a.name ASC
@@ -511,9 +584,13 @@ object FiscalYearArchiveEngine {
             SELECT j.id, j.timestamp, j.description, j.is_voided,
                    MAX(CASE WHEN l.entry_type = 'DEBIT' THEN a.name ELSE '' END) AS debit_acc,
                    MAX(CASE WHEN l.entry_type = 'CREDIT' THEN a.name ELSE '' END) AS credit_acc,
-                   MAX(CASE WHEN a.type = 'INCOME' THEN 'INCOME'
-                            WHEN a.type = 'EXPENSE' THEN 'EXPENSE'
-                            ELSE 'TRANSFER' END) AS kind,
+                   CASE MAX(CASE WHEN a.type = 'EXPENSE' THEN 3
+                                 WHEN a.type = 'INCOME' THEN 2
+                                 ELSE 1 END)
+                       WHEN 3 THEN 'EXPENSE'
+                       WHEN 2 THEN 'INCOME'
+                       ELSE 'TRANSFER'
+                   END AS kind,
                    COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS amt
             FROM journal_entries j
             INNER JOIN ledger_entries l ON j.id = l.journal_id
@@ -558,17 +635,17 @@ object FiscalYearArchiveEngine {
     private suspend fun ensureOpeningBalanceEquityAccount(
         accountDao: com.fidluc.moneymanager.data.database.dao.AccountDao
     ): Long {
-        val existing = accountDao.getAllAccounts()
-            .firstOrNull {
-                it.type == AccountType.EQUITY && it.name.equals(
-                    "Opening Balances",
-                    ignoreCase = true
-                )
-            }
+        val equityAccounts = accountDao.getAllAccounts()
+            .filter { it.type == AccountType.EQUITY }
+        val existing = equityAccounts.firstOrNull {
+            it.name.equals("Opening Balances Equity", ignoreCase = true)
+        } ?: equityAccounts.firstOrNull {
+            it.name.equals("Opening Balances", ignoreCase = true)
+        }
         if (existing != null) return existing.id
         return accountDao.insertAccount(
             AccountEntity(
-                name = "Opening Balances",
+                name = "Opening Balances Equity",
                 type = AccountType.EQUITY,
                 subType = AccountSubType.CAPITAL,
                 includeInNetWorth = false

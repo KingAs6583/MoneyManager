@@ -48,8 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.DecimalFormat
 import kotlin.math.round
 
 /**
@@ -58,6 +58,8 @@ import kotlin.math.round
  * Conforms to The Gold Rule: separates pure asset capitalization from frictional expense fees.
  */
 private val TAX_RATE_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
+private val INCOME_TAX_SLABS = listOf(0.0, 5.0, 10.0, 20.0, 30.0)
+private val EXPENSE_GST_SLABS = listOf(0.0, 3.0, 5.0, 12.0, 18.0, 28.0)
 
 @Composable
 fun TaxChargesSection(
@@ -75,18 +77,7 @@ fun TaxChargesSection(
     var customTaxInput by remember { mutableStateOf("") }
     var makingChargesInput by remember { mutableStateOf("") }
 
-    val decimalFormat = remember { DecimalFormat("#,##0.00") }
-
-    val slabs = remember(isIncomeMode) {
-        if (isIncomeMode) listOf(0.0, 5.0, 10.0, 20.0, 30.0) else listOf(
-            0.0,
-            3.0,
-            5.0,
-            12.0,
-            18.0,
-            28.0
-        )
-    }
+    val slabs = if (isIncomeMode) INCOME_TAX_SLABS else EXPENSE_GST_SLABS
 
     // Prefill edit values if present
     LaunchedEffect(initialTaxAmount, initialFrictionalCost, baseAmount) {
@@ -190,9 +181,17 @@ fun TaxChargesSection(
                     Text(
                         text = if (activeTaxAmount > 0 || activeFrictionalCost > 0) {
                             if (isIncomeMode) {
-                                "- $currencySymbol${decimalFormat.format(activeTaxAmount + activeFrictionalCost)} deducted"
+                                "- $currencySymbol${
+                                    FinancialMathUtils.formatCurrency(
+                                        activeTaxAmount + activeFrictionalCost
+                                    )
+                                } deducted"
                             } else {
-                                "+ $currencySymbol${decimalFormat.format(activeTaxAmount + activeFrictionalCost)} extra"
+                                "+ $currencySymbol${
+                                    FinancialMathUtils.formatCurrency(
+                                        activeTaxAmount + activeFrictionalCost
+                                    )
+                                } extra"
                             }
                         } else {
                             if (isIncomeMode) "Optional TDS" else "Optional tax & fees"
@@ -261,14 +260,6 @@ fun TaxChargesSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    val slabs = if (isIncomeMode) listOf(0.0, 5.0, 10.0, 20.0, 30.0) else listOf(
-                        0.0,
-                        3.0,
-                        5.0,
-                        12.0,
-                        18.0,
-                        28.0
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -379,7 +370,11 @@ fun TaxChargesSection(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "$currencySymbol${decimalFormat.format(baseAmount)}",
+                                    text = "$currencySymbol${
+                                        FinancialMathUtils.formatCurrency(
+                                            baseAmount
+                                        )
+                                    }",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -397,11 +392,11 @@ fun TaxChargesSection(
                                     )
                                     Text(
                                         text = if (isIncomeMode) "- $currencySymbol${
-                                            decimalFormat.format(
+                                            FinancialMathUtils.formatCurrency(
                                                 activeTaxAmount
                                             )
                                         }" else "+ $currencySymbol${
-                                            decimalFormat.format(
+                                            FinancialMathUtils.formatCurrency(
                                                 activeTaxAmount
                                             )
                                         }",
@@ -424,11 +419,11 @@ fun TaxChargesSection(
                                     )
                                     Text(
                                         text = if (isIncomeMode) "- $currencySymbol${
-                                            decimalFormat.format(
+                                            FinancialMathUtils.formatCurrency(
                                                 activeFrictionalCost
                                             )
                                         }" else "+ $currencySymbol${
-                                            decimalFormat.format(
+                                            FinancialMathUtils.formatCurrency(
                                                 activeFrictionalCost
                                             )
                                         }",
@@ -456,7 +451,11 @@ fun TaxChargesSection(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "$currencySymbol${decimalFormat.format(grossTotal)}",
+                                    text = "$currencySymbol${
+                                        FinancialMathUtils.formatCurrency(
+                                            grossTotal
+                                        )
+                                    }",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = activeColor

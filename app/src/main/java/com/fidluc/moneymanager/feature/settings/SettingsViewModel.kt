@@ -93,6 +93,8 @@ class SettingsViewModel(
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
 
+    private val _isResettingData = MutableStateFlow(false)
+
     private val _fyCloseProgress = MutableStateFlow(FyCloseProgressUiState())
     val fyCloseProgress: StateFlow<FyCloseProgressUiState> = _fyCloseProgress.asStateFlow()
 
@@ -313,16 +315,20 @@ class SettingsViewModel(
     }
 
     fun optimizeDatabase() {
+        if (_isOptimizingDatabase.value) return
         viewModelScope.launch {
             _isOptimizingDatabase.value = true
-            val result = database.optimizeDatabase()
-            _isOptimizingDatabase.value = false
-            if (result.isSuccess) {
-                _userMessage.trySend("Database successfully optimized and defragmented.")
-            } else {
-                _userMessage.trySend(
-                    "Optimization failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-                )
+            try {
+                val result = database.optimizeDatabase()
+                if (result.isSuccess) {
+                    _userMessage.trySend("Database successfully optimized and defragmented.")
+                } else {
+                    _userMessage.trySend(
+                        "Optimization failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                    )
+                }
+            } finally {
+                _isOptimizingDatabase.value = false
             }
         }
     }
@@ -350,12 +356,16 @@ class SettingsViewModel(
     }
 
     fun resetAllDataToDefaults() {
+        if (_isResettingData.value) return
         viewModelScope.launch {
+            _isResettingData.value = true
             try {
                 database.resetToProductionDefaults()
                 _userMessage.trySend("All data cleared and reset to clean defaults.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reset data")
+            } finally {
+                _isResettingData.value = false
             }
         }
     }

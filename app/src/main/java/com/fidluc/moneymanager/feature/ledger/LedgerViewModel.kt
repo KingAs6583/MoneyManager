@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -31,9 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -57,11 +56,18 @@ class LedgerViewModel(
 ) : ViewModel() {
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
+    private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(LedgerViewMode.DAY)
     private val _selectedDateKey =
-        MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+        MutableStateFlow(
+            DateUtils.formatDate(
+                System.currentTimeMillis(),
+                DATE_KEY_PATTERN,
+                Locale.US
+            )
+        )
 
     private val _isSearchVisible = MutableStateFlow(false)
     private val _isFilterVisible = MutableStateFlow(false)
@@ -97,13 +103,15 @@ class LedgerViewModel(
             state.query.isNotBlank() -> {
                 val ftsQuery = state.query.toFtsQuery()
                 if (ftsQuery.isNotBlank()) {
-                    transactionRepository.searchTransactions(ftsQuery, limit = 100).map { list ->
-                        if (state.accountId != null) {
-                            list.filter { jwl -> jwl.legs.any { it.accountId == state.accountId } }
-                        } else {
-                            list
+                    val fetchLimit = if (state.accountId != null || state.type != null) 500 else 100
+                    transactionRepository.searchTransactions(ftsQuery, limit = fetchLimit)
+                        .map { list ->
+                            if (state.accountId != null) {
+                                list.filter { jwl -> jwl.legs.any { it.accountId == state.accountId } }
+                            } else {
+                                list
+                            }
                         }
-                    }
                 } else {
                     flowOf(emptyList())
                 }
@@ -138,6 +146,9 @@ class LedgerViewModel(
     private val firstDayOfWeekFlow =
         appSettingsDataStore?.firstDayOfWeekFlow ?: flowOf(FirstDayOfWeek.MONDAY)
 
+    private val dateFormatFlow =
+        appSettingsDataStore?.dateFormatFlow ?: flowOf(DateUtils.DISPLAY_DATE_FORMAT)
+
     val headerUiState: StateFlow<LedgerHeaderUiState> = combine(
         _calendar,
         _viewMode,
@@ -154,9 +165,9 @@ class LedgerViewModel(
         val firstDay = flows[5] as FirstDayOfWeek
 
         val label = if (viewMode == LedgerViewMode.MONTH) {
-            SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
+            DateUtils.formatDate(cal.timeInMillis, DateUtils.MONTH_YEAR_FORMAT)
         } else {
-            SimpleDateFormat("dd MMM yy", Locale.getDefault()).format(cal.time)
+            DateUtils.formatDate(cal.timeInMillis, DAY_LABEL_PATTERN)
         }
 
         LedgerHeaderUiState(
@@ -208,11 +219,22 @@ class LedgerViewModel(
         initialValue = LedgerKpiUiState()
     )
 
+    private val activeFilterFlow = combine(
+        _selectedTransactionType,
+        _selectedAccountId,
+        debouncedSearchQuery
+    ) { typeFilter, accountId, query ->
+        Triple(typeFilter, accountId, query)
+    }
+
     val transactionsUiState: StateFlow<LedgerTransactionsUiState> = combine(
         transactionsFlow,
-        activeAccountsFlow,
-        _selectedTransactionType
-    ) { rawTransactions, accounts, typeFilter ->
+        allAccountsFlow,
+        activeFilterFlow,
+        dailyCashFlowFlow,
+        dateFormatFlow
+    ) { rawTransactions, accounts, (typeFilter, selectedAccountId, searchQuery), dailyCashFlows, dateFormatPattern ->
+        val isUnfiltered = selectedAccountId == null && typeFilter == null && searchQuery.isBlank()
         val accMap = accounts.associateBy { it.id }
         val typeFilteredTransactions = if (typeFilter != null) {
             rawTransactions.filter { tx ->
@@ -227,8 +249,75 @@ class LedgerViewModel(
         } else {
             rawTransactions
         }
+
+        val cashFlowMap = if (dailyCashFlows.isEmpty()) {
+            emptyMap()
+        } else {
+            dailyCashFlows.associateBy { it.dateKey }
+        }
+        val nowMillis = System.currentTimeMillis()
+        val todayKey = DateUtils.formatDate(nowMillis, DATE_KEY_PATTERN, Locale.US)
+        val yesterdayKey =
+            DateUtils.formatDate(nowMillis - MILLIS_PER_DAY, DATE_KEY_PATTERN, Locale.US)
+
+        val dayGroups = typeFilteredTransactions
+            .groupBy { tx ->
+                DateUtils.formatDate(tx.journal.timestamp, DATE_KEY_PATTERN, Locale.US)
+            }
+            .map { (dayKey, dayTransactions) ->
+                val dayTimestamp = dayTransactions.firstOrNull()?.journal?.timestamp ?: 0L
+                val dayHeaderTitle = when (dayKey) {
+                    todayKey -> "Today"
+                    yesterdayKey -> "Yesterday"
+                    else -> DateUtils.formatDate(dayTimestamp, dateFormatPattern)
+                        .ifEmpty {
+                            DateUtils.formatDate(
+                                dayTimestamp,
+                                DateUtils.DISPLAY_DATE_FORMAT
+                            )
+                        }
+                }
+
+                val dayCashFlow = if (isUnfiltered) cashFlowMap[dayKey] else null
+                var dayIncome = 0.0
+                var dayExpense = 0.0
+                if (dayCashFlow != null) {
+                    dayIncome = dayCashFlow.incomeAmount
+                    dayExpense = dayCashFlow.expenseAmount
+                } else {
+                    for (tx in dayTransactions) {
+                        if (!tx.journal.isVoided && tx.journal.reversalOfId == null) {
+                            for (leg in tx.legs) {
+                                when (accMap[leg.accountId]?.type) {
+                                    AccountType.INCOME -> {
+                                        dayIncome += if (leg.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT) leg.amount else -leg.amount
+                                    }
+
+                                    AccountType.EXPENSE -> {
+                                        dayExpense += if (leg.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT) leg.amount else -leg.amount
+                                    }
+
+                                    else -> {}
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LedgerDayGroup(
+                    dayKey = dayKey,
+                    dayTimestamp = dayTimestamp,
+                    dayHeaderTitle = dayHeaderTitle,
+                    dayIncome = dayIncome,
+                    dayExpense = dayExpense,
+                    transactions = dayTransactions.toImmutableList()
+                )
+            }
+            .toImmutableList()
+
         LedgerTransactionsUiState(
             transactions = typeFilteredTransactions.toImmutableList(),
+            dayGroups = dayGroups,
             accountMap = accMap,
             isLoading = false
         )
@@ -269,7 +358,7 @@ class LedgerViewModel(
         }
         _calendar.value = cal
         _selectedDateKey.value =
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+            DateUtils.formatDate(cal.timeInMillis, DATE_KEY_PATTERN, Locale.US)
     }
 
     fun toggleSearch() {
@@ -443,6 +532,10 @@ class LedgerViewModel(
     }
 
     companion object {
+        private const val DATE_KEY_PATTERN = "yyyy-MM-dd"
+        private const val DAY_LABEL_PATTERN = "dd MMM yy"
+        private const val MILLIS_PER_DAY = 86_400_000L
+
         fun Factory(
             transactionRepository: TransactionRepository,
             accountRepository: AccountRepository,

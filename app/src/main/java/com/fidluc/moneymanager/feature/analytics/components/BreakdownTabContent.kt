@@ -255,7 +255,8 @@ fun BreakdownTabContent(
         } else {
             itemsIndexed(
                 items = displayedItems,
-                key = { _, cat -> "cat_${cat.categoryId}" }
+                key = { _, cat -> "cat_${cat.categoryId}" },
+                contentType = { _, _ -> "category_breakdown_row" }
             ) { idx, cat ->
                 val color = if (idx < barColors.size) barColors[idx] else otherColor
                 Card(

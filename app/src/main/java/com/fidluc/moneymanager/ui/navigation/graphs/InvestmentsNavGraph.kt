@@ -1,12 +1,16 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -18,16 +22,7 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
-import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtType
-import com.fidluc.moneymanager.feature.debts.CreateDebtLoanScreen
-import com.fidluc.moneymanager.feature.debts.DebtLoanViewModel
-import com.fidluc.moneymanager.feature.debts.LoanDetailScreen
-import com.fidluc.moneymanager.feature.debts.LoanDetailViewModel
-import com.fidluc.moneymanager.feature.debts.LoanTransactionScreen
-import com.fidluc.moneymanager.feature.debts.PersonDebtDetailScreen
-import com.fidluc.moneymanager.feature.debts.PersonDebtDetailViewModel
-import com.fidluc.moneymanager.feature.debts.PersonalDebtTransactionScreen
 import com.fidluc.moneymanager.feature.investments.AddCapitalizedAssetScreen
 import com.fidluc.moneymanager.feature.investments.AddSecurityPositionScreen
 import com.fidluc.moneymanager.feature.investments.AssetHistoryScreen
@@ -38,9 +33,12 @@ import com.fidluc.moneymanager.feature.investments.ImportPortfolioScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.feature.investments.LiquidateAssetScreen
+import com.fidluc.moneymanager.feature.investments.LiquidateFixedIncomeScreen
+import com.fidluc.moneymanager.feature.investments.RecordCorporateActionScreen
 import com.fidluc.moneymanager.feature.investments.RecordTradeScreen
 import com.fidluc.moneymanager.feature.investments.StockDetailScreen
 import com.fidluc.moneymanager.feature.investments.StockDetailViewModel
+import com.fidluc.moneymanager.feature.investments.TradeContractNoteScreen
 import com.fidluc.moneymanager.feature.investments.TradingHistoryScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.launch
@@ -146,8 +144,10 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCreateDebtLoan = { initialType ->
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = initialType))
             },
-            onNavigateToStockDetail = { symbol ->
-                navController.navigate(AppRoutes.StockDetailRoute(symbol))
+            onNavigateToStockDetail = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.StockDetailRoute(symbol = symbol, assetType = assetType)
+                )
             },
             onNavigateToTradingPnL = {
                 navController.navigate(AppRoutes.TradingPnLRoute)
@@ -158,215 +158,17 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCloseSwingTrade = { tradeId ->
                 navController.navigate(AppRoutes.CloseSwingTradeRoute(tradeId = tradeId))
             },
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
+            },
+            onNavigateToLiquidateFixedIncome = { holdingId ->
+                navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = holdingId))
+            },
             contentPadding = innerPadding
         )
     }
 
-    // 2a. Clean Loan Transaction Screen (Pay EMI, Prepay, Top-Up)
-    composable<AppRoutes.LoanTransactionRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.LoanTransactionRoute>()
-        val activeLoans by app.debtLoanRepository
-            .observeDebtsByType(DebtType.FORMAL_LOAN)
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val loanSummaries by app.debtLoanRepository
-            .observeDebtLoanSummaries()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val loanRemainingBalances = remember(loanSummaries) {
-            loanSummaries.associate { it.id to it.currentBalance }
-        }
-        val rawAssetAccounts by app.accountRepository
-            .observeAccountsByType(AccountType.ASSET)
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankAccounts = remember(rawAssetAccounts) {
-            rawAssetAccounts.filter {
-                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
-            }
-        }
-        val accountBalances by app.accountRepository
-            .observeAccountBalances()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankBalanceMap = remember(accountBalances) {
-            accountBalances.associate { it.accountId to it.currentBalance }
-        }
-        LoanTransactionScreen(
-            initialLoanId = route.debtLoanId,
-            activeLoans = activeLoans,
-            loanRemainingBalances = loanRemainingBalances,
-            bankAccounts = bankAccounts,
-            bankAccountBalances = bankBalanceMap,
-            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, foreclosureCharges, bankId, notes, timestamp ->
-                app.debtLoanRepository.recordLoanEmiRepayment(
-                    debtId = debtId,
-                    loanAccountId = loanAccId,
-                    principalAmount = principal,
-                    interestAmount = interest,
-                    interestExpenseAccountId = null,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp,
-                    foreclosureCharges = foreclosureCharges
-                )
-            },
-            onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
-                app.debtLoanRepository.recordLoanTopUp(
-                    debtId = debtId,
-                    amount = amount,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp
-                )
-            },
-            onCreateNewLoan = {
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = "FORMAL_LOAN"))
-            },
-            onNavigateBack = { navController.popBackStack() }
-        )
-    }
-
-    // 2a-2. Clean Personal IOU Transaction Screen (Lend/Receive/Borrow/Pay Back)
-    composable<AppRoutes.PersonalDebtTransactionRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.PersonalDebtTransactionRoute>()
-        val debtSummaries by app.debtLoanRepository
-            .observeDebtLoanSummaries()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val rawAssetAccounts by app.accountRepository
-            .observeAccountsByType(AccountType.ASSET)
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankAccounts = remember(rawAssetAccounts) {
-            rawAssetAccounts.filter {
-                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
-            }
-        }
-        val accountBalances by app.accountRepository
-            .observeAccountBalances()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankBalanceMap = remember(accountBalances) {
-            accountBalances.associate { it.accountId to it.currentBalance }
-        }
-        val calculatorResult by backStackEntry.savedStateHandle
-            .getStateFlow<Double?>("calculator_result", null)
-            .collectAsStateWithLifecycle()
-        var editingJournal by remember {
-            mutableStateOf<com.fidluc.moneymanager.data.database.model.JournalWithLegs?>(
-                null
-            )
-        }
-        LaunchedEffect(route.editingJournalId) {
-            val jId = route.editingJournalId
-            if (jId != null && jId > 0L) {
-                editingJournal = app.debtLoanRepository.getJournalWithLegsById(jId)
-            }
-        }
-        PersonalDebtTransactionScreen(
-            initialMode = route.initialMode,
-            initialDebtId = route.debtLoanId,
-            editingJournal = editingJournal,
-            personalSummaries = debtSummaries,
-            bankAccounts = bankAccounts,
-            bankAccountBalances = bankBalanceMap,
-            onRecordPersonalIou = { counterpartyName, action, amount, bankId, notes, timestamp, dueDate ->
-                app.debtLoanRepository.recordPersonalIouWithNetting(
-                    counterpartyName = counterpartyName,
-                    action = action,
-                    amount = amount,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp,
-                    dueDate = dueDate
-                )
-            },
-            onUpdatePersonalIou = { journalId, counterpartyName, action, amount, bankId, notes, timestamp ->
-                app.debtLoanRepository.updatePersonalIouTransaction(
-                    journalId = journalId,
-                    counterpartyName = counterpartyName,
-                    action = action,
-                    amount = amount,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp
-                )
-            },
-            onCreateNewContactDebt = { debtType ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = debtType))
-            },
-            onNavigateToCalculator = { currentAmount ->
-                navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
-            },
-            calculatorResult = calculatorResult,
-            onClearCalculatorResult = {
-                backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
-            },
-            onNavigateBack = { navController.popBackStack() }
-        )
-    }
-
-    // 2b. Person Debt Detail Screen (Drilldown)
-    composable<AppRoutes.DebtDetailRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.DebtDetailRoute>()
-        val detailViewModel: PersonDebtDetailViewModel = viewModel(
-            factory = PersonDebtDetailViewModel.Factory(
-                debtLoanId = route.debtLoanId,
-                accountId = route.accountId,
-                debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository,
-                transactionRepository = app.transactionRepository
-            )
-        )
-        PersonDebtDetailScreen(
-            viewModel = detailViewModel,
-            onNavigateBack = { navController.popBackStack() },
-            onNavigateToTransactionDetail = { journalId ->
-                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
-            },
-            onNavigateToEditDebt = { debtId ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debtId))
-            }
-        )
-    }
-
-    // 2c. Bank Loan Detail Screen (Drilldown)
-    composable<AppRoutes.LoanDetailRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.LoanDetailRoute>()
-        val detailViewModel: LoanDetailViewModel = viewModel(
-            factory = LoanDetailViewModel.Factory(
-                debtLoanId = route.debtLoanId,
-                debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository,
-                assetRepository = app.assetRepository
-            )
-        )
-        LoanDetailScreen(
-            viewModel = detailViewModel,
-            onNavigateBack = { navController.popBackStack() },
-            onNavigateToTransactionDetail = { journalId ->
-                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
-            },
-            onNavigateToEditLoan = { debtId ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debtId))
-            },
-            onNavigateToAssetDetail = { assetId ->
-                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
-            }
-        )
-    }
-
-    // 3. Create / Edit Personal Loan or Debt
-    composable<AppRoutes.CreateDebtLoanRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.CreateDebtLoanRoute>()
-        val debtViewModel: DebtLoanViewModel = viewModel(
-            factory = DebtLoanViewModel.Factory(
-                debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository
-            )
-        )
-        CreateDebtLoanScreen(
-            viewModel = debtViewModel,
-            initialType = route.initialType,
-            prefilledCounterpartyName = route.prefilledCounterpartyName,
-            debtLoanId = route.debtLoanId,
-            onNavigateBack = { navController.popBackStack() }
-        )
-    }
+    debtLoanRoutes(navController = navController, app = app)
 
     // 4. Capitalize / Edit Physical Asset
     composable<AppRoutes.AddCapitalizedAssetRoute> { backStackEntry ->
@@ -383,6 +185,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
         var canEditCost by remember { mutableStateOf(false) }
         LaunchedEffect(route.assetId) {
@@ -403,6 +211,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             assetId = route.assetId,
             existingAsset = existingAsset,
             canEditCost = canEditCost,
+            snackbarHostState = snackbarHostState,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
@@ -450,21 +259,23 @@ fun NavGraphBuilder.investmentsNavGraph(
                     expectedReturnRate = expectedReturnRate,
                     opportunityCostRate = opportunityCostRate,
                     notes = notes,
-                    purchaseDate = purchaseDate
-                )
-                val poppedCreate =
-                    navController.popBackStack<AppRoutes.CreateAccountRoute>(inclusive = true)
-                if (poppedCreate) {
-                    val isAtAccountHub =
-                        navController.currentBackStackEntry?.destination?.hasRoute<AppRoutes.AccountCategoryHubRoute>() == true
-                    if (!isAtAccountHub) {
-                        navController.navigate(AppRoutes.AccountCategoryHubRoute) {
-                            launchSingleTop = true
+                    purchaseDate = purchaseDate,
+                    onSuccess = {
+                        val poppedCreate =
+                            navController.popBackStack<AppRoutes.CreateAccountRoute>(inclusive = true)
+                        if (poppedCreate) {
+                            val isAtAccountHub =
+                                navController.currentBackStackEntry?.destination?.hasRoute<AppRoutes.AccountCategoryHubRoute>() == true
+                            if (!isAtAccountHub) {
+                                navController.navigate(AppRoutes.AccountCategoryHubRoute) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
+                            navController.popBackStack()
                         }
                     }
-                } else {
-                    navController.popBackStack()
-                }
+                )
             },
             onNavigateBack = { navController.popBackStack() }
         )
@@ -484,6 +295,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         AddSecurityPositionScreen(
             brokerageAccounts = auxState.brokerageAccounts,
             brokerBalances = auxState.brokerBalances,
@@ -492,6 +309,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                 investmentsViewModel.createDefaultBrokerageAccount(name)
             },
             viewModel = investmentsViewModel,
+            snackbarHostState = snackbarHostState,
             onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice, brokerAccId, fee, taxes, isOpeningBalance, interestRate, maturityDate, startDate, compoundingFreq, isCumulative, faceValue, payoutBankAccId ->
                 investmentsViewModel.addSecurityPosition(
                     symbol = symbol,
@@ -511,9 +329,9 @@ fun NavGraphBuilder.investmentsNavGraph(
                     compoundingFrequency = compoundingFreq,
                     isCumulative = isCumulative,
                     faceValue = faceValue,
-                    payoutBankAccountId = payoutBankAccId
+                    payoutBankAccountId = payoutBankAccId,
+                    onSuccess = { navController.popBackStack() }
                 )
-                navController.popBackStack()
             },
             onNavigateBack = { navController.popBackStack() }
         )
@@ -579,6 +397,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
         val equityHoldings by investmentsViewModel.equityHoldingsState.collectAsStateWithLifecycle()
         val mutualFunds by investmentsViewModel.mutualFundsState.collectAsStateWithLifecycle()
         var editingTrade by remember(route.editTradeId) {
@@ -606,6 +430,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialPrice = route.initialPrice,
             initialSinkingFundAssetId = route.initialSinkingFundAssetId,
             editingTrade = editingTrade,
+            snackbarHostState = snackbarHostState,
             onVoidTrade = { tradeId ->
                 investmentsViewModel.voidTrade(tradeId) {
                     navController.popBackStack()
@@ -650,9 +475,9 @@ fun NavGraphBuilder.investmentsNavGraph(
                         gst = gst,
                         dpCharges = dp,
                         notes = notes,
-                        sinkingFundAssetId = sinkingFundAssetId
+                        sinkingFundAssetId = sinkingFundAssetId,
+                        onSuccess = { navController.popBackStack() }
                     )
-                    navController.popBackStack()
                 }
             },
             onNavigateBack = { navController.popBackStack() }
@@ -666,7 +491,8 @@ fun NavGraphBuilder.investmentsNavGraph(
             factory = StockDetailViewModel.Factory(
                 symbol = route.symbol,
                 investmentRepository = app.investmentRepository,
-                accountRepository = app.accountRepository
+                accountRepository = app.accountRepository,
+                assetType = route.assetType
             )
         )
         StockDetailScreen(
@@ -681,8 +507,16 @@ fun NavGraphBuilder.investmentsNavGraph(
                     )
                 )
             },
-            onNavigateToEditTrade = { tradeId ->
-                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
+            onNavigateToCorporateAction = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.RecordCorporateActionRoute(
+                        symbol = symbol,
+                        assetType = assetType
+                    )
+                )
+            },
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
             }
         )
     }
@@ -754,8 +588,8 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToCloseSwingTrade = { tradeId ->
                 navController.navigate(AppRoutes.CloseSwingTradeRoute(tradeId = tradeId))
             },
-            onNavigateToEditTrade = { tradeId ->
-                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
             }
         )
     }
@@ -798,8 +632,10 @@ fun NavGraphBuilder.investmentsNavGraph(
             onNavigateToRecordTrade = { brokerId ->
                 navController.navigate(AppRoutes.RecordTradeRoute(initialBrokerId = brokerId))
             },
-            onNavigateToStockDetail = { symbol ->
-                navController.navigate(AppRoutes.StockDetailRoute(symbol = symbol))
+            onNavigateToStockDetail = { symbol, assetType ->
+                navController.navigate(
+                    AppRoutes.StockDetailRoute(symbol = symbol, assetType = assetType)
+                )
             },
             onNavigateToTransactionDetail = { journalId ->
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId = journalId))
@@ -808,6 +644,235 @@ fun NavGraphBuilder.investmentsNavGraph(
                 navController.navigate(AppRoutes.CreateAccountRoute(accountId = brokerId))
             }
         )
+    }
+
+    // 11. Record Corporate Action (Dividend / Split / Bonus — Full Screen)
+    composable<AppRoutes.RecordCorporateActionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.RecordCorporateActionRoute>()
+        val stockViewModel: StockDetailViewModel = viewModel(
+            factory = StockDetailViewModel.Factory(
+                symbol = route.symbol,
+                investmentRepository = app.investmentRepository,
+                accountRepository = app.accountRepository,
+                assetType = route.assetType
+            )
+        )
+        val uiState by stockViewModel.uiState.collectAsStateWithLifecycle()
+        val currentQty = uiState.holding?.totalQuantity ?: 0.0
+        val brokerQuantities = remember(uiState.holding?.brokerBadges) {
+            uiState.holding?.brokerBadges
+                ?.groupBy { it.accountId }
+                ?.mapValues { (_, badges) -> badges.sumOf { it.quantity } }
+                .orEmpty()
+        }
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        var submissionResetKey by remember { mutableIntStateOf(0) }
+        LaunchedEffect(stockViewModel) {
+            stockViewModel.corporateActionCompletedEvent.collect {
+                navController.popBackStack()
+            }
+        }
+        LaunchedEffect(stockViewModel) {
+            stockViewModel.userMessage.collect { msg ->
+                submissionResetKey++
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
+        RecordCorporateActionScreen(
+            symbol = route.symbol,
+            brokerAccounts = uiState.brokerAccounts,
+            bankAccounts = uiState.bankAccounts,
+            currentQuantity = currentQty,
+            onNavigateBack = { navController.popBackStack() },
+            onRecordDividend = { brokerId, destBankId, gross, tax, notes ->
+                stockViewModel.recordDividend(brokerId, destBankId, gross, tax, notes)
+            },
+            onRecordSplit = { brokerId, num, den, notes ->
+                stockViewModel.recordStockSplit(brokerId, num, den, notes)
+            },
+            onRecordBonus = { brokerId, num, den, notes ->
+                stockViewModel.recordBonusShares(brokerId, num, den, notes)
+            },
+            snackbarHostState = snackbarHostState,
+            submissionResetKey = submissionResetKey,
+            brokerQuantities = brokerQuantities
+        )
+    }
+
+    // 12. Trade Contract Note (Full Screen)
+    composable<AppRoutes.TradeContractNoteRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.TradeContractNoteRoute>()
+        var loadedTrade by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
+        var brokerName by remember { mutableStateOf("Brokerage") }
+        LaunchedEffect(route.tradeId) {
+            val trade = app.investmentRepository.getTradeById(route.tradeId)
+            loadedTrade = trade
+            if (trade != null) {
+                brokerName = app.accountRepository.getAccountById(trade.accountId)?.name
+                    ?: "Broker #${trade.accountId}"
+            }
+        }
+        val trade = loadedTrade
+        if (trade != null) {
+            TradeContractNoteScreen(
+                trade = trade,
+                brokerName = brokerName,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToTradingPnL = {
+                    navController.navigate(AppRoutes.TradingPnLRoute)
+                },
+                onEditTrade = { target ->
+                    navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = target.id))
+                }
+            )
+        }
+    }
+
+    // 13. Liquidate Fixed Income (FD / RD / Bond — Full Screen)
+    composable<AppRoutes.LiquidateFixedIncomeRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.LiquidateFixedIncomeRoute>()
+        val investmentsViewModel: InvestmentsViewModel = viewModel(
+            factory = InvestmentsViewModel.Factory(
+                investmentRepository = app.investmentRepository,
+                assetRepository = app.assetRepository,
+                accountRepository = app.accountRepository,
+                transactionRepository = app.transactionRepository,
+                envelopeRepository = app.envelopeRepository,
+                debtLoanRepository = app.debtLoanRepository,
+                achievementEngine = app.achievementEngine
+            )
+        )
+        val auxiliaryState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        LaunchedEffect(investmentsViewModel) {
+            investmentsViewModel.userMessage.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
+        var loadedPosition by remember(route.holdingId) {
+            mutableStateOf<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity?>(
+                null
+            )
+        }
+        var isLoadingPosition by remember(route.holdingId) { mutableStateOf(true) }
+        LaunchedEffect(route.holdingId) {
+            loadedPosition = app.investmentRepository.getPositionById(route.holdingId)
+            isLoadingPosition = false
+        }
+        val pos = loadedPosition
+        if (pos != null) {
+            val totalCost = pos.quantity * pos.averageBuyPrice
+            val isFixedIncome =
+                pos.assetType == "FIXED_DEPOSIT" || pos.assetType == "BOND"
+            val now = System.currentTimeMillis()
+            val accrued = if (isFixedIncome) {
+                if (pos.assetType == "BOND" || !pos.isCumulative) {
+                    val principal = if (pos.faceValue > 0.0) {
+                        pos.faceValue * pos.quantity
+                    } else {
+                        totalCost
+                    }
+                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                        principal = principal,
+                        annualRatePercent = pos.interestRate,
+                        startDate = pos.startDate,
+                        currentDate = now
+                    )
+                } else {
+                    val compoundingPerYear =
+                        com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.parseCompoundingPerYear(
+                            pos.compoundingFrequency
+                        )
+                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateAccruedInterest(
+                        principal = totalCost,
+                        annualRatePercent = pos.interestRate,
+                        startDate = pos.startDate,
+                        currentDate = now,
+                        compoundingPerYear = compoundingPerYear
+                    )
+                }
+            } else 0.0
+            val marketValue = when {
+                pos.assetType == "BOND" -> {
+                    val liveBondValue = pos.quantity * pos.currentPrice
+                    if (liveBondValue > 0.0) liveBondValue else totalCost + accrued
+                }
+
+                isFixedIncome -> totalCost + accrued
+                else -> pos.quantity * pos.currentPrice
+            }
+            val unrealized = when {
+                pos.assetType == "BOND" -> marketValue - totalCost
+                isFixedIncome -> accrued
+                else -> marketValue - totalCost
+            }
+            val returnPct = if (totalCost > 0.0) (unrealized / totalCost) * 100.0 else 0.0
+            val holding = remember(pos, marketValue, unrealized, returnPct) {
+                com.fidluc.moneymanager.data.database.model.AggregatedHolding(
+                    symbol = pos.symbol,
+                    name = pos.name,
+                    assetType = pos.assetType,
+                    totalQuantity = pos.quantity,
+                    weightedAveragePrice = pos.averageBuyPrice,
+                    currentPrice = pos.currentPrice,
+                    totalInvestedAmount = totalCost,
+                    currentMarketValue = marketValue,
+                    unrealizedPnl = unrealized,
+                    returnPercentage = returnPct,
+                    brokerBadges = emptyList(),
+                    positionId = pos.id,
+                    interestRate = pos.interestRate,
+                    maturityDate = pos.maturityDate,
+                    accruedInterest = accrued
+                )
+            }
+            LiquidateFixedIncomeScreen(
+                holding = holding,
+                bankAccounts = auxiliaryState.bankAccounts,
+                onNavigateBack = { navController.popBackStack() },
+                onConfirm = { posId, bankId, amount ->
+                    investmentsViewModel.liquidateFixedIncomePosition(
+                        positionId = posId,
+                        destinationBankAccountId = bankId,
+                        finalSettlementAmount = amount,
+                        onSuccess = { navController.popBackStack() }
+                    )
+                },
+                snackbarHostState = snackbarHostState
+            )
+        } else if (!isLoadingPosition) {
+            MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun MissingFixedIncomePositionState(onNavigateBack: () -> Unit) {
+    com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
+        topBar = {
+            com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
+                title = "Liquidate Position",
+                subtitle = "Not found",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = false
+            )
+        },
+        isStandalone = true
+    ) { innerPadding ->
+        androidx.compose.foundation.layout.Box(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.material3.Text(
+                text = "This fixed-income position is no longer available.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

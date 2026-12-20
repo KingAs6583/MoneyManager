@@ -25,7 +25,9 @@ internal object StatsHealthCalculator {
 
     private const val MILLIS_PER_DAY = 1000.0 * 60.0 * 60.0 * 24.0
     private const val DAYS_PER_YEAR = 365.25
-    private val dayKeyFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    private val dayKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     fun computeLiquidRunwayDays(liquidCash: Double, monthlyExpenses: Double): Double {
         if (liquidCash <= 0.0 || monthlyExpenses <= 0.0) return 0.0
@@ -209,11 +211,23 @@ internal object StatsHealthCalculator {
                 else -> 0.0
             }
             val pct = if (totalAmount > 0.0) (cat.totalAmount / totalAmount) * 100.0 else 0.0
-            val formattedPct = String.format(Locale.US, "%.1f%%", pct)
+            val formattedPct = "${com.fidluc.moneymanager.core.utils.formatFixed(pct, 1)}%"
             val formattedDelta = when {
                 isNew -> "New $comparisonLabel"
-                deltaPct > 0.0 -> String.format(Locale.US, "+%.1f%% %s", deltaPct, comparisonLabel)
-                deltaPct < 0.0 -> String.format(Locale.US, "%.1f%% %s", deltaPct, comparisonLabel)
+                deltaPct > 0.0 -> "+${
+                    com.fidluc.moneymanager.core.utils.formatFixed(
+                        deltaPct,
+                        1
+                    )
+                }% $comparisonLabel"
+
+                deltaPct < 0.0 -> "${
+                    com.fidluc.moneymanager.core.utils.formatFixed(
+                        deltaPct,
+                        1
+                    )
+                }% $comparisonLabel"
+
                 else -> ""
             }
             val scaledBudget = if (cat.budgetTargetMonthly > 0.0) {
@@ -360,7 +374,12 @@ internal object StatsHealthCalculator {
                 netSurplus = inc - exp,
                 startTime = win.startTime,
                 endTime = win.endTime,
-                formattedSavingsRate = String.format(Locale.US, "%.1f%% Saved", sr)
+                formattedSavingsRate = "${
+                    com.fidluc.moneymanager.core.utils.formatFixed(
+                        sr,
+                        1
+                    )
+                }% Saved"
             )
         }
 
@@ -422,14 +441,19 @@ internal object StatsHealthCalculator {
             expenseVsPrevPct = expPct,
             formattedExpenseVsPrev = expPct?.let {
                 val sign = if (it > 0.0) "+" else ""
-                "$sign${String.format(Locale.US, "%.1f%%", it)}"
+                "$sign${com.fidluc.moneymanager.core.utils.formatFixed(it, 1)}%"
             } ?: "",
             savingsVsAvgPp = srPp,
             formattedSavingsVsAvg = srPp?.let {
                 val sign = if (it > 0.0) "+" else ""
-                "$sign${String.format(Locale.US, "%.1f pp", it)}"
+                "$sign${com.fidluc.moneymanager.core.utils.formatFixed(it, 1)} pp"
             } ?: "",
-            formattedAvgSavingsRate = String.format(Locale.US, "%.1f%%", avgSavingsRate),
+            formattedAvgSavingsRate = "${
+                com.fidluc.moneymanager.core.utils.formatFixed(
+                    avgSavingsRate,
+                    1
+                )
+            }%",
             customPeriodComparison = customPeriodComparison,
             investedTotal = investedTotal,
             debtPaidTotal = debtPaidTotal

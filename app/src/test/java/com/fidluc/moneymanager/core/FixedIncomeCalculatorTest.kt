@@ -57,4 +57,26 @@ class FixedIncomeCalculatorTest {
         val past = now - 1000L
         assertEquals(0L, FixedIncomeCalculator.calculateDaysToMaturity(now, past))
     }
+
+    @Test
+    fun parseCompoundingPerYear_mapsKnownFrequenciesWithQuarterlyDefault() {
+        assertEquals(12, FixedIncomeCalculator.parseCompoundingPerYear("MONTHLY"))
+        assertEquals(4, FixedIncomeCalculator.parseCompoundingPerYear("QUARTERLY"))
+        assertEquals(2, FixedIncomeCalculator.parseCompoundingPerYear("SEMI_ANNUAL"))
+        assertEquals(1, FixedIncomeCalculator.parseCompoundingPerYear("ANNUAL"))
+        assertEquals(4, FixedIncomeCalculator.parseCompoundingPerYear("UNKNOWN"))
+    }
+
+    @Test
+    fun calculateSimpleAccruedInterest_halfYearElapsed_returnsSimpleAccrual() {
+        val start = 1_000_000_000L
+        val halfYearMs = (365.25 / 2.0 * 86_400_000L).toLong()
+        val accrued = FixedIncomeCalculator.calculateSimpleAccruedInterest(
+            principal = 100000.0,
+            annualRatePercent = 8.0,
+            startDate = start,
+            currentDate = start + halfYearMs
+        )
+        assertEquals(4000.0, accrued, 1.0)
+    }
 }

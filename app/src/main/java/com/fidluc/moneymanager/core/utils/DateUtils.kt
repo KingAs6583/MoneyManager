@@ -3,21 +3,33 @@ package com.fidluc.moneymanager.core.utils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object DateUtils {
 
     const val DISPLAY_DATE_FORMAT = "EEE, dd MMM yyyy"
     const val DISPLAY_DATE_TIME_FORMAT = "dd MMM yyyy, HH:mm"
-    const val SHORT_DATE_FORMAT = "dd MMM"
     const val MONTH_YEAR_FORMAT = "MMMM yyyy"
-    private const val DEFAULT_DATE_FORMAT = "yyyy-MM-dd"
 
-    private val formatters = ThreadLocal.withInitial {
-        mutableMapOf<String, SimpleDateFormat>()
+    private val formatters = object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+        override fun initialValue(): MutableMap<String, SimpleDateFormat> = mutableMapOf()
     }
 
-    private val reusableDate = ThreadLocal.withInitial {
-        Date()
+    private val reusableDate = object : ThreadLocal<Date>() {
+        override fun initialValue(): Date = Date()
+    }
+
+    private fun getFormatter(pattern: String, locale: Locale): SimpleDateFormat {
+        val map = formatters.get() ?: mutableMapOf()
+        val cacheKey = "$pattern|${locale.toLanguageTag()}"
+        val formatter = map.getOrPut(cacheKey) {
+            SimpleDateFormat(pattern, locale)
+        }
+        val currentTimeZone = TimeZone.getDefault()
+        if (formatter.timeZone != currentTimeZone) {
+            formatter.timeZone = currentTimeZone
+        }
+        return formatter
     }
 
     /**
@@ -25,12 +37,13 @@ object DateUtils {
      * Uses a thread-local cached SimpleDateFormat and thread-local reusable Date instance
      * to eliminate allocation and GC nursery overhead during high-frequency scrolling.
      */
-    fun formatDate(timestampMillis: Long, pattern: String = DISPLAY_DATE_FORMAT): String {
+    fun formatDate(
+        timestampMillis: Long,
+        pattern: String = DISPLAY_DATE_FORMAT,
+        locale: Locale = Locale.getDefault()
+    ): String {
         return try {
-            val map = formatters.get() ?: mutableMapOf()
-            val formatter = map.getOrPut(pattern) {
-                SimpleDateFormat(pattern, Locale.getDefault())
-            }
+            val formatter = getFormatter(pattern, locale)
             val date = reusableDate.get() ?: Date()
             date.time = timestampMillis
             formatter.format(date)
@@ -52,6 +65,34 @@ object DateUtils {
      */
     fun formatDateTime(timestampMillis: Long): String {
         return formatDate(timestampMillis, DISPLAY_DATE_TIME_FORMAT)
+    }
+
+    /**
+     * Formats timestamp using the user's configured date pattern while keeping time appended.
+     */
+    fun formatDateWithTime(
+        timestampMillis: Long,
+        datePattern: String = DISPLAY_DATE_FORMAT,
+        timePattern: String = "HH:mm",
+        locale: Locale = Locale.getDefault()
+    ): String {
+        return formatDate(timestampMillis, "$datePattern, $timePattern", locale)
+    }
+
+    /**
+     * Parses a date string into a [Date] using a thread-local cached [SimpleDateFormat]
+     * keyed by pattern and locale tag. Returns null if parsing fails.
+     */
+    fun parseDate(
+        dateText: String,
+        pattern: String,
+        locale: Locale = Locale.getDefault()
+    ): Date? {
+        return try {
+            getFormatter(pattern, locale).parse(dateText)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

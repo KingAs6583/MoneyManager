@@ -57,6 +57,7 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.ObligationAlertData
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.UpcomingObligationsBanner
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
@@ -226,7 +227,11 @@ fun InvestmentsDebtsTab(
                     )
                 }
 
-                items(state.liabilityAccounts, key = { "liab_${it.accountId}" }) { account ->
+                items(
+                    items = state.liabilityAccounts,
+                    key = { "liab_${it.accountId}" },
+                    contentType = { "liability_account_card" }
+                ) { account ->
                     InvestmentsAccountItemCard(
                         account = account,
                         isLiability = true,
@@ -293,7 +298,11 @@ fun InvestmentsDebtsTab(
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                     }
-                    items(state.settledDebts, key = { "settled_${it.id}" }) { debt ->
+                    items(
+                        items = state.settledDebts,
+                        key = { "settled_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
@@ -313,7 +322,11 @@ fun InvestmentsDebtsTab(
                         )
                     }
 
-                    items(state.borrowedDebts, key = { "borrowed_${it.id}" }) { debt ->
+                    items(
+                        items = state.borrowedDebts,
+                        key = { "borrowed_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
@@ -335,7 +348,11 @@ fun InvestmentsDebtsTab(
                         )
                     }
 
-                    items(state.lentDebts, key = { "lent_${it.id}" }) { debt ->
+                    items(
+                        items = state.lentDebts,
+                        key = { "lent_${it.id}" },
+                        contentType = { "debt_obligation_card" }
+                    ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
@@ -589,9 +606,11 @@ private fun PersonalDebtObligationCard(
                                     shape = RoundedCornerShape(4.dp),
                                     color = if (isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
+                                    val dateFormatPattern = LocalDateFormat.current
                                     Text(
-                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDisplayDate(
-                                            debt.dueDate
+                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDate(
+                                            debt.dueDate,
+                                            dateFormatPattern
                                         ),
                                         fontSize = 9.sp,
                                         fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,

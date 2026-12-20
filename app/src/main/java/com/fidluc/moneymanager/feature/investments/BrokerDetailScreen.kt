@@ -59,6 +59,7 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.feature.investments.components.AggregatedHoldingCard
@@ -67,7 +68,6 @@ import com.fidluc.moneymanager.feature.investments.components.BrokerTradeItemCar
 import com.fidluc.moneymanager.feature.investments.components.EmptyTabPlaceholder
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
@@ -85,7 +85,7 @@ fun BrokerDetailScreen(
     viewModel: BrokerDetailViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToRecordTrade: (brokerId: Long) -> Unit,
-    onNavigateToStockDetail: (symbol: String) -> Unit,
+    onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditBroker: (brokerId: Long) -> Unit,
     onNavigateToContractNote: (tradeId: Long) -> Unit = {}
@@ -445,7 +445,12 @@ fun BrokerDetailScreen(
                                     ) { holding ->
                                         AggregatedHoldingCard(
                                             holding = holding,
-                                            onClick = { onNavigateToStockDetail(holding.symbol) },
+                                            onClick = {
+                                                onNavigateToStockDetail(
+                                                    holding.symbol,
+                                                    holding.assetType
+                                                )
+                                            },
                                             onBuyMoreClick = { onNavigateToRecordTrade(viewModel.brokerId) }
                                         )
                                     }
@@ -486,12 +491,7 @@ fun BrokerDetailScreen(
                                         }
                                     }
                                 }
-                                val dateFormat = remember {
-                                    SimpleDateFormat(
-                                        "dd MMM yyyy",
-                                        Locale.getDefault()
-                                    )
-                                }
+                                val dateFormatPattern = LocalDateFormat.current
                                 LazyColumn(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = screenListContentPadding(hasFab = false),
@@ -545,7 +545,7 @@ fun BrokerDetailScreen(
                                     ) { trade ->
                                         BrokerTradeItemCard(
                                             trade = trade,
-                                            dateFormat = dateFormat,
+                                            dateFormatPattern = dateFormatPattern,
                                             onClick = { onNavigateToContractNote(trade.id) }
                                         )
                                     }

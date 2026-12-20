@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.investments.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,10 +67,9 @@ fun InvestmentsPortfolioTab(
     modifier: Modifier = Modifier,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)? = null,
     onNavigateToCloseSwingTrade: (tradeId: Long) -> Unit = {},
-    onNavigateToStockDetail: (symbol: String) -> Unit = {},
+    onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit = { _, _ -> },
     onNavigateToTradingPnL: () -> Unit = {},
     onNavigateToAccountDetail: (accountId: Long) -> Unit = {},
-    onNavigateToEditTrade: ((tradeId: Long) -> Unit)? = null,
     onNavigateToContractNote: (tradeId: Long) -> Unit = {},
     onNavigateToLiquidateFixedIncome: (holdingId: Long) -> Unit = {}
 ) {
@@ -351,7 +352,7 @@ fun InvestmentsPortfolioTab(
             }
         }
 
-        // 1. 4-Way Segmented Tabs
+        // 1. Scrollable Pill Tabs (full readable labels, no truncation)
         item(key = "portfolio_segmented_bar") {
             val primaryTabs = remember {
                 listOf(
@@ -361,45 +362,36 @@ fun InvestmentsPortfolioTab(
                     PortfolioChip.TRADING to "Swing"
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    primaryTabs.forEach { (chip, title) ->
-                        val isSelected = selectedChip == chip
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            border = if (isSelected) BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            ) else null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { viewModel.selectPortfolioChip(chip) }
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
-                            ) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                primaryTabs.forEach { (chip, title) ->
+                    val isSelected = selectedChip == chip
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(
+                            alpha = 0.45f
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.clickable { viewModel.selectPortfolioChip(chip) }
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                        )
                     }
                 }
             }

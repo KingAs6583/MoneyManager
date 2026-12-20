@@ -30,8 +30,13 @@ class LedgerViewModelTest : BaseDatabaseTest() {
     override fun setUp() {
         super.setUp()
         accountRepository = AccountRepository(accountDao)
-        transactionRepository =
-            TransactionRepository(ledgerDao, accountDao, investmentTradeDao, investmentDao)
+        transactionRepository = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
 
         viewModel = LedgerViewModel(
             transactionRepository = transactionRepository,

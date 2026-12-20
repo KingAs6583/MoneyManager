@@ -5,7 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fidluc.moneymanager.core.utils.FiscalYearContext
+import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -15,11 +16,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import java.util.Locale
 
 /**
  * Focused ViewModel for Stats -> Trends tab (multi-range charts, period A vs B comparison,
@@ -27,7 +28,10 @@ import java.util.Locale
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsTrendsViewModel(
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+        LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+    )
 ) : ViewModel() {
 
     private data class TrendsTimeframeState(
@@ -44,10 +48,16 @@ class StatsTrendsViewModel(
         val endB: Long
     )
 
-    private val fyContext = FiscalYearContext()
+    private val fyStartMonthDistinct: Flow<FiscalYearStartMonth> =
+        fiscalYearStartMonthFlow.distinctUntilChanged()
+    private val _currentMonthKey = MutableStateFlow(currentMonthKey())
     private val _trendsTimeframeState = MutableStateFlow(TrendsTimeframeState())
     private val _trendsComparisonRanges = MutableStateFlow<TrendsComparisonRanges?>(null)
     private val _expandedTrendWindow = MutableStateFlow<Pair<String, Pair<Long, Long>>?>(null)
+
+    fun refreshCurrentPeriod() {
+        _currentMonthKey.value = currentMonthKey()
+    }
 
     private val trendsComparisonFlow: Flow<PeriodComparisonUiState?> = _trendsComparisonRanges
         .flatMapLatest { ranges ->
@@ -87,12 +97,11 @@ class StatsTrendsViewModel(
                         netDelta = netA - netB,
                         rateDeltaPp = rateDelta,
                         formattedRateDelta = "${if (rateDelta > 0) "+" else ""}${
-                            String.format(
-                                Locale.US,
-                                "%.1f pp",
-                                rateDelta
+                            com.fidluc.moneymanager.core.utils.formatFixed(
+                                rateDelta,
+                                1
                             )
-                        }",
+                        } pp",
                         topMovers = movers.toImmutableList()
                     )
                 }
@@ -101,14 +110,17 @@ class StatsTrendsViewModel(
 
     val trendsUiState: StateFlow<StatsTrendsUiState> = combine(
         _trendsTimeframeState,
-        trendsComparisonFlow
-    ) { tfState, customComp -> tfState to customComp }
-        .flatMapLatest { (tfState, customComp) ->
+        trendsComparisonFlow,
+        combine(fyStartMonthDistinct, _currentMonthKey) { fyStart, monthKey ->
+            fyStart.calendarMonth to monthKey
+        }.distinctUntilChanged()
+    ) { tfState, customComp, (fyCalMonth, _) -> Triple(tfState, customComp, fyCalMonth) }
+        .flatMapLatest { (tfState, customComp, fyCalMonth) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = tfState.timeframe,
                 customStart = tfState.customRange?.first,
                 customEnd = tfState.customRange?.second,
-                fyStartMonth = fyContext.startMonth.calendarMonth
+                fyStartMonth = fyCalMonth
             )
             val dispositionFlow = transactionRepository.observeCashDispositionBetween(
                 schedule.startTime,
@@ -231,10 +243,16 @@ class StatsTrendsViewModel(
 
     companion object {
         fun Factory(
-            transactionRepository: TransactionRepository
+            transactionRepository: TransactionRepository,
+            fiscalYearStartMonthFlow: Flow<FiscalYearStartMonth> = flowOf(
+                LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+            )
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                StatsTrendsViewModel(transactionRepository = transactionRepository)
+                StatsTrendsViewModel(
+                    transactionRepository = transactionRepository,
+                    fiscalYearStartMonthFlow = fiscalYearStartMonthFlow
+                )
             }
         }
     }

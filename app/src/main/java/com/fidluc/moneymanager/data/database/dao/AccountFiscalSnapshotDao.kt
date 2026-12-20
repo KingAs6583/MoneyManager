@@ -29,6 +29,22 @@ interface AccountFiscalSnapshotDao {
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId AND is_closed = 1 ORDER BY fy_end_timestamp DESC LIMIT 1")
     suspend fun getLatestClosedSnapshot(accountId: Long): AccountFiscalSnapshotEntity?
 
+    @Query(
+        """
+        SELECT s.* FROM account_fiscal_snapshots s
+        INNER JOIN (
+            SELECT account_id, MAX(fy_end_timestamp) AS max_end
+            FROM account_fiscal_snapshots
+            WHERE is_closed = 1 AND fy_end_timestamp < :beforeTimestamp
+            GROUP BY account_id
+        ) latest
+          ON s.account_id = latest.account_id
+         AND s.fy_end_timestamp = latest.max_end
+        WHERE s.is_closed = 1
+        """
+    )
+    suspend fun getLatestClosedSnapshotsBefore(beforeTimestamp: Long): List<AccountFiscalSnapshotEntity>
+
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId AND is_closed = 1 ORDER BY fy_end_timestamp DESC LIMIT 1")
     fun observeLatestClosedSnapshot(accountId: Long): Flow<AccountFiscalSnapshotEntity?>
 

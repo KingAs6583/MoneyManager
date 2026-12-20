@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate managing market securities, multi-broker aggregation, swing trading,
@@ -34,6 +35,8 @@ class PortfolioTradingDelegate(
 
     private val _selectedPortfolioChip = MutableStateFlow(PortfolioChip.HOLDINGS)
     val selectedPortfolioChip: StateFlow<PortfolioChip> = _selectedPortfolioChip.asStateFlow()
+
+    private val isTradeSubmissionInFlight = AtomicBoolean(false)
 
     fun selectBrokerFilter(brokerId: Long?) {
         _selectedBrokerId.value = brokerId
@@ -182,8 +185,10 @@ class PortfolioTradingDelegate(
         dpCharges: Double = 0.0,
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = "",
-        sinkingFundAssetId: Long? = null
+        sinkingFundAssetId: Long? = null,
+        onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordTradeWithDoubleEntry(
@@ -206,8 +211,11 @@ class PortfolioTradingDelegate(
                     sinkingFundAssetId = sinkingFundAssetId
                 )
                 onMessage("${tradeType.name} order executed for $symbol ($quantity units)")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to execute trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }
@@ -224,8 +232,10 @@ class PortfolioTradingDelegate(
         exchangeCharges: Double = 0.0,
         gst: Double = 0.0,
         entryTimestamp: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordOpenSwingTradeWithDoubleEntry(
@@ -243,8 +253,11 @@ class PortfolioTradingDelegate(
                     notes = notes
                 )
                 onMessage("Active Swing position entered for $symbol ($quantity units)")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record swing trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }
@@ -262,6 +275,7 @@ class PortfolioTradingDelegate(
         exitGst: Double = 0.0,
         exitDpCharges: Double = 0.0
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.closeSwingTradeWithDoubleEntry(
@@ -280,6 +294,8 @@ class PortfolioTradingDelegate(
                 onMessage("Swing trade closed at price $exitPrice")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to close swing trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }
@@ -294,8 +310,10 @@ class PortfolioTradingDelegate(
         entryTimestamp: Long,
         exitTimestamp: Long = System.currentTimeMillis(),
         totalCharges: Double = 0.0,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
+        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordCompletedSwingTradeWithDoubleEntry(
@@ -311,8 +329,11 @@ class PortfolioTradingDelegate(
                     notes = notes
                 )
                 onMessage("Completed swing trade recorded with balanced double-entry.")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record completed trade")
+            } finally {
+                isTradeSubmissionInFlight.set(false)
             }
         }
     }

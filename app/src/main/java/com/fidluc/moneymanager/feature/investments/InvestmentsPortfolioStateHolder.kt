@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -40,7 +41,9 @@ internal class InvestmentsPortfolioStateHolder(
     envelopeRepository: EnvelopeRepository?,
     debtLoanRepository: DebtLoanRepository?,
     portfolioTradingDelegate: PortfolioTradingDelegate,
-    debouncedSearchQuery: Flow<String>,
+    assetsQuery: Flow<String>,
+    debtsQuery: Flow<String>,
+    portfolioQuery: Flow<String>,
     scope: CoroutineScope
 ) {
     private data class InvestmentFlowData(
@@ -71,6 +74,20 @@ internal class InvestmentsPortfolioStateHolder(
         val totalLiabilities: Double
     )
 
+    private val accountBalancesFlow = accountRepository.observeAccountBalances()
+        .shareIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            replay = 1
+        )
+
+    private val assetBookValuesFlow = assetRepository.observeAssetBookValues()
+        .shareIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            replay = 1
+        )
+
     private val investmentFlow = combine(
         investmentRepository.observePositionsByIntent(IntentTag.LONG_TERM),
         investmentRepository.observePositionsByIntent(IntentTag.TRADING),
@@ -81,7 +98,7 @@ internal class InvestmentsPortfolioStateHolder(
     }
 
     private val assetFlow = combine(
-        assetRepository.observeAssetBookValues(),
+        assetBookValuesFlow,
         assetRepository.observePendingDepreciation()
     ) { assets, pending ->
         AssetFlowData(assets, pending)
@@ -91,7 +108,7 @@ internal class InvestmentsPortfolioStateHolder(
         accountRepository.observeAllActiveAccounts(),
         envelopeRepository?.observeActiveEnvelopes() ?: flowOf(emptyList()),
         assetRepository.observeActiveAssets(),
-        accountRepository.observeAccountBalances()
+        accountBalancesFlow
     ) { accounts, envs, physicalAssets, balances ->
         val bankAccounts = ArrayList<AccountEntity>()
         val brokerageAccounts = ArrayList<AccountEntity>()
@@ -142,13 +159,13 @@ internal class InvestmentsPortfolioStateHolder(
 
     private val netWorthFlow = combine(
         accountRepository.observeNetWorth(),
-        accountRepository.observeAccountBalances()
+        accountBalancesFlow
     ) { nw, balances ->
         val assetSum = balances
             .filter { it.accountType == AccountType.ASSET && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         val liabilitySum = balances
-            .filter { it.accountType == AccountType.LIABILITY }
+            .filter { it.accountType == AccountType.LIABILITY && it.includeInNetWorth }
             .sumOf { it.currentBalance }
         NetWorthFlowData(netWorth = nw, totalAssets = assetSum, totalLiabilities = liabilitySum)
     }
@@ -179,10 +196,10 @@ internal class InvestmentsPortfolioStateHolder(
     )
 
     val capitalAssetsTabUiState: StateFlow<CapitalAssetsTabUiState> = combine(
-        assetRepository.observeAssetBookValues(),
+        assetBookValuesFlow,
         assetRepository.observeDisposedAssets(),
         accountRepository.observeHierarchicalTree(AccountType.ASSET),
-        debouncedSearchQuery
+        assetsQuery
     ) { assets, disposedAssets, assetNodes, query ->
         InvestmentsMappers.buildCapitalAssetsTabUiState(
             assets = assets,
@@ -200,7 +217,7 @@ internal class InvestmentsPortfolioStateHolder(
         accountRepository.observeCreditCardUtilization(),
         accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
         debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()),
-        debouncedSearchQuery,
+        debtsQuery,
         netWorthFlow
     ) { cards, liabilities, debtSummaries, query, nwData ->
         InvestmentsMappers.buildDebtsTabUiState(
@@ -218,35 +235,35 @@ internal class InvestmentsPortfolioStateHolder(
 
     val equityHoldingsState: StateFlow<List<AggregatedHolding>> = combine(
         portfolioTradingDelegate.equityHoldings,
-        debouncedSearchQuery
+        portfolioQuery
     ) { holdings, query -> filterHoldings(holdings, query) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val fixedIncomeHoldingsState: StateFlow<List<AggregatedHolding>> = combine(
         portfolioTradingDelegate.fixedIncomeHoldings,
-        debouncedSearchQuery
+        portfolioQuery
     ) { holdings, query -> filterHoldings(holdings, query) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val mutualFundsState: StateFlow<List<AggregatedHolding>> = combine(
         portfolioTradingDelegate.mutualFunds,
-        debouncedSearchQuery
+        portfolioQuery
     ) { funds, query -> filterHoldings(funds, query) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val swingTradesState: StateFlow<List<InvestmentTradeEntity>> = combine(
         portfolioTradingDelegate.swingTrades,
-        debouncedSearchQuery
+        portfolioQuery
     ) { trades, query -> filterTrades(trades, query) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val orderBookState: StateFlow<List<InvestmentTradeEntity>> = combine(
         portfolioTradingDelegate.orderBookTrades,
-        debouncedSearchQuery
+        portfolioQuery
     ) { orders, query -> filterTrades(orders, query) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), emptyList())

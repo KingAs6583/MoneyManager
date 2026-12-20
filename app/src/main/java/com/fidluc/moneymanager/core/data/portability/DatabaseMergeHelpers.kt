@@ -215,6 +215,7 @@ internal object DatabaseMergeHelpers {
         var totalDebits = 0.0
         var totalCredits = 0.0
         for (leg in candidateLegs) {
+            if (!leg.amount.isFinite() || leg.amount <= 0.0) return false
             when (leg.entryType) {
                 EntryType.DEBIT -> totalDebits += leg.amount
                 EntryType.CREDIT -> totalCredits += leg.amount
@@ -229,6 +230,220 @@ internal object DatabaseMergeHelpers {
         } catch (_: Exception) {
             AccountType.EXPENSE
         }
+    }
+
+    fun computeMergePreview(
+        sdb: SupportSQLiteDatabase,
+        fallbackTimestamp: Long,
+        sessionFilePath: String
+    ): DatabaseMergePreview {
+        var liveVersion = 0L
+        var liveDeviceId: String? = null
+        if (tableExists(sdb, "main", "export_metadata")) {
+            sdb.query("SELECT device_id, export_version FROM main.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        liveDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        liveVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                    }
+                }
+        }
+
+        val hasBackupMeta = tableExists(sdb, "backup_db", "export_metadata")
+        var backupVersion = 0L
+        var backupDeviceId: String? = null
+        var backupExportedAt = fallbackTimestamp
+        if (hasBackupMeta) {
+            sdb.query("SELECT device_id, export_version, exported_at FROM backup_db.export_metadata WHERE id = 1 LIMIT 1")
+                .use { c ->
+                    if (c.moveToFirst()) {
+                        backupDeviceId = if (!c.isNull(0)) c.getString(0) else null
+                        backupVersion = if (!c.isNull(1)) c.getLong(1) else 0L
+                        if (!c.isNull(2) && c.getLong(2) > 0L) backupExportedAt = c.getLong(2)
+                    }
+                }
+        }
+
+        val isSameDevice = !backupDeviceId.isNullOrBlank() && backupDeviceId == liveDeviceId
+        val versionRelation = when {
+            !hasBackupMeta || backupVersion == 0L -> BackupVersionRelation.LEGACY_UNVERSIONED
+            !isSameDevice && !liveDeviceId.isNullOrBlank() -> BackupVersionRelation.DIFFERENT_DEVICE
+            backupVersion == liveVersion -> BackupVersionRelation.SAME_SNAPSHOT
+            backupVersion < liveVersion -> BackupVersionRelation.OLDER_BACKUP
+            else -> BackupVersionRelation.NEWER_BACKUP
+        }
+
+        val (newAccountsCount, updatedAccountsCount) = if (isSameDevice) {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE m.id = b.id
+                       OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m ON (
+                    m.id = b.id
+                    OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
+                )
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        } else {
+            val newAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.accounts m
+                    WHERE LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                );
+                """.trimIndent()
+            )
+            val updAcc = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.accounts b
+                INNER JOIN main.accounts m
+                  ON LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
+                """.trimIndent()
+            )
+            newAcc to updAcc
+        }
+
+        val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
+        val (updatedTxCount, newTxCount) = if (isSameDevice) {
+            val hasEnvelopeTxTable = tableExists(sdb, "backup_db", "envelope_transactions")
+            val unresolvedEnvelopeTxCheck = if (hasEnvelopeTxTable) {
+                """
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backup_db.envelope_transactions bet
+                      WHERE bet.journal_entry_id = b.id
+                        AND (
+                            bet.envelope_id NOT IN (SELECT id FROM main.envelopes)
+                            OR (bet.transfer_to_envelope_id IS NOT NULL AND bet.transfer_to_envelope_id NOT IN (SELECT id FROM main.envelopes))
+                        )
+                  )
+                """.trimIndent()
+            } else {
+                ""
+            }
+            val plannedUpdatesCte = """
+                planned_updates AS (
+                    SELECT b.id, b.timestamp, b.description, b.tax_amount, b.frictional_cost,
+                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) AS debit_sum
+                    FROM backup_db.journal_entries b
+                    INNER JOIN main.journal_entries m
+                      ON m.id = b.id AND m.created_at = b.created_at
+                    WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
+                      AND b.linked_asset_id IS NULL
+                      AND m.linked_asset_id IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM backup_db.ledger_entries bl
+                          WHERE bl.journal_id = b.id
+                            AND bl.envelope_id IS NOT NULL
+                            AND bl.envelope_id NOT IN (SELECT id FROM main.envelopes)
+                      )
+                      $unresolvedEnvelopeTxCheck
+                      AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM backup_db.ledger_entries bl
+                          WHERE bl.journal_id = b.id
+                            AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
+                      )
+                      AND ABS(
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
+                      ) < 0.0001
+                )
+            """.trimIndent()
+            val upd = querySingleInt(
+                sdb,
+                """
+                WITH $plannedUpdatesCte
+                SELECT COUNT(*) FROM planned_updates;
+                """.trimIndent()
+            )
+            val newTx = querySingleInt(
+                sdb,
+                """
+                WITH $plannedUpdatesCte,
+                effective_main AS (
+                    SELECT m.id, m.created_at,
+                           COALESCE(u.timestamp, m.timestamp) AS timestamp,
+                           COALESCE(u.description, m.description) AS description,
+                           COALESCE(u.tax_amount, m.tax_amount) AS tax_amount,
+                           COALESCE(u.frictional_cost, m.frictional_cost) AS frictional_cost,
+                           COALESCE(
+                               u.debit_sum,
+                               (SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'),
+                               0.0
+                           ) AS debit_sum
+                    FROM main.journal_entries m
+                    LEFT JOIN planned_updates u ON u.id = m.id
+                )
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM effective_main m
+                    WHERE (m.id = b.id AND m.created_at = b.created_at)
+                       OR (
+                           m.timestamp = b.timestamp
+                           AND m.description = b.description
+                           AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                           AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                           AND ABS(
+                               m.debit_sum -
+                               COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                           ) < 0.001
+                       )
+                );
+                """.trimIndent()
+            )
+            upd to newTx
+        } else {
+            val newTx = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.journal_entries m
+                    WHERE m.timestamp = b.timestamp
+                      AND m.description = b.description
+                      AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                      AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                      AND ABS(
+                          COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                      ) < 0.001
+                );
+                """.trimIndent()
+            )
+            0 to newTx
+        }
+
+        val duplicateTxCount = (totalBackupTx - newTxCount - updatedTxCount).coerceAtLeast(0)
+        return DatabaseMergePreview(
+            sessionFilePath = sessionFilePath,
+            liveExportVersion = liveVersion,
+            backupExportVersion = backupVersion,
+            backupExportedAt = backupExportedAt,
+            isSameDevice = isSameDevice,
+            versionRelation = versionRelation,
+            newAccountsCount = newAccountsCount,
+            updatedAccountsCount = updatedAccountsCount,
+            newTransactionsCount = newTxCount,
+            updatedTransactionsCount = updatedTxCount,
+            duplicateTransactionsCount = duplicateTxCount
+        )
     }
 
     fun cleanupMergeSession(sdb: SupportSQLiteDatabase, workingSqliteFile: File) {

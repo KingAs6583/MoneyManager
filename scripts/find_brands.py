@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import re
 
 def find_brands(root_dir):
@@ -34,10 +35,11 @@ def find_brands(root_dir):
     return results
 
 if __name__ == '__main__':
-    project_root = r'D:\Projects\MoneyManager\app\src\main'
-    matches = find_brands(project_root)
+    script_dir = Path(__file__).resolve().parent
+    project_root = script_dir.parent / 'app' / 'src' / 'main'
+    matches = find_brands(str(project_root))
 
-    output_file = r'D:\Projects\MoneyManager\script\brand_results.txt'
+    output_file = script_dir / 'brand_results.txt'
     with open(output_file, 'w', encoding='utf-8') as out:
         out.write('\n'.join(matches))
 

@@ -66,6 +66,7 @@ data class TransactionEditPrefill(
     val description: String,
     val notes: String,
     val taxAmount: Double,
+    val taxAccountId: Long? = null,
     val frictionalCost: Double,
     val linkedAssetId: Long?,
     val timestamp: Long
@@ -376,8 +377,12 @@ class AddTransactionViewModel(
                     val balances = envelopeRepository.observeEnvelopeBalances().first()
                         .associate { it.envelopeId to it.currentBalance }
 
+                    val netDeposit =
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            amount - taxAmount - frictionalCost
+                        )
                     val result = EnvelopeAllocationEngine.calculateAllocations(
-                        incomeAmount = amount,
+                        incomeAmount = netDeposit.coerceAtLeast(0.0),
                         activeRules = categoryRules,
                         envelopeMap = activeEnvelopes,
                         currentBalances = balances
@@ -419,11 +424,14 @@ class AddTransactionViewModel(
                     Pair(id, null)
                 }
 
+                val netDeposit = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                    amount - taxAmount - frictionalCost
+                ).coerceAtLeast(0.0)
                 _postIncomeAllocationEvent.emit(
                     IncomeAllocationPostSaveSummary(
                         journalId = journalId,
                         categoryName = categoryName,
-                        totalAmount = amount,
+                        totalAmount = allocationResult?.totalIncome ?: netDeposit,
                         allocationResult = allocationResult
                     )
                 )
@@ -466,7 +474,7 @@ class AddTransactionViewModel(
     fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> {
         return combine(
             transactionRepository.observeTransactionById(journalId),
-            accountRepository.observeAllActiveAccounts()
+            accountRepository.observeAllAccountsIncludingArchived()
         ) { journalWithLegs, accounts ->
             if (journalWithLegs == null) return@combine null
 
@@ -616,6 +624,7 @@ class AddTransactionViewModel(
         description: String,
         notes: String,
         taxAmount: Double = 0.0,
+        taxAccountId: Long? = null,
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
@@ -629,6 +638,7 @@ class AddTransactionViewModel(
                     description = description.ifBlank { "Income" },
                     notes = notes,
                     taxAmount = taxAmount,
+                    taxAccountId = taxAccountId,
                     frictionalCost = frictionalCost,
                     timestamp = timestamp
                 )
@@ -684,14 +694,21 @@ class AddTransactionViewModel(
                 subType = subType
             )
             if (initialBalance > 0.0) {
-                val accounts = accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                val allAccounts = accountRepository.observeAllAccountsIncludingArchived().first()
+                val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
                 val equityId = accounts.firstOrNull {
-                    it.name.contains(
-                        "Opening Balances Equity",
-                        ignoreCase = true
-                    )
+                    it.isActive && it.name.contains("Opening Balances Equity", ignoreCase = true)
                 }?.id
-                    ?: accounts.firstOrNull()?.id ?: 1L
+                    ?: accounts.firstOrNull {
+                        it.name.contains("Opening Balances Equity", ignoreCase = true)
+                    }?.id
+                    ?: accounts.firstOrNull { it.isActive }?.id
+                    ?: accounts.firstOrNull()?.id
+                    ?: accountRepository.createAccount(
+                        name = "Opening Balances Equity",
+                        type = AccountType.EQUITY,
+                        subType = AccountSubType.CAPITAL
+                    )
                 transactionRepository.recordOpeningBalance(
                     amount = initialBalance,
                     accountId = newId,
