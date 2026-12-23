@@ -21,6 +21,11 @@ data class UserFolderBackupItem(
     val isEncrypted: Boolean
 )
 
+class NonRetryableBackupException(
+    message: String,
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
+
 /**
  * Handles scanning, streaming writes, and 5-file rolling retention for user-space SAF backups.
  */
@@ -104,10 +109,14 @@ object UserFolderBackupHelper {
                 treeUri = treeUri,
                 subfolder = WorkspaceSubfolder.BACKUPS
             )
-                ?: return@withContext Result.failure(IllegalStateException("Selected folder is not writable"))
+                ?: return@withContext Result.failure(
+                    NonRetryableBackupException("Selected folder is not writable")
+                )
 
             if (!backupDir.canWrite()) {
-                return@withContext Result.failure(IllegalStateException("Folder write permission lost"))
+                return@withContext Result.failure(
+                    NonRetryableBackupException("Folder write permission lost")
+                )
             }
 
             // Use octet-stream to avoid older DocumentsProviders rewriting .db to .db.bin

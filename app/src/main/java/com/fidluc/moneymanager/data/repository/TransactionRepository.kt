@@ -912,4 +912,15 @@ class TransactionRepository(
     fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double> =
         analyticsDao.observeAccountSignedBalanceBefore(accountId, beforeTimestamp)
             .distinctUntilChanged()
+
+    fun observeAccountSignedBalanceBefore(
+        accountId: Long,
+        beforeTimestamp: Long,
+        beforeJournalId: Long
+    ): Flow<Double> =
+        analyticsDao.observeAccountSignedBalanceBefore(
+            accountId,
+            beforeTimestamp,
+            beforeJournalId
+        ).distinctUntilChanged()
 }

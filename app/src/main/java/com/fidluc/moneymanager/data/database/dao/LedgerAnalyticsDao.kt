@@ -398,4 +398,28 @@ interface LedgerAnalyticsDao {
     """
     )
     fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double>
+
+    @Transaction
+    @Query(
+        """
+        SELECT COALESCE(SUM(
+            CASE WHEN a.type IN ('ASSET', 'EXPENSE') THEN
+                CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+            ELSE
+                CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+            END
+        ), 0.0)
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE l.account_id = :accountId
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND (j.timestamp < :beforeTimestamp OR (j.timestamp = :beforeTimestamp AND j.id < :beforeJournalId))
+    """
+    )
+    fun observeAccountSignedBalanceBefore(
+        accountId: Long,
+        beforeTimestamp: Long,
+        beforeJournalId: Long
+    ): Flow<Double>
 }

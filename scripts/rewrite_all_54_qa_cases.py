@@ -328,7 +328,8 @@ SECTIONS = [
                 "4. Inspect 'Auto-Allocation Preview' and tap 'Save Income'.\n"
                 "5. Verify snackbar 'Income allocated across N envelope(s)' with 'Inspect Allocation' action.\n"
                 "6. Edit saved income -> change Amount to 120000 (verify taxAccountId prefill if TDS was set) -> tap 'Update Income'.",
-                "Initial save increases HDFC Bank by ₹1,00,000 (net of TDS if set) and allocates 50k/30k/20k into envelopes. Editing to ₹1,20,000 atomically replaces allocations (60k/36k/24k) via replaceIncomeAllocationsForJournal without duplicating rows.",
+                "Zero-TDS variant: initial save increases HDFC Bank by ₹1,00,000 and allocates 50k/30k/20k into envelopes; editing to ₹1,20,000 atomically replaces allocations with 60k/36k/24k via replaceIncomeAllocationsForJournal without duplicating rows. "
+                "Nonzero-TDS variant (e.g., 10% TDS): initial save deposits net ₹90,000 into HDFC Bank and allocates 50/30/20 of net income (45k/27k/18k); editing to ₹1,20,000 (net ₹1,08,000) replaces allocations with 54k/32.4k/21.6k without duplicating rows.",
                 "High",
             ),
             (

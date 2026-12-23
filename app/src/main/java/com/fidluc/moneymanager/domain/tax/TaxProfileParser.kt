@@ -143,10 +143,21 @@ object TaxProfileParser {
                 "Tax brackets must have finite non-negative upTo and rate."
             }
         }
-        val mode = if (dto.defaultIndirectTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
-            "INCLUSIVE"
-        } else {
-            "EXCLUSIVE"
+        val mode = when (dto.defaultIndirectTaxMode.trim().uppercase()) {
+            "INCLUSIVE" -> "INCLUSIVE"
+            "EXCLUSIVE" -> "EXCLUSIVE"
+            else -> throw IllegalArgumentException(
+                "Invalid defaultIndirectTaxMode '${dto.defaultIndirectTaxMode}'. Expected 'INCLUSIVE' or 'EXCLUSIVE'."
+            )
+        }
+        val rebateMode = runCatching {
+            TaxRebateMode.valueOf(dto.rebateMode.trim().uppercase())
+        }.getOrElse {
+            throw IllegalArgumentException(
+                "Invalid rebateMode '${dto.rebateMode}'. Expected one of: ${
+                    TaxRebateMode.entries.joinToString(", ") { it.name }
+                }."
+            )
         }
         val now = System.currentTimeMillis()
         TaxTemplateEntity(
@@ -173,7 +184,7 @@ object TaxProfileParser {
             indirectTaxName = dto.indirectTaxName.trim().ifBlank { "Tax" },
             defaultWithholdingRate = dto.defaultWithholdingRate,
             withholdingTaxName = dto.withholdingTaxName.trim().ifBlank { "Withholding" },
-            rebateMode = parseRebateMode(dto.rebateMode).name,
+            rebateMode = rebateMode.name,
             maxRebateAmount = dto.maxRebateAmount,
             allowItemizedDeductions = dto.allowItemizedDeductions,
             allowStclAgainstLtcg = dto.allowStclAgainstLtcg,

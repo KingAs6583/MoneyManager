@@ -150,11 +150,14 @@ object UniversalCapitalGainsEngine {
         } else 0.0
         val exemptLtcg = exemptEquityLtcg + exemptOtherLtcg
 
-        val taxableLtcg = (positiveEquityLtcg - exemptEquityLtcg).coerceAtLeast(0.0) +
-                (positiveOtherLtcg - exemptOtherLtcg).coerceAtLeast(0.0)
+        val taxableEquityLtcg = (positiveEquityLtcg - exemptEquityLtcg).coerceAtLeast(0.0)
+        val taxableOtherLtcg = (positiveOtherLtcg - exemptOtherLtcg).coerceAtLeast(0.0)
+        val taxableLtcg = taxableEquityLtcg + taxableOtherLtcg
         val taxableStcg = netStcg.coerceAtLeast(0.0)
 
-        val ltcgTax = FinancialMathUtils.roundFiat(taxableLtcg * profile.ltcgRate)
+        val ltcgTax = FinancialMathUtils.roundFiat(
+            (taxableEquityLtcg * profile.ltcgRate) + (taxableOtherLtcg * profile.otherLtcgRate)
+        )
         val stcgTax = FinancialMathUtils.roundFiat(taxableStcg * profile.stcgRate)
         val totalCapGainsTax = FinancialMathUtils.roundFiat(ltcgTax + stcgTax)
 

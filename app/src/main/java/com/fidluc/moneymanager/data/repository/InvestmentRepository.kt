@@ -279,7 +279,6 @@ class InvestmentRepository(
         require(newPrice.isFinite() && newPrice >= 0.0) {
             "Price must be a finite non-negative number."
         }
-        val roundedPrice = FinancialMathUtils.roundFiat(newPrice)
         runInTransaction {
             val pos = investmentDao.getPositionById(positionId) ?: return@runInTransaction
             val now = System.currentTimeMillis()
@@ -288,10 +287,10 @@ class InvestmentRepository(
             val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
             toUpdate.forEach { target ->
                 val updatedPnl =
-                    FinancialMathUtils.roundFiat((roundedPrice - target.averageBuyPrice) * target.quantity)
+                    FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
                 investmentDao.updatePosition(
                     target.copy(
-                        currentPrice = roundedPrice,
+                        currentPrice = newPrice,
                         unrealizedPnl = updatedPnl,
                         updatedAt = now
                     )
@@ -308,7 +307,6 @@ class InvestmentRepository(
         require(newPrice.isFinite() && newPrice >= 0.0) {
             "Price must be a finite non-negative number."
         }
-        val roundedPrice = FinancialMathUtils.roundFiat(newPrice)
         runInTransaction {
             val positions = investmentDao.getPositionsBySymbol(symbol)
                 .let { list ->
@@ -321,10 +319,10 @@ class InvestmentRepository(
             val now = System.currentTimeMillis()
             positions.forEach { pos ->
                 val updatedPnl =
-                    FinancialMathUtils.roundFiat((roundedPrice - pos.averageBuyPrice) * pos.quantity)
+                    FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
                 investmentDao.updatePosition(
                     pos.copy(
-                        currentPrice = roundedPrice,
+                        currentPrice = newPrice,
                         unrealizedPnl = updatedPnl,
                         updatedAt = now
                     )

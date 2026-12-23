@@ -20,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -250,11 +251,26 @@ fun CreateEnvelopeRuleScreen(
                     }
                 )
                 if (preservedArchivedSpilloverId != null) {
-                    Text(
-                        text = "Archived spillover envelope preserved — choose a replacement or clear it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Archived spillover envelope preserved — choose a replacement or clear it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedSpilloverEnvelope = null
+                                preservedArchivedSpilloverId = null
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
                 }
                 Text(
                     text = "If target envelope hits its cap limit, surplus cash automatically flows here",

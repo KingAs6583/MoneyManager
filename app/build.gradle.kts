@@ -41,17 +41,21 @@ android {
     buildTypes {
         release {
             val releaseSigning = signingConfigs.getByName("release")
+            val allowUnsignedRelease = providers.gradleProperty("allowUnsignedRelease")
+                .map { it.equals("true", ignoreCase = true) }
+                .orElse(false)
+                .get()
             val isPackagedReleaseRequested = gradle.startParameter.taskNames.any {
                 it.contains("assembleRelease", ignoreCase = true) ||
                         it.contains("bundleRelease", ignoreCase = true)
             }
             if (releaseSigning.storeFile != null) {
                 signingConfig = releaseSigning
-            } else if (isPackagedReleaseRequested) {
+            } else if (isPackagedReleaseRequested && !allowUnsignedRelease) {
                 throw GradleException(
-                    "Release packaging requires KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables."
+                    "Release packaging requires KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables (or pass -PallowUnsignedRelease=true for unsigned CI/dev builds)."
                 )
-            } else {
+            } else if (!allowUnsignedRelease) {
                 signingConfig = signingConfigs.getByName("debug")
             }
             optimization {

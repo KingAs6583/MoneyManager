@@ -58,7 +58,8 @@ class FinancialReportsViewModel(
     private data class PreviewQueryKey(
         val reportType: ReportType,
         val startTime: Long,
-        val endTime: Long
+        val endTime: Long,
+        val taxPolicyConfig: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
     )
 
     private data class PreviewLoadState(
@@ -119,14 +120,17 @@ class FinancialReportsViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    private val previewFlow = resolvedRangeFlow
-        .map { resolved ->
-            PreviewQueryKey(
-                resolved.config.selectedReportType,
-                resolved.startTime,
-                resolved.endTime
-            )
-        }
+    private val previewFlow = combine(
+        resolvedRangeFlow,
+        appSettingsDataStore.taxPolicyConfigFlow
+    ) { resolved, taxPolicy ->
+        PreviewQueryKey(
+            resolved.config.selectedReportType,
+            resolved.startTime,
+            resolved.endTime,
+            taxPolicy
+        )
+    }
         .distinctUntilChanged()
         .flatMapLatest { key ->
             flow {
@@ -134,7 +138,8 @@ class FinancialReportsViewModel(
                 val summary = dataPortabilityRepository.computeReportPreview(
                     reportType = key.reportType,
                     startTime = key.startTime,
-                    endTime = key.endTime
+                    endTime = key.endTime,
+                    taxPolicyConfig = key.taxPolicyConfig
                 )
                 emit(PreviewLoadState(summary = summary, isLoading = false))
             }

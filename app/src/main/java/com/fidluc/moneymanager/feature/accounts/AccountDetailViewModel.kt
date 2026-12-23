@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -199,8 +200,18 @@ class AccountDetailViewModel(
                 if (txs.size < queryLimit) {
                     flowOf(0.0)
                 } else {
-                    val oldestTs = txs.minOfOrNull { it.journal.timestamp } ?: 0L
-                    transactionRepository.observeAccountSignedBalanceBefore(accountId, oldestTs)
+                    val oldest = txs.minWithOrNull(
+                        compareBy<JournalWithLegs> { it.journal.timestamp }.thenBy { it.journal.id }
+                    )
+                    if (oldest == null) {
+                        flowOf(0.0)
+                    } else {
+                        transactionRepository.observeAccountSignedBalanceBefore(
+                            accountId = accountId,
+                            beforeTimestamp = oldest.journal.timestamp,
+                            beforeJournalId = oldest.journal.id
+                        )
+                    }
                 }
             }
         } else {
@@ -328,12 +339,58 @@ class AccountDetailViewModel(
         initialValue = AccountTransactionsTabUiState(isLoading = true)
     )
 
+    private val categorySlicesTransactionsFlow = combine(_calendar, _viewMode) { cal, mode ->
+        when (mode) {
+            AccountDetailViewMode.ALL_TIME -> 0L to Long.MAX_VALUE
+            AccountDetailViewMode.MONTH -> {
+                val monthCal = (cal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val endCal = (monthCal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                monthCal.timeInMillis to endCal.timeInMillis
+            }
+
+            else -> {
+                val dayCal = (cal.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val endCal = (dayCal.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                dayCal.timeInMillis to endCal.timeInMillis
+            }
+        }
+    }.distinctUntilChanged().flatMapLatest { (startTime, endTime) ->
+        transactionRepository.observeTransactionsForAccountInRange(
+            accountId = accountId,
+            startTime = startTime,
+            endTime = endTime,
+            limit = Int.MAX_VALUE
+        )
+    }
+
     val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> = combine(
-        rangeFlow,
+        categorySlicesTransactionsFlow,
         accountRepository.observeAllAccountsIncludingArchived()
-    ) { periodData, allAccounts ->
+    ) { allPeriodTransactions, allAccounts ->
         val allAccountsMap = allAccounts.associateBy { it.id }
-        val slices = computeCategorySlices(accountId, periodData.transactions, allAccountsMap)
+        val slices = computeCategorySlices(accountId, allPeriodTransactions, allAccountsMap)
         AccountCategorySlicesTabUiState(
             categorySlices = slices,
             isLoading = false

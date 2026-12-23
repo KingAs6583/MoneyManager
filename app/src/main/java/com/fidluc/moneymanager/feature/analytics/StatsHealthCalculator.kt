@@ -174,7 +174,11 @@ internal object StatsHealthCalculator {
                 "Build liquid runway to 180 days (+${lostRunway} pts)"
 
             lostCredit >= lostDebt && lostCredit > 2 ->
-                "Keep credit card usage under 30% (+${lostCredit} pts)"
+                if (hasCreditCards && !hasConfiguredCreditLimit) {
+                    "Set credit card limit to track utilization (+${lostCredit} pts)"
+                } else {
+                    "Keep credit card usage under 30% (+${lostCredit} pts)"
+                }
 
             lostDebt > 2 ->
                 "Pay down liabilities to raise net worth (+${lostDebt} pts)"

@@ -66,7 +66,7 @@ class LocalAutoBackupWorker(
                     TAG,
                     "Local folder auto-backup failed: ${err?.message}"
                 )
-                if (err is SecurityException || err is IllegalStateException) {
+                if (err is SecurityException || err is NonRetryableBackupException) {
                     Result.failure()
                 } else if (runAttemptCount < 3) {
                     Result.retry()
@@ -77,7 +77,7 @@ class LocalAutoBackupWorker(
         } catch (e: SecurityException) {
             AppLogger.e(TAG, "LocalAutoBackupWorker permanent permission error: ${e.message}", e)
             Result.failure()
-        } catch (e: IllegalStateException) {
+        } catch (e: NonRetryableBackupException) {
             AppLogger.e(TAG, "LocalAutoBackupWorker permanent config error: ${e.message}", e)
             Result.failure()
         } catch (e: Exception) {

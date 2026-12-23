@@ -87,6 +87,7 @@ class UniversalTaxEngineTest {
         otherAssetHoldingPeriodDays = 365,
         stcgRate = 0.22,
         ltcgRate = 0.15,
+        otherLtcgRate = 0.15,
         ltcgAnnualExemption = 0.0,
         advanceTaxThreshold = 1000.0,
         advanceTaxSchedule = listOf(

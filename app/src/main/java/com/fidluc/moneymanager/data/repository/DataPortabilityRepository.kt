@@ -16,6 +16,7 @@ import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +164,8 @@ class DataPortabilityRepository(
     suspend fun computeReportPreview(
         reportType: ReportType,
         startTime: Long,
-        endTime: Long
+        endTime: Long,
+        taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig()
     ): ReportPreviewSummary = withContext(ioDispatcher) {
         when (reportType) {
             ReportType.PNL -> {
@@ -230,7 +232,7 @@ class DataPortabilityRepository(
                 val prepaid =
                     database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime)
                         .first()
-                val cg = CapitalGainsTaxEngine.computeCapitalGains(trades)
+                val cg = CapitalGainsTaxEngine.computeCapitalGains(trades, config = taxPolicyConfig)
                 val totalGains = cg.totalRealizedGains
                 val netDue =
                     cg.totalCapitalGainsTax - (prepaid.advanceTaxPaid + prepaid.tdsWithheld)

@@ -95,6 +95,9 @@ fun TaxTemplateEditorScreen(
     var ltcgRateText by remember { mutableStateOf("10.0") }
     var ltcgExemptionText by remember { mutableStateOf("0.0") }
     var equityHoldingDaysText by remember { mutableStateOf("365") }
+    var otherAssetHoldingDaysText by remember { mutableStateOf("730") }
+    var advanceTaxThreshold by remember { mutableStateOf(0.0) }
+    var advanceTaxScheduleJson by remember { mutableStateOf("[]") }
 
     // Indirect and Withholding
     var indirectTaxName by remember { mutableStateOf("Tax") }
@@ -144,6 +147,9 @@ fun TaxTemplateEditorScreen(
                 ltcgRateText = (template.ltcgRate * 100.0).toString()
                 ltcgExemptionText = template.ltcgAnnualExemption.toString()
                 equityHoldingDaysText = template.equityHoldingPeriodDays.toString()
+                otherAssetHoldingDaysText = template.otherAssetHoldingPeriodDays.toString()
+                advanceTaxThreshold = template.advanceTaxThreshold
+                advanceTaxScheduleJson = template.advanceTaxScheduleJson
 
                 indirectTaxName = template.indirectTaxName
                 indirectTaxRateText = template.defaultIndirectTaxRate.toString()
@@ -216,6 +222,8 @@ fun TaxTemplateEditorScreen(
             val ltcgRate = ((ltcgRateText.toDoubleOrNull() ?: 10.0) / 100.0).coerceAtLeast(0.0)
             val ltcgExemption = (ltcgExemptionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
             val holdingDays = (equityHoldingDaysText.toIntOrNull() ?: 365).coerceAtLeast(1)
+            val otherHoldingDays =
+                (otherAssetHoldingDaysText.toIntOrNull() ?: (holdingDays * 2)).coerceAtLeast(1)
 
             val withholdingRate =
                 (withholdingTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
@@ -248,12 +256,12 @@ fun TaxTemplateEditorScreen(
                 zeroTaxRebateLimit = rebateLimit,
                 cessOrSurtaxPct = cessRate,
                 equityHoldingPeriodDays = holdingDays,
-                otherAssetHoldingPeriodDays = holdingDays * 2,
+                otherAssetHoldingPeriodDays = otherHoldingDays,
                 stcgRate = stcgRate,
                 ltcgRate = ltcgRate,
                 ltcgAnnualExemption = ltcgExemption,
-                advanceTaxThreshold = initialTemplate?.advanceTaxThreshold ?: 0.0,
-                advanceTaxScheduleJson = initialTemplate?.advanceTaxScheduleJson ?: "[]",
+                advanceTaxThreshold = advanceTaxThreshold,
+                advanceTaxScheduleJson = advanceTaxScheduleJson,
                 defaultIndirectTaxRate = indirectRate,
                 defaultIndirectTaxMode = indirectTaxMode,
                 indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
@@ -584,17 +592,17 @@ fun TaxTemplateEditorScreen(
                                     ?: 0.0).coerceAtLeast(0.0),
                                 equityHoldingPeriodDays = (equityHoldingDaysText.toIntOrNull()
                                     ?: 365).coerceAtLeast(1),
-                                otherAssetHoldingPeriodDays = ((equityHoldingDaysText.toIntOrNull()
-                                    ?: 365).coerceAtLeast(1)) * 2,
+                                otherAssetHoldingPeriodDays = (otherAssetHoldingDaysText.toIntOrNull()
+                                    ?: (((equityHoldingDaysText.toIntOrNull()
+                                        ?: 365).coerceAtLeast(1)) * 2)).coerceAtLeast(1),
                                 stcgRate = ((stcgRateText.toDoubleOrNull()
-                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                    ?: 15.0) / 100.0).coerceAtLeast(0.0),
                                 ltcgRate = ((ltcgRateText.toDoubleOrNull()
-                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                    ?: 10.0) / 100.0).coerceAtLeast(0.0),
                                 ltcgAnnualExemption = (ltcgExemptionText.toDoubleOrNull()
                                     ?: 0.0).coerceAtLeast(0.0),
-                                advanceTaxThreshold = initialTemplate?.advanceTaxThreshold ?: 0.0,
-                                advanceTaxScheduleJson = initialTemplate?.advanceTaxScheduleJson
-                                    ?: "[]",
+                                advanceTaxThreshold = advanceTaxThreshold,
+                                advanceTaxScheduleJson = advanceTaxScheduleJson,
                                 defaultIndirectTaxRate = (indirectTaxRateText.toDoubleOrNull()
                                     ?: 0.0).coerceAtLeast(0.0),
                                 defaultIndirectTaxMode = indirectTaxMode,
@@ -605,11 +613,16 @@ fun TaxTemplateEditorScreen(
                                     .ifBlank { "Withholding" },
                                 rebateMode = rebateMode,
                                 maxRebateAmount = (maxRebateAmountText.toDoubleOrNull()
-                                    ?: 0.0).coerceAtLeast(0.0),
+                                    ?: 0.0).let { if (it.isFinite()) it.coerceAtLeast(0.0) else 0.0 },
                                 allowItemizedDeductions = allowItemizedDeductions,
                                 allowStclAgainstLtcg = allowStclAgainstLtcg,
                                 otherLtcgRate = ((otherLtcgRateText.toDoubleOrNull()
-                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                    ?: (ltcgRateText.toDoubleOrNull()
+                                        ?: 10.0)) / 100.0).let {
+                                    val fallback = ((ltcgRateText.toDoubleOrNull()
+                                        ?: 10.0) / 100.0).coerceAtLeast(0.0)
+                                    if (it.isFinite()) it.coerceAtLeast(0.0) else fallback
+                                },
                                 applyCessToCapitalGains = applyCessToCapitalGains
                             )
                             TaxProfileParser.serializeFullProfileJson(snapshot)
@@ -627,6 +640,10 @@ fun TaxTemplateEditorScreen(
                                 otherLtcgRateText = (imported.otherLtcgRate * 100.0).toString()
                                 ltcgExemptionText = imported.ltcgAnnualExemption.toString()
                                 equityHoldingDaysText = imported.equityHoldingPeriodDays.toString()
+                                otherAssetHoldingDaysText =
+                                    imported.otherAssetHoldingPeriodDays.toString()
+                                advanceTaxThreshold = imported.advanceTaxThreshold
+                                advanceTaxScheduleJson = imported.advanceTaxScheduleJson
                                 indirectTaxName = imported.indirectTaxName
                                 indirectTaxRateText = imported.defaultIndirectTaxRate.toString()
                                 indirectTaxMode = imported.defaultIndirectTaxMode

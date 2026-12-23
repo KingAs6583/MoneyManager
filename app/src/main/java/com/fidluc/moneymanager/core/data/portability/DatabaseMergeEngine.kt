@@ -425,8 +425,11 @@ internal object DatabaseMergeEngine {
         }
 
         var newAccountsCreated = 0
-        for (missingAccount in missingAccountsToInsert) {
+        for (i in missingAccountsToInsert.indices) {
+            val missingAccount = missingAccountsToInsert[i]
+            val backupId = newlyInsertedBackupIds[i]
             val insertedId = database.accountDao().insertAccount(missingAccount)
+            backupToLiveAccountIdMap[backupId] = insertedId
             val key = Pair(missingAccount.name.trim().lowercase(), missingAccount.type)
             liveAccountMap[key] = insertedId to missingAccount.updatedAt
             newAccountsCreated++
@@ -934,13 +937,10 @@ internal object DatabaseMergeEngine {
             """
             SELECT COUNT(*) FROM main.journal_entries m
             INNER JOIN backup_db.journal_entries b ON b.id = ?
-            WHERE m.id = ?
-              AND m.timestamp = b.timestamp
-              AND m.description = b.description
-              AND ABS(m.tax_amount - b.tax_amount) < 0.001
-              AND ABS(m.frictional_cost - b.frictional_cost) < 0.001;
+            WHERE m.id = b.id
+              AND m.created_at = b.created_at;
             """.trimIndent(),
-            arrayOf(rawId.toString(), rawId.toString())
+            arrayOf(rawId.toString())
         ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
         return if (existsMatchingInMain) rawId else null
     }
