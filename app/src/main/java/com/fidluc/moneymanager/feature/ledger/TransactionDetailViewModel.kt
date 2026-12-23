@@ -28,11 +28,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
+data class LinkedSplitItem(
+    val journalId: Long,
+    val description: String,
+    val amount: Double
+)
+
+@Immutable
 data class TransactionDetailUiState(
     val transaction: JournalWithLegs? = null,
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
     val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
+    val linkedSplits: List<LinkedSplitItem> = emptyList(),
     val isLoading: Boolean = true
 )
 
@@ -50,13 +58,25 @@ class TransactionDetailViewModel(
         transactionRepository.observeTransactionById(journalId),
         accountRepository.observeAllActiveAccounts(),
         envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        envelopeRepository.observeActiveEnvelopes()
-    ) { tx, accounts, envTxs, envelopes ->
+        envelopeRepository.observeActiveEnvelopes(),
+        transactionRepository.observeLinkedChildTransactions(journalId)
+    ) { tx, accounts, envTxs, envelopes, childTxs ->
+        val linkedSplits = childTxs.map { child ->
+            val debitAmount = child.legs
+                .filter { it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT }
+                .sumOf { it.amount }
+            LinkedSplitItem(
+                journalId = child.journal.id,
+                description = child.journal.description.ifBlank { "Split Receivable" },
+                amount = debitAmount
+            )
+        }
         TransactionDetailUiState(
             transaction = tx,
             accountMap = accounts.associateBy { it.id },
             envelopeTransactions = envTxs,
             envelopeMap = envelopes.associateBy { it.id },
+            linkedSplits = linkedSplits,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

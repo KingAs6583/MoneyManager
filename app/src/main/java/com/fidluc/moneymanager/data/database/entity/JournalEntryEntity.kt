@@ -30,7 +30,8 @@ import com.fidluc.moneymanager.data.database.model.SourceType
         Index(value = ["timestamp"], name = "index_journal_timestamp"),
         Index(value = ["import_batch_id"], name = "index_journal_batch"),
         Index(value = ["reversal_of_id"], name = "index_journal_reversal"),
-        Index(value = ["linked_asset_id"], name = "index_journal_linked_asset")
+        Index(value = ["linked_asset_id"], name = "index_journal_linked_asset"),
+        Index(value = ["linked_parent_journal_id"], name = "index_journal_linked_parent")
     ]
 )
 data class JournalEntryEntity(
@@ -61,6 +62,9 @@ data class JournalEntryEntity(
 
     @ColumnInfo(name = "linked_asset_id")
     val linkedAssetId: Long? = null,
+
+    @ColumnInfo(name = "linked_parent_journal_id", defaultValue = "NULL")
+    val linkedParentJournalId: Long? = null,
 
     @ColumnInfo(name = "tax_amount", defaultValue = "0.0")
     val taxAmount: Double = 0.0,

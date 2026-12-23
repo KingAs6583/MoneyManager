@@ -129,7 +129,7 @@ fun TaxHarvestingCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Realized: ${formatter.formatOverview(summary.realizedLtcgSoFar)}",
+                        text = "Realized: ${formatter.formatOverview(summary.realizedEquityLtcg)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )

@@ -46,6 +46,11 @@ object UserWorkspaceFolders {
         }
     }
 
+    fun isSubfolderSelection(context: Context, treeUri: Uri): Boolean {
+        val selectedRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return false
+        return isWorkspaceSubfolder(selectedRoot.name)
+    }
+
     suspend fun ensureWorkspaceSubfolders(context: Context, treeUri: Uri): Boolean =
         withContext(Dispatchers.IO) {
             val selectedRoot =
@@ -68,7 +73,7 @@ object UserWorkspaceFolders {
         val selectedRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return null
         if (!selectedRoot.canWrite()) return null
         if (selectedRoot.name.equals(subfolder.folderName, ignoreCase = true)) return selectedRoot
-        if (isWorkspaceSubfolder(selectedRoot.name)) return selectedRoot
+        if (isWorkspaceSubfolder(selectedRoot.name)) return null
         val appRoot = resolveAppRootFolder(selectedRoot) ?: return null
         val existing = appRoot.findFile(subfolder.folderName)
         return if (existing != null && existing.isDirectory) {

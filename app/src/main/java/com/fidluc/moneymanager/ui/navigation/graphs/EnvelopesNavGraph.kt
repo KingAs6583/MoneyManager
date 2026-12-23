@@ -77,13 +77,16 @@ fun NavGraphBuilder.envelopesNavGraph(
                 navController.navigate(AppRoutes.CreateEnvelopeRoute(envelopeId = envId))
             },
             onNavigateToCreateRule = {
-                navController.navigate(AppRoutes.CreateEnvelopeRuleRoute())
+                navController.navigate(
+                    AppRoutes.CreateEnvelopeRuleRoute(envelopeId = route.envelopeId)
+                )
             }
         )
     }
 
     // 4. Envelope Allocation Rules Management
-    composable<AppRoutes.EnvelopeRulesRoute> {
+    composable<AppRoutes.EnvelopeRulesRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.EnvelopeRulesRoute>()
         val rulesViewModel: EnvelopeRulesViewModel = viewModel(
             factory = EnvelopeRulesViewModel.Factory(
                 envelopeRepository = app.envelopeRepository,
@@ -92,6 +95,7 @@ fun NavGraphBuilder.envelopesNavGraph(
         )
         EnvelopeRulesScreen(
             viewModel = rulesViewModel,
+            initialExpandedCategoryId = route.filterCategoryId,
             onNavigateBack = { navController.popBackStack() },
             onNavigateToCreateRule = { categoryId, ruleId ->
                 navController.navigate(
@@ -111,6 +115,7 @@ fun NavGraphBuilder.envelopesNavGraph(
             factory = CreateEnvelopeRuleViewModel.Factory(
                 initialCategoryId = route.categoryId,
                 initialRuleId = route.ruleId,
+                initialEnvelopeId = route.envelopeId,
                 envelopeRepository = app.envelopeRepository,
                 accountRepository = app.accountRepository
             )

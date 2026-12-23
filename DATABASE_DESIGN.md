@@ -233,20 +233,22 @@ Central registry of all financial accounts and categories across the 5 primary a
 
 Represents a single business/financial event (e.g., salary arrival, laptop purchase, grocery run).
 
-| Column Name       | SQLite Type | Constraints                                                  | Description                                              |
-|:------------------|:------------|:-------------------------------------------------------------|:---------------------------------------------------------|
-| `id`              | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT`                                  | Unique journal transaction ID                            |
-| `timestamp`       | `INTEGER`   | `NOT NULL`                                                   | Event occurrence timestamp (millis)                      |
-| `description`     | `TEXT`      | `NOT NULL`                                                   | Payee or transaction summary                             |
-| `reference_no`    | `TEXT`      | `DEFAULT ''`                                                 | UPI reference, check number, or receipt ID               |
-| `source_type`     | `TEXT`      | `NOT NULL DEFAULT 'MANUAL'`                                  | `MANUAL`, `CSV_IMPORT`, `RECURRING_RULE`, `DEPRECIATION` |
-| `import_batch_id` | `INTEGER`   | `NULLABLE, REFERENCES import_batches(id) ON DELETE SET NULL` | Links imported transactions to batch                     |
-| `created_at`      | `INTEGER`   | `NOT NULL`                                                   | System creation timestamp (millis)                       |
+| Column Name                | SQLite Type | Constraints                                                  | Description                                                                       |
+|:---------------------------|:------------|:-------------------------------------------------------------|:----------------------------------------------------------------------------------|
+| `id`                       | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT`                                  | Unique journal transaction ID                                                     |
+| `timestamp`                | `INTEGER`   | `NOT NULL`                                                   | Event occurrence timestamp (millis)                                               |
+| `description`              | `TEXT`      | `NOT NULL`                                                   | Payee or transaction summary                                                      |
+| `reference_no`             | `TEXT`      | `DEFAULT ''`                                                 | UPI reference, check number, or receipt ID                                        |
+| `source_type`              | `TEXT`      | `NOT NULL DEFAULT 'MANUAL'`                                  | `MANUAL`, `CSV_IMPORT`, `RECURRING_RULE`, `DEPRECIATION`                          |
+| `import_batch_id`          | `INTEGER`   | `NULLABLE, REFERENCES import_batches(id) ON DELETE SET NULL` | Links imported transactions to batch                                              |
+| `linked_parent_journal_id` | `INTEGER`   | `NULLABLE`                                                   | Optional parent journal ID linking split P2P receivables/repayments to an expense |
+| `created_at`               | `INTEGER`   | `NOT NULL`                                                   | System creation timestamp (millis)                                                |
 
 **Indexes:**
 
 - `CREATE INDEX index_journal_timestamp ON journal_entries(timestamp DESC)`
 - `CREATE INDEX index_journal_batch ON journal_entries(import_batch_id)`
+- `CREATE INDEX index_journal_linked_parent ON journal_entries(linked_parent_journal_id)`
 
 ---
 

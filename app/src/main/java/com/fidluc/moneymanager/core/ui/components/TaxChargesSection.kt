@@ -59,7 +59,7 @@ import kotlin.math.round
  */
 private val TAX_RATE_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
 private val INCOME_TAX_SLABS = listOf(0.0, 5.0, 10.0, 20.0, 30.0)
-private val EXPENSE_GST_SLABS = listOf(0.0, 3.0, 5.0, 12.0, 18.0, 28.0)
+private val EXPENSE_GST_SLABS = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
 
 @Composable
 fun TaxChargesSection(
@@ -323,32 +323,6 @@ fun TaxChargesSection(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(12.dp)
                     )
-
-                    // Frictional / making charges field (Expense mode only; PF is tracked as an Asset)
-                    if (!isIncomeMode) {
-                        OutlinedTextField(
-                            value = makingChargesInput,
-                            onValueChange = { makingChargesInput = it },
-                            trailingIcon = {
-                                if (makingChargesInput.isNotBlank()) {
-                                    IconButton(onClick = { makingChargesInput = "" }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear Amount",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Making Charges / Fees") },
-                            placeholder = { Text("e.g. 1500") },
-                            prefix = { Text("$currencySymbol ") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
 
                     // Live Cost Breakdown Summary
                     Surface(

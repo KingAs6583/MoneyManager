@@ -34,7 +34,8 @@ sealed interface AppRoutes {
         val prefilledAssetId: Long? = null,
         val prefilledTimestamp: Long? = null,
         val prefillJournalId: Long? = null,
-        val prefilledAmount: Double? = null
+        val prefilledAmount: Double? = null,
+        val prefilledToAccountId: Long? = null
     ) : AppRoutes
 
     @Serializable
@@ -62,19 +63,20 @@ sealed interface AppRoutes {
     data class EnvelopeDetailRoute(val envelopeId: Long) : AppRoutes
 
     @Serializable
-    data object EnvelopeRulesRoute : AppRoutes
+    data class EnvelopeRulesRoute(val filterCategoryId: Long? = null) : AppRoutes
 
     @Serializable
     data class CreateEnvelopeRuleRoute(
         val categoryId: Long? = null,
-        val ruleId: Long? = null
+        val ruleId: Long? = null,
+        val envelopeId: Long? = null
     ) : AppRoutes
 
     @Serializable
     data class CreateGoalRoute(val goalId: Long? = null) : AppRoutes
 
     @Serializable
-    data object CreateRecurringTransactionRoute : AppRoutes
+    data class CreateRecurringTransactionRoute(val ruleId: Long? = null) : AppRoutes
 
     @Serializable
     data object ScheduledRulesRoute : AppRoutes

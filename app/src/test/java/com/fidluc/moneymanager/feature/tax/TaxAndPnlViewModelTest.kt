@@ -96,9 +96,10 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
     }
 
     @After
-    fun tearDownViewModel() {
+    override fun tearDown() {
         regimesViewModel.viewModelScope.cancel()
         pnlFlowsViewModel.viewModelScope.cancel()
+        super.tearDown()
     }
 
     @Test

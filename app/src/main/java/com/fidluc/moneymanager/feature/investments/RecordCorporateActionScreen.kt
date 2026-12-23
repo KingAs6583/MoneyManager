@@ -325,28 +325,25 @@ fun RecordCorporateActionScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = grossDividendInput,
-                            onValueChange = { grossDividendInput = it },
-                            label = { Text("Gross Dividend (${formatter.currencySymbol}) *") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                    OutlinedTextField(
+                        value = grossDividendInput,
+                        onValueChange = { grossDividendInput = it },
+                        label = { Text("Gross Dividend (${formatter.currencySymbol}) *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                        OutlinedTextField(
-                            value = tdsInput,
-                            onValueChange = { tdsInput = it },
-                            label = { Text("TDS / Tax (${formatter.currencySymbol})") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = tdsInput,
+                        onValueChange = { tdsInput = it },
+                        label = { Text("TDS / Tax (${formatter.currencySymbol})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 

@@ -223,7 +223,8 @@ fun InvestmentsScreen(
                                 onNavigateToAddMaintenance = onNavigateToAddMaintenance,
                                 onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
                                 onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
-                                onEditAsset = { onNavigateToEditAsset(it.assetId) }
+                                onEditAsset = { onNavigateToEditAsset(it.assetId) },
+                                onViewAssetHistoryById = onNavigateToAssetHistory
                             )
                         }
 

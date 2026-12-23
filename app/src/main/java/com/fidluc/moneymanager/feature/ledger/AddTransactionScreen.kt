@@ -71,6 +71,7 @@ fun AddTransactionScreen(
     prefilledAssetId: Long? = null,
     prefilledTimestamp: Long? = null,
     prefillJournalId: Long? = null,
+    prefilledToAccountId: Long? = null,
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
@@ -189,9 +190,32 @@ fun AddTransactionScreen(
 
     // Account & Category selections (null by default - blank default requirement)
     var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedToAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
     var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var incomeAllocationPreview by remember { mutableStateOf<IncomeAllocationPreview?>(null) }
+
+    LaunchedEffect(
+        selectedTabTypeIndex,
+        selectedIncomeCategoryId,
+        amountText,
+        taxAmount,
+        frictionalCost,
+        prefillJournalId
+    ) {
+        if (selectedTabTypeIndex == 0 && (prefillJournalId == null || prefillJournalId <= 0L)) {
+            kotlinx.coroutines.delay(150L)
+            val parsedAmount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+            incomeAllocationPreview = viewModel.computeIncomeAllocationPreview(
+                amount = parsedAmount,
+                taxAmount = taxAmount,
+                frictionalCost = frictionalCost,
+                categoryAccountId = selectedIncomeCategoryId
+            )
+        } else {
+            incomeAllocationPreview = null
+        }
+    }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
@@ -283,22 +307,6 @@ fun AddTransactionScreen(
                 selectedLinkedAssetId = asset.id
                 showAdditionalDetails = true
                 selectedTabTypeIndex = 1
-
-                if (selectedExpenseCategoryId == null && expenseCategories.isNotEmpty()) {
-                    val matchingCategory = expenseCategories.find { cat ->
-                        val n = cat.name.lowercase()
-                        n.contains("repair") || n.contains("maintenance") || n.contains("service") || n.contains(
-                            "upkeep"
-                        )
-                    } ?: expenseCategories.firstOrNull()
-                    if (matchingCategory != null) {
-                        selectedExpenseCategoryId = matchingCategory.id
-                    }
-                }
-
-                if (selectedAssetAccountId == null && paymentAccounts.isNotEmpty()) {
-                    selectedAssetAccountId = paymentAccounts.first().id
-                }
 
                 isAssetPrefilled = true
             }
@@ -589,6 +597,7 @@ fun AddTransactionScreen(
                 onDescriptionChange = { descriptionText = it },
                 notesText = notesText,
                 onNotesChange = { notesText = it },
+                incomeAllocationPreview = incomeAllocationPreview,
                 onOpenInlineAccountSheet = { targetField ->
                     inlineAccountTargetField = targetField
                     showInlineAccountSheet = true

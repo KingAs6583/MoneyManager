@@ -52,7 +52,7 @@ class TransactionRepository(
     private val database: MoneyManagerDatabase? = null
 ) {
 
-    private suspend fun <T> runInTransaction(block: suspend () -> T): T {
+    suspend fun <T> runInTransaction(block: suspend () -> T): T {
         return if (database != null) {
             database.withTransaction { block() }
         } else {
@@ -123,6 +123,9 @@ class TransactionRepository(
 
     fun observeTransactionById(journalId: Long): Flow<JournalWithLegs?> =
         ledgerDao.observeJournalWithLegs(journalId).distinctUntilChanged()
+
+    fun observeLinkedChildTransactions(parentJournalId: Long): Flow<List<JournalWithLegs>> =
+        ledgerDao.observeLinkedChildTransactions(parentJournalId).distinctUntilChanged()
 
     fun searchTransactions(query: String, limit: Int = 50): Flow<List<JournalWithLegs>> =
         ledgerDao.searchTransactions(query, limit).distinctUntilChanged()
@@ -801,6 +804,14 @@ class TransactionRepository(
             timestamp = timestamp
         )
     }
+
+    suspend fun linkJournalToParent(journalId: Long, parentJournalId: Long) =
+        withContext(ioDispatcher) {
+            ledgerDao.linkJournalToParent(journalId, parentJournalId)
+        }
+
+    fun observeLinkedChildJournals(parentJournalId: Long): Flow<List<JournalEntryEntity>> =
+        ledgerDao.observeLinkedChildJournals(parentJournalId)
 
     /**
      * Atomically update an existing income transaction in place, preserving journal ID and all foreign references.

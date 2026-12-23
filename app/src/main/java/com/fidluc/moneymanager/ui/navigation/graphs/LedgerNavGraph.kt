@@ -145,6 +145,7 @@ fun NavGraphBuilder.ledgerNavGraph(
             prefilledAssetId = route.prefilledAssetId,
             prefilledTimestamp = route.prefilledTimestamp,
             prefillJournalId = route.prefillJournalId,
+            prefilledToAccountId = route.prefilledToAccountId,
             viewModel = addTxViewModel,
             calculatorResult = calcResult ?: route.prefilledAmount,
             onClearCalculatorResult = {
@@ -200,6 +201,9 @@ fun NavGraphBuilder.ledgerNavGraph(
             onNavigateToEditAsset = { assetId ->
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
             },
+            onNavigateToTransaction = { linkedJournalId ->
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId = linkedJournalId))
+            },
             onNavigateToEditLoanByAccount = { accountId, isOpeningBalance, journalId ->
                 scope.launch {
                     val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
@@ -248,13 +252,15 @@ fun NavGraphBuilder.ledgerNavGraph(
         )
     }
 
-    // 4. Create Recurring Transaction Screen
-    composable<AppRoutes.CreateRecurringTransactionRoute> {
+    // 4. Create / Edit Recurring Transaction Screen
+    composable<AppRoutes.CreateRecurringTransactionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.CreateRecurringTransactionRoute>()
         val createRecurringViewModel: CreateRecurringTransactionViewModel = viewModel(
             factory = CreateRecurringTransactionViewModel.Factory(
                 recurringRepo = app.recurringTransactionRepository,
                 accountRepo = app.accountRepository,
-                envelopeRepo = app.envelopeRepository
+                envelopeRepo = app.envelopeRepository,
+                initialRuleId = route.ruleId
             )
         )
         CreateRecurringTransactionScreen(
@@ -275,7 +281,12 @@ fun NavGraphBuilder.ledgerNavGraph(
         ScheduledRulesScreen(
             viewModel = scheduledViewModel,
             onNavigateBack = { navController.popBackStack() },
-            onNavigateToCreateRule = { navController.navigate(AppRoutes.CreateRecurringTransactionRoute) }
+            onNavigateToCreateRule = {
+                navController.navigate(AppRoutes.CreateRecurringTransactionRoute())
+            },
+            onNavigateToEditRule = { ruleId ->
+                navController.navigate(AppRoutes.CreateRecurringTransactionRoute(ruleId = ruleId))
+            }
         )
     }
 

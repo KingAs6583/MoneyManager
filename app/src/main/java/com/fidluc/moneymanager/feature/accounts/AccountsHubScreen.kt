@@ -45,6 +45,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.core.ui.icons.Handshake
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
@@ -85,6 +86,8 @@ fun AccountCategoryHubScreen(
     onNavigateToEditGoal: (goalId: Long) -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
+    onNavigateToPayBill: (accountId: Long, amount: Double?) -> Unit = { _, _ -> },
+    onNavigateToArchivedItems: () -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {},
     showBackButton: Boolean = false,
     contentPadding: PaddingValues = PaddingValues()
@@ -198,6 +201,14 @@ fun AccountCategoryHubScreen(
                                     onNavigateToDebtLoans()
                                 }
                             )
+                            TopBarOverflowMenuItem(
+                                text = "Archived Items",
+                                icon = Icons.Outlined.ReceiptLong,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToArchivedItems()
+                                }
+                            )
                         }
                     }
                 }
@@ -286,6 +297,7 @@ fun AccountCategoryHubScreen(
                                 onNavigateToDebtLoans = onNavigateToDebtLoans,
                                 onNavigateToEditAccount = onNavigateToEditAccount,
                                 onNavigateToImportStatement = onNavigateToImportStatement,
+                                onNavigateToPayBill = onNavigateToPayBill,
                                 onArchiveAccount = { viewModel.archiveAccount(it) }
                             )
                         }

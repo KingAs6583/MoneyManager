@@ -2,6 +2,8 @@ package com.fidluc.moneymanager.feature.investments.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +52,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
  * - Clear amortization progress bar (Net Book Value vs Purchase Cost).
  * - Action triggers: `+ Service / Repair`, `Liquidate`, and drilldown affordance.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CapitalizedAssetCard(
     asset: AssetBookValueTuple,
@@ -134,24 +137,6 @@ fun CapitalizedAssetCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-
-                            if (!asset.includeInNetWorth) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = finColors.expense.copy(alpha = 0.12f)
-                                ) {
-                                    Text(
-                                        text = "EXCLUDED",
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = finColors.expense,
-                                        modifier = Modifier.padding(
-                                            horizontal = 4.dp,
-                                            vertical = 1.dp
-                                        )
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -173,6 +158,30 @@ fun CapitalizedAssetCard(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (!asset.includeInNetWorth) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = finColors.expense.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = "Excluded from Net Worth",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.expense,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 

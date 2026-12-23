@@ -346,6 +346,9 @@ fun LoanTransactionScreen(
                     onValueChange = { interestText = it },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
+                    supportingText = {
+                        Text("Interest accumulated since your last payment. Tracked separately from principal (no double-counting).")
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

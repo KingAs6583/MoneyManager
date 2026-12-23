@@ -96,6 +96,15 @@ fun CreateCategoryScreen(
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
 
+    LaunchedEffect(isEditMode, activeParentId, categoriesState) {
+        if (!isEditMode && activeParentId != null) {
+            val parent = allCategoryNodes.firstOrNull { it.accountId == activeParentId }
+            if (parent != null) {
+                isExpense = parent.type == AccountType.EXPENSE
+            }
+        }
+    }
+
     LaunchedEffect(isEditMode, isSubcategoryMode, activeParentId) {
         val pid = activeParentId
         parentDirectTxCount = if (!isEditMode && isSubcategoryMode && pid != null) {

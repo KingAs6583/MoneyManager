@@ -172,8 +172,10 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
     - Fields: `id`, `timestamp`, `description`, `reference_no`, `source_type` (`MANUAL`,
       `CSV_IMPORT`, `RECURRING_RULE`, `DEPRECIATION`), `is_voided`, `reversal_of_id`,
       `import_batch_id`, `tax_amount`, `frictional_cost`, `linked_asset_id` (foreign key to
-      `asset_holdings`), `created_at`.
-    - Indices: `timestamp`, `linked_asset_id`, `import_batch_id`, `reversal_of_id`.
+      `asset_holdings`), `linked_parent_journal_id` (nullable parent link for P2P split
+      receivables/repayments), `created_at`.
+   - Indices: `timestamp`, `linked_asset_id`, `import_batch_id`, `reversal_of_id`,
+     `linked_parent_journal_id`.
 
 3. **`LedgerEntryEntity` (`ledger_entries`)**:
     - Atomic debit and credit legs enforcing double-entry balance
@@ -235,8 +237,9 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 14. **`RecurringTransactionEntity` (`recurring_transactions`)**:
     - Scheduled recurring tasks and bill reminders.
 
-15. **`GoalEntity` (`financial_goals`)**:
-    - Savings targets linked to virtual budget envelopes.
+15. **`GoalEntity` (`financial_goals`)** *(Legacy — merged into `SAVINGS_GOAL` envelopes)*:
+    - Standalone savings goals were consolidated into `SAVINGS_GOAL` virtual budget envelopes
+      (`cap_amount` target progress).
 
 16. **`TransactionBookmarkEntity` (`transaction_bookmarks`)**:
     - Fast 1-tap entry bookmark templates (Realbyte pattern).
@@ -320,7 +323,7 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 | **`DebtLoanRepository`**             | `DebtLoanDao`, `AccountDao`, `LedgerDao`                                               | Formal & personal loans, counterparty accounts, 4-tab personal IOU flow with same-person Dr/Cr auto-netting, bad debt write-off & recovery, 1-tap repayments.                                                       |
 | **`InvestmentRepository`**           | `InvestmentDao`, `InvestmentTradeDao`, `LedgerDao`, `AccountDao`                       | Investment positions, dual-intent tracking, swing trade lifecycle, fixed income settlement, dividends, and corporate actions.                                                                                       |
 | **`RecurringTransactionRepository`** | `RecurringTransactionDao`                                                              | Scheduled rules, upcoming payment reminders, auto-execute advancement.                                                                                                                                              |
-| **`GoalRepository`**                 | `GoalDao`                                                                              | Target savings goals, progress tracking, envelope synchronization.                                                                                                                                                  |
+| **`GoalRepository`** *(Legacy)*      | `GoalDao`                                                                              | Legacy savings goals (consolidated into `SAVINGS_GOAL` envelopes via `EnvelopeRepository`).                                                                                                                         |
 | **`TaxTemplateRepository`**          | `TaxTemplateDao`, `AppSettingsDataStore`                                               | Multi-jurisdiction statutory & custom tax profile CRUD, active template selection.                                                                                                                                  |
 | **`TransactionBookmarkRepository`**  | `TransactionBookmarkDao`, `LedgerDao`, `TaxTemplateRepository`                         | 1-tap booking templates, drag-free reordering, instant double-entry execution.                                                                                                                                      |
 | **`DataPortabilityRepository`**      | All Room DAOs                                                                          | Formal CSV & multi-sheet Fiscal-Year `.xlsx` workbooks (`ExcelWorkbookGenerator`), AES-256 SQLite snapshots, 2-stage smart merge (`DatabaseMergeEngine`), Google Drive sync, Statement Sandbox (`StagedImportDao`). |

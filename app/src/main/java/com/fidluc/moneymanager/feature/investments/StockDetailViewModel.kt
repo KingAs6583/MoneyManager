@@ -123,7 +123,12 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 val activeSym = _activeSymbol.value
-                investmentRepository.updatePriceForSymbol(activeSym, newPrice)
+                val currentType = assetType ?: uiState.value.holding?.assetType
+                investmentRepository.updatePriceForSymbol(
+                    symbol = activeSym,
+                    newPrice = newPrice,
+                    assetType = currentType
+                )
                 _userMessage.trySend("Updated $activeSym price to $newPrice")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update price")
@@ -142,13 +147,15 @@ class StockDetailViewModel(
             try {
                 val oldSym = _activeSymbol.value
                 val cleanNew = newSymbol.trim().uppercase()
+                val originalType = assetType ?: uiState.value.holding?.assetType
                 investmentRepository.updateHoldingDetails(
                     oldSymbol = oldSym,
                     newSymbol = cleanNew,
                     newName = newName,
                     newAssetType = newAssetType,
                     newCurrentPrice = newCurrentPrice,
-                    newAverageBuyPrice = newAverageBuyPrice
+                    newAverageBuyPrice = newAverageBuyPrice,
+                    originalAssetType = originalType
                 )
                 _activeSymbol.value = cleanNew
                 _userMessage.trySend("Updated $cleanNew holding details")

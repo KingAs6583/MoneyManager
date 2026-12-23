@@ -26,6 +26,7 @@ object TaxHarvestingEngine {
     ): TaxHarvestingSummary {
         val annualLimit = profile?.ltcgAnnualExemption ?: config.ltcgExemptionLimit
         val realizedLtcgSoFar = realizedCgSummary.exemptLtcg.coerceAtLeast(0.0)
+        val realizedEquityLtcg = realizedCgSummary.equityLtcg.coerceAtLeast(0.0)
         val remainingLtcgExemption = FinancialMathUtils.roundTo(
             (annualLimit - realizedLtcgSoFar).coerceAtLeast(0.0),
             2
@@ -151,6 +152,7 @@ object TaxHarvestingEngine {
         return TaxHarvestingSummary(
             annualLtcgExemptionLimit = annualLimit,
             realizedLtcgSoFar = realizedLtcgSoFar,
+            realizedEquityLtcg = realizedEquityLtcg,
             remainingLtcgExemption = remainingLtcgExemption,
             harvestableOpportunities = sortedHarvest,
             totalHarvestableGains = FinancialMathUtils.roundTo(totalHarvestableGains, 2),

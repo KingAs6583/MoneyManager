@@ -188,7 +188,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.EnvelopeDetailRoute(envelopeId = envelopeId))
             },
             onNavigateToEnvelopeRules = {
-                navController.navigate(AppRoutes.EnvelopeRulesRoute)
+                navController.navigate(AppRoutes.EnvelopeRulesRoute())
             },
             onNavigateToCreateGoal = {
                 navController.navigate(AppRoutes.CreateGoalRoute())
@@ -206,6 +206,18 @@ fun NavGraphBuilder.accountsNavGraph(
             },
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))
+            },
+            onNavigateToPayBill = { accountId, amount ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        transactionType = "TRANSFER",
+                        prefilledToAccountId = accountId,
+                        prefilledAmount = amount
+                    )
+                )
+            },
+            onNavigateToArchivedItems = {
+                navController.navigate(AppRoutes.ArchivedItemsRoute)
             },
             showBackButton = false,
             contentPadding = innerPadding
@@ -388,7 +400,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.CreateCategoryRoute(parentId = parentId))
             },
             onNavigateToEnvelopeRules = {
-                navController.navigate(AppRoutes.EnvelopeRulesRoute)
+                navController.navigate(AppRoutes.EnvelopeRulesRoute(filterCategoryId = route.categoryId))
             }
         )
     }

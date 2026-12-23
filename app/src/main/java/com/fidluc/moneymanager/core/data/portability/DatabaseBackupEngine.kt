@@ -393,6 +393,12 @@ object DatabaseBackupEngine {
 
                 if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
 
+                // Ensure restarted process skips onboarding immediately after a successful restore
+                context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("onboarding_completed", true)
+                    .commit()
+
                 onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
                 restartApp(context, 750L)
 

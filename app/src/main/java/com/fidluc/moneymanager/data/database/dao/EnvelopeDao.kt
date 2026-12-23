@@ -141,6 +141,9 @@ interface EnvelopeDao {
     @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND transfer_to_envelope_id IS NULL AND amount > 0.0")
+    suspend fun deleteIncomeAllocationsByJournalId(journalId: Long)
+
     /**
      * Native balance aggregation across all active virtual envelopes.
      * Computes total allocated, total spent, and current balance directly in SQLite.

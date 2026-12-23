@@ -178,6 +178,20 @@ fun LedgerScreen(
         }
     }
 
+    val resolveQuickAddTimestamp: () -> Long = {
+        val now = System.currentTimeMillis()
+        val selCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = headerState.selectedDateMillis
+        }
+        val nowCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = now
+        }
+        val isSameDay =
+            selCal.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR) &&
+                    selCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+        if (isSameDay) now else headerState.selectedDateMillis
+    }
+
     AppScreenContainer(
         topBar = {
             if (isSelectionMode) {
@@ -315,7 +329,7 @@ fun LedgerScreen(
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "EXPENSE",
-                                        headerState.selectedDateMillis
+                                        resolveQuickAddTimestamp()
                                     )
                                 }
                             ) {
@@ -340,7 +354,7 @@ fun LedgerScreen(
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "INCOME",
-                                        headerState.selectedDateMillis
+                                        resolveQuickAddTimestamp()
                                     )
                                 }
                             ) {
@@ -365,7 +379,7 @@ fun LedgerScreen(
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "TRANSFER",
-                                        headerState.selectedDateMillis
+                                        resolveQuickAddTimestamp()
                                     )
                                 }
                             ) {
@@ -622,7 +636,7 @@ fun LedgerScreen(
                             onCtaClick = {
                                 onNavigateToAddTransaction(
                                     ctaType,
-                                    headerState.selectedDateMillis
+                                    resolveQuickAddTimestamp()
                                 )
                             }
                         )

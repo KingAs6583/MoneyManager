@@ -191,11 +191,16 @@ fun AddCapitalizedAssetScreen(
     }
 
     val isFormValid = remember(
-        name, isEditMode, costText, frictionalText, isOpeningBalance,
+        name, selectedCategory, isEditMode, canEditCost, costText, frictionalText, isOpeningBalance,
         paymentOption, downPaymentText, financedText
     ) {
         if (name.isBlank()) return@remember false
-        if (isEditMode) return@remember true
+        if (selectedCategory == null) return@remember false
+        if (isEditMode) {
+            if (!canEditCost) return@remember true
+            val editedCost = costText.toDoubleOrNull() ?: 0.0
+            return@remember editedCost > 0.0
+        }
         val cost = costText.toDoubleOrNull() ?: 0.0
         if (cost <= 0.0) return@remember false
         if (isOpeningBalance || paymentOption != "SPLIT") return@remember true
@@ -203,6 +208,12 @@ fun AddCapitalizedAssetScreen(
         val splitSum =
             (downPaymentText.toDoubleOrNull() ?: 0.0) + (financedText.toDoubleOrNull() ?: 0.0)
         abs(total - splitSum) < 0.01
+    }
+
+    var validationErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isFormValid) {
+        if (isFormValid) validationErrorMessage = null
     }
 
     AppScreenContainer(
@@ -427,8 +438,40 @@ fun AddCapitalizedAssetScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            validationErrorMessage?.let { errorMsg ->
+                Text(
+                    text = errorMsg,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+
             Button(
                 onClick = {
+                    if (!isFormValid) {
+                        val cost = costText.toDoubleOrNull() ?: 0.0
+                        val total = cost + (frictionalText.toDoubleOrNull() ?: 0.0)
+                        val splitSum =
+                            (downPaymentText.toDoubleOrNull() ?: 0.0) +
+                                    (financedText.toDoubleOrNull() ?: 0.0)
+                        validationErrorMessage = when {
+                            selectedCategory == null -> "Please select an asset category."
+                            name.isBlank() -> "Please enter an asset name."
+                            (isEditMode && canEditCost && cost <= 0.0) || (!isEditMode && cost <= 0.0) ->
+                                "Please enter a valid purchase cost greater than 0."
+
+                            !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
+                                    abs(total - splitSum) >= 0.01 ->
+                                "Down payment + financed amount must equal total cost."
+
+                            else -> "Please complete all required fields."
+                        }
+                        return@Button
+                    }
+                    validationErrorMessage = null
+
                     val salvage = salvageText.toDoubleOrNull() ?: 0.0
                     val qty = quantityText.toDoubleOrNull() ?: 1.0
 
@@ -498,7 +541,6 @@ fun AddCapitalizedAssetScreen(
                         )
                     }
                 },
-                enabled = isFormValid,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

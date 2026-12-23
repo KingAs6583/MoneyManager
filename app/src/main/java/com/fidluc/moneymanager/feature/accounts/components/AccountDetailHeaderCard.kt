@@ -221,11 +221,18 @@ internal fun AccountDetailHeaderCard(
                 }
 
                 else -> {
+                    val effectivePct = headerState.account?.displayPercentage ?: 100.0
+                    val displayedBalance =
+                        if (formatter.isStealthModeEnabled && effectivePct < 100.0) {
+                            headerState.balance * (effectivePct / 100.0)
+                        } else {
+                            headerState.balance
+                        }
                     CompactHeaderTitleRow(
                         label = "CURRENT BALANCE",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.formatExact(headerState.balance),
-                        amountColor = if (headerState.balance >= 0.0) finColors.income else finColors.expense,
+                        amountText = formatter.formatExact(displayedBalance),
+                        amountColor = if (displayedBalance >= 0.0) finColors.income else finColors.expense,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
                     )

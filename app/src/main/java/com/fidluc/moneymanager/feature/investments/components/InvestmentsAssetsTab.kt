@@ -48,7 +48,8 @@ fun InvestmentsAssetsTab(
     modifier: Modifier = Modifier,
     searchQuery: String = "",
     onLiquidateAsset: (AssetBookValueTuple) -> Unit = {},
-    onEditAsset: (AssetBookValueTuple) -> Unit = {}
+    onEditAsset: (AssetBookValueTuple) -> Unit = {},
+    onViewAssetHistoryById: (Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -156,6 +157,7 @@ fun InvestmentsAssetsTab(
                 contentType = { "disposed_asset_card" }
             ) { disposed ->
                 Surface(
+                    onClick = { onViewAssetHistoryById(disposed.id) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()

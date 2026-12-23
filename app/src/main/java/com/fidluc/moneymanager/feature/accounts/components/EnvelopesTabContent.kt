@@ -47,6 +47,7 @@ fun EnvelopesTabContent(
 
     var showTransferDialog by remember { mutableStateOf(false) }
     var transferInitialToId by remember { mutableStateOf<Long?>(null) }
+    var transferInitialFromId by remember { mutableStateOf<Long?>(null) }
     var transferInitialAmount by remember { mutableStateOf<Double?>(null) }
     var showDistributeSheet by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
@@ -117,11 +118,13 @@ fun EnvelopesTabContent(
                     envelope = env,
                     onFundClick = { selectedFundingEnvelope = env },
                     onTransferClick = {
+                        transferInitialFromId = env.envelopeId
                         transferInitialToId = null
                         transferInitialAmount = null
                         showTransferDialog = true
                     },
                     onCoverDeficitClick = {
+                        transferInitialFromId = null
                         transferInitialToId = env.envelopeId
                         transferInitialAmount = kotlin.math.abs(env.currentBalance)
                         showTransferDialog = true
@@ -139,16 +142,19 @@ fun EnvelopesTabContent(
     if (showTransferDialog && uiState.envelopes.size >= 2) {
         InterEnvelopeTransferSheet(
             envelopes = uiState.envelopes,
+            initialFromId = transferInitialFromId,
             initialToId = transferInitialToId,
             initialAmount = transferInitialAmount,
             onDismiss = {
                 showTransferDialog = false
+                transferInitialFromId = null
                 transferInitialToId = null
                 transferInitialAmount = null
             },
             onConfirm = { fromId, toId, amount, note ->
                 onTransferFunds(fromId, toId, amount, note)
                 showTransferDialog = false
+                transferInitialFromId = null
                 transferInitialToId = null
                 transferInitialAmount = null
             }

@@ -213,6 +213,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             },
             onNavigateToAssetDetail = { assetId ->
                 navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
+            },
+            onNavigateToRecordEmi = { debtId ->
+                navController.navigate(AppRoutes.LoanTransactionRoute(debtLoanId = debtId))
             }
         )
     }

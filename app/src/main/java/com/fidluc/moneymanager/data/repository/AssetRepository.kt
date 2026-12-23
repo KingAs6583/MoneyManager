@@ -53,6 +53,9 @@ class AssetRepository(
     fun observeActiveAssets(): Flow<List<AssetHoldingEntity>> =
         assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).distinctUntilChanged()
 
+    fun observeActiveUnarchivedAssets(): Flow<List<AssetHoldingEntity>> =
+        assetDao.observeActiveUnarchivedAssets().distinctUntilChanged()
+
     fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>> =
         assetDao.observeAssetBookValues().distinctUntilChanged()
 
@@ -753,7 +756,7 @@ class AssetRepository(
                         accountId = lossAccId,
                         amount = kotlin.math.abs(diff),
                         entryType = EntryType.DEBIT,
-                        notes = "Realized Loss on Disposal ($disposalType)"
+                        notes = "Non-operating Capital Loss on Disposal ($disposalType) — book-value adjustment"
                     )
                 )
             }

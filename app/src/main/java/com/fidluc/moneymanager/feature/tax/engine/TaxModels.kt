@@ -165,6 +165,7 @@ data class TaxHarvestingOpportunity(
 data class TaxHarvestingSummary(
     val annualLtcgExemptionLimit: Double = 125_000.0,
     val realizedLtcgSoFar: Double = 0.0,
+    val realizedEquityLtcg: Double = realizedLtcgSoFar,
     val remainingLtcgExemption: Double = 125_000.0,
     val harvestableOpportunities: List<TaxHarvestingOpportunity> = emptyList(),
     val totalHarvestableGains: Double = 0.0,

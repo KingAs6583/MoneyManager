@@ -4,7 +4,34 @@ All notable changes to Money Manager are documented in this file.
 
 ## [Unreleased]
 
-- Project documentation updates (`README.md`, `CHANGELOG.md`).
+### Added
+
+- **P2P Split Backend Linkage (`TC-04-07`):** Added nullable `linked_parent_journal_id` column and
+  `index_journal_linked_parent` index on `journal_entries`, with insert-time propagation from split
+  expenses to P2P receivable/repayment journals.
+- **Asset Validation & Filtering (`R9`, `R10`):** Added inline validation messages on
+  `AddCapitalizedAssetScreen` and `AssetDao.observeActiveUnarchivedAssets()` to exclude archived
+  asset accounts from category pickers.
+- **Save-Latency Profiling & Onboarding Tip (`TC-04-01`, `TC-04-02`, `TC-03-04`):** Added debug-only
+  `AppLogger.d("SaveTiming", ...)` in `AddTransactionViewModel.saveIncome()` and a 50/30/20
+  allocation tip in `OnboardingScreen`.
+
+### Changed & Fixed
+
+- **Income Reallocation (`TC-04-01`, `TC-04-09`):** Wired
+  `AddTransactionViewModel.updateIncome(...)` to re-run `EnvelopeAllocationEngine` and replace
+  allocations via `EnvelopeRepository.replaceIncomeAllocationsForJournal`.
+- **Envelope Rules UX (`R11`, `TC-02-07`):** Added `envelopeId` preselection to
+  `CreateEnvelopeRuleRoute` and one-shot auto-scroll to target category in `EnvelopeRulesScreen`.
+- **Debts & Assets (`TC-05-02`, `TC-06-04`, `TC-05-06`):** Wired `LoanDetailScreen` **Pay EMI**
+  button to `LoanTransactionRoute`, made disposed assets clickable to open read-only history with
+  clearer disposal-loss notes, and removed unintended `Pay Bill` action from Cash & Banks cards.
+- **Ledger, Tax, Dedup & UI Polish (`TC-02-01`, `TC-04-08`, `TC-08-02`):** Balanced
+  `CategorizedAccountCard` excluded-NW row with `"Tracking only"` caption, switched Bulk Void icon
+  to `Icons.Default.Refresh`, displayed uncapped `realizedEquityLtcg` on `TaxHarvestingCard`, and
+  seeded `seenSandboxDupKeys` across non-batch rows in `StatementRuleAndDedupDelegate`.
+- **Docs & QA Workbook:** Synced project documentation and `MoneyManager_Manual_QA_Test_Suite.xlsx`
+  with all completed fixes.
 
 ## [2026-12-18]
 

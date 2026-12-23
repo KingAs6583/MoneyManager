@@ -813,9 +813,12 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
     - `AppRoutes.EnvelopesRoute`
     - `AppRoutes.EnvelopeDetailRoute(envelopeId: Long)`
     - `AppRoutes.CreateEnvelopeRoute(envelopeId: Long?)`
-    - `AppRoutes.EnvelopeRulesRoute`
-    - `AppRoutes.CreateEnvelopeRuleRoute(categoryId: Long?, ruleId: Long?)`
-    - `AppRoutes.CreateGoalRoute`
+  - `AppRoutes.EnvelopeRulesRoute(filterCategoryId: Long? = null)` *(auto-expands & scrolls to
+    target category)*
+  - `AppRoutes.CreateEnvelopeRuleRoute(categoryId: Long?, ruleId: Long?, envelopeId: Long? = null)`
+    *(preselects target envelope when launched from Envelope Detail)*
+  - `AppRoutes.CreateGoalRoute` *(legacy — standalone goals consolidated into `SAVINGS_GOAL`
+    envelopes)*
 
 ### Unit Tests
 
@@ -968,7 +971,8 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
       Options for complete overwrite vs incremental reconciliation restore.
   - **Versioned `.db` Snapshot & Compare Merge (`DatabaseBackupEngine` / `DatabaseMergeEngine`)**:
     Every `.db` / `.db.enc` export stamps a monotonic `export_version`, `device_id`, and
-    `exported_at` into `export_metadata` (Room `version = 2`, `MIGRATION_1_2`). Smart Merge runs
+    `exported_at` into `export_metadata` (pre-prod Room stays at `version = 1`,
+    `ALL_MIGRATIONS = emptyArray()`). Smart Merge runs
     `prepareMergePreview` (O (1)-memory SQL `COUNT` diff) and displays `MergeComparePreviewDialog`
     in `DataPortabilityScreen.kt` before committing `(id, updated_at)` account/transaction updates
     and 250-row chunked inserts.
@@ -1507,7 +1511,7 @@ Cross-cutting infrastructure supporting all feature domains.
 | **Fixed Income**                  | `InvestmentsOverviewTab`                                                                                                                              | `InvestmentsViewModel`                                                  | `InvestmentRepository`                                                   | `FixedIncomeSettlementEngine`, `InvestmentDao`                                                                                                  | `InvestmentPositionEntity`                                        | `InvestmentsNavGraph.kt` |
 | **Virtual Envelopes**             | `EnvelopesTabContent`, `EnvelopeDetailScreen`                                                                                                         | `AccountCategoryHubViewModel`, `EnvelopeDetailViewModel`                | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeEntity`, `EnvelopeTransactionEntity`                     | `EnvelopesNavGraph.kt`   |
 | **Envelope Rules**                | `EnvelopeRulesScreen`, `CreateEnvelopeRuleScreen`                                                                                                     | `EnvelopeRulesViewModel`, `CreateEnvelopeRuleViewModel`                 | `EnvelopeRepository`                                                     | `EnvelopeAllocationEngine`, `EnvelopeDao`                                                                                                       | `EnvelopeRuleEntity`                                              | `EnvelopesNavGraph.kt`   |
-| **Savings Goals**                 | `CreateGoalScreen`                                                                                                                                    | `EnvelopesViewModel`                                                    | `GoalRepository`                                                         | `GoalDao`                                                                                                                                       | `GoalEntity`                                                      | `EnvelopesNavGraph.kt`   |
+| **Savings Goals** *(Legacy)*      | `CreateGoalScreen` *(consolidated into `SAVINGS_GOAL` envelopes)*                                                                                     | `EnvelopesViewModel`                                                    | `GoalRepository`                                                         | `GoalDao`                                                                                                                                       | `GoalEntity`                                                      | `EnvelopesNavGraph.kt`   |
 | **Analytics & Stats**             | `StatsScreen` (`DashboardScreen`)                                                                                                                     | `StatsHealthViewModel`, `StatsSplitViewModel`, `StatsTrendsViewModel`   | `AccountRepository`, `TransactionRepository`                             | `AccountDao`, `LedgerDao`                                                                                                                       | `AccountEntity`, `LedgerEntryEntity`                              | `SettingsNavGraph.kt`    |
 | **Data Portability**              | `DataPortabilityScreen`                                                                                                                               | `DataPortabilityViewModel`                                              | `DataPortabilityRepository`                                              | `DatabaseBackupEngine`, `GoogleDriveBackupManager`                                                                                              | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
 | **Statement Ingestion**           | `StatementImportScreen`                                                                                                                               | `StatementImportViewModel`                                              | `DataPortabilityRepository`, `AccountRepository`                         | `BankStatementParser`, `ImportBatchDao`                                                                                                         | `ImportBatchEntity`                                               | `PortabilityNavGraph.kt` |
