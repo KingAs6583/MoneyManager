@@ -672,8 +672,9 @@ internal object DatabaseMergeEngine {
 
             val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
             val rawReversalOfIds = mutableMapOf<Long, Long>()
+            val rawLinkedParentIds = mutableMapOf<Long, Long>()
             sdb.query(
-                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
+                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, linked_parent_journal_id, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow("id")
@@ -684,6 +685,7 @@ internal object DatabaseMergeEngine {
                 val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
                 val reversalIdx = cursor.getColumnIndexOrThrow("reversal_of_id")
                 val linkedAssetIdx = cursor.getColumnIndexOrThrow("linked_asset_id")
+                val linkedParentIdx = cursor.getColumnIndex("linked_parent_journal_id")
                 val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
                 val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
                 val crAtIdx = cursor.getColumnIndexOrThrow("created_at")
@@ -703,6 +705,9 @@ internal object DatabaseMergeEngine {
                     if (!cursor.isNull(reversalIdx)) {
                         rawReversalOfIds[candId] = cursor.getLong(reversalIdx)
                     }
+                    if (linkedParentIdx >= 0 && !cursor.isNull(linkedParentIdx)) {
+                        rawLinkedParentIds[candId] = cursor.getLong(linkedParentIdx)
+                    }
                     val createdAt = cursor.getLong(crAtIdx)
                     val rawUpdatedAt =
                         if (!cursor.isNull(updAtIdx)) cursor.getLong(updAtIdx) else 0L
@@ -717,6 +722,7 @@ internal object DatabaseMergeEngine {
                         reversalOfId = null,
                         importBatchId = null,
                         linkedAssetId = null,
+                        linkedParentJournalId = null,
                         taxAmount = cursor.getDouble(taxIdx),
                         frictionalCost = cursor.getDouble(costIdx),
                         createdAt = createdAt,
@@ -748,25 +754,22 @@ internal object DatabaseMergeEngine {
                 val backupLegsCount = backupLegsCountMap[candidateJournalId] ?: 0
 
                 if (areLegsBalanced(candidateLegs, backupLegsCount)) {
-                    val rawReversalId = rawReversalOfIds[candidateJournalId]
-                    val resolvedReversalId = if (rawReversalId != null) {
-                        backupToLiveJournalIdMap[rawReversalId] ?: if (isSameDevice) {
-                            val existsMatchingInMain = sdb.query(
-                                """
-                                SELECT COUNT(*) FROM main.journal_entries m
-                                INNER JOIN backup_db.journal_entries b ON b.id = ?
-                                WHERE m.id = ?
-                                  AND m.timestamp = b.timestamp
-                                  AND m.description = b.description
-                                  AND ABS(m.tax_amount - b.tax_amount) < 0.001
-                                  AND ABS(m.frictional_cost - b.frictional_cost) < 0.001;
-                                """.trimIndent(),
-                                arrayOf(rawReversalId.toString(), rawReversalId.toString())
-                            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
-                            if (existsMatchingInMain) rawReversalId else null
-                        } else null
-                    } else null
-                    val journal = baseJournal.copy(reversalOfId = resolvedReversalId)
+                    val resolvedReversalId = resolveBackupJournalId(
+                        sdb = sdb,
+                        rawId = rawReversalOfIds[candidateJournalId],
+                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                        isSameDevice = isSameDevice
+                    )
+                    val resolvedLinkedParentId = resolveBackupJournalId(
+                        sdb = sdb,
+                        rawId = rawLinkedParentIds[candidateJournalId],
+                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                        isSameDevice = isSameDevice
+                    )
+                    val journal = baseJournal.copy(
+                        reversalOfId = resolvedReversalId,
+                        linkedParentJournalId = resolvedLinkedParentId
+                    )
                     val newJournalId = database.ledgerDao().insertJournalEntry(journal)
                     backupToLiveJournalIdMap[candidateJournalId] = newJournalId
                     val legsWithJournalId = candidateLegs.map { it.copy(journalId = newJournalId) }
@@ -800,5 +803,29 @@ internal object DatabaseMergeEngine {
             }
         }
         return transactionsImported to skippedLinkedCount
+    }
+
+    private fun resolveBackupJournalId(
+        sdb: SupportSQLiteDatabase,
+        rawId: Long?,
+        backupToLiveJournalIdMap: Map<Long, Long>,
+        isSameDevice: Boolean
+    ): Long? {
+        if (rawId == null) return null
+        backupToLiveJournalIdMap[rawId]?.let { return it }
+        if (!isSameDevice) return null
+        val existsMatchingInMain = sdb.query(
+            """
+            SELECT COUNT(*) FROM main.journal_entries m
+            INNER JOIN backup_db.journal_entries b ON b.id = ?
+            WHERE m.id = ?
+              AND m.timestamp = b.timestamp
+              AND m.description = b.description
+              AND ABS(m.tax_amount - b.tax_amount) < 0.001
+              AND ABS(m.frictional_cost - b.frictional_cost) < 0.001;
+            """.trimIndent(),
+            arrayOf(rawId.toString(), rawId.toString())
+        ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+        return if (existsMatchingInMain) rawId else null
     }
 }

@@ -27,10 +27,10 @@ import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
 import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOption
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -320,7 +320,7 @@ class AddTransactionViewModel(
                     append("Split: ")
                     append(cleanDesc)
                     if (notes.isNotBlank()) {
-                        append(" — ")
+                        append(" - ")
                         append(notes.trim())
                     }
                 }
@@ -734,7 +734,7 @@ class AddTransactionViewModel(
                         val balances = envelopeRepository.observeEnvelopeBalances().first()
                             .associate { tuple ->
                                 val prev = previousAllocations[tuple.envelopeId] ?: 0.0
-                                tuple.envelopeId to (tuple.currentBalance - prev).coerceAtLeast(0.0)
+                                tuple.envelopeId to (tuple.currentBalance - prev)
                             }
                         val netDeposit =
                             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(

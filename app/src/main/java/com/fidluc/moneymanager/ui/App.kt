@@ -27,11 +27,11 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.achievements.components.MilestoneCelebrationDialog
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.ui.navigation.AppBottomNavBar
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.navigation.graphs.accountsNavGraph

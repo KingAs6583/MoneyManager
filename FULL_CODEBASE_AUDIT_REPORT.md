@@ -129,6 +129,7 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `AddTransactionViewModel.kt` (645 lines).
 
 ### 4. Feature: Accounts & Virtual Envelopes (`feature/accounts`, `feature/envelopes`,
+
 `domain/envelope`)
 
 - **State Streams & Carry-Over**:
@@ -174,6 +175,7 @@ to re-run this exact audit on the full codebase or any single feature/file.
     - `CreateTemplateScreen.kt` (640 lines).
 
 ### 7. Feature: Data Portability, Statements & Reports (`feature/portability`, `feature/statements`,
+
 `feature/reports`, `core/data/portability`)
 
 - **Nested `combine` `Triple` Boxing (`GC-C1`)**:
@@ -188,6 +190,7 @@ to re-run this exact audit on the full codebase or any single feature/file.
       `sharedpref` (`SEC-A1`).
 
 ### 8. Feature: Analytics, Achievements, Onboarding, Settings & QA Lab (`feature/analytics`,
+
 `feature/achievements`, `feature/onboarding`, `feature/settings`, `feature/qalab`)
 
 - **Nested `combine` in Settings (`GC-C1`)**:

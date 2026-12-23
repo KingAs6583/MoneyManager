@@ -43,7 +43,9 @@ Shell: [App.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/mo
 ## 3. Accounts, Categories & Virtual Envelopes (`feature/accounts`, `feature/envelopes`)
 
 ### Sub-Tabs Inside
-**Accounts** ([AccountsHubScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountsHubScreen.kt))
+
+**Accounts**
+([AccountsHubScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountsHubScreen.kt))
 
 - **Accounts
   sub-tab:** [AccountsTabContent.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/AccountsTabContent.kt)
@@ -74,7 +76,9 @@ Shell: [App.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/mo
 ## 4. Wealth, Investments, Assets & Debts (`feature/investments`, `feature/debts`)
 
 ### Sub-Tabs Inside
-**Wealth** ([InvestmentsScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/InvestmentsScreen.kt))
+
+**Wealth**
+([InvestmentsScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/InvestmentsScreen.kt))
 
 - **Overview
   sub-tab:** [InvestmentsOverviewTab.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsOverviewTab.kt)

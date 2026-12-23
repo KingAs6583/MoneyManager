@@ -18,7 +18,7 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow

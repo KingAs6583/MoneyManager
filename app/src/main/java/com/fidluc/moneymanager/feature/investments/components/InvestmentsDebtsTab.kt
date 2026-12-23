@@ -69,6 +69,7 @@ import com.fidluc.moneymanager.feature.investments.DebtsTabUiState
 import com.fidluc.moneymanager.feature.investments.UrgentObligationType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @Composable
@@ -599,7 +600,7 @@ private fun PersonalDebtObligationCard(
                                 val now = System.currentTimeMillis()
                                 val isOverdue = debt.dueDate < now
                                 val overdueDays = if (isOverdue) {
-                                    java.util.concurrent.TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
+                                    TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
                                         .coerceAtLeast(1L)
                                 } else 0L
                                 Surface(

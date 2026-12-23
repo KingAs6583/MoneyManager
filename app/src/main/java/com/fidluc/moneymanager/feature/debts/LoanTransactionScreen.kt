@@ -68,6 +68,7 @@ fun LoanTransactionScreen(
     loanRemainingBalances: Map<Long, Double> = emptyMap(),
     bankAccounts: List<AccountEntity>,
     bankAccountBalances: Map<Long, Double> = emptyMap(),
+    expenseCategories: List<AccountEntity> = emptyList(),
     onSaveEmiOrPrepay: suspend (
         debtId: Long,
         loanAccountId: Long,
@@ -75,6 +76,7 @@ fun LoanTransactionScreen(
         interest: Double,
         foreclosureCharges: Double,
         bankAccountId: Long,
+        interestExpenseAccountId: Long?,
         notes: String,
         timestamp: Long
     ) -> Unit,
@@ -102,6 +104,7 @@ fun LoanTransactionScreen(
     }
 
     var selectedBankId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedInterestExpenseAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     var selectedTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -115,8 +118,39 @@ fun LoanTransactionScreen(
     LaunchedEffect(selectedLoan?.id, selectedTab) {
         if (selectedTab == 0 && selectedLoan != null && principalText.isBlank()) {
             val emi = selectedLoan.emiAmount ?: 0.0
+            val remaining = loanRemainingBalances[selectedLoan.id] ?: selectedLoan.principalAmount
             if (emi > 0.0) {
-                principalText = if (emi % 1.0 == 0.0) emi.toLong().toString() else emi.toString()
+                val monthlyRate = if (selectedLoan.interestRate > 0.0) {
+                    (selectedLoan.interestRate / 100.0) / 12.0
+                } else {
+                    0.0
+                }
+                val estimatedInterest = if (monthlyRate > 0.0 && remaining > 0.0) {
+                    kotlin.math.round((remaining * monthlyRate) * 100.0) / 100.0
+                } else {
+                    0.0
+                }
+                val cappedInterest = estimatedInterest.coerceIn(0.0, emi)
+                val rawPrincipal = (emi - cappedInterest).coerceAtLeast(0.0)
+                val cappedPrincipal = if (remaining > 0.0) {
+                    rawPrincipal.coerceAtMost(remaining)
+                } else {
+                    rawPrincipal
+                }
+                principalText = if (cappedPrincipal % 1.0 == 0.0) {
+                    cappedPrincipal.toLong().toString()
+                } else {
+                    String.format(java.util.Locale.US, "%.2f", cappedPrincipal)
+                }
+                if (cappedInterest > 0.0 && interestText.isBlank()) {
+                    interestText = if (cappedInterest % 1.0 == 0.0) {
+                        cappedInterest.toLong().toString()
+                    } else {
+                        String.format(java.util.Locale.US, "%.2f", cappedInterest)
+                    }
+                } else if (monthlyRate == 0.0 && interestText.isBlank()) {
+                    interestText = "0"
+                }
             }
         }
     }
@@ -181,6 +215,21 @@ fun LoanTransactionScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
                             }
+                            if (selectedTab != 2) {
+                                val remainingBalance = loanRemainingBalances[selectedLoan.id]
+                                if (remainingBalance != null && remainingBalance > 0.0 && principal > remainingBalance + 0.01) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Principal cannot exceed remaining balance (${
+                                                formatter.formatExact(
+                                                    remainingBalance
+                                                )
+                                            })"
+                                        )
+                                    }
+                                    return@Button
+                                }
+                            }
                             isSubmitting = true
                             scope.launch {
                                 try {
@@ -200,6 +249,7 @@ fun LoanTransactionScreen(
                                             interest,
                                             foreclosureCharges,
                                             bankId,
+                                            selectedInterestExpenseAccountId,
                                             notesText,
                                             selectedTimestamp
                                         )
@@ -301,6 +351,19 @@ fun LoanTransactionScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (selectedTab != 2 && expenseCategories.isNotEmpty()) {
+                TransactionBottomSheetSelector(
+                    label = "Interest Expense Category (Optional)",
+                    items = expenseCategories,
+                    selectedItem = expenseCategories.find { it.id == selectedInterestExpenseAccountId },
+                    onSelect = { selectedInterestExpenseAccountId = it.id },
+                    itemLabel = { it.name },
+                    itemKey = { it.id },
+                    itemSecondaryLabel = { "Expense Category" },
+                    searchPlaceholder = "Auto (default Interest Expense)..."
                 )
             }
 

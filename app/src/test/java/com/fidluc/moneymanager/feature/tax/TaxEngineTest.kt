@@ -4,12 +4,15 @@ import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxEngine
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
-import com.fidluc.moneymanager.feature.tax.engine.IndiaNewRegimeEngine
-import com.fidluc.moneymanager.feature.tax.engine.IndiaOldRegimeEngine
-import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
-import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxEngine
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.IndiaNewRegimeEngine
+import com.fidluc.moneymanager.domain.tax.IndiaOldRegimeEngine
+import com.fidluc.moneymanager.domain.tax.TaxDeductions
+import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxRegime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -243,12 +246,12 @@ class TaxEngineTest {
         )
 
         // Case A: Realized LTCG is 25,000 (exemptLtcg consumed = 25,000) so remaining exemption = 100,000
-        val cgSummaryA = com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary(
+        val cgSummaryA = CapitalGainsSummary(
             equityLtcg = 25_000.0,
             exemptLtcg = 25_000.0
         )
         val summaryA =
-            com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine.computeHarvestingOpportunities(
+            TaxHarvestingEngine.computeHarvestingOpportunities(
                 positions = openPositions,
                 realizedCgSummary = cgSummaryA,
                 currentTimestamp = now
@@ -273,12 +276,12 @@ class TaxEngineTest {
         assertEquals(20_000.0, summaryA.totalUnrealizedLosses, 0.01)
 
         // Case B: Realized LTCG is already 125,000 (exemptLtcg consumed = 125,000; quota exhausted)
-        val cgSummaryB = com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary(
+        val cgSummaryB = CapitalGainsSummary(
             equityLtcg = 125_000.0,
             exemptLtcg = 125_000.0
         )
         val summaryB =
-            com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingEngine.computeHarvestingOpportunities(
+            TaxHarvestingEngine.computeHarvestingOpportunities(
                 positions = openPositions,
                 realizedCgSummary = cgSummaryB,
                 currentTimestamp = now
@@ -293,7 +296,7 @@ class TaxEngineTest {
     @Test
     fun testTaxPolicyConfig_customPolicyLimits() {
         // Test future policy amendment: LTCG exemption raised to 1.5L, STCG to 25%, New Regime Std Deduction to 1.0L, 80C cap to 2.0L
-        val customConfig = com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig(
+        val customConfig = TaxPolicyConfig(
             ltcgExemptionLimit = 150_000.0,
             stcgRate = 0.25,
             ltcgRate = 0.15,

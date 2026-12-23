@@ -4,8 +4,8 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.dao.TaxTemplateDao
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.TaxProfileParser
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

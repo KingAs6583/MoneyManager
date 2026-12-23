@@ -375,8 +375,12 @@ class InvestmentRepository(
                 )
 
                 if (cleanNew != cleanOld && accountDao != null) {
+                    val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
                     val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
-                    if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                    // Only rename the shared Portfolio account when no holdings remain under cleanOld.
+                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
+                        accountDao.getAccountByName("Portfolio: $cleanNew") == null
+                    ) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",

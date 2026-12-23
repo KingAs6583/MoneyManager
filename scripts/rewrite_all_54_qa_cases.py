@@ -82,8 +82,8 @@ UPDATES = {
         "Categories -> Tap 'Monthly Salary' (Category Detail)",
         "Category 'Monthly Salary' exists.",
         "Sections checked: SPEND SHARE | Subcategories | Envelope Allocation Rules | Transactions",
-        "1. Open Category Detail for 'Monthly Salary'.\n2. Scroll to 'Envelope Allocation Rules' section.\n3. Tap the add/manage rules action to jump to Envelope Allocation Rules.\n4. Verify rules list is pre-filtered to 'Monthly Salary'.",
-        "Category Detail shows 'Subcategories', 'Envelope Allocation Rules', and 'Direct Transactions', and navigating to rules filters directly to that category."
+        "1. Open Category Detail for 'Monthly Salary'.\n2. Scroll to 'Envelope Allocation Rules' section.\n3. Tap the add/manage rules action to jump to Envelope Allocation Rules.\n4. Verify 'Monthly Salary' is automatically expanded and scrolled into view (all categories remain in the list).",
+        "Category Detail shows 'Subcategories', 'Envelope Allocation Rules', and 'Direct Transactions', and navigating to rules expands 'Monthly Salary' and scrolls it into view without filtering out other categories."
     ),
 
     # ==================== SECTION 3: ENVELOPES & PRIVACY ====================
@@ -189,10 +189,10 @@ UPDATES = {
     ),
     "TC-04-09": (
         "Bottom Bar -> Ledger -> FAB (+) -> '+ Income'",
-        "'Monthly Salary' has 50/30/20 rules (TC-03-04) and a child subcategory with no direct rule.",
-        "Amount: 100000\nDeposit Account: HDFC Bank\nIncome Category: Monthly Salary (then switch to child subcategory)",
-        "1. Open Ledger -> FAB (+) -> '+ Income'.\n2. Enter Amount = 100000 and select 'Deposit Account' = HDFC Bank.\n3. Select 'Income Category' = Monthly Salary.\n4. Scroll to inspect the 'Auto-Allocation Preview' card before saving.\n5. Switch category to the subcategory with no own rule and re-check the card.",
-        "'Auto-Allocation Preview' displays Bills ₹50,000, Wants ₹30,000, Emergency ₹20,000, spillover lines ('↳ Spillover: ...'), and 'Free Cash (Unallocated)'; switching to subcategory shows inherited parent rule preview."
+        "'Monthly Salary' has uncapped 50/30/20 rules (TC-03-04) and a child subcategory with no direct rule.",
+        "Fixture A (Uncapped 50/30/20): Amount: 100000 | Deposit Account: HDFC Bank | Income Category: Monthly Salary\nFixture B (Capped + Spillover): Cap 'Bills' so 50000 overflows -> spillover target configured\nFixture C (Residual Cash): Rules total < 100% (e.g. 50% + 30% = 80%)",
+        "1. Open Ledger -> FAB (+) -> '+ Income'.\n2. Enter Amount = 100000, Deposit Account = HDFC Bank, Income Category = Monthly Salary.\n3. Inspect 'Auto-Allocation Preview' for Fixture A (uncapped 50/30/20).\n4. Switch to the child subcategory with no own rule and re-check inherited preview.\n5. Test Fixture B (capped envelope with spillover target) and Fixture C (rules totaling < 100%) to verify spillover and Free Cash rows appear only when applicable.",
+        "Fixture A shows ONLY Bills ₹50,000, Wants ₹30,000, and Emergency ₹20,000 (no spillover or Free Cash rows since all ₹100,000 is allocated). Fixture B shows '↳ Spillover: ...' only on overflow. Fixture C shows 'Free Cash (Unallocated)' only when unallocated funds remain. Switching to the child subcategory shows the inherited parent rule preview."
     ),
     "TC-04-10": (
         "Settings -> 'Scheduled Transactions & Rules' -> Inline Edit icon",
@@ -213,9 +213,9 @@ UPDATES = {
     "TC-05-02": (
         "Wealth -> Debts -> Tap 'Car Loan' -> 'Record EMI / Principal'",
         "Car Loan exists (TC-05-01); HDFC Bank has sufficient funds.",
-        "Action: Record EMI / Principal\nLoan Account: Car Loan\nPrincipal + Interest (₹) - Optional\nFull Foreclosure: OFF (test toggle preview too)\nNotes (Optional): Monthly EMI #1",
-        "1. Open Car Loan detail screen -> tap 'Record EMI / Principal'.\n2. Confirm 'Loan Account' and optional 'Interest (₹) - Optional' pre-fill based on outstanding principal + estimated interest.\n3. Verify 'Total Cash Outflow' updates dynamically.\n4. Toggle 'Full Foreclosure' ON to verify penalty field ('0.00 (e.g. 2% bank penalty + GST)'), then turn OFF and Save.\n5. Re-open Car Loan detail.",
-        "Principal reduces 'REMAINING LIABILITY', interest posts to Interest Expense, and HDFC Bank decreases by 'Total Cash Outflow'."
+        "Pay From Bank: HDFC Bank\nTab 1 (Pay EMI): Principal + Interest pre-filled from EMI split | Optional Interest Expense Category | Notes: Monthly EMI #1\nTab 2 (Prepay / Foreclosure): Separate check using 'Full Foreclosure' fill chip (one-way fill; restore principal before saving EMI)",
+        "1. Open Car Loan detail screen -> tap 'Record EMI / Principal'.\n2. Select 'Pay From Bank' = HDFC Bank.\n3. On the 'Pay EMI' tab, verify Principal and Interest are pre-filled from the loan's calculated EMI split (interest = 0 for 0% loans) and optionally choose an Interest Expense Category.\n4. Separately open the 'Prepay' tab to verify 'Remaining Balance', 'Accrued Interest', 'Foreclosure / Prepayment Charges', and the 'Full Foreclosure' fill chip (which fills remaining principal into the amount field).\n5. Return to the 'Pay EMI' tab, restore the intended EMI principal/interest split, verify 'Total Cash Outflow', and Save.\n6. Re-open Car Loan detail.",
+        "Principal reduces 'REMAINING LIABILITY' (capped at remaining balance on EMI/Prepay), interest posts to the chosen Interest Expense category (or default if left empty), and HDFC Bank decreases by 'Total Cash Outflow'."
     ),
     "TC-05-03": (
         "Bottom Bar -> Accounts -> Credit Cards -> 'HDFC Regalia'",

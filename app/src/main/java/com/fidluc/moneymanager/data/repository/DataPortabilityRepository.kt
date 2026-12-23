@@ -15,8 +15,8 @@ import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first

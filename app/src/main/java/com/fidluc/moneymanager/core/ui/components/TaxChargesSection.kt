@@ -324,6 +324,39 @@ fun TaxChargesSection(
                         shape = RoundedCornerShape(12.dp)
                     )
 
+                    // Independent Fee / Making Charges Input (Expense mode only; tax rate does not apply to fee)
+                    if (!isIncomeMode) {
+                        OutlinedTextField(
+                            value = makingChargesInput,
+                            onValueChange = { input ->
+                                if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
+                                    makingChargesInput = input
+                                }
+                            },
+                            trailingIcon = {
+                                if (makingChargesInput.isNotBlank()) {
+                                    IconButton(onClick = { makingChargesInput = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "Clear Fee",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Fee / Making Charges (Optional)") },
+                            placeholder = { Text("e.g. 250") },
+                            prefix = { Text(currencySymbol) },
+                            supportingText = {
+                                Text("Tracked separately; tax rate does not apply to this fee.")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
                     // Live Cost Breakdown Summary
                     Surface(
                         shape = RoundedCornerShape(12.dp),

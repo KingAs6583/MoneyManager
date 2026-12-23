@@ -42,7 +42,6 @@ graph TD
         UI["Feature Screen Shells\n(feature/*Screen.kt)"]
         COMPS["Extracted Sub-Components\n(feature/*/components/*.kt)"]
         CL["Centralized CompositionLocals\n(LocalSettingsActions, LocalUiPreferences,\nLocalFinancialPrivacyFormatter, LocalDateFormat)"]
-        
         APP --> NAV
         NAV --> UI
         UI --> COMPS
@@ -62,18 +61,18 @@ graph TD
         VM -->|Math Utilities| CALC
     end
 
-    subgraph Data ["Data & Storage Layer"]
-        REPO["Repositories\n(data/repository/*Repository.kt)"]
-        ROOM["Room Database + DAOs\n(data/database/dao/*Dao.kt)"]
-        ENT["Entities & SQLite Tables\n(data/database/entity/*Entity.kt)"]
-        DS["Jetpack DataStore Preferences\n(AppSettingsDataStore & AppConfigDataStore)"]
-        
-        VM -->|Coordinates Data Streams| REPO
-        DE -->|Pure Domain Rules| REPO
-        REPO -->|Executes DB Transactions| ROOM
-        ROOM -->|CRUD & SQLite Aggregations| ENT
-        DS -->|Settings Streams (Root Only)| CL
-    end
+subgraph Data ["Data & Storage Layer"]
+REPO["Repositories\n(data/repository/*Repository.kt)"]
+ROOM["Room Database + DAOs\n(data/database/dao/*Dao.kt)"]
+ENT["Entities & SQLite Tables\n(data/database/entity/*Entity.kt)"]
+DS["Jetpack DataStore Preferences\n(AppSettingsDataStore & AppConfigDataStore)"]
+
+VM -->|Coordinates Data Streams|REPO
+DE -->|Pure Domain Rules|REPO
+REPO -->|Executes DB Transactions|ROOM
+ROOM -->|CRUD & SQLite Aggregations|ENT
+DS -->|Settings Streams ( Root Only )|CL
+end
 ```
 
 ### Key Architectural Standards & Invariants
@@ -176,7 +175,7 @@ amortization (Straight-Line & Written Down Value), and liquidation/disposal.
 - Hosted in [
   `InvestmentsNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/InvestmentsNavGraph.kt):
     -
-    `AppRoutes.AddCapitalizedAssetRoute(initialName, initialCost, initialNotes, initialIncludeInNetWorth)`
+  `AppRoutes.AddCapitalizedAssetRoute(initialName, initialCost, initialNotes, initialIncludeInNetWorth)`
     - `AppRoutes.AssetHistoryRoute(assetId: Long)`
     - `AppRoutes.LiquidateAssetRoute(assetId: Long)`
 
@@ -357,9 +356,9 @@ ledger settlement without distorting nominal income and expense calculations.
     - `AppRoutes.InvestmentsRoute(initialTab = "DEBTS")` (Debts & Loans tab inside Wealth hub)
   -
   `AppRoutes.CreateDebtLoanRoute(initialType: String = "LENT_TO_OTHER", prefilledCounterpartyName: String? = null, debtLoanId: Long? = null)`
-  - `AppRoutes.DebtDetailRoute(debtLoanId: Long? = null, accountId: Long? = null)` (Polymorphic
-    counterparty drilldown)
-  - `AppRoutes.LoanDetailRoute(debtLoanId: Long)` (Dedicated bank loan drilldown)
+    - `AppRoutes.DebtDetailRoute(debtLoanId: Long? = null, accountId: Long? = null)` (Polymorphic
+      counterparty drilldown)
+    - `AppRoutes.LoanDetailRoute(debtLoanId: Long)` (Dedicated bank loan drilldown)
 
 ### Unit Tests
 
@@ -404,16 +403,16 @@ task execution, and 1-tap entry bookmark templates.
   - [
       `TransactionFormHeader.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionFormHeader.kt) -
       Tab strip and amount input keypad.
-    - [
-      `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) & [
-      `SearchableBottomSheetSelector.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/SearchableBottomSheetSelector.kt) -
-      Shared searchable bottom-sheet pickers for accounts, categories, envelopes, and brokers.
-    - [
-      `TransactionAdditionalDetailsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionAdditionalDetailsCard.kt) -
-      Optional Budget Envelope, asset-linked Capital Asset (shown only when asset-linked), and
-      collapsed-by-default Tax & Fees (`InfoIconButton`).
-    - [
-      `CategoryDisplayHelper.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/CategoryDisplayHelper.kt)
+      - [
+        `TransactionPickerRow.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionPickerRow.kt) & [
+        `SearchableBottomSheetSelector.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/components/SearchableBottomSheetSelector.kt) -
+        Shared searchable bottom-sheet pickers for accounts, categories, envelopes, and brokers.
+      - [
+        `TransactionAdditionalDetailsCard.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/TransactionAdditionalDetailsCard.kt) -
+        Optional Budget Envelope, asset-linked Capital Asset (shown only when asset-linked), and
+        collapsed-by-default Tax & Fees (`InfoIconButton`).
+      - [
+        `CategoryDisplayHelper.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/components/CategoryDisplayHelper.kt)
 - **Transaction Details**: [
   `TransactionDetailScreen.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/TransactionDetailScreen.kt) -
   Complete ledger leg breakdown, envelope deductions, and void/reversal actions.
@@ -537,7 +536,7 @@ task execution, and 1-tap entry bookmark templates.
   `LedgerNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/LedgerNavGraph.kt):
     - `AppRoutes.LedgerRoute`
     -
-    `AppRoutes.AddTransactionRoute(transactionType, prefilledAssetId, prefilledTimestamp, prefillJournalId)`
+  `AppRoutes.AddTransactionRoute(transactionType, prefilledAssetId, prefilledTimestamp, prefillJournalId)`
     - `AppRoutes.TransactionDetailRoute(journalId: Long)`
     - `AppRoutes.ScheduledRulesRoute`
     - `AppRoutes.CreateRecurringTransactionRoute`
@@ -815,10 +814,11 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
     - `AppRoutes.CreateEnvelopeRoute(envelopeId: Long?)`
   - `AppRoutes.EnvelopeRulesRoute(filterCategoryId: Long? = null)` *(auto-expands & scrolls to
     target category)*
-  - `AppRoutes.CreateEnvelopeRuleRoute(categoryId: Long?, ruleId: Long?, envelopeId: Long? = null)`
+  -
+  `AppRoutes.CreateEnvelopeRuleRoute(categoryId: Long?, ruleId: Long?, envelopeId: Long? = null)`
     *(preselects target envelope when launched from Envelope Detail)*
-  - `AppRoutes.CreateGoalRoute` *(legacy — standalone goals consolidated into `SAVINGS_GOAL`
-    envelopes)*
+    - `AppRoutes.CreateGoalRoute` *(legacy — standalone goals consolidated into `SAVINGS_GOAL`
+      envelopes)*
 
 ### Unit Tests
 
@@ -917,6 +917,7 @@ category breakdowns, and Indian/Global fiscal year comparative charts.
 ---
 
 ## 9. Feature Domain 8: Data Portability, Bank Statements & Financial Reports (
+
 `feature/portability`, `feature/statements`, `feature/reports`)
 
 Handles offline data freedom across three decoupled domains: full AES-256 encrypted database
@@ -976,7 +977,8 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
     `prepareMergePreview` (O (1)-memory SQL `COUNT` diff) and displays `MergeComparePreviewDialog`
     in `DataPortabilityScreen.kt` before committing `(id, updated_at)` account/transaction updates
     and 250-row chunked inserts.
-  - **Streaming Fiscal-Year `.xlsx` Export (`ExcelWorkbookGenerator` / `FinancialReportsScreen`)**:
+  - **Streaming Fiscal-Year `.xlsx` Export (`ExcelWorkbookGenerator` /
+    `FinancialReportsScreen`)**:
     Uses `SheetStream` (`v1.1.0`) to stream `Summary_Accounts` (Opening, Inflows, Outflows, Net
     Change, Closing + `SUM` formulas), `Profit_and_Loss`, `Balance_Sheet`, `Summary_Envelopes`
     (Opening Balance, Allocated, Spent, Net Change, Closing Balance + `TOTAL` `SUM` row), and
@@ -1182,41 +1184,41 @@ and provides interactive side-by-side regime comparison.
 - **UiState**: [
   `TaxAndPnlUiState.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlUiState.kt)
 
-### Domain Engines (`feature/tax/engine/`)
+### Domain Engines (`domain/tax/`)
 
 - [
-  `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxEngine.kt) -
+  `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalTaxEngine.kt) -
   Parameterized progressive bracket tax engine supporting finite bracket excess fallback, Section
   87A rebate marginal relief, and surtax/cess.
 - [
-  `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalCapitalGainsEngine.kt) -
+  `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalCapitalGainsEngine.kt) -
   Multi-asset capital gains calculator evaluating equity, bullion, and debt holding periods against
   regional statutory rules.
 - [
-  `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalAdvanceTaxEngine.kt) -
+  `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalAdvanceTaxEngine.kt) -
   Installment milestone calculator honoring statutory liability thresholds and zero-liability
   fulfillment.
 - [
-  `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxProfileParser.kt) -
+  `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/TaxProfileParser.kt) -
   Pure Kotlin serialization (`kotlinx.serialization.json.Json`) parser for regional tax profiles.
 - [
-  `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxModels.kt) -
+  `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalTaxModels.kt) -
   `@Serializable` domain models: `TaxProfileModel`, `TaxBracketModel`, `CapitalGainsRuleModel`,
   `AdvanceTaxMilestoneModel`.
 - [
-  `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/CapitalGainsTaxEngine.kt) -
+  `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/CapitalGainsTaxEngine.kt) -
   Legacy Indian STCG (20%) & LTCG (12.5% over ₹1.25L) computation.
 - [
-  `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaNewRegimeEngine.kt) -
+  `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/IndiaNewRegimeEngine.kt) -
   Indian FY 2024-25 / 2025-26 default regime engine.
 - [
-  `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaOldRegimeEngine.kt) -
+  `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/IndiaOldRegimeEngine.kt) -
   Indian traditional regime engine with Chapter VI-A deductions.
 - [
-  `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/AdvanceTaxEngine.kt) -
+  `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/AdvanceTaxEngine.kt) -
   Indian quarterly installment schedules and Section 234B/234C interest liability.
 - [
-  `TaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxModels.kt)
+  `TaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/TaxModels.kt)
 
 ### Repositories
 
@@ -1751,15 +1753,15 @@ When you receive a specific task, follow these direct jump recipes:
 
 1. Universal Multi-Jurisdiction Engine & Profile Parser:
     - Progressive bracket calculator: [
-      `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxEngine.kt).
+      `UniversalTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalTaxEngine.kt).
     - Multi-asset capital gains calculator: [
-      `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalCapitalGainsEngine.kt).
+      `UniversalCapitalGainsEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalCapitalGainsEngine.kt).
     - Milestone installment scheduler: [
-      `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalAdvanceTaxEngine.kt).
+      `UniversalAdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalAdvanceTaxEngine.kt).
     - Pure Kotlin serialization profile parser: [
-      `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/TaxProfileParser.kt).
+      `TaxProfileParser.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/TaxProfileParser.kt).
     - Domain models: [
-      `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/UniversalTaxModels.kt).
+      `UniversalTaxModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/UniversalTaxModels.kt).
 2. Regional Profile Persistence & Room Tables:
     - Tax template entity: [
       `TaxTemplateEntity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/entity/TaxTemplateEntity.kt)
@@ -1771,10 +1773,10 @@ When you receive a specific task, follow these direct jump recipes:
     - Pre-seeded profiles in database: [
       `DefaultDataSeeder.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/DefaultDataSeeder.kt).
 3. Legacy Indian Regimes & statutory indexation rules: [
-   `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/CapitalGainsTaxEngine.kt), [
-   `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaNewRegimeEngine.kt), [
-   `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/IndiaOldRegimeEngine.kt), [
-   `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/engine/AdvanceTaxEngine.kt).
+   `CapitalGainsTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/CapitalGainsTaxEngine.kt), [
+   `IndiaNewRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/IndiaNewRegimeEngine.kt), [
+   `IndiaOldRegimeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/IndiaOldRegimeEngine.kt), [
+   `AdvanceTaxEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/domain/tax/AdvanceTaxEngine.kt).
 4. Data aggregation & ViewModels: [
    `TaxRegimesViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxRegimesViewModel.kt), [
    `TaxPnlFlowsViewModel.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxPnlFlowsViewModel.kt) ->

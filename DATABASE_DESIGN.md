@@ -463,6 +463,7 @@ CREATE VIRTUAL TABLE transactions_fts USING fts5(
 ```
 
 ### Tables 14–22: Additional Core, Sandbox & Metadata Entities (22 Total Entities in
+
 `MoneyManagerDatabase`)
 
 - **Table 14 (`recurring_transactions`)**: `RecurringTransactionEntity` — Scheduled rules

@@ -756,7 +756,7 @@ class AssetRepository(
                         accountId = lossAccId,
                         amount = kotlin.math.abs(diff),
                         entryType = EntryType.DEBIT,
-                        notes = "Non-operating Capital Loss on Disposal ($disposalType) — book-value adjustment"
+                        notes = "Non-operating Capital Loss on Disposal ($disposalType) - book-value adjustment"
                     )
                 )
             }

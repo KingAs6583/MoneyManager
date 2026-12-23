@@ -116,7 +116,7 @@ fun TransactionDetailScreen(
     if (showDeleteConfirmDialog) {
         ConfirmationDialog(
             title = "Delete Transaction",
-            message = "Permanently removes this transaction from your ledger. This cannot be undone — use Void instead to keep an audit trail.",
+            message = "Permanently removes this transaction from your ledger. This cannot be undone; use Void instead to keep an audit trail.",
             onConfirm = {
                 showDeleteConfirmDialog = false
                 viewModel.deleteTransaction()

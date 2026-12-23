@@ -7,7 +7,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

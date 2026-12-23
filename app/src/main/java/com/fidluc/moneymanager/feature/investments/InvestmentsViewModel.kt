@@ -24,7 +24,8 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
+import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
+import com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview

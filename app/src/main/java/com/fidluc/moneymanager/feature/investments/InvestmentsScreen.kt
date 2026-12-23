@@ -31,12 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
-import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
+import com.fidluc.moneymanager.feature.investments.capitalassets.InvestmentsAssetsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsDebtsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsOverviewTab
-import com.fidluc.moneymanager.feature.investments.components.InvestmentsPortfolioTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsSpeedDialFab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsTopBar
+import com.fidluc.moneymanager.feature.investments.portfolio.InvestmentsPortfolioTab
 import kotlinx.coroutines.launch
 
 /**

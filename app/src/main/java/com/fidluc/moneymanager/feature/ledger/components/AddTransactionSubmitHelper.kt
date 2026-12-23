@@ -3,8 +3,8 @@ package com.fidluc.moneymanager.feature.ledger.components
 import androidx.compose.material3.SnackbarHostState
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 

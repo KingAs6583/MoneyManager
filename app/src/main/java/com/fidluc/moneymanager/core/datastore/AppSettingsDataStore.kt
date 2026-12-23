@@ -11,11 +11,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
-import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 

@@ -82,6 +82,7 @@ fun CreateRecurringTransactionScreen(
     var selectedFromAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedToAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
+    var missingStoredEnvelopeId by remember { mutableStateOf<Long?>(null) }
     val frequencyOptions = remember {
         listOf(
             RecurrenceFrequency.DAILY to "Daily",
@@ -129,8 +130,14 @@ fun CreateRecurringTransactionScreen(
         }
         selectedFromAccount = fromInc ?: fromAsset
         selectedToAccount = toExp ?: toAsset
-        selectedEnvelope =
+        val matchedEnvelope =
             rule.envelopeId?.let { id -> uiState.envelopes.firstOrNull { it.id == id } }
+        selectedEnvelope = matchedEnvelope
+        missingStoredEnvelopeId = if (rule.envelopeId != null && matchedEnvelope == null) {
+            rule.envelopeId
+        } else {
+            null
+        }
         selectedFrequencyIndex = frequencyOptions
             .indexOfFirst { it.first == rule.frequency }
             .takeIf { it >= 0 } ?: 3
@@ -264,10 +271,36 @@ fun CreateRecurringTransactionScreen(
                 // Optional Budget Envelope Selector (Expenses only)
                 RecurringPickerField(
                     label = "Budget Envelope (Optional)",
-                    value = selectedEnvelope?.name ?: "None (Unassigned)",
+                    value = when {
+                        selectedEnvelope != null -> selectedEnvelope?.name ?: "None (Unassigned)"
+                        missingStoredEnvelopeId != null -> "Archived / Missing Envelope (Select or Clear)"
+                        else -> "None (Unassigned)"
+                    },
                     isSelected = selectedEnvelope != null,
                     onClick = { showEnvelopeSheet = true }
                 )
+                if (missingStoredEnvelopeId != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Previously linked envelope is archived or missing. Pick a replacement or clear it before saving.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            selectedEnvelope = null
+                            missingStoredEnvelopeId = null
+                        }) {
+                            Text("Clear")
+                        }
+                    }
+                }
             }
 
             // Start / Next Due Date Selector
@@ -336,6 +369,9 @@ fun CreateRecurringTransactionScreen(
 
             Button(
                 onClick = {
+                    if (selectedTypeIndex == 0 && missingStoredEnvelopeId != null) {
+                        return@Button
+                    }
                     val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
                     val freq = frequencyOptions.getOrNull(selectedFrequencyIndex)?.first
                         ?: RecurrenceFrequency.MONTHLY
@@ -354,7 +390,7 @@ fun CreateRecurringTransactionScreen(
                         nextDueDate = nextDueDateMillis
                     )
                 },
-                enabled = !uiState.isSaving,
+                enabled = !uiState.isSaving && (selectedTypeIndex != 0 || missingStoredEnvelopeId == null),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -443,6 +479,7 @@ fun CreateRecurringTransactionScreen(
             items = uiState.envelopes,
             onItemSelected = {
                 selectedEnvelope = it
+                missingStoredEnvelopeId = null
                 showEnvelopeSheet = false
             },
             onDismiss = { showEnvelopeSheet = false },

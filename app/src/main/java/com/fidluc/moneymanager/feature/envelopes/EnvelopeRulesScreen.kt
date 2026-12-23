@@ -87,6 +87,7 @@ fun EnvelopeRulesScreen(
     val finColors = MaterialTheme.financialColors
     val expandedStates = remember { mutableStateMapOf<Long, Boolean>() }
     val listState = rememberLazyListState()
+    var hasInitializedExpanded by remember(initialExpandedCategoryId) { mutableStateOf(false) }
     var hasAutoScrolled by remember(initialExpandedCategoryId) { mutableStateOf(false) }
     var rulePendingDelete by remember { mutableStateOf<EnvelopeRuleEntity?>(null) }
     var showRulesInfoSheet by remember { mutableStateOf(false) }
@@ -98,18 +99,24 @@ fun EnvelopeRulesScreen(
         )
     }
 
-    LaunchedEffect(initialExpandedCategoryId, categoryRulesItems) {
-        if (initialExpandedCategoryId != null && initialExpandedCategoryId > 0L) {
+    LaunchedEffect(initialExpandedCategoryId) {
+        if (initialExpandedCategoryId != null && initialExpandedCategoryId > 0L && !hasInitializedExpanded) {
             expandedStates[initialExpandedCategoryId] = true
-            if (!hasAutoScrolled && categoryRulesItems.isNotEmpty()) {
-                val targetIndex = categoryRulesItems.indexOfFirst {
-                    it.category.id == initialExpandedCategoryId
-                }
-                if (targetIndex >= 0) {
-                    // +1 accounts for the informational overview banner item above the category cards.
-                    listState.animateScrollToItem(targetIndex + 1)
-                    hasAutoScrolled = true
-                }
+            hasInitializedExpanded = true
+        }
+    }
+
+    LaunchedEffect(initialExpandedCategoryId, categoryRulesItems) {
+        if (initialExpandedCategoryId != null && initialExpandedCategoryId > 0L &&
+            !hasAutoScrolled && categoryRulesItems.isNotEmpty()
+        ) {
+            val targetIndex = categoryRulesItems.indexOfFirst {
+                it.category.id == initialExpandedCategoryId
+            }
+            if (targetIndex >= 0) {
+                // +1 accounts for the informational overview banner item above the category cards.
+                listState.animateScrollToItem(targetIndex + 1)
+                hasAutoScrolled = true
             }
         }
     }

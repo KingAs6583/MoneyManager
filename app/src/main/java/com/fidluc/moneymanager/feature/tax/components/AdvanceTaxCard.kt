@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.AdvanceTaxUiState
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable

@@ -53,12 +53,12 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
+import com.fidluc.moneymanager.domain.tax.TaxBracketModel
+import com.fidluc.moneymanager.domain.tax.TaxProfileParser
 import com.fidluc.moneymanager.feature.tax.components.TaxBracketRowItem
 import com.fidluc.moneymanager.feature.tax.components.TaxJsonEditorTab
 import com.fidluc.moneymanager.feature.tax.components.TaxParametersSection
 import com.fidluc.moneymanager.feature.tax.components.TaxProfileMetadataSection
-import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

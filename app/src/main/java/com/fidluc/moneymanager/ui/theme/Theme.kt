@@ -21,11 +21,11 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 
 private object NoOpSettingsActions : SettingsActions {
     override fun togglePrivacyMode() {}

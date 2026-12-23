@@ -69,12 +69,12 @@ import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.util.openExportedFile
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
 import com.fidluc.moneymanager.feature.tax.components.TaxPnlFlowsTabContent
 import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
 import com.fidluc.moneymanager.feature.tax.components.TaxRegimesTabContent
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import kotlinx.coroutines.launch
 
 private enum class ProfilePickerMode {
