@@ -27,10 +27,11 @@ def find_dashes(root_dir):
     return results
 
 if __name__ == '__main__':
-    project_root = r'D:\Projects\MoneyManager\app\src\main'
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.join(os.path.dirname(script_dir), 'app', 'src', 'main')
     matches = find_dashes(project_root)
 
-    output_file = r'D:\Projects\MoneyManager\script\dash_results.txt'
+    output_file = os.path.join(script_dir, 'dash_results.txt')
     with open(output_file, 'w', encoding='utf-8') as out:
         out.write('\n'.join(matches))
 

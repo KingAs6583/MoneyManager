@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

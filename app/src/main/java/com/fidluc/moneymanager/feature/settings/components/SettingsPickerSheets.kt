@@ -7,10 +7,10 @@ import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.ui.components.OptionSelectionSheet
 import com.fidluc.moneymanager.core.ui.components.SelectionOption
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.settings.DisplayPreferencesUiState
 import com.fidluc.moneymanager.feature.settings.SecurityPreferencesUiState
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel

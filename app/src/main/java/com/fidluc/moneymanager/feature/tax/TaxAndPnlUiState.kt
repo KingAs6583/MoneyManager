@@ -3,11 +3,12 @@ package com.fidluc.moneymanager.feature.tax
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsSummary
-import com.fidluc.moneymanager.feature.tax.engine.RegimeComparison
-import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
-import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.RegimeComparison
+import com.fidluc.moneymanager.domain.tax.TaxDeductions
+import com.fidluc.moneymanager.domain.tax.TaxHarvestingSummary
+import com.fidluc.moneymanager.domain.tax.TaxRegime
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -103,6 +104,6 @@ data class TaxCategoryBreakdownUiState(
  */
 @Immutable
 data class TaxHarvestingUiState(
-    val summary: com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingSummary = com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingSummary(),
+    val summary: TaxHarvestingSummary = TaxHarvestingSummary(),
     val isLoading: Boolean = false
 )

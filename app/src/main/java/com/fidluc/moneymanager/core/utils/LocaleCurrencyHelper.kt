@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.core.utils
 
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import java.text.DecimalFormatSymbols
 import java.util.Currency
 import java.util.Locale

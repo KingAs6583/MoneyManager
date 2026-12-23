@@ -102,6 +102,16 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
+        SELECT * FROM journal_entries
+        WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0
+        ORDER BY id ASC
+        """
+    )
+    fun observeLinkedChildTransactions(parentJournalId: Long): Flow<List<JournalWithLegs>>
+
+    @Transaction
+    @Query(
+        """
         SELECT * FROM journal_entries 
         WHERE is_voided = 0 AND reversal_of_id IS NULL
         ORDER BY timestamp DESC, id DESC 
@@ -540,6 +550,15 @@ interface LedgerDao {
 
     @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0 AND reversal_of_id IS NULL")
     suspend fun getTransactionCount(): Int
+
+    @Query("UPDATE journal_entries SET linked_parent_journal_id = :parentJournalId WHERE id = :journalId")
+    suspend fun linkJournalToParent(journalId: Long, parentJournalId: Long)
+
+    @Query("SELECT * FROM journal_entries WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0 ORDER BY id ASC")
+    fun observeLinkedChildJournals(parentJournalId: Long): Flow<List<JournalEntryEntity>>
+
+    @Query("SELECT * FROM journal_entries WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0 ORDER BY id ASC")
+    suspend fun getLinkedChildJournals(parentJournalId: Long): List<JournalEntryEntity>
 
     @Query("SELECT journal_id FROM investment_trades WHERE journal_id IN (:journalIds)")
     suspend fun findTradeLinkedJournalIds(journalIds: List<Long>): List<Long>

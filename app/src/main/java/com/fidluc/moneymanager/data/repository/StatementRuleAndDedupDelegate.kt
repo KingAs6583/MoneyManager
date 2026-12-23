@@ -116,8 +116,23 @@ internal class StatementRuleAndDedupDelegate(
                 pendingSandboxCandidates = peerSandbox
             )
             database.withTransaction {
+                val accRowIds = accRows.mapTo(HashSet()) { it.id }
+                val minOutOfBatchIdByKey = HashMap<String, Long>()
+                for (peer in peerSandbox) {
+                    val peerId = peer.stagedId ?: continue
+                    if (peerId !in accRowIds) {
+                        val peerDay = CalendarDayDeduplicator.toEpochDay(peer.timestamp)
+                        val peerCents =
+                            CalendarDayDeduplicator.toSignedCents(peer.amount, peer.isDebit)
+                        val key = "$peerDay|$peerCents|${peer.fingerprint}|${peer.description}"
+                        val prevMin = minOutOfBatchIdByKey[key]
+                        if (prevMin == null || peerId < prevMin) {
+                            minOutOfBatchIdByKey[key] = peerId
+                        }
+                    }
+                }
                 val seenSandboxDupKeys = HashSet<String>()
-                for (row in accRows) {
+                for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
                     val match = dedupIndex.matchRow(
@@ -128,7 +143,7 @@ internal class StatementRuleAndDedupDelegate(
                         fingerprint = row.fingerprint,
                         excludeStagedId = row.id
                     )
-                    // Keep the first row of an identical sandbox pair active so both aren't dropped
+                    // Keep the lowest-ID row of an identical sandbox group active so all copies aren't dropped
                     val sandboxDupKey = if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
                         match.matchedJournalId == null
                     ) {
@@ -138,8 +153,13 @@ internal class StatementRuleAndDedupDelegate(
                     } else {
                         null
                     }
+                    val hasEarlierOutOfBatchPeer = sandboxDupKey != null &&
+                            (minOutOfBatchIdByKey[sandboxDupKey] ?: Long.MAX_VALUE) < row.id
                     val effectiveStatus =
-                        if (sandboxDupKey != null && seenSandboxDupKeys.add(sandboxDupKey)) {
+                        if (sandboxDupKey != null && !hasEarlierOutOfBatchPeer && seenSandboxDupKeys.add(
+                                sandboxDupKey
+                            )
+                        ) {
                             StagedDuplicateStatus.NONE
                         } else {
                             match.status

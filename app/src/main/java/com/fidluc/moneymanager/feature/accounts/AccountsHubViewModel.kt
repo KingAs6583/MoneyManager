@@ -135,7 +135,7 @@ class AccountCategoryHubViewModel(
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     val activePhysicalAssets: StateFlow<List<AssetHoldingEntity>> =
-        (assetRepository?.observeActiveAssets() ?: flowOf(emptyList()))
+        (assetRepository?.observeActiveUnarchivedAssets() ?: flowOf(emptyList()))
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000L),
@@ -349,8 +349,9 @@ class AccountCategoryHubViewModel(
                 }
 
                 if (initialBalance > 0.0) {
-                    val accounts =
-                        accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                    val accounts = accountRepository.observeAllAccountsIncludingArchived().first()
+                        .filter { it.type == AccountType.EQUITY }
+                        .sortedByDescending { it.isActive }
                     val equityId = accounts.firstOrNull {
                         it.name.contains(
                             "Opening Balances Equity",
@@ -425,7 +426,9 @@ class AccountCategoryHubViewModel(
 
                     if (initialBalance != null) {
                         val accounts =
-                            accountRepository.observeAccountsByType(AccountType.EQUITY).first()
+                            accountRepository.observeAllAccountsIncludingArchived().first()
+                                .filter { it.type == AccountType.EQUITY }
+                                .sortedByDescending { it.isActive }
                         val equityId = accounts.firstOrNull {
                             it.name.contains("Opening Balances Equity", ignoreCase = true)
                         }?.id ?: accounts.firstOrNull()?.id ?: accountRepository.createAccount(

@@ -3,10 +3,13 @@ package com.fidluc.moneymanager.feature.accounts.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +49,7 @@ import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategorizedAccountCard(
     node: AccountTreeNode,
@@ -57,6 +61,7 @@ fun CategorizedAccountCard(
     onEditClick: (() -> Unit)? = null,
     onViewLedgerClick: (() -> Unit)? = null,
     onImportStatementClick: (() -> Unit)? = null,
+    onPayBillClick: (() -> Unit)? = null,
     onArchiveClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -114,36 +119,13 @@ fun CategorizedAccountCard(
                             maxLines = if (formatter.wrapListItemText) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = node.subType.name.replace("_", " "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!node.includeInNetWorth) {
-                                Text(
-                                    text = "• Excluded NW",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = finColors.expense,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (isStealthActive) {
-                                Text(
-                                    text = "• Stealth ${node.displayPercentage.toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = finColors.walletBlue,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        Text(
+                            text = node.subType.name.replace("_", " "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -215,6 +197,22 @@ fun CategorizedAccountCard(
                                             }
                                         )
                                     }
+                                    if (onPayBillClick != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Pay Bill") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Outlined.ReceiptLong,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onPayBillClick()
+                                            }
+                                        )
+                                    }
                                     if (supportsStatementImport && onImportStatementClick != null) {
                                         DropdownMenuItem(
                                             text = { Text("Import Statement") },
@@ -256,6 +254,64 @@ fun CategorizedAccountCard(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if (!node.includeInNetWorth || isStealthActive) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (!node.includeInNetWorth) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = finColors.expense.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = "Excluded from Net Worth",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = finColors.expense,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (isStealthActive) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = finColors.walletBlue.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = "Stealth ${node.displayPercentage.toInt()}%",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = finColors.walletBlue,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (!node.includeInNetWorth) {
+                        Text(
+                            text = "Tracking only",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
                     }
                 }
             }

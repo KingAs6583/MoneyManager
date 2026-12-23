@@ -15,9 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.utils.PermissionManager
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 
 /**
  * Tab 0 of Tax & P&L: Tax Profile Summary, Universal / Regime Comparison,

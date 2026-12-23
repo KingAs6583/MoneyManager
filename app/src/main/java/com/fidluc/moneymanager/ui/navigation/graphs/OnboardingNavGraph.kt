@@ -48,15 +48,6 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
                     if (result?.isSuccess == true) {
                         app.appConfigDataStore.setOnboardingCompleted(true)
-                        val launchIntent =
-                            app.packageManager.getLaunchIntentForPackage(app.packageName)
-                        if (launchIntent != null) {
-                            val restartIntent =
-                                android.content.Intent.makeRestartActivityTask(launchIntent.component)
-                            restartIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            app.startActivity(restartIntent)
-                            Runtime.getRuntime().exit(0)
-                        }
                     }
                 }
             },

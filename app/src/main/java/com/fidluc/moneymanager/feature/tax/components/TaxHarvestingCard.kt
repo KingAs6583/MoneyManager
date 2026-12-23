@@ -25,8 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.domain.tax.TaxHarvestingOpportunity
 import com.fidluc.moneymanager.feature.tax.TaxHarvestingUiState
-import com.fidluc.moneymanager.feature.tax.engine.TaxHarvestingOpportunity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
@@ -129,7 +129,7 @@ fun TaxHarvestingCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Realized: ${formatter.formatOverview(summary.realizedLtcgSoFar)}",
+                        text = "Realized: ${formatter.formatOverview(summary.realizedEquityLtcg)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )

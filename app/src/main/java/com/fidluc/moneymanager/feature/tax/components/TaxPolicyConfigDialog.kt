@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 
 @Composable
 fun TaxPolicyConfigDialog(

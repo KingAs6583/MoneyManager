@@ -1,0 +1,46 @@
+# Build outputs & generated code (including nested modules)
+build/
+**/build/
+**/generated/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Gradle, Kotlin, IDE & tool caches
+.gradle/
+.kotlin/
+.idea/
+.vscode/
+.venv/
+.codebase-memory/
+*.iml
+
+# Secrets & local machine config
+.env*
+local.properties
+*.jks
+*.keystore
+
+# Non-code media, design & inspection directories
+design/
+Icons/
+google_drive_icons/
+brag-output*/
+inspection_results/
+
+# Binary, archive & database assets
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.ico
+*.zip
+*.pdf
+*.xlsx
+*.apk
+*.aab
+*.hprof
+*.db
+*.db-shm
+*.db-wal

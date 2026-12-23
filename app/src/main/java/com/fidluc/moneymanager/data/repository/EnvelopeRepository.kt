@@ -42,6 +42,11 @@ class EnvelopeRepository(
     fun observeEnvelopeTransactionsForJournal(journalId: Long): Flow<List<EnvelopeTransactionEntity>> =
         envelopeDao.observeEnvelopeTransactionsByJournalId(journalId).distinctUntilChanged()
 
+    suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity> =
+        withContext(ioDispatcher) {
+            envelopeDao.getEnvelopeTransactionsByJournalId(journalId)
+        }
+
     fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeAllActiveRules().distinctUntilChanged()
 
@@ -155,6 +160,28 @@ class EnvelopeRepository(
                     notes = notes
                 )
             )
+        }
+    }
+
+    suspend fun replaceIncomeAllocationsForJournal(
+        journalId: Long,
+        allocations: List<Pair<Long, Double>>,
+        timestamp: Long,
+        notes: String = "Auto-allocated from edited income"
+    ) = withContext(ioDispatcher) {
+        envelopeDao.deleteIncomeAllocationsByJournalId(journalId)
+        for ((envelopeId, amount) in allocations) {
+            if (amount > 0.0) {
+                envelopeDao.insertEnvelopeTransaction(
+                    EnvelopeTransactionEntity(
+                        envelopeId = envelopeId,
+                        journalEntryId = journalId,
+                        amount = amount,
+                        timestamp = timestamp,
+                        notes = notes
+                    )
+                )
+            }
         }
     }
 

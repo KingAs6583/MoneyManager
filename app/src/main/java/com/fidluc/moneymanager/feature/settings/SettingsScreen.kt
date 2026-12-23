@@ -66,11 +66,11 @@ import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
 import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
 import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard

@@ -8,8 +8,8 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import com.fidluc.sheetstream.PredefinedStyle
 import com.fidluc.sheetstream.SheetStream
 import kotlinx.coroutines.Dispatchers
@@ -27,9 +27,9 @@ import kotlin.math.roundToLong
  * Memory-safe, GC-friendly streaming `.xlsx` workbook generator powered by [SheetStream].
  *
  * Produces:
- * 1. `Summary_Accounts` — Opening Balance, Inflows, Outflows, Net Change, Closing Balance per Asset/Liability account.
- * 2. `Profit_and_Loss` — Income & Expense categories for the period with Excel `SUM` and Net Surplus formulas.
- * 3. `Balance_Sheet` — Closing Asset & Liability balances as of `endTime` with Net Worth formula.
+ * 1. `Summary_Accounts` - Opening Balance, Inflows, Outflows, Net Change, Closing Balance per Asset/Liability account.
+ * 2. `Profit_and_Loss` - Income & Expense categories for the period with Excel `SUM` and Net Surplus formulas.
+ * 3. `Balance_Sheet` - Closing Asset & Liability balances as of `endTime` with Net Worth formula.
  * 4. Non-empty monthly transaction sheets (`MMM_yyyy`), streamed in 250-row pages from SQLite.
  */
 object ExcelWorkbookGenerator {

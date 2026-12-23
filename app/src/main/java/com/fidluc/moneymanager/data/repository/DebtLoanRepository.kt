@@ -115,7 +115,8 @@ class DebtLoanRepository(
         assetId: Long? = null,
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
-        interestType: InterestCalculationType = InterestCalculationType.REDUCING
+        interestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        linkedParentJournalId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -275,7 +276,8 @@ class DebtLoanRepository(
                     val journal = JournalEntryEntity(
                         timestamp = startDate,
                         description = description,
-                        sourceType = SourceType.MANUAL
+                        sourceType = SourceType.MANUAL,
+                        linkedParentJournalId = linkedParentJournalId
                     )
 
                     val legs = if (debtType == DebtType.LENT_TO_OTHER) {
@@ -342,7 +344,8 @@ class DebtLoanRepository(
         repaymentAmount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        linkedParentJournalId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
             val roundedRepayment = FinancialMathUtils.roundFiat(repaymentAmount)
@@ -358,7 +361,8 @@ class DebtLoanRepository(
             val journal = JournalEntryEntity(
                 timestamp = timestamp,
                 description = description,
-                sourceType = SourceType.MANUAL
+                sourceType = SourceType.MANUAL,
+                linkedParentJournalId = linkedParentJournalId
             )
 
             // LENT repayment: Debit Bank (Receiving Cash), Credit Counterparty (Decreasing Receivable)
@@ -705,7 +709,8 @@ class DebtLoanRepository(
         bankAccountId: Long,
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
-        dueDate: Long? = null
+        dueDate: Long? = null,
+        linkedParentJournalId: Long? = null
     ): Long = personalDelegate.recordPersonalIouWithNetting(
         counterpartyName = counterpartyName,
         action = action,
@@ -714,6 +719,7 @@ class DebtLoanRepository(
         notes = notes,
         timestamp = timestamp,
         dueDate = dueDate,
+        linkedParentJournalId = linkedParentJournalId,
         onRecordRepayment = { debtId, accountId, debtType, repaymentAmount, bankId, txNotes, ts ->
             recordRepayment(
                 debtId = debtId,
@@ -722,7 +728,8 @@ class DebtLoanRepository(
                 repaymentAmount = repaymentAmount,
                 bankAccountId = bankId,
                 notes = txNotes,
-                timestamp = ts
+                timestamp = ts,
+                linkedParentJournalId = linkedParentJournalId
             )
         },
         onCreateNewPersonalDebt = { debtType, name, amt, bankId, startTs, dueTs, txNotes ->
@@ -734,7 +741,8 @@ class DebtLoanRepository(
                 startDate = startTs,
                 dueDate = dueTs,
                 notes = txNotes,
-                isOpeningBalance = false
+                isOpeningBalance = false,
+                linkedParentJournalId = linkedParentJournalId
             )
         }
     )

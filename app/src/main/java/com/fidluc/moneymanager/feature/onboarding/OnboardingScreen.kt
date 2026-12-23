@@ -110,7 +110,7 @@ fun OnboardingScreen(
             subtitle = "Smart Budget Buckets",
             description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
             badge = "Budgeting",
-            takeaway = "Example: Split one bank balance into Essentials, Emergency, and Free Cash.",
+            takeaway = "Tip: Split salary automatically with 50/30/20 rules: 50% Bills, 30% Wants & 20% Emergency Fund.",
             icon = Icons.Filled.Envelope,
             accentColor = finColors.transfer
         ),

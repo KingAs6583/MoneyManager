@@ -72,7 +72,8 @@ internal fun AddTransactionPagerSection(
     splitParticipants: List<SplitParticipantUi> = emptyList(),
     onParticipantExactShareChange: (String, String) -> Unit = { _, _ -> },
     onRemoveSplitParticipant: (String) -> Unit = {},
-    onOpenSplitFriendPicker: () -> Unit = {}
+    onOpenSplitFriendPicker: () -> Unit = {},
+    incomeAllocationPreview: com.fidluc.moneymanager.feature.ledger.IncomeAllocationPreview? = null
 ) {
     Spacer(modifier = Modifier.height(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -127,6 +128,97 @@ internal fun AddTransactionPagerSection(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    if (incomeAllocationPreview != null && incomeAllocationPreview.result.allocations.isNotEmpty()) {
+                        com.fidluc.moneymanager.core.ui.components.FinanceCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 12.dp
+                        ) {
+                            Column(
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
+                                    4.dp
+                                )
+                            ) {
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Auto-Allocation Preview",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = themeTabColor
+                                    )
+                                    if (incomeAllocationPreview.isInheritedFromParent) {
+                                        Text(
+                                            text = incomeAllocationPreview.parentCategoryName?.let { "Inherited ($it)" }
+                                                ?: "Inherited rule",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                incomeAllocationPreview.result.allocations.forEach { alloc ->
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = alloc.envelopeName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = formatter.formatExact(alloc.allocatedAmount),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    if (alloc.spilloverEnvelopeName != null && alloc.spilloverAmount > 0.0) {
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "  ↳ Spillover: ${alloc.spilloverEnvelopeName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = formatter.formatExact(alloc.spilloverAmount),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                if (incomeAllocationPreview.result.unallocatedPoolCash > 0.0) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    )
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Free Cash (Unallocated)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = formatter.formatExact(incomeAllocationPreview.result.unallocatedPoolCash),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     TransactionAdditionalDetailsCard(
                         isIncomeMode = true,
                         isExpanded = showAdditionalDetails,
@@ -143,24 +235,6 @@ internal fun AddTransactionPagerSection(
                         onAssetSelected = onSelectLinkedAsset,
                         formatter = formatter
                     )
-
-                    if (showSplitSection) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        SplitExpenseCard(
-                            isSplitEnabled = isSplitEnabled,
-                            onToggleSplit = onToggleSplit,
-                            splitMode = splitMode,
-                            onSplitModeChange = onSplitModeChange,
-                            totalBillAmount = FinancialMathUtils.roundFiat(
-                                (amountText.toDoubleOrNull() ?: 0.0) + taxAmount + frictionalCost
-                            ),
-                            participants = splitParticipants,
-                            onParticipantExactShareChange = onParticipantExactShareChange,
-                            onRemoveParticipant = onRemoveSplitParticipant,
-                            onOpenFriendPicker = onOpenSplitFriendPicker,
-                            formatter = formatter
-                        )
-                    }
                 }
 
                 1 -> {

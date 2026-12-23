@@ -77,7 +77,8 @@ fun TransactionDetailScreen(
     onNavigateToEditAccount: (Long) -> Unit = {},
     onNavigateToEditAsset: (Long) -> Unit = {},
     onNavigateToEditLoanByAccount: (Long, Boolean, Long) -> Unit = { _, _, _ -> },
-    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> }
+    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> },
+    onNavigateToTransaction: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,7 +104,7 @@ fun TransactionDetailScreen(
     if (showVoidConfirmDialog) {
         ConfirmationDialog(
             title = "Void Transaction",
-            message = "Are you sure you want to void this transaction? A balanced reversal entry will be posted.",
+            message = "Posts a balanced reversal entry and keeps this transaction in your audit history. Use Delete instead only to permanently remove a mistake.",
             onConfirm = {
                 showVoidConfirmDialog = false
                 viewModel.voidTransaction()
@@ -115,7 +116,7 @@ fun TransactionDetailScreen(
     if (showDeleteConfirmDialog) {
         ConfirmationDialog(
             title = "Delete Transaction",
-            message = "Are you sure you want to delete this transaction? This cannot be undone.",
+            message = "Permanently removes this transaction from your ledger. This cannot be undone; use Void instead to keep an audit trail.",
             onConfirm = {
                 showDeleteConfirmDialog = false
                 viewModel.deleteTransaction()
@@ -661,6 +662,59 @@ fun TransactionDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (uiState.linkedSplits.isNotEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Linked P2P Splits",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            uiState.linkedSplits.forEach { split ->
+                                Surface(
+                                    onClick = { onNavigateToTransaction(split.journalId) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = split.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = formatter.format(split.amount),
+                                            style = MaterialTheme.financialTypography.small,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))

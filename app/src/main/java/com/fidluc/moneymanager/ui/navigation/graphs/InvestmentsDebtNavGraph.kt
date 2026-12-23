@@ -59,19 +59,23 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val bankBalanceMap = remember(accountBalances) {
             accountBalances.associate { it.accountId to it.currentBalance }
         }
+        val expenseCategories by app.accountRepository
+            .observeAccountsByType(AccountType.EXPENSE)
+            .collectAsStateWithLifecycle(initialValue = emptyList())
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
             activeLoans = activeLoans,
             loanRemainingBalances = loanRemainingBalances,
             bankAccounts = bankAccounts,
             bankAccountBalances = bankBalanceMap,
-            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, foreclosureCharges, bankId, notes, timestamp ->
+            expenseCategories = expenseCategories,
+            onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, foreclosureCharges, bankId, interestExpenseAccountId, notes, timestamp ->
                 app.debtLoanRepository.recordLoanEmiRepayment(
                     debtId = debtId,
                     loanAccountId = loanAccId,
                     principalAmount = principal,
                     interestAmount = interest,
-                    interestExpenseAccountId = null,
+                    interestExpenseAccountId = interestExpenseAccountId,
                     bankAccountId = bankId,
                     notes = notes,
                     timestamp = timestamp,
@@ -213,6 +217,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             },
             onNavigateToAssetDetail = { assetId ->
                 navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
+            },
+            onNavigateToRecordEmi = { debtId ->
+                navController.navigate(AppRoutes.LoanTransactionRoute(debtLoanId = debtId))
             }
         )
     }

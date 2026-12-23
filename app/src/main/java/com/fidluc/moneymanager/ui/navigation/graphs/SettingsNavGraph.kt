@@ -68,7 +68,7 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.DataPortabilityRoute)
             },
             onNavigateToEnvelopeRules = {
-                navController.navigate(AppRoutes.EnvelopeRulesRoute)
+                navController.navigate(AppRoutes.EnvelopeRulesRoute())
             },
             onNavigateToTaxAndPnl = {
                 navController.navigate(AppRoutes.TaxAndPnlRoute())

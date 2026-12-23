@@ -27,10 +27,10 @@ import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
 import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOption
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +54,13 @@ data class IncomeAllocationPostSaveSummary(
     val categoryName: String,
     val totalAmount: Double,
     val allocationResult: IncomeAllocationResult?
+)
+
+@Immutable
+data class IncomeAllocationPreview(
+    val result: IncomeAllocationResult,
+    val isInheritedFromParent: Boolean,
+    val parentCategoryName: String? = null
 )
 
 @Immutable
@@ -313,12 +320,12 @@ class AddTransactionViewModel(
                     append("Split: ")
                     append(cleanDesc)
                     if (notes.isNotBlank()) {
-                        append(" — ")
+                        append(" - ")
                         append(notes.trim())
                     }
                 }
                 debtRepo.runInTransaction {
-                    transactionRepository.recordExpense(
+                    val parentJournalId = transactionRepository.recordExpense(
                         amount = myShare,
                         fromAccountId = fromAccountId,
                         categoryAccountId = categoryAccountId,
@@ -339,7 +346,8 @@ class AddTransactionViewModel(
                                 amount = shareAmount,
                                 bankAccountId = fromAccountId,
                                 notes = splitNote,
-                                timestamp = timestamp
+                                timestamp = timestamp,
+                                linkedParentJournalId = parentJournalId
                             )
                         }
                     }
@@ -349,6 +357,56 @@ class AddTransactionViewModel(
             } catch (e: Exception) {
                 _errorChannel.trySend(e.message ?: "Failed to save split expense")
             }
+        }
+    }
+
+    suspend fun computeIncomeAllocationPreview(
+        amount: Double,
+        taxAmount: Double,
+        frictionalCost: Double,
+        categoryAccountId: Long?
+    ): IncomeAllocationPreview? {
+        if (categoryAccountId == null || amount <= 0.0) return null
+        return try {
+            val selectedCategory =
+                incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
+            val directRules = envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
+            val isInherited = directRules.isEmpty() && selectedCategory?.parentId != null
+            val categoryRules = directRules.ifEmpty {
+                selectedCategory?.parentId?.let { parentId ->
+                    envelopeRepository.getRulesForIncomeCategorySync(parentId)
+                } ?: emptyList()
+            }
+            if (categoryRules.isEmpty()) return null
+
+            val netDeposit = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                (amount - taxAmount - frictionalCost).coerceAtLeast(0.0)
+            )
+            if (netDeposit <= 0.0) return null
+
+            val activeEnvelopes =
+                envelopeRepository.observeActiveEnvelopes().first().associateBy { it.id }
+            val balances = envelopeRepository.observeEnvelopeBalances().first()
+                .associate { it.envelopeId to it.currentBalance }
+            val result = EnvelopeAllocationEngine.calculateAllocations(
+                incomeAmount = netDeposit,
+                activeRules = categoryRules,
+                envelopeMap = activeEnvelopes,
+                currentBalances = balances
+            )
+            val parentName = if (isInherited) {
+                selectedCategory.parentId.let { pid ->
+                    incomeCategoriesState.value.firstOrNull { it.id == pid }?.name
+                }
+            } else null
+
+            IncomeAllocationPreview(
+                result = result,
+                isInheritedFromParent = isInherited,
+                parentCategoryName = parentName
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -364,12 +422,19 @@ class AddTransactionViewModel(
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch(Dispatchers.Default) {
+            val startMs = System.currentTimeMillis()
             try {
-                val categoryRules =
+                val selectedCategory =
+                    incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
+                val directRules =
                     envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
-                val categoryName =
-                    incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }?.name
-                        ?: "Income"
+                val categoryRules = directRules.ifEmpty {
+                    selectedCategory?.parentId?.let { parentId ->
+                        envelopeRepository.getRulesForIncomeCategorySync(parentId)
+                    } ?: emptyList()
+                }
+                val rulesMs = System.currentTimeMillis() - startMs
+                val categoryName = selectedCategory?.name ?: "Income"
 
                 val (journalId, allocationResult) = if (categoryRules.isNotEmpty()) {
                     val activeEnvelopes =
@@ -434,6 +499,11 @@ class AddTransactionViewModel(
                         totalAmount = allocationResult?.totalIncome ?: netDeposit,
                         allocationResult = allocationResult
                     )
+                )
+                val totalMs = System.currentTimeMillis() - startMs
+                com.fidluc.moneymanager.core.utils.AppLogger.d(
+                    "SaveTiming",
+                    "saveIncome total=${totalMs}ms rules=${rulesMs}ms journalId=$journalId"
                 )
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
@@ -628,20 +698,70 @@ class AddTransactionViewModel(
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
-                transactionRepository.updateIncome(
-                    journalId = journalId,
-                    amount = amount,
-                    toAccountId = toAccountId,
-                    categoryAccountId = categoryAccountId,
-                    description = description.ifBlank { "Income" },
-                    notes = notes,
-                    taxAmount = taxAmount,
-                    taxAccountId = taxAccountId,
-                    frictionalCost = frictionalCost,
-                    timestamp = timestamp
-                )
+                transactionRepository.runInTransaction {
+                    transactionRepository.updateIncome(
+                        journalId = journalId,
+                        amount = amount,
+                        toAccountId = toAccountId,
+                        categoryAccountId = categoryAccountId,
+                        description = description.ifBlank { "Income" },
+                        notes = notes,
+                        taxAmount = taxAmount,
+                        taxAccountId = taxAccountId,
+                        frictionalCost = frictionalCost,
+                        timestamp = timestamp
+                    )
+                    val selectedCategory =
+                        incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
+                    val directRules =
+                        envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
+                    val categoryRules = directRules.ifEmpty {
+                        selectedCategory?.parentId?.let { parentId ->
+                            envelopeRepository.getRulesForIncomeCategorySync(parentId)
+                        } ?: emptyList()
+                    }
+                    val allocationPairs = if (categoryRules.isNotEmpty()) {
+                        val activeEnvelopes =
+                            envelopeRepository.observeActiveEnvelopes().first()
+                                .associateBy { it.id }
+                        val previousAllocations = envelopeRepository
+                            .getEnvelopeTransactionsByJournalId(journalId)
+                            .filter { it.transferToEnvelopeId == null && it.amount > 0.0 }
+                            .groupBy { it.envelopeId }
+                            .mapValues { (_, list) -> list.sumOf { it.amount } }
+                        val balances = envelopeRepository.observeEnvelopeBalances().first()
+                            .associate { tuple ->
+                                val prev = previousAllocations[tuple.envelopeId] ?: 0.0
+                                tuple.envelopeId to (tuple.currentBalance - prev)
+                            }
+                        val netDeposit =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                (amount - taxAmount - frictionalCost).coerceAtLeast(0.0)
+                            )
+                        val result = EnvelopeAllocationEngine.calculateAllocations(
+                            incomeAmount = netDeposit,
+                            activeRules = categoryRules,
+                            envelopeMap = activeEnvelopes,
+                            currentBalances = balances
+                        )
+                        result.allocations.flatMap { alloc ->
+                            val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                            if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
+                                list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                            }
+                            list
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    envelopeRepository.replaceIncomeAllocationsForJournal(
+                        journalId = journalId,
+                        allocations = allocationPairs,
+                        timestamp = timestamp
+                    )
+                }
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {

@@ -576,11 +576,11 @@ fun PersonalDebtTransactionScreen(
                 )
                 HorizontalDivider()
                 Text(
-                    text = "Receivable — They Owe You\nMoney you lent out. Increases what this person owes you.",
+                    text = "Receivable - They Owe You\nMoney you lent out. Increases what this person owes you.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    text = "Payable — You Owe Them\nMoney you borrowed. Increases what you owe this person.",
+                    text = "Payable - You Owe Them\nMoney you borrowed. Increases what you owe this person.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -588,7 +588,7 @@ fun PersonalDebtTransactionScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt — this logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
+                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt. This logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(modifier = Modifier.height(8.dp))

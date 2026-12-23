@@ -137,7 +137,8 @@ internal class PersonalDebtLedgerDelegate(
         bankAccountId: Long,
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
-        dueDate: Long? = null
+        dueDate: Long? = null,
+        linkedParentJournalId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -152,7 +153,8 @@ internal class PersonalDebtLedgerDelegate(
             val journal = JournalEntryEntity(
                 timestamp = timestamp,
                 description = if (isLent) "Lent to ${debt.counterpartyName}" else "Borrowed from ${debt.counterpartyName}",
-                sourceType = SourceType.MANUAL
+                sourceType = SourceType.MANUAL,
+                linkedParentJournalId = linkedParentJournalId
             )
             val legs = if (isLent) {
                 listOf(
@@ -210,6 +212,7 @@ internal class PersonalDebtLedgerDelegate(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
         dueDate: Long? = null,
+        linkedParentJournalId: Long? = null,
         onRecordRepayment: suspend (
             debtId: Long,
             accountId: Long,
@@ -289,7 +292,13 @@ internal class PersonalDebtLedgerDelegate(
                     if (remaining > 0.005) {
                         lastJournalId = if (lentRecord != null) {
                             recordAdditionalPersonalPrincipal(
-                                lentRecord.id, remaining, bankAccountId, notes, timestamp, dueDate
+                                lentRecord.id,
+                                remaining,
+                                bankAccountId,
+                                notes,
+                                timestamp,
+                                dueDate,
+                                linkedParentJournalId = linkedParentJournalId
                             )
                         } else {
                             onCreateNewPersonalDebt(

@@ -82,7 +82,18 @@ fun CreateRecurringTransactionScreen(
     var selectedFromAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedToAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
-    var selectedFrequencyIndex by remember { mutableIntStateOf(2) } // 0: Daily, 1: Weekly, 2: Monthly, 3: Yearly
+    var missingStoredEnvelopeId by remember { mutableStateOf<Long?>(null) }
+    val frequencyOptions = remember {
+        listOf(
+            RecurrenceFrequency.DAILY to "Daily",
+            RecurrenceFrequency.WEEKLY to "Weekly",
+            RecurrenceFrequency.BI_WEEKLY to "Bi-Weekly",
+            RecurrenceFrequency.MONTHLY to "Monthly",
+            RecurrenceFrequency.QUARTERLY to "Quarterly",
+            RecurrenceFrequency.YEARLY to "Yearly"
+        )
+    }
+    var selectedFrequencyIndex by remember { mutableIntStateOf(3) } // Default: Monthly
     var nextDueDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var autoPost by remember { mutableStateOf(true) }
 
@@ -90,6 +101,50 @@ fun CreateRecurringTransactionScreen(
     var showToAccountSheet by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
+    var didPrefillExisting by remember { mutableStateOf(false) }
+
+    val isEditMode = uiState.existingRule != null
+
+    LaunchedEffect(
+        uiState.existingRule,
+        uiState.assetAccounts,
+        uiState.expenseAccounts,
+        uiState.incomeAccounts,
+        uiState.envelopes
+    ) {
+        val rule = uiState.existingRule ?: return@LaunchedEffect
+        if (didPrefillExisting || (uiState.assetAccounts.isEmpty() && uiState.expenseAccounts.isEmpty() && uiState.incomeAccounts.isEmpty())) {
+            return@LaunchedEffect
+        }
+        title = rule.title
+        amountText = if (rule.amount % 1.0 == 0.0) rule.amount.toLong()
+            .toString() else rule.amount.toString()
+        val fromInc = uiState.incomeAccounts.firstOrNull { it.id == rule.fromAccountId }
+        val fromAsset = uiState.assetAccounts.firstOrNull { it.id == rule.fromAccountId }
+        val toExp = uiState.expenseAccounts.firstOrNull { it.id == rule.toAccountId }
+        val toAsset = uiState.assetAccounts.firstOrNull { it.id == rule.toAccountId }
+        selectedTypeIndex = when {
+            fromInc != null -> 1
+            toExp != null -> 0
+            else -> 2
+        }
+        selectedFromAccount = fromInc ?: fromAsset
+        selectedToAccount = toExp ?: toAsset
+        val matchedEnvelope =
+            rule.envelopeId?.let { id -> uiState.envelopes.firstOrNull { it.id == id } }
+        selectedEnvelope = matchedEnvelope
+        missingStoredEnvelopeId = if (rule.envelopeId != null && matchedEnvelope == null) {
+            rule.envelopeId
+        } else {
+            null
+        }
+        selectedFrequencyIndex = frequencyOptions
+            .indexOfFirst { it.first == rule.frequency }
+            .takeIf { it >= 0 } ?: 3
+        nextDueDateMillis = rule.nextDueDate
+        autoPost = rule.autoPost
+        didPrefillExisting = true
+    }
 
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
@@ -130,7 +185,7 @@ fun CreateRecurringTransactionScreen(
         isStandalone = true,
         topBar = {
             EditorTopBar(
-                title = "Create Recurring Rule",
+                title = if (isEditMode) "Edit Recurring Rule" else "Create Recurring Rule",
                 onDismiss = handleDismiss
             )
         },
@@ -216,10 +271,36 @@ fun CreateRecurringTransactionScreen(
                 // Optional Budget Envelope Selector (Expenses only)
                 RecurringPickerField(
                     label = "Budget Envelope (Optional)",
-                    value = selectedEnvelope?.name ?: "None (Unassigned)",
+                    value = when {
+                        selectedEnvelope != null -> selectedEnvelope?.name ?: "None (Unassigned)"
+                        missingStoredEnvelopeId != null -> "Archived / Missing Envelope (Select or Clear)"
+                        else -> "None (Unassigned)"
+                    },
                     isSelected = selectedEnvelope != null,
                     onClick = { showEnvelopeSheet = true }
                 )
+                if (missingStoredEnvelopeId != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Previously linked envelope is archived or missing. Pick a replacement or clear it before saving.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            selectedEnvelope = null
+                            missingStoredEnvelopeId = null
+                        }) {
+                            Text("Clear")
+                        }
+                    }
+                }
             }
 
             // Start / Next Due Date Selector
@@ -239,8 +320,9 @@ fun CreateRecurringTransactionScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val frequencies = listOf("Daily", "Weekly", "Monthly", "Yearly")
-                    itemsIndexed(frequencies, key = { _, label -> label }) { idx, label ->
+                    itemsIndexed(
+                        frequencyOptions,
+                        key = { _, option -> option.first.name }) { idx, (_, label) ->
                         FilterChip(
                             selected = selectedFrequencyIndex == idx,
                             onClick = { selectedFrequencyIndex = idx },
@@ -287,13 +369,12 @@ fun CreateRecurringTransactionScreen(
 
             Button(
                 onClick = {
-                    val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
-                    val freq = when (selectedFrequencyIndex) {
-                        0 -> RecurrenceFrequency.DAILY
-                        1 -> RecurrenceFrequency.WEEKLY
-                        2 -> RecurrenceFrequency.MONTHLY
-                        else -> RecurrenceFrequency.YEARLY
+                    if (selectedTypeIndex == 0 && missingStoredEnvelopeId != null) {
+                        return@Button
                     }
+                    val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+                    val freq = frequencyOptions.getOrNull(selectedFrequencyIndex)?.first
+                        ?: RecurrenceFrequency.MONTHLY
                     val fromId = selectedFromAccount?.id ?: 0L
                     val toId = selectedToAccount?.id ?: 0L
                     val envId = selectedEnvelope?.id
@@ -309,7 +390,7 @@ fun CreateRecurringTransactionScreen(
                         nextDueDate = nextDueDateMillis
                     )
                 },
-                enabled = !uiState.isSaving,
+                enabled = !uiState.isSaving && (selectedTypeIndex != 0 || missingStoredEnvelopeId == null),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -323,7 +404,10 @@ fun CreateRecurringTransactionScreen(
                         modifier = Modifier.height(24.dp)
                     )
                 } else {
-                    Text("Save Recurring Rule", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (isEditMode) "Save Changes" else "Save Recurring Rule",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -395,6 +479,7 @@ fun CreateRecurringTransactionScreen(
             items = uiState.envelopes,
             onItemSelected = {
                 selectedEnvelope = it
+                missingStoredEnvelopeId = null
                 showEnvelopeSheet = false
             },
             onDismiss = { showEnvelopeSheet = false },

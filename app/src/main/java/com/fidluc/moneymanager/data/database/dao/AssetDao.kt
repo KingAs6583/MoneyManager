@@ -41,6 +41,16 @@ interface AssetDao {
     @Query("SELECT * FROM asset_holdings WHERE account_id = :accountId LIMIT 1")
     fun observeAssetByAccountId(accountId: Long): Flow<AssetHoldingEntity?>
 
+    @Query(
+        """
+        SELECT ah.* FROM asset_holdings ah
+        LEFT JOIN accounts a ON a.id = ah.account_id
+        WHERE ah.status = 'ACTIVE' AND (ah.account_id IS NULL OR a.is_active = 1)
+        ORDER BY ah.purchase_date DESC
+        """
+    )
+    fun observeActiveUnarchivedAssets(): Flow<List<AssetHoldingEntity>>
+
     @Query("SELECT * FROM asset_holdings WHERE status = :status ORDER BY purchase_date DESC")
     fun observeAssetsByStatus(status: AssetStatus = AssetStatus.ACTIVE): Flow<List<AssetHoldingEntity>>
 

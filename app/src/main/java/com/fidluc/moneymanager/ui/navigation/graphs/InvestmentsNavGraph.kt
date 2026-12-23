@@ -23,23 +23,23 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.DebtType
-import com.fidluc.moneymanager.feature.investments.AddCapitalizedAssetScreen
-import com.fidluc.moneymanager.feature.investments.AddSecurityPositionScreen
-import com.fidluc.moneymanager.feature.investments.AssetHistoryScreen
-import com.fidluc.moneymanager.feature.investments.BrokerDetailScreen
-import com.fidluc.moneymanager.feature.investments.BrokerDetailViewModel
-import com.fidluc.moneymanager.feature.investments.CloseSwingTradeScreen
-import com.fidluc.moneymanager.feature.investments.ImportPortfolioScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsScreen
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
-import com.fidluc.moneymanager.feature.investments.LiquidateAssetScreen
-import com.fidluc.moneymanager.feature.investments.LiquidateFixedIncomeScreen
-import com.fidluc.moneymanager.feature.investments.RecordCorporateActionScreen
-import com.fidluc.moneymanager.feature.investments.RecordTradeScreen
-import com.fidluc.moneymanager.feature.investments.StockDetailScreen
-import com.fidluc.moneymanager.feature.investments.StockDetailViewModel
-import com.fidluc.moneymanager.feature.investments.TradeContractNoteScreen
-import com.fidluc.moneymanager.feature.investments.TradingHistoryScreen
+import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailScreen
+import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailViewModel
+import com.fidluc.moneymanager.feature.investments.capitalassets.AddCapitalizedAssetScreen
+import com.fidluc.moneymanager.feature.investments.capitalassets.AssetHistoryScreen
+import com.fidluc.moneymanager.feature.investments.capitalassets.LiquidateAssetScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.AddSecurityPositionScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.ImportPortfolioScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.LiquidateFixedIncomeScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.RecordCorporateActionScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.StockDetailScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.StockDetailViewModel
+import com.fidluc.moneymanager.feature.investments.trading.CloseSwingTradeScreen
+import com.fidluc.moneymanager.feature.investments.trading.RecordTradeScreen
+import com.fidluc.moneymanager.feature.investments.trading.TradeContractNoteScreen
+import com.fidluc.moneymanager.feature.investments.trading.TradingHistoryScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.launch
 
@@ -646,7 +646,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
     }
 
-    // 11. Record Corporate Action (Dividend / Split / Bonus — Full Screen)
+    // 11. Record Corporate Action (Dividend / Split / Bonus - Full Screen)
     composable<AppRoutes.RecordCorporateActionRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.RecordCorporateActionRoute>()
         val stockViewModel: StockDetailViewModel = viewModel(
@@ -728,7 +728,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
     }
 
-    // 13. Liquidate Fixed Income (FD / RD / Bond — Full Screen)
+    // 13. Liquidate Fixed Income (FD / RD / Bond - Full Screen)
     composable<AppRoutes.LiquidateFixedIncomeRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.LiquidateFixedIncomeRoute>()
         val investmentsViewModel: InvestmentsViewModel = viewModel(

@@ -96,6 +96,15 @@ fun CreateCategoryScreen(
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
 
+    LaunchedEffect(isEditMode, activeParentId, categoriesState) {
+        if (!isEditMode && activeParentId != null) {
+            val parent = allCategoryNodes.firstOrNull { it.accountId == activeParentId }
+            if (parent != null) {
+                isExpense = parent.type == AccountType.EXPENSE
+            }
+        }
+    }
+
     LaunchedEffect(isEditMode, isSubcategoryMode, activeParentId) {
         val pid = activeParentId
         parentDirectTxCount = if (!isEditMode && isSubcategoryMode && pid != null) {
@@ -547,7 +556,7 @@ fun CreateCategoryScreen(
                 }
             }
 
-            if (isExpense && activeAssets.isNotEmpty()) {
+            if (isExpense && (activeAssets.isNotEmpty() || selectedDefaultAssetId != null)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "DEFAULT LINKED ASSET (OPTIONAL)",
@@ -557,7 +566,11 @@ fun CreateCategoryScreen(
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        text = "Auto-links this asset when logging expenses or importing statements under this category (e.g., Petrol -> Car).",
+                        text = if (selectedDefaultAssetId != null && activeAssets.none { it.id == selectedDefaultAssetId }) {
+                            "Previously linked asset is archived. Tap None to clear or select an active asset below."
+                        } else {
+                            "Auto-links this asset when logging expenses or importing statements under this category (e.g., Petrol -> Car)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

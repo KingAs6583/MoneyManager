@@ -9,9 +9,9 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NotificationUtils
+import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
+import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
 import com.fidluc.moneymanager.feature.tax.TaxFyBoundaryHelper
-import com.fidluc.moneymanager.feature.tax.engine.UniversalAdvanceTaxEngine
-import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext

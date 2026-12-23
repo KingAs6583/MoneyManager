@@ -262,18 +262,18 @@ class TransactionBookmarkRepository(
         val txTypeUpper = template.transactionType.uppercase()
         val envelopeAllocations =
             if (template.envelopeId != null && (txTypeUpper == "INCOME" || txTypeUpper == "EXPENSE")) {
-            listOf(
-                EnvelopeTransactionEntity(
-                    envelopeId = template.envelopeId,
-                    journalEntryId = 0,
-                    amount = if (txTypeUpper == "INCOME") principalAmount else -totalAmount,
-                    timestamp = timestamp,
-                    notes = template.notes
+                listOf(
+                    EnvelopeTransactionEntity(
+                        envelopeId = template.envelopeId,
+                        journalEntryId = 0,
+                        amount = if (txTypeUpper == "INCOME") principalAmount else -totalAmount,
+                        timestamp = timestamp,
+                        notes = template.notes
+                    )
                 )
-            )
-        } else {
-            emptyList()
-        }
+            } else {
+                emptyList()
+            }
 
         ledgerDao.insertBalancedTransaction(journal, legs, envelopeAllocations)
     }

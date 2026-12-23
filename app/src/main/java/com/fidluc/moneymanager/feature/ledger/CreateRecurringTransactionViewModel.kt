@@ -34,6 +34,7 @@ data class CreateRecurringUiState(
     val incomeAccounts: List<AccountEntity> = emptyList(),
     val categoryAccounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
+    val existingRule: RecurringTransactionEntity? = null,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false
 )
@@ -41,7 +42,8 @@ data class CreateRecurringUiState(
 class CreateRecurringTransactionViewModel(
     private val recurringRepo: RecurringTransactionRepository,
     private val accountRepo: AccountRepository,
-    private val envelopeRepo: EnvelopeRepository
+    private val envelopeRepo: EnvelopeRepository,
+    val initialRuleId: Long? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CreateRecurringUiState())
@@ -52,6 +54,14 @@ class CreateRecurringTransactionViewModel(
 
     init {
         loadData()
+        if (initialRuleId != null && initialRuleId > 0L) {
+            viewModelScope.launch {
+                val existing = recurringRepo.getRecurringById(initialRuleId)
+                if (existing != null) {
+                    _uiState.update { it.copy(existingRule = existing) }
+                }
+            }
+        }
     }
 
     private fun loadData() {
@@ -106,19 +116,35 @@ class CreateRecurringTransactionViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                recurringRepo.createRecurring(
-                    RecurringTransactionEntity(
-                        title = title.toStandardizedName(),
-                        amount = amount,
-                        fromAccountId = fromAccountId,
-                        toAccountId = toAccountId,
-                        envelopeId = envelopeId,
-                        frequency = frequency,
-                        autoPost = autoPost,
-                        nextDueDate = nextDueDate,
-                        isActive = true
+                val existing = _uiState.value.existingRule
+                if (existing != null) {
+                    recurringRepo.updateRecurring(
+                        existing.copy(
+                            title = title.toStandardizedName(),
+                            amount = amount,
+                            fromAccountId = fromAccountId,
+                            toAccountId = toAccountId,
+                            envelopeId = envelopeId,
+                            frequency = frequency,
+                            autoPost = autoPost,
+                            nextDueDate = nextDueDate
+                        )
                     )
-                )
+                } else {
+                    recurringRepo.createRecurring(
+                        RecurringTransactionEntity(
+                            title = title.toStandardizedName(),
+                            amount = amount,
+                            fromAccountId = fromAccountId,
+                            toAccountId = toAccountId,
+                            envelopeId = envelopeId,
+                            frequency = frequency,
+                            autoPost = autoPost,
+                            nextDueDate = nextDueDate,
+                            isActive = true
+                        )
+                    )
+                }
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
@@ -131,13 +157,15 @@ class CreateRecurringTransactionViewModel(
         fun Factory(
             recurringRepo: RecurringTransactionRepository,
             accountRepo: AccountRepository,
-            envelopeRepo: EnvelopeRepository
+            envelopeRepo: EnvelopeRepository,
+            initialRuleId: Long? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CreateRecurringTransactionViewModel(
                     recurringRepo = recurringRepo,
                     accountRepo = accountRepo,
-                    envelopeRepo = envelopeRepo
+                    envelopeRepo = envelopeRepo,
+                    initialRuleId = initialRuleId
                 )
             }
         }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,7 +65,8 @@ fun ScheduledRulesScreen(
     modifier: Modifier = Modifier,
     viewModel: ScheduledRulesViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToCreateRule: () -> Unit
+    onNavigateToCreateRule: () -> Unit,
+    onNavigateToEditRule: (ruleId: Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormatPattern = LocalDateFormat.current
@@ -237,6 +239,7 @@ fun ScheduledRulesScreen(
                             ?: "Account #${rule.toAccountId}",
                         dateFormatted = DateUtils.formatDate(rule.nextDueDate, dateFormatPattern),
                         onToggleActive = { viewModel.toggleActive(rule) },
+                        onEdit = { onNavigateToEditRule(rule.id) },
                         onDelete = { rulePendingDelete = rule }
                     )
                 }
@@ -253,6 +256,7 @@ fun ScheduledRuleCard(
     toAccount: String,
     dateFormatted: String,
     onToggleActive: () -> Unit,
+    onEdit: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -340,16 +344,29 @@ fun ScheduledRuleCard(
                     )
                 }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete Rule",
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Rule",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Rule",
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

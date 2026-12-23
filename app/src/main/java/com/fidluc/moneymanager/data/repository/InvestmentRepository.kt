@@ -291,8 +291,19 @@ class InvestmentRepository(
         }
     }
 
-    suspend fun updatePriceForSymbol(symbol: String, newPrice: Double) = withContext(ioDispatcher) {
+    suspend fun updatePriceForSymbol(
+        symbol: String,
+        newPrice: Double,
+        assetType: String? = null
+    ) = withContext(ioDispatcher) {
         val positions = investmentDao.getPositionsBySymbol(symbol)
+            .let { list ->
+                if (!assetType.isNullOrBlank()) {
+                    list.filter { it.assetType.equals(assetType, ignoreCase = true) }
+                } else {
+                    list
+                }
+            }
         val now = System.currentTimeMillis()
         positions.forEach { pos ->
             val updatedPnl =
@@ -313,7 +324,8 @@ class InvestmentRepository(
         newName: String,
         newAssetType: String,
         newCurrentPrice: Double,
-        newAverageBuyPrice: Double? = null
+        newAverageBuyPrice: Double? = null,
+        originalAssetType: String? = null
     ) = withContext(ioDispatcher) {
         positionMutationMutex.withLock {
             runInTransaction {
@@ -324,6 +336,15 @@ class InvestmentRepository(
                 val now = System.currentTimeMillis()
 
                 val positions = investmentDao.getPositionsBySymbol(cleanOld)
+                    .let { list ->
+                        if (!originalAssetType.isNullOrBlank()) {
+                            list.filter {
+                                it.assetType.equals(originalAssetType, ignoreCase = true)
+                            }
+                        } else {
+                            list
+                        }
+                    }
                 positions.forEach { pos ->
                     val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
                         newAverageBuyPrice
@@ -349,12 +370,17 @@ class InvestmentRepository(
                     oldSymbol = cleanOld,
                     newSymbol = cleanNew,
                     newName = stdName,
-                    newAssetType = newAssetType
+                    newAssetType = newAssetType,
+                    originalAssetType = originalAssetType
                 )
 
                 if (cleanNew != cleanOld && accountDao != null) {
+                    val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
                     val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
-                    if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                    // Only rename the shared Portfolio account when no holdings remain under cleanOld.
+                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
+                        accountDao.getAccountByName("Portfolio: $cleanNew") == null
+                    ) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",

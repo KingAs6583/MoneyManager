@@ -69,8 +69,14 @@ fun CreateEnvelopeRuleScreen(
 
     val isEditMode = existingRule != null
 
-    // Pre-populate when category or existingRule loads
-    LaunchedEffect(incomeCategories, envelopes, existingRule, viewModel.initialCategoryId) {
+    // Pre-populate when category, envelope, or existingRule loads
+    LaunchedEffect(
+        incomeCategories,
+        envelopes,
+        existingRule,
+        viewModel.initialCategoryId,
+        viewModel.initialEnvelopeId
+    ) {
         if (existingRule != null) {
             val rule = existingRule!!
             selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
@@ -80,14 +86,19 @@ fun CreateEnvelopeRuleScreen(
             selectedRuleType = rule.ruleType
             valueText = rule.allocationValue.toString()
             priorityText = rule.priority.toString()
-        } else if (selectedCategory == null && viewModel.initialCategoryId != null) {
-            selectedCategory = incomeCategories.find { it.id == viewModel.initialCategoryId }
-        } else if (selectedCategory == null && incomeCategories.isNotEmpty()) {
-            selectedCategory = incomeCategories.first()
-        }
-
-        if (selectedTargetEnvelope == null && envelopes.isNotEmpty() && existingRule == null) {
-            selectedTargetEnvelope = envelopes.first()
+        } else {
+            if (selectedTargetEnvelope == null && viewModel.initialEnvelopeId != null) {
+                selectedTargetEnvelope = envelopes.find { it.id == viewModel.initialEnvelopeId }
+            }
+            if (selectedCategory == null && viewModel.initialCategoryId != null) {
+                selectedCategory = incomeCategories.find { it.id == viewModel.initialCategoryId }
+            } else if (
+                selectedCategory == null &&
+                viewModel.initialEnvelopeId == null &&
+                incomeCategories.isNotEmpty()
+            ) {
+                selectedCategory = incomeCategories.first()
+            }
         }
     }
 

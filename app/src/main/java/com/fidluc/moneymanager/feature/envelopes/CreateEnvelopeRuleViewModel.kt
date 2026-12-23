@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 class CreateEnvelopeRuleViewModel(
     val initialCategoryId: Long?,
     val initialRuleId: Long?,
+    val initialEnvelopeId: Long? = null,
     private val envelopeRepository: EnvelopeRepository,
     accountRepository: AccountRepository
 ) : ViewModel() {
@@ -117,6 +118,7 @@ class CreateEnvelopeRuleViewModel(
         fun Factory(
             initialCategoryId: Long?,
             initialRuleId: Long?,
+            initialEnvelopeId: Long? = null,
             envelopeRepository: EnvelopeRepository,
             accountRepository: AccountRepository
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -124,6 +126,7 @@ class CreateEnvelopeRuleViewModel(
                 CreateEnvelopeRuleViewModel(
                     initialCategoryId,
                     initialRuleId,
+                    initialEnvelopeId,
                     envelopeRepository,
                     accountRepository
                 )
