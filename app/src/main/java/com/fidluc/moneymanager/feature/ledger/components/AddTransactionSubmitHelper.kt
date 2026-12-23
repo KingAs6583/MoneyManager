@@ -36,7 +36,7 @@ internal fun submitAddTransaction(
     if (isSubmitting) return
 
     val finalAmount = amountText.toDoubleOrNull()
-    if (finalAmount == null || finalAmount <= 0.0) {
+    if (finalAmount == null || !finalAmount.isFinite() || finalAmount <= 0.0) {
         coroutineScope.launch {
             snackbarHostState.showSnackbar("Please enter a valid amount greater than 0")
         }

@@ -208,7 +208,7 @@ class PersonDebtDetailViewModel(
             if (id != null && id > 0L) accountRepository.observeAccount(id) else flowOf(null)
         },
         rangeFlow,
-        accountRepository.observeAllActiveAccounts()
+        accountRepository.observeAllAccountsIncludingArchived()
     ) { summary, account, rangeData, allAccounts ->
         val mode = rangeData.mode
         val label = rangeData.label
@@ -220,7 +220,8 @@ class PersonDebtDetailViewModel(
         val repaid = (principal - balance).coerceAtLeast(0.0)
         val progress = if (principal > 0.0) (repaid / principal).toFloat().coerceIn(0f, 1f) else 0f
 
-        val liquidAccounts = allAccounts.filter {
+        val activeAccounts = allAccounts.filter { it.isActive }
+        val liquidAccounts = activeAccounts.filter {
             it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
         }
 
@@ -231,7 +232,7 @@ class PersonDebtDetailViewModel(
             settlementProgress = progress,
             transactions = txList,
             accountMap = allAccounts.associateBy { it.id },
-            bankAccounts = liquidAccounts.ifEmpty { allAccounts.filter { it.type == AccountType.ASSET } },
+            bankAccounts = liquidAccounts.ifEmpty { activeAccounts.filter { it.type == AccountType.ASSET } },
             viewMode = mode,
             selectedDateLabel = label,
             selectedDateMillis = dateMillis,

@@ -113,10 +113,13 @@ fun LoanTransactionScreen(
     var interestText by rememberSaveable { mutableStateOf("") }
     var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
     var notesText by rememberSaveable { mutableStateOf("") }
+    var lastPrefilledLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedLoan?.id, selectedTab) {
-        if (selectedTab == 0 && selectedLoan != null && principalText.isBlank()) {
+        val currentLoanId = selectedLoan?.id
+        val isNewLoan = currentLoanId != null && currentLoanId != lastPrefilledLoanId
+        if (selectedTab == 0 && selectedLoan != null && (principalText.isBlank() || isNewLoan)) {
             val emi = selectedLoan.emiAmount ?: 0.0
             val remaining = loanRemainingBalances[selectedLoan.id] ?: selectedLoan.principalAmount
             if (emi > 0.0) {
@@ -142,15 +145,16 @@ fun LoanTransactionScreen(
                 } else {
                     String.format(java.util.Locale.US, "%.2f", cappedPrincipal)
                 }
-                if (cappedInterest > 0.0 && interestText.isBlank()) {
+                if (cappedInterest > 0.0 && (interestText.isBlank() || isNewLoan)) {
                     interestText = if (cappedInterest % 1.0 == 0.0) {
                         cappedInterest.toLong().toString()
                     } else {
                         String.format(java.util.Locale.US, "%.2f", cappedInterest)
                     }
-                } else if (monthlyRate == 0.0 && interestText.isBlank()) {
+                } else if (monthlyRate == 0.0 && (interestText.isBlank() || isNewLoan)) {
                     interestText = "0"
                 }
+                lastPrefilledLoanId = currentLoanId
             }
         }
     }
@@ -210,6 +214,13 @@ fun LoanTransactionScreen(
                                 foreclosureChargesText.toDoubleOrNull() ?: 0.0
                             } else {
                                 0.0
+                            }
+                            if (!principal.isFinite() || principal < 0.0 ||
+                                !interest.isFinite() || interest < 0.0 ||
+                                !foreclosureCharges.isFinite() || foreclosureCharges < 0.0
+                            ) {
+                                scope.launch { snackbarHostState.showSnackbar("Amounts must be valid non-negative numbers") }
+                                return@Button
                             }
                             if (principal + interest + foreclosureCharges <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }

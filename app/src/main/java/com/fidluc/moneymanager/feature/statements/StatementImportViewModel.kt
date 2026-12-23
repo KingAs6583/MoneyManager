@@ -803,7 +803,8 @@ class StatementImportViewModel(
                                 sandboxPageLimit = 60,
                                 activeSubScreen = SandboxSubScreen.WIZARD,
                                 activeTriageStage = TriageStage.CHARGES,
-                                importStep = if (result.hasTriageItems) 3 else 4
+                                importStep = if (result.hasTriageItems) 3 else 4,
+                                pdfPassword = null
                             )
                         }
                     }
@@ -841,6 +842,7 @@ class StatementImportViewModel(
     }
 
     override fun onCleared() {
+        _wizardState.update { it.copy(pdfPassword = null) }
         rawDescriptionMap.clear()
     }
 

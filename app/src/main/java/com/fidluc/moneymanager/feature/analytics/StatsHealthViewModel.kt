@@ -262,7 +262,8 @@ class StatsHealthViewModel(
             totalLiabilities = nwSnapshot.totalLiabilities,
             creditUtilizationPct = creditUtilizationPct,
             hasCreditCards = creditCards.isNotEmpty(),
-            hasFinancialActivity = hasActivity
+            hasFinancialActivity = hasActivity,
+            hasConfiguredCreditLimit = totalCreditLimit > 0.0
         )
 
         StatsOverviewUiState(

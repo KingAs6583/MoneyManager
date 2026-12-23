@@ -321,7 +321,18 @@ internal object DatabaseMergeHelpers {
         }
 
         val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
+        var blockingLinkedAssetCount = 0
         val (updatedTxCount, newTxCount) = if (isSameDevice) {
+            blockingLinkedAssetCount = querySingleInt(
+                sdb,
+                """
+                SELECT COUNT(*) FROM backup_db.journal_entries b
+                INNER JOIN main.journal_entries m
+                  ON m.id = b.id AND m.created_at = b.created_at
+                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
+                  AND (b.linked_asset_id IS NOT NULL OR m.linked_asset_id IS NOT NULL);
+                """.trimIndent()
+            )
             val hasEnvelopeTxTable = tableExists(sdb, "backup_db", "envelope_transactions")
             val unresolvedEnvelopeTxCheck = if (hasEnvelopeTxTable) {
                 """
@@ -442,7 +453,8 @@ internal object DatabaseMergeHelpers {
             updatedAccountsCount = updatedAccountsCount,
             newTransactionsCount = newTxCount,
             updatedTransactionsCount = updatedTxCount,
-            duplicateTransactionsCount = duplicateTxCount
+            duplicateTransactionsCount = duplicateTxCount,
+            blockingLinkedAssetCount = blockingLinkedAssetCount
         )
     }
 

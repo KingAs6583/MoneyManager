@@ -113,6 +113,7 @@ class CalendarViewModel(
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
+    private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
 
     private val gridCashFlow = combine(
         monthWindowFlow,
@@ -282,7 +283,7 @@ class CalendarViewModel(
         _selectedDayMillis,
         _selectedDateKey,
         dayTransactionsFlow,
-        activeAccountsFlow,
+        allAccountsFlow,
         combine(
             projectedRecurringFlow,
             projectedDueEventsFlow,

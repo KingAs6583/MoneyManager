@@ -91,44 +91,48 @@ internal class PersonalDebtLedgerDelegate(
         depositAccountId: Long,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Recovery amount must be greater than zero" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
+        runInTransaction {
+            require(amount.isFinite() && amount > 0.0) { "Recovery amount must be greater than zero" }
+            val debt = debtLoanDao.getDebtLoanById(debtId)
+                ?: throw IllegalArgumentException("Debt record not found: $debtId")
 
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
-            accountDao = accountDao,
-            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_INCOME,
-            childName = "Bad Debt Recovery",
-            type = AccountType.INCOME,
-            subType = AccountSubType.INCOME_CATEGORY
-        )
-
-        val now = System.currentTimeMillis()
-        val cleanNotes = notes.trim().ifBlank { "Bad debt recovered from ${debt.counterpartyName}" }
-        val journal = JournalEntryEntity(
-            timestamp = now,
-            description = "Bad Debt Recovery: ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = depositAccountId,
-                amount = roundedAmount,
-                entryType = EntryType.DEBIT,
-                notes = cleanNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = recoveryIncomeId,
-                amount = roundedAmount,
-                entryType = EntryType.CREDIT,
-                notes = cleanNotes
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            require(roundedAmount > 0.0) { "Recovery amount must be at least 0.01" }
+            val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
+                accountDao = accountDao,
+                parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_INCOME,
+                childName = "Bad Debt Recovery",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
             )
-        )
 
-        ledgerDao.insertBalancedTransaction(journal, legs)
+            val now = System.currentTimeMillis()
+            val cleanNotes =
+                notes.trim().ifBlank { "Bad debt recovered from ${debt.counterpartyName}" }
+            val journal = JournalEntryEntity(
+                timestamp = now,
+                description = "Bad Debt Recovery: ${debt.counterpartyName}",
+                sourceType = SourceType.MANUAL
+            )
+            val legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depositAccountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = cleanNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = recoveryIncomeId,
+                    amount = roundedAmount,
+                    entryType = EntryType.CREDIT,
+                    notes = cleanNotes
+                )
+            )
+
+            ledgerDao.insertBalancedTransaction(journal, legs)
+        }
     }
 
     suspend fun recordAdditionalPersonalPrincipal(
@@ -342,7 +346,8 @@ internal class PersonalDebtLedgerDelegate(
                                 bankAccountId,
                                 notes,
                                 timestamp,
-                                dueDate
+                                dueDate,
+                                linkedParentJournalId = linkedParentJournalId
                             )
                         } else {
                             onCreateNewPersonalDebt(

@@ -639,7 +639,7 @@ object BankStatementParser {
             cleaned = cleaned.dropLast(1)
         }
 
-        val parsed = cleaned.toDoubleOrNull() ?: return null
+        val parsed = cleaned.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
         return if (isParenNegative) -abs(parsed) else parsed
     }
 

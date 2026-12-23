@@ -460,7 +460,8 @@ internal class StatementSandboxActionsDelegate(
                     sandboxAccountFilterId = null,
                     preferredSandboxTab = null,
                     isAllSandboxMode = remainingAny,
-                    showUncategorizedOnly = false
+                    showUncategorizedOnly = false,
+                    pdfPassword = null
                 )
             }
             userMessage.trySend("Cleared $removed staged items from Sandbox.")
@@ -504,6 +505,10 @@ internal class StatementSandboxActionsDelegate(
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
+        if (!initialBalance.isFinite() || initialBalance < 0.0) {
+            userMessage.trySend("Invalid initial balance")
+            return
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 val id = sandboxRepository.createInlineAccountWithDomainRecord(

@@ -283,6 +283,8 @@ class StatementSandboxRepository(
                 targetAccountId = targetAccountId,
                 timestamp = row.timestamp,
                 description = row.description,
+                rawDescription = row.rawDescription,
+                extractedReference = row.extractedReference,
                 debitAmount = row.debitAmount,
                 creditAmount = row.creditAmount,
                 balance = row.balance,

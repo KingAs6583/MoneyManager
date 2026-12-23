@@ -107,6 +107,14 @@ fun TaxTemplateEditorScreen(
     var cessRateText by remember { mutableStateOf("0.0") }
     var rebateLimitText by remember { mutableStateOf("0.0") }
 
+    // Country-Adaptive Rules (DB-driven)
+    var rebateMode by remember { mutableStateOf("NONE") }
+    var maxRebateAmountText by remember { mutableStateOf("0.0") }
+    var allowItemizedDeductions by remember { mutableStateOf(true) }
+    var allowStclAgainstLtcg by remember { mutableStateOf(true) }
+    var otherLtcgRateText by remember { mutableStateOf("12.5") }
+    var applyCessToCapitalGains by remember { mutableStateOf(true) }
+
     // Multi-Row Brackets state
     val bracketList = remember { mutableStateListOf<TaxBracketModel>() }
 
@@ -145,6 +153,13 @@ fun TaxTemplateEditorScreen(
 
                 cessRateText = template.cessOrSurtaxPct.toString()
                 rebateLimitText = template.zeroTaxRebateLimit.toString()
+
+                rebateMode = template.rebateMode
+                maxRebateAmountText = template.maxRebateAmount.toString()
+                allowItemizedDeductions = template.allowItemizedDeductions
+                allowStclAgainstLtcg = template.allowStclAgainstLtcg
+                otherLtcgRateText = (template.otherLtcgRate * 100.0).toString()
+                applyCessToCapitalGains = template.applyCessToCapitalGains
 
                 val parsed = TaxProfileParser.parseBrackets(template.incomeTaxBracketsJson)
                 bracketList.clear()
@@ -244,6 +259,17 @@ fun TaxTemplateEditorScreen(
                 indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
                 defaultWithholdingRate = withholdingRate,
                 withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
+                rebateMode = rebateMode,
+                maxRebateAmount = (maxRebateAmountText.toDoubleOrNull() ?: 0.0).let {
+                    if (it.isFinite()) it.coerceAtLeast(0.0) else 0.0
+                },
+                allowItemizedDeductions = allowItemizedDeductions,
+                allowStclAgainstLtcg = allowStclAgainstLtcg,
+                otherLtcgRate = ((otherLtcgRateText.toDoubleOrNull()
+                    ?: (ltcgRate * 100.0)) / 100.0).let {
+                    if (it.isFinite()) it.coerceAtLeast(0.0) else ltcgRate
+                },
+                applyCessToCapitalGains = applyCessToCapitalGains,
                 createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis()
             )
@@ -445,6 +471,78 @@ fun TaxTemplateEditorScreen(
                         rebateLimitText = rebateLimitText,
                         onRebateLimitChange = { rebateLimitText = it }
                     )
+
+                    // Section 4: Country-Adaptive Tax Rules (DB/JSON-driven)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Adaptive Country Rules",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("NONE", "FULL_REBATE", "MARGINAL_RELIEF").forEach { mode ->
+                            androidx.compose.material3.FilterChip(
+                                selected = rebateMode == mode,
+                                onClick = { rebateMode = mode },
+                                label = {
+                                    Text(
+                                        text = when (mode) {
+                                            "FULL_REBATE" -> "Full Rebate"
+                                            "MARGINAL_RELIEF" -> "Marginal"
+                                            else -> "No Rebate"
+                                        },
+                                        fontSize = 11.sp
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = maxRebateAmountText,
+                            onValueChange = { maxRebateAmountText = it },
+                            label = { Text("Max Rebate (0=Full)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = otherLtcgRateText,
+                            onValueChange = { otherLtcgRateText = it },
+                            label = { Text("Other LTCG %") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        androidx.compose.material3.FilterChip(
+                            selected = allowItemizedDeductions,
+                            onClick = { allowItemizedDeductions = !allowItemizedDeductions },
+                            label = { Text("Itemized", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = allowStclAgainstLtcg,
+                            onClick = { allowStclAgainstLtcg = !allowStclAgainstLtcg },
+                            label = { Text("STCL→LTCG", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = applyCessToCapitalGains,
+                            onClick = { applyCessToCapitalGains = !applyCessToCapitalGains },
+                            label = { Text("Cess on CG", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 } else {
                     // JSON Editor Tab
                     TaxJsonEditorTab(
@@ -459,7 +557,100 @@ fun TaxTemplateEditorScreen(
                                     null
                                 }
                         },
-                        jsonError = jsonError
+                        jsonError = jsonError,
+                        onCopyFullProfileJson = {
+                            val currentBrackets = if (selectedTab == 1) {
+                                rawBracketsJson
+                            } else {
+                                TaxProfileParser.serializeBrackets(bracketList)
+                            }
+                            val snapshot = TaxTemplateEntity(
+                                id = initialTemplate?.id ?: "${
+                                    countryCode.trim().lowercase()
+                                }_custom",
+                                displayName = displayName.trim().ifBlank { "Custom Tax Profile" },
+                                countryCode = countryCode.trim().ifBlank { "GLOBAL" },
+                                currencyCode = currencyCode.trim().ifBlank { "USD" },
+                                isCustom = true,
+                                isDefault = false,
+                                fiscalYearStartMonth = (fyStartMonthText.toIntOrNull()
+                                    ?: 1).coerceIn(1, 12),
+                                standardDeduction = (standardDeductionText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                incomeTaxBracketsJson = currentBrackets,
+                                zeroTaxRebateLimit = (rebateLimitText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                cessOrSurtaxPct = (cessRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                equityHoldingPeriodDays = (equityHoldingDaysText.toIntOrNull()
+                                    ?: 365).coerceAtLeast(1),
+                                otherAssetHoldingPeriodDays = ((equityHoldingDaysText.toIntOrNull()
+                                    ?: 365).coerceAtLeast(1)) * 2,
+                                stcgRate = ((stcgRateText.toDoubleOrNull()
+                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                ltcgRate = ((ltcgRateText.toDoubleOrNull()
+                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                ltcgAnnualExemption = (ltcgExemptionText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                advanceTaxThreshold = initialTemplate?.advanceTaxThreshold ?: 0.0,
+                                advanceTaxScheduleJson = initialTemplate?.advanceTaxScheduleJson
+                                    ?: "[]",
+                                defaultIndirectTaxRate = (indirectTaxRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                defaultIndirectTaxMode = indirectTaxMode,
+                                indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
+                                defaultWithholdingRate = (withholdingTaxRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                withholdingTaxName = withholdingTaxName.trim()
+                                    .ifBlank { "Withholding" },
+                                rebateMode = rebateMode,
+                                maxRebateAmount = (maxRebateAmountText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                allowItemizedDeductions = allowItemizedDeductions,
+                                allowStclAgainstLtcg = allowStclAgainstLtcg,
+                                otherLtcgRate = ((otherLtcgRateText.toDoubleOrNull()
+                                    ?: 0.0) / 100.0).coerceAtLeast(0.0),
+                                applyCessToCapitalGains = applyCessToCapitalGains
+                            )
+                            TaxProfileParser.serializeFullProfileJson(snapshot)
+                        },
+                        onImportFullProfileJson = { pasted ->
+                            val result = TaxProfileParser.parseFullProfileJson(pasted)
+                            result.onSuccess { imported ->
+                                displayName = imported.displayName
+                                countryCode = imported.countryCode
+                                currencyCode = imported.currencyCode
+                                fyStartMonthText = imported.fiscalYearStartMonth.toString()
+                                standardDeductionText = imported.standardDeduction.toString()
+                                stcgRateText = (imported.stcgRate * 100.0).toString()
+                                ltcgRateText = (imported.ltcgRate * 100.0).toString()
+                                otherLtcgRateText = (imported.otherLtcgRate * 100.0).toString()
+                                ltcgExemptionText = imported.ltcgAnnualExemption.toString()
+                                equityHoldingDaysText = imported.equityHoldingPeriodDays.toString()
+                                indirectTaxName = imported.indirectTaxName
+                                indirectTaxRateText = imported.defaultIndirectTaxRate.toString()
+                                indirectTaxMode = imported.defaultIndirectTaxMode
+                                withholdingTaxName = imported.withholdingTaxName
+                                withholdingTaxRateText = imported.defaultWithholdingRate.toString()
+                                cessRateText = imported.cessOrSurtaxPct.toString()
+                                rebateLimitText = imported.zeroTaxRebateLimit.toString()
+                                rebateMode = imported.rebateMode
+                                maxRebateAmountText = imported.maxRebateAmount.toString()
+                                allowItemizedDeductions = imported.allowItemizedDeductions
+                                allowStclAgainstLtcg = imported.allowStclAgainstLtcg
+                                applyCessToCapitalGains = imported.applyCessToCapitalGains
+                                rawBracketsJson = imported.incomeTaxBracketsJson
+                                val parsed =
+                                    TaxProfileParser.parseBrackets(imported.incomeTaxBracketsJson)
+                                bracketList.clear()
+                                bracketList.addAll(parsed)
+                                jsonError = null
+                                validationError = null
+                            }.onFailure { err ->
+                                jsonError = err.message ?: "Invalid full profile JSON"
+                            }
+                            result.exceptionOrNull()?.message
+                        }
                     )
                 }
 

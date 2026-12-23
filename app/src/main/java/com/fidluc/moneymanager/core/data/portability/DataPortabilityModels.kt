@@ -169,7 +169,8 @@ data class DatabaseMergePreview(
     val updatedAccountsCount: Int,
     val newTransactionsCount: Int,
     val updatedTransactionsCount: Int,
-    val duplicateTransactionsCount: Int
+    val duplicateTransactionsCount: Int,
+    val blockingLinkedAssetCount: Int = 0
 )
 
 /**

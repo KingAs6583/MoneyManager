@@ -71,32 +71,49 @@ object DefaultDataSeeder {
 
         val universalSlabs =
             "[{\"upTo\":50000.0,\"rate\":0.0},{\"upTo\":1.7976931348623157E308,\"rate\":15.0}]"
+        val sgSlabs =
+            "[{\"upTo\":20000.0,\"rate\":0.0},{\"upTo\":30000.0,\"rate\":2.0},{\"upTo\":40000.0,\"rate\":3.5},{\"upTo\":80000.0,\"rate\":7.0},{\"upTo\":120000.0,\"rate\":11.5},{\"upTo\":160000.0,\"rate\":15.0},{\"upTo\":200000.0,\"rate\":18.0},{\"upTo\":240000.0,\"rate\":19.0},{\"upTo\":280000.0,\"rate\":19.5},{\"upTo\":320000.0,\"rate\":20.0},{\"upTo\":500000.0,\"rate\":22.0},{\"upTo\":1000000.0,\"rate\":23.0},{\"upTo\":1.7976931348623157E308,\"rate\":24.0}]"
+        val auSlabs =
+            "[{\"upTo\":18200.0,\"rate\":0.0},{\"upTo\":45000.0,\"rate\":16.0},{\"upTo\":135000.0,\"rate\":30.0},{\"upTo\":190000.0,\"rate\":37.0},{\"upTo\":1.7976931348623157E308,\"rate\":45.0}]"
+        val auAdvanceSchedule =
+            "[{\"quarter\":\"Q1\",\"month\":10,\"day\":28,\"pct\":25.0},{\"quarter\":\"Q2\",\"month\":2,\"day\":28,\"pct\":50.0},{\"quarter\":\"Q3\",\"month\":4,\"day\":28,\"pct\":75.0},{\"quarter\":\"Q4\",\"month\":7,\"day\":28,\"pct\":100.0}]"
+
+        val taxColumns =
+            "(id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, rebate_mode, max_rebate_amount, allow_itemized_deductions, allow_stcl_against_ltcg, other_ltcg_rate, apply_cess_to_capital_gains, created_at, updated_at)"
 
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('in_new_2024', 'India - New Regime (Sec 115BAC)', 'IN', 'INR', 0, 1, 4, 75000.0, '$inNewSlabs', 700000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$inAdvanceSchedule', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('in_new_2024', 'India - New Regime (Sec 115BAC)', 'IN', 'INR', 0, 1, 4, 75000.0, '$inNewSlabs', 700000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$inAdvanceSchedule', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', 'MARGINAL_RELIEF', 0.0, 0, 1, 0.125, 1, $timestamp, $timestamp)"
         )
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('in_old_2024', 'India - Old Regime (With Deductions)', 'IN', 'INR', 0, 0, 4, 50000.0, '$inOldSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$inAdvanceSchedule', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('in_old_2024', 'India - Old Regime (With Deductions)', 'IN', 'INR', 0, 0, 4, 50000.0, '$inOldSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$inAdvanceSchedule', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', 'FULL_REBATE', 12500.0, 1, 1, 0.125, 1, $timestamp, $timestamp)"
         )
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('us_federal_2024', 'United States - Federal Standard', 'US', 'USD', 0, 1, 1, 14600.0, '$usSlabs', 0.0, 0.0, 365, 365, 0.22, 0.15, 0.0, 1000.0, '$usAdvanceSchedule', 0.0, 'EXCLUSIVE', 'Sales Tax', 0.0, 'Backup Withholding', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('us_federal_2024', 'United States - Federal Standard', 'US', 'USD', 0, 1, 1, 14600.0, '$usSlabs', 0.0, 0.0, 365, 365, 0.22, 0.15, 0.0, 1000.0, '$usAdvanceSchedule', 0.0, 'EXCLUSIVE', 'Sales Tax', 0.0, 'Backup Withholding', 'NONE', 0.0, 1, 1, 0.15, 0, $timestamp, $timestamp)"
         )
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('uk_hmrc_2024', 'United Kingdom - HMRC (PAYE/VAT)', 'GB', 'GBP', 0, 1, 4, 12570.0, '$ukSlabs', 0.0, 0.0, 365, 365, 0.20, 0.20, 3000.0, 1000.0, '$ukAdvanceSchedule', 20.0, 'INCLUSIVE', 'VAT', 20.0, 'PAYE', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('uk_hmrc_2024', 'United Kingdom - HMRC (PAYE/VAT)', 'GB', 'GBP', 0, 1, 4, 12570.0, '$ukSlabs', 0.0, 0.0, 365, 365, 0.20, 0.20, 3000.0, 1000.0, '$ukAdvanceSchedule', 20.0, 'INCLUSIVE', 'VAT', 20.0, 'PAYE', 'NONE', 0.0, 1, 1, 0.20, 0, $timestamp, $timestamp)"
         )
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('universal_custom', 'Universal Standard Profile', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$universalSlabs', 0.0, 0.0, 365, 365, 0.15, 0.10, 0.0, 0.0, '$ukAdvanceSchedule', 0.0, 'EXCLUSIVE', 'Tax', 0.0, 'Tax Withholding', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('sg_iras_2024', 'Singapore - IRAS (Zero Capital Gains)', 'SG', 'SGD', 0, 1, 1, 0.0, '$sgSlabs', 0.0, 0.0, 365, 365, 0.0, 0.0, 0.0, 0.0, '[]', 9.0, 'INCLUSIVE', 'GST', 0.0, 'Withholding', 'NONE', 0.0, 1, 0, 0.0, 0, $timestamp, $timestamp)"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('au_ato_2024', 'Australia - ATO (FY Jul-Jun + 2% Medicare)', 'AU', 'AUD', 0, 1, 7, 0.0, '$auSlabs', 0.0, 2.0, 365, 365, 0.30, 0.15, 0.0, 1000.0, '$auAdvanceSchedule', 10.0, 'INCLUSIVE', 'GST', 0.0, 'PAYG', 'NONE', 0.0, 1, 1, 0.15, 0, $timestamp, $timestamp)"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('universal_custom', 'Universal Standard Profile', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$universalSlabs', 0.0, 0.0, 365, 365, 0.15, 0.10, 0.0, 0.0, '$ukAdvanceSchedule', 0.0, 'EXCLUSIVE', 'Tax', 0.0, 'Tax Withholding', 'NONE', 0.0, 1, 1, 0.10, 0, $timestamp, $timestamp)"
         )
         val flatSlabs =
             "[{\"upTo\":1.7976931348623157E308,\"rate\":15.0}]"
         db.execSQL(
-            "INSERT OR IGNORE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('universal_flat_15', 'Flat 15% Universal Benchmark', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$flatSlabs', 0.0, 0.0, 365, 365, 0.15, 0.15, 0.0, 0.0, '[]', 0.0, 'EXCLUSIVE', 'Flat Tax', 0.0, 'Withholding', $timestamp, $timestamp)"
+            "INSERT OR IGNORE INTO tax_templates $taxColumns " +
+                    "VALUES ('universal_flat_15', 'Flat 15% Universal Benchmark', 'GLOBAL', '$currencyCode', 0, 0, 1, 0.0, '$flatSlabs', 0.0, 0.0, 365, 365, 0.15, 0.15, 0.0, 0.0, '[]', 0.0, 'EXCLUSIVE', 'Flat Tax', 0.0, 'Withholding', 'NONE', 0.0, 1, 1, 0.15, 0, $timestamp, $timestamp)"
         )
 
     }

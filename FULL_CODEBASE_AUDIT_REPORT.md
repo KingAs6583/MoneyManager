@@ -1,283 +1,231 @@
 # Comprehensive Feature-by-Feature Deep Audit Report: Money Manager
 
+**Audit Date:** 2026-12-23 | **Commit:** `7f134d6` (`dev`)  
 **Target Hardware Baseline:** Lower-Budget / Entry-Level Android Devices (ARM Cortex-A53 /
-Cortex-A55 octa-core @ 1.6–2.0 GHz, 2 GB – 3 GB LPDDR4X RAM, eMMC 5.1 Flash Storage, 720p HD
-Display ~360x780 dp, System Font Scale 1.25x–1.5x).  
-**Branch:** `dev` | **Scope:** `487` main Kotlin files + `2` `:baselineprofile` Kotlin files
-(**Report-Only: ZERO source code changes**).  
-**Reusable Trigger Prompt:** See [AUDIT_PROMPT.md](file:///d:/Projects/MoneyManager/AUDIT_PROMPT.md)
-to re-run this exact audit on the full codebase or any single feature/file.
+Cortex-A55 octa-core @ 1.6-2.0 GHz, 2 GB - 3 GB LPDDR4X RAM, eMMC 5.1 Flash Storage, 720p HD
+Display ~360x780 dp, System Font Scale 1.25x-1.5x).  
+**Scope:** `492` main Kotlin files + `2` `:baselineprofile` Kotlin files + `84` unit test files
+(**Strict READ-ONLY: ZERO edits to `app/src/` or `baselineprofile/src/`**).  
+**Reusable Trigger Prompt:**
+See [AUDIT_PROMPT.md](file:///d:/Projects/MoneyManager/AUDIT_PROMPT.md).
 
 ---
 
-## Executive Summary & Cross-Cutting Architecture Findings
+## Executive Summary & Verified Zero-Defect Checks
 
-### A. Navigation Stack Cache & Granular `StateFlow` Architecture
+### A. Navigation Stack Cache, Route Wiring & Granular `StateFlow` Architecture
 
 - **5-Tab Saved-State
-  Retention ([AppBottomNavBar.kt:L82-L94](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt#L82-L94))**:
-    - Bottom navigation uses `popUpTo<AppRoutes.LedgerRoute> { saveState = !isLedgerTarget }` +
-      `restoreState = !isLedgerTarget` across all 5 top-level tabs (`Ledger`, `Accounts`, `Wealth`,
-      `Stats`, `Settings`) to preserve scroll position and filter state while ensuring tapping
-      `Ledger` always pops cleanly back to `LedgerRoute`.
-- **Granular `stateIn(..., WhileSubscribed(5000L), ...)` Design (Intentional - Do NOT Merge via
-  `combine`)**:
-    - ViewModels (`TaxAndPnlViewModel`, `AddTransactionViewModel`, `EnvelopeDetailViewModel`, etc.)
-      intentionally expose **granular `StateFlow`s** with `SharingStarted.WhileSubscribed(5000L)`
-      rather than merging all streams into a single `combine(...)` `UiState`.
-    - **Rationale**: Merging unrelated streams with `combine` allocates a new wrapper `UiState` on
-      every sub-stream emission, increases GC nursery churn, couples unrelated sections, and widens
-      parent recomposition scopes. Granular `StateFlow`s cancel upstream SQLite queries 5 seconds
-      after leaving the screen while keeping recomposition localized.
+  Retention ([AppBottomNavBar.kt:L84-L95](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppBottomNavBar.kt#L84-L95)):**
+    - Uses `popUpTo(AppRoutes.LedgerRoute) { saveState = true }`, `launchSingleTop = true`, and
+      `restoreState = true` across all 5 top-level tabs (`Trans`, `Accounts`, `Wealth`, `Stats`,
+      `Settings`).
+- **Route Wiring:** All **54** `*Route` definitions in `AppRoutes.kt` are registered in
+  `*NavGraph.kt` (**0** unregistered routes).
+- **Lifecycle-Aware Flow Cancellation:** **0** occurrences of `SharingStarted.Eagerly` or
+  `SharingStarted.Lazily`. ViewModels expose granular `StateFlow`s with
+  `SharingStarted.WhileSubscribed(5000L)`, stopping upstream SQLite queries 5s after leaving a
+  screen.
+- **Minor Remaining `Pair` / `Triple` / Nested `combine` Allocations (`GC-01`):**
+    - 6 production ViewModels still allocate `Pair` / `Triple` inside `combine(...)` chains (see
+      *Issues Matrix* and feature sections below). Note: `SettingsViewModel.kt:L119-L135` already
+      uses typed `DisplayRegionalTuple` / `DisplayScaleTuple` (good pattern to avoid Kotlin's 6+-arg
+      `Array<Any?>` vararg boxing).
 
-### B. Security & Backup Boundaries
+### B. Security, Privacy & Release Hygiene
 
-- **Backup & Device-Transfer
-  Rules ([AndroidManifest.xml:L9-L11](file:///d:/Projects/MoneyManager/app/src/main/AndroidManifest.xml#L9-L11))**:
-    - `android:allowBackup="false"` is enforced, disabling Android Auto Backup and `adb backup` so
-      financial records are only backed up via the user-initiated AES-256-GCM / Drive / SAF vault.
-      (`SEC-A1` **RESOLVED**)
+- **Backup & Device-Transfer Rules:**
+    - [AndroidManifest.xml:L9-L11](file:///d:/Projects/MoneyManager/app/src/main/AndroidManifest.xml#L9-L11)
+      enforces `android:allowBackup="false"`.
+    - [data_extraction_rules.xml:L1-L37](file:///d:/Projects/MoneyManager/app/src/main/res/xml/data_extraction_rules.xml#L1-L37)
+      and [backup_rules.xml:L1-L18](file:///d:/Projects/MoneyManager/app/src/main/res/xml/backup_rules.xml#L1-L18)
+      exclude `money_manager.db`, `-wal`, `-shm`, `sharedpref`, and `files/datastore` from both
+      `<cloud-backup>` and `<device-transfer>`.
 - **Biometric & Window
-  Security ([BiometricSecurityManager.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricSecurityManager.kt))**:
-    - Uses `ProcessLifecycleOwner`, monotonic `elapsedRealtime()`, and dynamic `FLAG_SECURE`.
-      Verified clean.
-- **AES-256-GCM Backup
-  Crypto ([BackupCryptoHelper.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BackupCryptoHelper.kt))**:
-    - PBKDF2 100,000 iterations, 16-byte `SecureRandom` salt, 12-byte IV, AES/GCM/NoPadding (128-bit
-      tag), 64 KB streaming buffer. Verified clean.
+  Security ([BiometricSecurityManager.kt:L27-L153](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/security/BiometricSecurityManager.kt#L27-L153)):**
+    - Uses `ProcessLifecycleOwner`, monotonic `SystemClock.elapsedRealtime()`, opt-in default (Play
+      crawler safe), external-activity suppression grace window, and dynamic `FLAG_SECURE`.
+- **AES-256-GCM Encrypted
+  Backup ([BackupCryptoHelper.kt:L20-L276](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BackupCryptoHelper.kt#L20-L276)):**
+    - `PBKDF2WithHmacSHA256` (100,000 iterations on API 26+) / legacy `SHA1` (310,000 iterations on
+      API 24-25), 16-byte `SecureRandom` salt, 12-byte GCM IV, 128-bit auth tag, 64 KB streaming
+      buffer, `readFully`, `spec.clearPassword()`, and `secureWipeAndDelete`.
+- **CSV Formula
+  Injection ([CsvReportGenerator.kt:L306-L314](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/CsvReportGenerator.kt#L306-L314)):**
+    - `escapeCsv` prefixes values starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`, escapes
+      quotes, and is reused by `FiscalYearArchiveEngine.kt:L475-L478`.
+- **Debug/QA Lab Gating:**
+    - `MoneyManagerDatabase.kt:L257-L259` gates
+      `fallbackToDestructiveMigration(dropAllTables = true)` behind `if (BuildConfig.DEBUG)`.
+    - `SettingsNavGraph.kt:L200`, `SettingsScreen.kt:L458`, `AchievementsScreen.kt:L95`,
+      `TestSettingsViewModel.kt:L136`, and `CapitalTestLabViewModel.kt:L88` all gate QA Lab routes,
+      menus, and destructive tools behind `BuildConfig.DEBUG`.
+    - [lint.xml:L3-L6](file:///d:/Projects/MoneyManager/app/lint.xml#L3-L6) scopes
+      `TrustAllX509TrustManager` suppression strictly to `*google-http-client*`.
+- **Release Config Watchpoints (`REL-01`, `REL-02`):**
+    - [app/build.gradle.kts:L43-L48](file:///d:/Projects/MoneyManager/app/build.gradle.kts#L43-L48):
+      `release` signing silently falls back to `signingConfigs.getByName("debug")` when
+      `KEYSTORE_PATH` is unset.
+    - [app/build.gradle.kts:L117-L124](file:///d:/Projects/MoneyManager/app/build.gradle.kts#L117-L124):
+      `abortOnError = false` and `checkReleaseBuilds = false` (must run lint manually before store
+      release).
+    - [proguard-rules.pro:L13-L17](file:///d:/Projects/MoneyManager/app/proguard-rules.pro#L13-L17):
+      `-assumenosideeffects` strips `AppLogger.d/i/w` but omits `e(...)` (still gated by
+      `BuildConfig.DEBUG` at runtime).
+    - [StrictModeConfig.kt:L13](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/utils/StrictModeConfig.kt#L13):
+      single raw `Log.d` outside `AppLogger` (inside `if (isDebug)`).
 
-### C. Compose Stability, Recomposition & GC Nursery Churn
+### C. Verified Zero Occurrences (Across 494 `.kt` Files)
 
-- **`@Immutable` + `List<T>` vs `ImmutableList<T>`**:
-    - All 9 `*UiState.kt` files carry `@Immutable`, which helps Compose skip unchanged `UiState`
-      references under strong skipping, but 38 properties still use `kotlin.collections.List<T>`
-      instead of `kotlinx.collections.immutable.ImmutableList<T>`.
-- **Already Verified Clean**:
-    - `collectAsState()` without lifecycle: **0** occurrences (all use
-      `collectAsStateWithLifecycle()`).
-    - `LazyColumn`/`LazyRow` `items(...)` without `key =`: **0** occurrences.
-    - `ViewModelProvider.Factory` / `UNCHECKED_CAST` in ViewModels: **0** occurrences (all 27 use
-      `viewModelFactory { initializer { ... } }`).
-    - Room multi-table `@Transaction` & Repository `.distinctUntilChanged()`: **Applied** across all
-      6 multi-table DAOs and 10 repositories.
+| Check                                                                                                                | Count |
+|----------------------------------------------------------------------------------------------------------------------|-------|
+| `collectAsState()` without lifecycle                                                                                 | **0** |
+| `LazyColumn`/`LazyRow`/`LazyVerticalGrid` `items(...)` without `key =`                                               | **0** |
+| `SharingStarted.Eagerly` or `SharingStarted.Lazily`                                                                  | **0** |
+| Raw `AlertDialog(` outside `MoneyManagerDialog.kt`                                                                   | **0** |
+| Raw `List<T>` in `@Immutable *UiState.kt` (10 files, 61+ `ImmutableList<T>`)                                         | **0** |
+| `_userMessage` / `_errorMessage` `MutableStateFlow` in prod ViewModels                                               | **0** |
+| Boxed `ArrayList<Double>` / `MutableList<Double>` / `List<Double?>` / `HashMap<Long, Double>` in `domain/` & engines | **0** |
+| `println` / `printStackTrace` / `FIXME` / `HACK`                                                                     | **0** |
+| Unregistered `*Route` in NavGraphs (`54` defined)                                                                    | **0** |
 
 ---
 
 ## Feature-by-Feature Audit Breakdown
 
-### 1. Feature: Investments & Portfolio (`feature/investments`, `domain/investment`)
+### 1. Investments & Portfolio (`feature/investments/*`, `domain/investment`)
 
-- **Recomposition & Parsing**:
-    - `PERF-I1`
-      **RESOLVED**: [InvestmentsPortfolioTab.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/components/InvestmentsPortfolioTab.kt)
-      now pre-filters and sorts holdings via
-      `remember(...) { derivedStateOf { filterAndSortHoldings(...) } }`.
-    - `PERF-I2`
-      **RESOLVED**: [RecordTradeScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/RecordTradeScreen.kt)
-      and [CloseSwingTradeScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/investments/CloseSwingTradeScreen.kt)
-      now memoize parsed `.toDoubleOrNull()` values in `remember(...)`.
-- **Unbounded DAO Streams (`MEM-I1`)**:
-    - `InvestmentDao.observeAllPositions()` and `InvestmentTradeDao.observeAllTrades()` have no
-      `LIMIT`; fine for typical personal portfolios (<500 positions), but `observeAllTrades()`
-      should use windowed pagination if active swing traders exceed 2,000+ trades on 2 GB RAM
-      devices.
-- **Monolithic Files (> 600 lines)**:
-    - `RecordTradeScreen.kt` (**909 lines**, > 850 - `MOD-I1`), `InvestmentsNavGraph.kt` (746
-      lines),
-      `SecurityTradeExecutionEngine.kt` (745 lines), `CloseSwingTradeScreen.kt` (664 lines),
-      `InvestmentRepository.kt` (638 lines), `InvestmentsPortfolioTab.kt` (620 lines),
-      `InvestmentsDebtsTab.kt` (615 lines), `BrokerDetailScreen.kt` (604 lines).
+- **Regrouping Completed:** Now cleanly split into `capitalassets/`, `portfolio/`, `trading/`,
+  `brokers/`, and `components/`.
+- **Recomposition & Parsing Verified Clean:** `InvestmentsPortfolioTab.kt:L120-L135`,
+  `TradingHistoryScreen.kt:L85-L103`, and `BrokerDetailScreen.kt:L475-L490` wrap trade filtering in
+  `remember(...)` or `produceState { withContext(Dispatchers.Default) { ... } }`.
+- **Distinct Streams:** `InvestmentRepository.observeAggregatedHoldings` (both overloads; `L267`
+  delegates to `L159`) applies `.distinctUntilChanged()`.
+- **Minor Loop Update (`PERF-01`):** `InvestmentRepository.kt:L281-L284` and `L308-L311` update
+  sibling positions sequentially in `forEach` (small N, typically 1-5 broker lots).
+- **Files > 600 lines (8):** `InvestmentsNavGraph.kt` (**878**, `MOD-01`),
+  `SecurityTradeExecutionEngine.kt` (791), `RecordTradeScreen.kt` (787), `InvestmentRepository.kt`
+  (733), `InvestmentsDebtsTab.kt` (675), `CloseSwingTradeScreen.kt` (653),
+  `SwingTradeLifecycleEngine.kt` (624), `TradingHistoryCards.kt` (619), `InvestmentsPortfolioTab.kt`
+  (618), `ImportPortfolioScreen.kt` (618), `BrokerDetailScreen.kt` (610).
 
-### 2. Feature: Debts & Bank Loans (`feature/debts`, `domain/debt`)
+### 2. Debts & Bank Loans (`feature/debts`, `domain/debt`)
 
-- **Recomposition & Parsing (`PERF-D1`)**:
-    - [CreateDebtLoanScreen.kt:L150-L155, L252-L258](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/CreateDebtLoanScreen.kt#L150-L155)
-      parses multiple numeric fields (`.toDoubleOrNull()`, `.toIntOrNull()`) in Composable/callback
-      scopes; moving EMI preview parsing into `remember(...)` avoids repeated string parsing during
-      typing.
-- **Monolithic Files (> 600 lines)**:
-    - `PersonDebtDetailScreen.kt` (**856 lines**, > 850 - `MOD-D1`), `DebtLoanRepository.kt` (711
-      lines).
+- **Verified Clean:** `CreateDebtLoanScreen.kt:L145-L175` memoizes EMI and effective-APR parsing in
+  `remember(...)`; `PersonalDebtTransactionScreen.kt:L135-L153` memoizes counterparty
+  grouping/sorting in `remember(personalSummaries)`.
+- **Minor GC Polish (`GC-02`):**
+    - `DebtDetailRepaymentSheet.kt:L134`: parses `amountText.toDoubleOrNull()` inside `forEach` over
+      4 percentage chips on recomposition.
+    - `DebtLoanPrincipalInterestCard.kt:L143, L334, L405`: inline `.toDoubleOrNull()` /
+      `.toIntOrNull()` during composition.
+- **Minor N+1 (`PERF-01`):** `DebtLoanAmendmentDelegate.kt:L134-L137` queries
+  `getDebtLoanByAccountId` + `getOutstandingBalance` per affected account inside a `for` loop
+  (bounded to legs of 1 journal).
+- **Minor `Pair` (`GC-01`):** `PersonDebtDetailViewModel.kt:L217` allocates an unnecessary local
+  `val kpis = Pair(...)` inside `combine`.
+- **Files > 600 lines:** `PersonDebtDetailScreen.kt` (801), `DebtLoanRepository.kt` (749),
+  `DebtLoanPrincipalInterestCard.kt` (621).
 
-### 3. Feature: Transactions Ledger & Calculator (`feature/ledger`, `feature/calculator`)
+### 3. Ledger, Calendar & Split Expenses (`feature/ledger`, `data/repository`)
 
-- **Transient Error Events (`UX-L1`)**:
-    - `AddTransactionViewModel` uses `_errorMessage = MutableStateFlow<String?>(null)` for save
-      errors instead of `Channel<String>`, risking re-display on configuration rotation if not
-      cleared. (Its granular `stateIn` flows are intentional to avoid `combine` allocation churn.)
-- **Ledger Grouping & Multi-Select**:
-    - [LedgerScreen.kt:L566-L583](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerScreen.kt#L566-L583)
-      properly offloads day grouping to `produceState` + `Dispatchers.Default` with thread-local
-      `SimpleDateFormat`.
-  - [LedgerViewModel.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerViewModel.kt)
-    isolates `isSelectionMode` and `selectedJournalIds` into dedicated `StateFlow`s; bulk Void,
-    Delete, and Recategorize execute in single `@Transaction` 250-item chunks in
-    [LedgerDao.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/LedgerDao.kt#L555-L625).
-- **Full-Screen Calendar (`CalendarScreen.kt`, `CalendarViewModel.kt`,
-  `CalendarDayDetailSheet.kt`)**:
-    - `CalendarViewModel` uses `WhileSubscribed(5000L)` and loads day transactions on demand; note
-      [CalendarViewModel.kt:L247-L249](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CalendarViewModel.kt#L247-L249)
-      nests a `Triple` inside `daySheetUiState` (`GC-C1`).
-- **Monolithic Files (> 600 lines)**:
-    - [LedgerScreen.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerScreen.kt)
-      (**967 lines**, > 850 - `MOD-L1`),
-      [TransactionRepository.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt)
-      (703 lines),
-      `TransactionDetailScreen.kt` (681 lines),
-      [LedgerDao.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/LedgerDao.kt)
-      (653 lines),
-      `AddTransactionViewModel.kt` (645 lines).
+- **Verified Clean:** `LedgerMultiSelectSheets.kt:L239-L258` memoizes filtered options;
+  `CalendarMonthGrid.kt` memoizes `SimpleDateFormat` date keys; `LedgerScreen.kt` offloads grouping
+  to `produceState` + `Dispatchers.Default`.
+- **Missing `.distinctUntilChanged()` (
+  `PERF-02`):** [TransactionRepository.kt:L813-L814](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt#L813-L814)
+  (`observeLinkedChildJournals`) omits `.distinctUntilChanged()`.
+- **Minor `Pair` (`GC-01`):** `LedgerViewModel.kt:L137-L139` (`dailyCashFlowFlow`) allocates
+  `Pair(cal, mode)`.
+- **Minor N+1 (`PERF-01`):** `LedgerTransactionUpdateHelper.kt:L241-L243` calls
+  `accDao.getAccountById(leg.accountId)` per debit leg (typically 1-3 legs).
+- **Files > 850 lines (`MOD-01`):** `TransactionRepository.kt` (**905**),
+  `AddTransactionViewModel.kt` (**891**).
+- **Other files > 600 lines:** `LedgerDao.kt` (849), `LedgerScreen.kt` (810),
+  `TransactionDetailScreen.kt` (785), `AddTransactionScreen.kt` (723), `CalendarViewModel.kt` (617).
 
-### 4. Feature: Accounts & Virtual Envelopes (`feature/accounts`, `feature/envelopes`,
+### 4. Accounts, Categories & Virtual Envelopes (`feature/accounts`, `feature/envelopes`)
 
-`domain/envelope`)
+- **Verified Clean:** `AccountRepository.observeHierarchicalTree` (`L176`) applies
+  `.distinctUntilChanged().flowOn(ioDispatcher)`.
+- **Nested `combine` + `Triple`/`Pair` (`GC-01`):**
+    - `CategoryDetailViewModel.kt:L184-L186`: nests
+      `combine(_selectedPeriod, _monthOffset, fyStartMonthDistinct) { Triple(...) }` inside
+      `summaryUiState`.
+    - `AccountDetailViewModel.kt:L128-L130`: `Pair(cal, mode)` in `rangeFlow`.
+- **Minor GC/UI Polish (`GC-02`, `UX-01`):**
+    - `InterEnvelopeTransferSheet.kt:L450`: allocates
+      `listOf(500.0, 1000.0, 2000.0).filter { it <= maxAmt }` in Composable body.
+    - `InterEnvelopeTransferSheet.kt:L207`: fixed `.height(380.dp)` `LazyColumn` inside sheet
+      (spot-check on 360x780 dp @ 1.5x font scale).
+    - `CreateCategoryScreen.kt:L595`: `Text(asset.assetName, maxLines = 1)` lacks
+      `TextOverflow.Ellipsis` for long user asset names.
+- **Files > 600 lines:** `CreateCategoryScreen.kt` (803), `CreateAccountScreen.kt` (727),
+  `AccountsHubViewModel.kt` (698), `LiquidReconciliationHeroCard.kt` (626; fixed `.height(280.dp)`
+  list at `L540`).
 
-- **State Streams & Carry-Over**:
-    - `EnvelopeDetailViewModel`, `AccountDetailViewModel`, and `AccountsHubViewModel` use granular
-      `WhileSubscribed(5000L)` `StateFlow`s so upstream SQLite queries pause 5s after leaving the
-      screen without `combine` wrapper churn.
-  - `AccountDetailViewModel` uses typed `RangePeriodData` with native SQLite
-    `observeAccountSignedBalanceBefore` for Carry-Over (`Opening` $\rightarrow$ `Closing`) in
-    `MONTH`/`DAY` modes.
-- **Monolithic Files (600–850 lines)**:
-    - `CreateAccountScreen.kt` (681 lines), `CreateCategoryScreen.kt` (677 lines),
-      `LiquidReconciliationHeroCard.kt` (605 lines).
+### 5. Taxation & Annual P&L (`feature/tax`, `domain/tax`)
 
-### 5. Feature: Taxation & Annual P&L (`feature/tax`)
+- **Layer Cleanup Completed:** Pure engines moved to `domain/tax/` (`proguard-rules.pro` updated
+  cleanly).
+- **Verified Clean:** `TaxRegimesViewModel.kt` uses typed tuples inside `combine` instead of
+  `::Pair`.
+- **Minor Formatting Note:** `domain/tax/TaxHarvestingEngine.kt:L117, L119` uses
+  `String.format(Locale.ROOT, ...)` (safe locale-pinned formatting).
+- **Files > 600 lines:** `TaxRegimesViewModel.kt` (820), `TaxAndPnlScreen.kt` (670).
 
-- **Nested `combine(..., ::Pair)` Wrapper Allocations (`GC-C1`)**:
-    - [TaxAndPnlViewModel.kt:L269-L275](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlViewModel.kt#L269-L275)
-      (`regimeComparisonUiState`) nests **4 inner `combine(..., ::Pair)`**
-      calls, [L450-L454](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlViewModel.kt#L450-L454)
-      (`advanceTaxUiState`) nests **2 `::Pair` combines**,
-      and [L514-L517](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/tax/TaxAndPnlViewModel.kt#L514-L517)
-      (`universalTaxAssessmentUiState`) nests **2 `::Pair` combines**. Each emission allocates
-      intermediate `Pair` objects on the heap and couples sub-streams. Prefer flat typed
-      `combine(...)` or independent granular `StateFlow`s.
-- **Transient Error State (`UX-T1`)**:
-    - `CreateTemplateViewModel` and `CreateRecurringTransactionViewModel` store `errorMessage` in
-      `UiState` (inline form validation is fine, but save failures should use `Channel` for one-shot
-      snackbars).
-    - *(Note: `TaxAndPnlViewModel` (796 lines) intentionally uses granular `WhileSubscribed(5000L)`
-      `StateFlow`s rather than a monolithic `combine` `UiState` to keep recomposition and GC
-      allocations isolated.)*
+### 6. Analytics & Charts (`feature/analytics`, `core/ui/charts`)
 
-### 6. Feature: Templates & Recurring (`feature/templates`, `feature/ledger` recurring)
+- **Verified Clean:** `OceanWaveChartCard.kt:L179-L197` and `SparklineComponent.kt:L72-L89` cache
+  `Brush.verticalGradient` by coordinates outside `Canvas` draw passes.
+- **Nested `combine` + `Pair`/`Triple` (`GC-01`):**
+    - `StatsTrendsViewModel.kt:L111-L118`: nests
+      `combine(fyStartMonthDistinct, _currentMonthKey) { ... to ... }` inside `trendsUiState`
+      returning `Triple`.
+    - `StatsSplitViewModel.kt:L89-L94`: `fyAndMonthKeyFlow: Flow<Pair<Int, Int>>` + nested `combine`
+      at `L104-L115`.
+    - `StatsHealthViewModel.kt:L185-L190`: `Triple` inside `netWorthTrajectoryFlow`.
+- **Un-remembered Chart Computation (`GC-02`):**
+    - [VisoHorizontalBarChart.kt:L281](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/VisoHorizontalBarChart.kt#L281):
+      `rows.flatMap { it.segments }.distinctBy { it.label }` runs directly in the Composable body.
+- **Files > 600 lines:** `TrendsTabContent.kt` (708), `OverviewKpiGrid.kt` (615).
 
-- **Recomposition & Parsing (`PERF-TP1`)**:
-    - [CreateTemplateScreen.kt:L551-L565](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/CreateTemplateScreen.kt#L551-L565)
-      computes `testAmount`, `rate`, `previewTax`, and `previewNet` directly inside the Composable
-      body on every recomposition instead of
-      `remember(uiState.amountInput, uiState.taxRateInput, uiState.inheritTaxFromProfile, uiState.taxMode)`.
-    - [SavedTemplatesScreen.kt:L326, L346](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/templates/SavedTemplatesScreen.kt#L326)
-      parses `bookingAmountInput.toDoubleOrNull()` inline.
-- **Monolithic Files (600–850 lines)**:
-    - `CreateTemplateScreen.kt` (640 lines).
+### 7. Statements, Data Portability & Templates (`feature/statements`, `feature/portability`,
 
-### 7. Feature: Data Portability, Statements & Reports (`feature/portability`, `feature/statements`,
+`feature/templates`, `core/data/portability`)
 
-`feature/reports`, `core/data/portability`)
+- **Verified Clean:** `StatementImportScreen.kt:L279-L287` memoizes `scopedSummaries`;
+  `StatementGuidedTriageStep.kt:L422-L437` memoizes `activeLoans`; `DatabaseMergeEngine.kt` is now
+  831 lines (< 850).
+- **One-Shot `combine` Note:** `CreateTemplateViewModel.kt:L78-L84` uses `Pair` inside `.first()`
+  once on load (not a hot stream).
+- **Process Restart Note (`REL-01`):** `DataPortabilityScreen.kt:L146` calls
+  `Runtime.getRuntime().exit(0)` after DB restore intent relaunch (intentional to reset Room
+  singleton).
+- **Files > 850 lines (`MOD-01`):** `StatementImportViewModel.kt` (**861**).
+- **Other files > 600 lines:** `DatabaseMergeEngine.kt` (831), `SandboxClassificationScreen.kt`
+  (813), `StatementSandboxRepository.kt` (803), `StatementLedgerCommitDelegate.kt` (765),
+  `StatementPreviewCommitStep.kt` (762), `BankStatementParser.kt` (762), `StatementImportScreen.kt`
+  (722), `FiscalYearArchiveEngine.kt` (707), `DataPortabilityViewModel.kt` (675),
+  `StatementSandboxActionsDelegate.kt` (655), `StagedImportDao.kt` (653),
+  `StatementGuidedTriageStep.kt` (633), `ExcelWorkbookGenerator.kt` (622),
+  `DataPortabilityScreen.kt` (608).
 
-- **Nested `combine` `Triple` Boxing (`GC-C1`)**:
-    - [DataPortabilityViewModel.kt:L163-L165](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityViewModel.kt#L163-L165)
-      (`backupUiState`) wraps
-      `combine(backupBaseFlow, _localBackups, _backupProgress) { t, b, p -> Triple(t, b, p) }`
-      inside an outer `combine`, allocating intermediate `Triple` objects on progress updates.
-- **Security & Streaming**:
-    - `BankStatementParser` enforces line-by-line streaming; `BackupCryptoHelper` uses 64 KB
-      buffered AES-256-GCM; `DatabaseMergeEngine` uses batched 250-item queries.
-    - Ensure `device-transfer` in `data_extraction_rules.xml` also excludes `files/datastore` and
-      `sharedpref` (`SEC-A1`).
+### 8. Settings, Help, Achievements & QA Lab (`feature/settings`, `core/ui/help`,
 
-### 8. Feature: Analytics, Achievements, Onboarding, Settings & QA Lab (`feature/analytics`,
+`feature/achievements`, `feature/qalab`)
 
-`feature/achievements`, `feature/onboarding`, `feature/settings`, `feature/qalab`)
-
-- **Nested `combine` in Settings (`GC-C1`)**:
-    - [SettingsViewModel.kt:L102-L115](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/settings/SettingsViewModel.kt#L102-L115)
-      (`displayPrefsState`) nests 2 inner `combine(...)` calls instead of a flat `combine` or
-      separate preference flows.
-- **Compose & Graphics**:
-    - `OceanWaveChartCard`, `SparklineComponent`, `TaxPnlOverviewCard`, `AchievementsComponents`,
-      `AchievementsDetailSheet`, and `MilestoneCelebrationDialog` all cache `Brush` allocations via
-      `remember`.
-- **FY Close & Read-Only Archive Cleanup:**
-    - `Close & Archive Past Fiscal Year` and `Open FY Audit Archive (Read-Only)`
-      (`AuditArchiveScreen` / `AuditArchiveViewModel` / `AuditArchiveRoute`) were removed in favor
-      of **Fiscal-Year Workbook (.xlsx)** export (`ExcelWorkbookGenerator.kt`: `Summary_Accounts`,
-      `Profit_and_Loss`, `Balance_Sheet`, `Summary_Envelopes`, and streamed `MMM_yyyy` sheets) and
-      **Versioned `.db` Compare & Merge** (`DatabaseMergeEngine.kt`).
-      `FiscalYearArchiveEngine.resetTransactionsKeepingAccounts` remains active for Mode A reset.
-- **Raw `AlertDialog` & Draw-Pass `Brush` Allocations (`UX-D1`, `GC-A1`)**:
-    - [DataPortabilityScreen.kt:L529](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt#L529)
-      and [StatementImportScreen.kt:L306, L342](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportScreen.kt#L306)
-      use raw `AlertDialog(` instead of `MoneyManagerAlertDialog`.
-    - [OverviewKpiGrid.kt:L265-L272](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/analytics/components/OverviewKpiGrid.kt#L265-L272)
-      allocates `Brush.verticalGradient(...)` inside `Canvas`.
-- **Analytics (`BreakdownTabContent.kt`, `TrendsTabContent.kt`, `VisoColumnChart.kt`,
-  `VisoComboChart.kt`)**:
-    - Split tab uses a single neutral `surface` hero card with semantic tinted `DomainSegmentPill`s;
-      Trends tab fixes `TextButton` content padding (`Custom A vs B`, `Open in Split`) and dark-mode
-      axis label colors (`rememberTextComponent` with `onSurfaceVariant`). `NetWorthTrajectoryChart`
-      supports `6M / 12M / FY` with zero-boxing `DoubleArray` calculation.
-- **Tax & Profit/Loss (`TaxAndPnlScreen.kt`, `RegimeComparisonCard.kt`,
-  `RecordAdvanceTaxBottomSheet.kt`, `ExcelWorkbookGenerator.kt`)**:
-    - Top bar Gear icon moved into Profile Picker (`Policy`); FY `.xlsx` workbook includes
-      `Tax_and_Annual_PnL` sheet; all card header badges use `Modifier.weight(1f)` +
-      `softWrap = false`; Chapter VI-A `Adjust` row is gated to India profiles;
-      `RecordAdvanceTaxBottomSheet` and all Investment bottom sheets use scrollable body + pinned
-      sticky action footer.
-- **Remaining Open Watchlist (Updated):**
-    - **Files > 850 lines**: **0** files across `app/src/main` and `baselineprofile/src`
-      (`DatabaseMergeEngine.kt` split into `DatabaseMergeHelpers.kt`;
-      `StatementPreviewCommitStep.kt` split into `StatementPreviewHeaderCard.kt`).
-    - **UX-D3 / UX-L2 (Verified Resolved)**: `GoogleDriveBackupCard.kt` now uses
-      `MoneyManagerAlertDialog`, and all 17 remaining `_userMessage` ViewModels now emit one-time
-      events via `Channel<String>(Channel.BUFFERED)`.
-    - **Security & Portability Hardening (Verified Resolved)**:
-      See [CODE_REVIEW_AUDIT.md](file:///d:/Projects/MoneyManager/CODE_REVIEW_AUDIT.md) for resolved
-      items in `BackupSqliteValidator.kt` (full 22-table/column schema check),
-      `DatabaseMergeEngine.kt` (same-device leg replacement & `updated_at` preservation),
-      `GoogleDriveBackupManager.kt` (fail-closed disconnected Drive),
-      `GoogleDriveSyncCoordinator.kt` (blank password & `finally` secure wipe),
-      `BackupCryptoHelper.kt` (`readFully` & `clearPassword`), `DatabaseBackupEngine.kt`
-      (`secureWipeAndDelete`), and `FiscalYearArchiveEngine.kt` (netted contra income/expense legs).
-    - **Draw-Pass Gradient Allocations (`GC-A2`, P2)**: **RESOLVED** —
-      [OceanWaveChartCard.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/OceanWaveChartCard.kt)
-      and [SparklineComponent.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/SparklineComponent.kt)
-      now cache `Brush.verticalGradient` / `Brush.horizontalGradient` via `remember(...)` outside
-      `Canvas` draw passes.
-    - **Targeted P3 Polish (`GC-A3`, `PERF-S3`, `PERF-I3`, `GC-P1`)**: **RESOLVED** —
-      `StatsHealthCalculator.kt` uses `ThreadLocal` `dayKeyFormat`,
-      `StatementPreviewCommitStep.kt:L584`
-      memoizes `.toDoubleOrNull()`, `InvestmentRepository.kt:L234` already applies
-      `.distinctUntilChanged()`,
-      and `BackupProgressUiState` carries `@Immutable`.
-  - **Remaining Open Watchlist (Updated 2026-12-19 — Read-Only Re-Audit):**
-      - **Unwired Investment Routes (`NAV-I1`, P1 — Functional Gap):**
-        [AppRoutes.kt:L186-L192](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/AppRoutes.kt#L186-L192)
-        defines `RecordCorporateActionRoute`, `TradeContractNoteRoute`, and
-        `LiquidateFixedIncomeRoute`, but `InvestmentsNavGraph.kt` has **0** matching
-        `composable<...>` entries registered yet.
-      - **Un-remembered `SimpleDateFormat` in Composable (`GC-L1`, P2):**
-        [CalendarMonthGrid.kt:L83, L92, L94](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/CalendarMonthGrid.kt#L83)
-        allocates `SimpleDateFormat` directly in the Composable body.
-      - **Single Unkeyed `LazyColumn` (`PERF-S4`, P3):**
-        [StatementTriageStageCards.kt:L456](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/components/StatementTriageStageCards.kt#L456)
-        calls `items(rows.size)` without `key = { rows[it].stagedId }`.
-      - **Un-remembered Chart Fill Brush (`GC-A4`, P3):**
-        [VisoAreaLineChart.kt:L67](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/VisoAreaLineChart.kt#L67)
-        constructs `Brush.verticalGradient(...)` directly in composition instead of
-        `remember(lineColor)`.
-      - **Single File > 850 Lines (`MOD-P2`, P3):**
-        [DatabaseMergeEngine.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DatabaseMergeEngine.kt)
-        is **858 lines** (34 files total > 600 lines across **491** main + baselineprofile `.kt`
-        files).
-      - **`GC-U1` Nearly Complete (P3):** Across all **10** `@Immutable` `*UiState.kt` files, **61**
-        properties use `ImmutableList<T>` and only **1** nested `List<T>` remains:
-        [StatementImportUiState.kt:L101](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportUiState.kt#L101)
-        (`val sampleRows: ImmutableList<List<String>>`).
-  - **Verified Zero Occurrences (2026-12-19):** `collectAsState()` without lifecycle (`0`),
-      `SharingStarted.Eagerly` (`0`), `::Pair` / `::Triple` `combine` wrappers (`0`),
-      raw `AlertDialog(` outside `MoneyManagerDialog.kt` (`0`),
-    `_userMessage`/`_errorMessage` `MutableStateFlow` (`0`).
+- **Verified Clean:** `AchievementsScreen.kt:L95` gates the Test Lab overflow menu behind
+  `BuildConfig.DEBUG`.
+- **Minor Notes (`REL-01`):**
+    - `SettingsNavGraph.kt:L196` passes `onNavigateToTestLab` lambda unconditionally (unused in
+      release UI).
+    - `CapitalTestLabViewModel.kt` & `TestSettingsViewModel.kt` (debug-only) keep
+      `_statusMessage = MutableStateFlow` and 6 `@Suppress("UNCHECKED_CAST")`.
+    - `AchievementEngine.kt:L496-L515` has 7 `@Suppress("UNCHECKED_CAST")` for a multi-flow
+      `combine` cast.
+- **Files > 850 lines (`MOD-01`):** `core/ui/help/HelpTopic.kt` (**873** - static help copy, low
+  risk).
+- **Other files > 600 lines:** `DatabaseSeeder.kt` (696), `AchievementEngine.kt` (661),
+  `OnboardingScreen.kt` (615), `MoneyManagerDateRangeSheet.kt` (603).

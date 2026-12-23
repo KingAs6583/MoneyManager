@@ -183,7 +183,7 @@ object PortfolioHoldingsCsvParser {
             .replace("%", "")
             .trim()
         if (cleaned.isBlank() || cleaned == "-" || cleaned == "--") return null
-        return cleaned.toDoubleOrNull()
+        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 
     private fun normalizeAssetType(raw: String, fallback: String): String {

@@ -274,9 +274,13 @@ class AccountRepository(
 
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
         withContext(ioDispatcher) {
-            val existing = accountDao.getAccountById(8L)
-                ?: accountDao.getAccountByName("Advance / Estimated Tax")
-                ?: accountDao.getAccountByName("Advance Tax Paid")
+            val existing =
+                accountDao.getAccountByName("Advance Tax")?.takeIf { it.type == AccountType.ASSET }
+                    ?: accountDao.getAccountByName("Advance / Estimated Tax")
+                        ?.takeIf { it.type == AccountType.ASSET }
+                    ?: accountDao.getAccountByName("Advance Tax Paid")
+                        ?.takeIf { it.type == AccountType.ASSET }
+                    ?: accountDao.getAccountById(8L)?.takeIf { it.type == AccountType.ASSET }
             if (existing != null) return@withContext existing
             val newId = createAccount(
                 name = "Advance / Estimated Tax",

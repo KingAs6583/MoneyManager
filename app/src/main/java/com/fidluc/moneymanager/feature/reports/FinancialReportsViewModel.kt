@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -42,7 +43,7 @@ import java.util.TimeZone
 class FinancialReportsViewModel(
     application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
-    appSettingsDataStore: AppSettingsDataStore
+    private val appSettingsDataStore: AppSettingsDataStore
 ) : AndroidViewModel(application) {
 
     private val appContext: Context get() = getApplication<Application>().applicationContext
@@ -244,7 +245,8 @@ class FinancialReportsViewModel(
                         ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
                             startTime,
                             endTime,
-                            currency
+                            currency,
+                            config = appSettingsDataStore.taxPolicyConfigFlow.first()
                         )
 
                         ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(

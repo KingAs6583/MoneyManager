@@ -122,12 +122,13 @@ class DataPortabilityRepository(
     suspend fun generateTaxCapitalGainsReport(
         startTime: Long,
         endTime: Long,
-        currencySymbol: String
+        currencySymbol: String,
+        config: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig = com.fidluc.moneymanager.domain.tax.TaxPolicyConfig()
     ): String = withContext(ioDispatcher) {
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades)
+        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades, config)
         CsvReportGenerator.generateTaxCapitalGainsCsv(
             startTime = startTime,
             endTime = endTime,

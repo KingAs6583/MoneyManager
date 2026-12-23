@@ -188,7 +188,9 @@ internal class LedgerTransactionUpdateHelper(
         frictionalCost: Double,
         timestamp: Long
     ): Long {
-        require(amount > 0.0) { "Income amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be finite and non-negative: $frictionalCost" }
         val roundedGross = FinancialMathUtils.roundFiat(amount)
         val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
         val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
@@ -308,7 +310,9 @@ internal class LedgerTransactionUpdateHelper(
         notes: String,
         timestamp: Long
     ): Long {
-        require(amount > 0.0) { "Transfer amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be positive: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Transfer amount must be at least 0.01: $amount" }
         require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
 
         val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
@@ -331,7 +335,7 @@ internal class LedgerTransactionUpdateHelper(
                 journalId = journalId,
                 accountId = toAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.DEBIT,
                 notes = sanitizedNotes
             ),
@@ -339,7 +343,7 @@ internal class LedgerTransactionUpdateHelper(
                 journalId = journalId,
                 accountId = fromAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.CREDIT,
                 notes = sanitizedNotes
             )

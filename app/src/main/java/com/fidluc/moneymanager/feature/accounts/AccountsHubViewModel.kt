@@ -323,62 +323,69 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val newAccountId = accountRepository.createAccount(
-                    name = name,
-                    type = type,
-                    subType = subType,
-                    currency = currency,
-                    includeInNetWorth = includeInNetWorth,
-                    displayPercentage = displayPercentage,
-                    defaultEnvelopeId = defaultEnvelopeId
-                )
-
-                val created = accountRepository.getAccountById(newAccountId)
-                if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || paymentDueDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
-                    accountRepository.updateAccount(
-                        created.copy(
-                            creditLimit = creditLimit,
-                            billingCycleDay = billingCycleDay,
-                            paymentDueDay = paymentDueDay,
-                            notes = notes,
-                            includeInNetWorth = includeInNetWorth,
-                            displayPercentage = displayPercentage,
-                            defaultEnvelopeId = defaultEnvelopeId
-                        )
-                    )
+                if (!initialBalance.isFinite() || initialBalance < 0.0) {
+                    _userMessage.trySend("Initial balance must be a valid non-negative number")
+                    return@launch
                 }
-
-                if (initialBalance > 0.0) {
-                    val accounts = accountRepository.observeAllAccountsIncludingArchived().first()
-                        .filter { it.type == AccountType.EQUITY }
-                        .sortedByDescending { it.isActive }
-                    val equityId = accounts.firstOrNull {
-                        it.name.contains(
-                            "Opening Balances Equity",
-                            ignoreCase = true
-                        )
-                    }?.id
-                        ?: accounts.firstOrNull()?.id
-                        ?: accountRepository.createAccount(
-                            name = "Opening Balances Equity",
-                            type = AccountType.EQUITY,
-                            subType = AccountSubType.CAPITAL
-                        )
-
-                    val openingTimestamp = java.util.Calendar.getInstance().apply {
-                        set(java.util.Calendar.HOUR_OF_DAY, 0)
-                        set(java.util.Calendar.MINUTE, 0)
-                        set(java.util.Calendar.SECOND, 0)
-                        set(java.util.Calendar.MILLISECOND, 0)
-                    }.timeInMillis - 1L
-                    transactionRepository.recordOpeningBalance(
-                        amount = initialBalance,
-                        accountId = newAccountId,
-                        openingEquityAccountId = equityId,
-                        accountName = name,
-                        accountType = type,
-                        timestamp = openingTimestamp
+                transactionRepository.runInTransaction {
+                    val newAccountId = accountRepository.createAccount(
+                        name = name,
+                        type = type,
+                        subType = subType,
+                        currency = currency,
+                        includeInNetWorth = includeInNetWorth,
+                        displayPercentage = displayPercentage,
+                        defaultEnvelopeId = defaultEnvelopeId
                     )
+
+                    val created = accountRepository.getAccountById(newAccountId)
+                    if (created != null && (creditLimit > 0.0 || billingCycleDay != 1 || paymentDueDay != 1 || notes.isNotBlank() || !includeInNetWorth || displayPercentage != 100.0)) {
+                        accountRepository.updateAccount(
+                            created.copy(
+                                creditLimit = creditLimit,
+                                billingCycleDay = billingCycleDay,
+                                paymentDueDay = paymentDueDay,
+                                notes = notes,
+                                includeInNetWorth = includeInNetWorth,
+                                displayPercentage = displayPercentage,
+                                defaultEnvelopeId = defaultEnvelopeId
+                            )
+                        )
+                    }
+
+                    if (initialBalance > 0.0) {
+                        val accounts =
+                            accountRepository.observeAllAccountsIncludingArchived().first()
+                                .filter { it.type == AccountType.EQUITY }
+                                .sortedByDescending { it.isActive }
+                        val equityId = accounts.firstOrNull {
+                            it.name.contains(
+                                "Opening Balances Equity",
+                                ignoreCase = true
+                            )
+                        }?.id
+                            ?: accounts.firstOrNull()?.id
+                            ?: accountRepository.createAccount(
+                                name = "Opening Balances Equity",
+                                type = AccountType.EQUITY,
+                                subType = AccountSubType.CAPITAL
+                            )
+
+                        val openingTimestamp = java.util.Calendar.getInstance().apply {
+                            set(java.util.Calendar.HOUR_OF_DAY, 0)
+                            set(java.util.Calendar.MINUTE, 0)
+                            set(java.util.Calendar.SECOND, 0)
+                            set(java.util.Calendar.MILLISECOND, 0)
+                        }.timeInMillis - 1L
+                        transactionRepository.recordOpeningBalance(
+                            amount = initialBalance,
+                            accountId = newAccountId,
+                            openingEquityAccountId = equityId,
+                            accountName = name,
+                            accountType = type,
+                            timestamp = openingTimestamp
+                        )
+                    }
                 }
 
                 _userMessage.trySend("Account \"$name\" created successfully")
@@ -406,8 +413,13 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val existing = accountRepository.getAccountById(accountId)
-                if (existing != null) {
+                if (initialBalance != null && (!initialBalance.isFinite() || initialBalance < 0.0)) {
+                    _userMessage.trySend("Opening balance must be a valid non-negative number")
+                    return@launch
+                }
+                val updatedName = transactionRepository.runInTransaction {
+                    val existing = accountRepository.getAccountById(accountId)
+                        ?: return@runInTransaction null
                     val standardizedName = name.toStandardizedName()
                     accountRepository.updateAccount(
                         existing.copy(
@@ -445,8 +457,10 @@ class AccountCategoryHubViewModel(
                             accountType = type
                         )
                     }
-
-                    _userMessage.trySend("Account \"$standardizedName\" updated")
+                    standardizedName
+                }
+                if (updatedName != null) {
+                    _userMessage.trySend("Account \"$updatedName\" updated")
                     onSuccess?.invoke()
                 }
             } catch (e: Exception) {
@@ -578,9 +592,18 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
-                if (initialBalance > 0.0) {
-                    val availablePool = envelopesUiState.value.unallocatedCash
-                    if (initialBalance > availablePool) {
+                if (!initialBalance.isFinite() || initialBalance < 0.0) {
+                    _userMessage.trySend("Initial allocation must be a valid non-negative number")
+                    return@launch
+                }
+                val roundedInitial =
+                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(initialBalance)
+                if (roundedInitial > 0.0) {
+                    val availablePool =
+                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            envelopesUiState.value.unallocatedCash
+                        )
+                    if (roundedInitial > availablePool) {
                         _userMessage.trySend("Initial allocation cannot exceed available unallocated cash")
                         return@launch
                     }
@@ -595,7 +618,7 @@ class AccountCategoryHubViewModel(
                     rolloverMode = rolloverMode,
                     envelopeType = envelopeType,
                     isProtected = isProtected,
-                    initialBalance = initialBalance
+                    initialBalance = roundedInitial
                 )
                 _userMessage.trySend("Virtual Envelope \"$standardizedName\" created successfully")
                 onSuccess?.invoke()
@@ -657,9 +680,14 @@ class AccountCategoryHubViewModel(
     }
 
     fun contributeToGoal(goal: GoalEntity, addedAmount: Double) {
-        if (addedAmount <= 0.0) return
+        if (!addedAmount.isFinite() || addedAmount <= 0.0) return
+        val roundedAdded =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(addedAmount)
+        if (roundedAdded <= 0.0) return
         viewModelScope.launch {
-            val newSaved = (goal.savedAmount + addedAmount).coerceAtLeast(0.0)
+            val newSaved = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                (goal.savedAmount + roundedAdded).coerceAtLeast(0.0)
+            )
             goalRepository?.updateGoal(
                 goal.copy(
                     savedAmount = newSaved,

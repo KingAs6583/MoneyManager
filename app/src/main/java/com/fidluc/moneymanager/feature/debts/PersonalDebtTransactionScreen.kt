@@ -267,7 +267,7 @@ fun PersonalDebtTransactionScreen(
                                 return@Button
                             }
                             val amount = amountText.toDoubleOrNull() ?: 0.0
-                            if (amount <= 0.0) {
+                            if (!amount.isFinite() || amount <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
                             }

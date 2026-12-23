@@ -9,8 +9,9 @@ DataStore.
 - **100% Offline-First & Zero Telemetry:** All ledgers, budgets, valuations, tax calculations, and
   backups are stored locally in SQLite (`money_manager.db`) and Jetpack DataStore. There are no ads,
   no analytics SDKs, and no external market-data APIs. `INTERNET` and `ACCESS_NETWORK_STATE`
-  permissions are declared solely for optional, user-initiated AES-256-GCM Google Drive backup and
-  restore.
+  `INTERNET` and `ACCESS_NETWORK_STATE` permissions are declared solely for optional, user-initiated
+  Google Drive backup and restore (AES-256-GCM encryption is supported on password-protected manual
+  backups; scheduled auto-backups currently store unencrypted `.db` snapshots).
 - **Modified Double-Entry Accounting Engine:** Every financial entry records balanced debit and
   credit legs across five accounting heads (`ASSET`, `LIABILITY`, `EQUITY`, `INCOME`, `EXPENSE`)
   with immutable audit history and void/reversal support.
@@ -35,12 +36,14 @@ DataStore.
   automated depreciation, and Flat-Rate / Reducing-Balance loan amortization.
 - **Statement Import & Sandbox:** On-device CSV, Excel (`.xlsx`), and PDF statement parsing
   (`sheetstream`, `pdftablestream`) with a guided triage workflow, merchant pattern grouping,
-  deduplication, and reusable classification rules.
+  same-day 1-to-1 duplicate detection (`CalendarDayDeduplicator`, including Sandbox-vs-Sandbox) and
+  fuzzy matching (`FuzzyDuplicateMatcher`), and reusable classification rules.
 - **Analytics & Tax Engine:** Interactive Vico charts, separated Expense/Income analytics,
   carry-over balance tracking, and a multi-jurisdiction tax calculation engine.
-- **Data Portability & Backup:** Streaming `.xlsx` workbook export, AES-256 encrypted SQLite/JSON
-  backups via Storage Access Framework (SAF), versioned database merge/restore, and optional
-  encrypted Google Drive auto-backup.
+- **Data Portability & Backup:** Streaming `.xlsx` workbook export, optional AES-256 encrypted
+  SQLite/JSON manual backups via Storage Access Framework (SAF), versioned database merge/restore,
+  and optional daily local SAF folder and Google Drive `.db` auto-backup (5-day Drive retention;
+  scheduled auto-backups currently run unencrypted).
 
 ## Tech Stack
 
@@ -63,8 +66,11 @@ DataStore.
 # Run Android Lint
 .\gradlew.bat :app:lintDebug --no-configuration-cache
 
-# Run Unit Tests
-.\gradlew.bat :app:testDebugUnitTest --no-configuration-cache
+# Run Unit Tests (excludes slow 10k-row stress benchmarks by default)
+.\gradlew.bat :app:testDebugUnitTest
+
+# Run Unit Tests including stress benchmarks
+.\gradlew.bat :app:testDebugUnitTest -PincludeStressTests=true
 
 # Build Debug APK
 .\gradlew.bat :app:assembleDebug

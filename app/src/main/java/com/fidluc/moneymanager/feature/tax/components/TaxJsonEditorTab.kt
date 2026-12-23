@@ -30,11 +30,53 @@ fun TaxJsonEditorTab(
     rawBracketsJson: String,
     onRawBracketsJsonChange: (String) -> Unit,
     jsonError: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCopyFullProfileJson: (() -> String)? = null,
+    onImportFullProfileJson: ((String) -> String?)? = null
 ) {
     val context = LocalContext.current
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (onCopyFullProfileJson != null && onImportFullProfileJson != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val fullJson = onCopyFullProfileJson()
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Full Tax Profile JSON", fullJson)
+                        )
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Copy Full Profile JSON", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val pasted = clipboard?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                        if (!pasted.isNullOrBlank()) {
+                            onImportFullProfileJson(pasted)
+                        }
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import Profile JSON", fontSize = 11.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

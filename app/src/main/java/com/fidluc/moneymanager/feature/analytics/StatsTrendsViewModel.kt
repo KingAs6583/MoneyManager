@@ -108,14 +108,13 @@ class StatsTrendsViewModel(
             }
         }.flowOn(Dispatchers.Default)
 
-    val trendsUiState: StateFlow<StatsTrendsUiState> = combine(
+    private val baseTrendsFlow: Flow<StatsTrendsUiState> = combine(
         _trendsTimeframeState,
-        trendsComparisonFlow,
         combine(fyStartMonthDistinct, _currentMonthKey) { fyStart, monthKey ->
             fyStart.calendarMonth to monthKey
         }.distinctUntilChanged()
-    ) { tfState, customComp, (fyCalMonth, _) -> Triple(tfState, customComp, fyCalMonth) }
-        .flatMapLatest { (tfState, customComp, fyCalMonth) ->
+    ) { tfState, (fyCalMonth, _) -> tfState to fyCalMonth }
+        .flatMapLatest { (tfState, fyCalMonth) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = tfState.timeframe,
                 customStart = tfState.customRange?.first,
@@ -139,7 +138,7 @@ class StatsTrendsViewModel(
                         dailyFlows = daily,
                         timeframe = tfState.timeframe,
                         customRange = tfState.customRange,
-                        customPeriodComparison = customComp,
+                        customPeriodComparison = null,
                         investedTotal = disposition.investedAmount,
                         debtPaidTotal = disposition.debtPaidAmount
                     )
@@ -162,17 +161,24 @@ class StatsTrendsViewModel(
                         incomeTuples = incomeTuples,
                         timeframe = tfState.timeframe,
                         customRange = tfState.customRange,
-                        customPeriodComparison = customComp,
+                        customPeriodComparison = null,
                         investedTotal = disposition.investedAmount,
                         debtPaidTotal = disposition.debtPaidAmount
                     )
                 }
             }
-        }.flowOn(Dispatchers.Default).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = StatsTrendsUiState(isLoading = true)
-        )
+        }.flowOn(Dispatchers.Default)
+
+    val trendsUiState: StateFlow<StatsTrendsUiState> = combine(
+        baseTrendsFlow,
+        trendsComparisonFlow
+    ) { base, customComp ->
+        base.copy(customPeriodComparison = customComp)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatsTrendsUiState(isLoading = true)
+    )
 
     val expandedTrendDetail: StateFlow<ExpandedTrendDetail> = _expandedTrendWindow
         .flatMapLatest { expanded ->

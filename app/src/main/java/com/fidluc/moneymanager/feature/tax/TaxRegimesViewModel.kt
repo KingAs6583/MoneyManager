@@ -36,6 +36,7 @@ import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.domain.tax.UniversalTaxAssessment
 import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.toPolicyConfig
 import com.fidluc.moneymanager.domain.tax.toTaxAssessmentResult
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -154,12 +155,39 @@ class TaxRegimesViewModel(
                 }
                 val boundary = fyBoundaryFlow.first()
                 val profile = activeTaxProfile.value
-                val assessment = universalTaxAssessmentUiState.value
+                val incomeCats = activeFyIncomeCategoriesFlow.first()
+                val spendingCats = activeFySpendingCategoriesFlow.first()
+                val ytdGross = incomeCats.sumOf { it.totalAmount }
+                val deductions = _userDeductions.value ?: extractAutoTaxDeductions(
+                    spendingCats,
+                    incomeCats
+                )
+                val allowableDeductions =
+                    if (profile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+                val cgSummary = sharedCapitalGainsSummaryFlow.first()
+                val prepaid = sharedPrepaidTaxesFlow.first()
+                val ytdAssessment = UniversalTaxEngine.calculateTax(
+                    grossIncome = ytdGross,
+                    allowableDeductions = allowableDeductions,
+                    capitalGainsTax = cgSummary.totalCapitalGainsTax,
+                    prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
+                    profile = profile
+                )
+                val ytdIncomeTaxOnly = if (profile.cessOrSurtaxPct > 0.0) {
+                    FinancialMathUtils.roundFiat(
+                        ytdAssessment.taxAfterRebate * (1.0 + profile.cessOrSurtaxPct / 100.0)
+                    )
+                } else {
+                    FinancialMathUtils.roundFiat(ytdAssessment.taxAfterRebate)
+                }
                 val taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
                     taxpayerType = exportTaxpayerType,
                     profileName = profile.displayName,
-                    estimatedIncomeTax = assessment?.totalTaxLiability ?: 0.0,
-                    allowableDeductions = assessment?.allowableDeductions ?: 0.0
+                    estimatedIncomeTax = ytdIncomeTaxOnly,
+                    allowableDeductions = ytdAssessment.allowableDeductions,
+                    taxPolicyConfig = profile.toPolicyConfig(taxPolicyConfig.value),
+                    cessOrSurtaxPct = profile.cessOrSurtaxPct,
+                    applyCessToCapitalGains = profile.applyCessToCapitalGains
                 )
                 val rowCount = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     (appContext.contentResolver.openOutputStream(uri, "wt")
@@ -330,7 +358,7 @@ class TaxRegimesViewModel(
         val harvestingSummary = TaxHarvestingEngine.computeHarvestingOpportunities(
             positions = positions,
             realizedCgSummary = cgSummary,
-            config = config,
+            config = profile.toPolicyConfig(config),
             profile = profile
         )
         TaxHarvestingUiState(summary = harvestingSummary, isLoading = false)
@@ -663,6 +691,7 @@ class TaxRegimesViewModel(
         challanRef: String = "",
         timestamp: Long = System.currentTimeMillis()
     ) {
+        if (!amount.isFinite() || amount <= 0.0) return
         val rounded = FinancialMathUtils.roundFiat(amount)
         if (rounded <= 0.0) return
         viewModelScope.launch {

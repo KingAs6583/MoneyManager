@@ -14,6 +14,7 @@
     public *** d(...);
     public *** i(...);
     public *** w(...);
+    public *** e(...);
 }
 
 # Room SQLite Database, DAOs & Entities

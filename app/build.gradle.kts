@@ -41,10 +41,18 @@ android {
     buildTypes {
         release {
             val releaseSigning = signingConfigs.getByName("release")
-            signingConfig = if (releaseSigning.storeFile != null) {
-                releaseSigning
+            val isPackagedReleaseRequested = gradle.startParameter.taskNames.any {
+                it.contains("assembleRelease", ignoreCase = true) ||
+                        it.contains("bundleRelease", ignoreCase = true)
+            }
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            } else if (isPackagedReleaseRequested) {
+                throw GradleException(
+                    "Release packaging requires KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables."
+                )
             } else {
-                signingConfigs.getByName("debug")
+                signingConfig = signingConfigs.getByName("debug")
             }
             optimization {
                 enable = true
@@ -109,16 +117,21 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "2048m"
-                it.forkEvery = 15
+                it.forkEvery = 40
+                val includeStressTests =
+                    providers.gradleProperty("includeStressTests").orNull == "true"
+                if (!includeStressTests) {
+                    it.exclude("**/stresstest/**")
+                }
             }
         }
     }
 
     lint {
         lintConfig = file("lint.xml")
-        abortOnError = false
+        abortOnError = true
         checkDependencies = false
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         ignoreTestSources = true
         checkTestSources = false
         disable += setOf("TrustAllX509TrustManager")

@@ -442,4 +442,90 @@ class ExcelWorkbookGeneratorTest {
                 db.close()
             }
         }
+
+    @Test
+    fun generateFiscalYearWorkbook_appliesCessToCapitalGainsWithoutDoubleCounting() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val db = Room.inMemoryDatabaseBuilder(context, MoneyManagerDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val cal = Calendar.getInstance().apply {
+                    set(2026, Calendar.APRIL, 1, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val fyStart = cal.timeInMillis
+                cal.set(2027, Calendar.MARCH, 31, 23, 59, 59)
+                val fyEnd = cal.timeInMillis
+
+                val bankId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Main Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                db.investmentTradeDao().insertTrade(
+                    com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                        accountId = bankId,
+                        symbol = "TESTEQ",
+                        companyName = "Test Equity",
+                        assetType = "EQUITY",
+                        intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.LONG_TERM,
+                        tradeType = com.fidluc.moneymanager.data.database.model.TradeType.SELL,
+                        tradeTimestamp = fyStart + 86_400_000L,
+                        exitTimestamp = fyStart + 10L * 86_400_000L,
+                        quantity = 10.0,
+                        entryPrice = 100.0,
+                        exitPrice = 200.0,
+                        grossPnl = 1000.0,
+                        netPnl = 1000.0,
+                        tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED
+                    )
+                )
+
+                val outFile = tempFolder.newFile("fy_cg_cess.xlsx")
+                FileOutputStream(outFile).use { out ->
+                    ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+                        database = db,
+                        startTime = fyStart,
+                        endTime = fyEnd,
+                        outputStream = out,
+                        taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                            taxpayerType = TaxpayerType.SALARIED,
+                            profileName = "India New",
+                            estimatedIncomeTax = 1040.0,
+                            allowableDeductions = 0.0,
+                            taxPolicyConfig = com.fidluc.moneymanager.domain.tax.TaxPolicyConfig(
+                                stcgRate = 0.20,
+                                ltcgRate = 0.125,
+                                cessOrSurtaxPct = 4.0,
+                                applyCessToCapitalGains = true
+                            ),
+                            cessOrSurtaxPct = 4.0,
+                            applyCessToCapitalGains = true
+                        )
+                    )
+                }
+
+                outFile.readSpreadsheet {
+                    val values = mutableMapOf<String, Double?>()
+                    sheet("Tax_and_Annual_PnL") {
+                        forEachRow { row ->
+                            val cells = row.toList()
+                            val label = cells.getOrNull(0)
+                            val num = cells.getOrNull(2)?.toDoubleOrNull()
+                            if (label != null) values[label] = num
+                        }
+                    }
+                    // C5 = 1040.0 (income tax incl. 4% cess)
+                    assertEquals(1040.0, values["Estimated Income Tax Liability"]!!, 0.01)
+                    // C8 = 1000 * 0.20 = 200 * 1.04 = 208.0 (CG tax incl. 4% cess)
+                    assertEquals(208.0, values["Total Capital Gains Tax"]!!, 0.01)
+                }
+            } finally {
+                db.close()
+            }
+        }
 }

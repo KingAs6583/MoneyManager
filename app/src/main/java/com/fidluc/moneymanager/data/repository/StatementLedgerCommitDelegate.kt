@@ -237,17 +237,19 @@ internal class StatementLedgerCommitDelegate(
                         val rowTargetAccountId =
                             row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
                         val accWindow = accountWindows[rowTargetAccountId]!!
-                        val rawDetails = rawDetailsByFingerprint[row.fingerprint]
+                        val mapDetails = rawDetailsByFingerprint[row.fingerprint]
+                        val resolvedRawText = row.rawDescription ?: mapDetails?.first
+                        val resolvedRef = row.extractedReference ?: mapDetails?.second
                         val (finalTitle, extraNote) = resolveTitleAndNoteText(
                             row = row,
-                            rawText = rawDetails?.first,
-                            ref = rawDetails?.second,
+                            rawText = resolvedRawText,
+                            ref = resolvedRef,
                             titleMode = titleMode,
                             useRawDescriptions = useRawDescriptions,
                             includeRawInNotesForClassified = includeRawInNotesForClassified,
                             includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
                         )
-                        val refNo = rawDetails?.second?.let { "REF-${it.take(32)}" }
+                        val refNo = resolvedRef?.let { "REF-${it.take(32)}" }
                             ?: "IMPORT-${row.timestamp}"
                         val signedCents = if (roundedDebit > 0.0) {
                             -(roundedDebit * 100.0).roundToLong()

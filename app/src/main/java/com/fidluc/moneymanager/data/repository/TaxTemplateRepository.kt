@@ -68,18 +68,18 @@ class TaxTemplateRepository(
                 id = "fallback",
                 displayName = "Standard Baseline",
                 countryCode = "GLOBAL",
-                currencyCode = "INR",
+                currencyCode = LocaleCurrencyHelper.getDefaultCurrencyCode(),
                 isCustom = false,
                 isDefault = true,
-                fiscalYearStartMonth = 4,
+                fiscalYearStartMonth = 1,
                 standardDeduction = 0.0,
                 brackets = emptyList(),
                 zeroTaxRebateLimit = 0.0,
                 cessOrSurtaxPct = 0.0,
                 equityHoldingPeriodDays = 365,
                 otherAssetHoldingPeriodDays = 730,
-                stcgRate = 0.20,
-                ltcgRate = 0.125,
+                stcgRate = 0.15,
+                ltcgRate = 0.10,
                 ltcgAnnualExemption = 0.0,
                 advanceTaxThreshold = 0.0,
                 advanceTaxSchedule = emptyList(),
@@ -87,7 +87,9 @@ class TaxTemplateRepository(
                 defaultIndirectTaxMode = "EXCLUSIVE",
                 indirectTaxName = "Tax",
                 defaultWithholdingRate = 0.0,
-                withholdingTaxName = "Tax Withholding"
+                withholdingTaxName = "Tax Withholding",
+                otherLtcgRate = 0.10,
+                applyCessToCapitalGains = false
             )
         }
     }.distinctUntilChanged()

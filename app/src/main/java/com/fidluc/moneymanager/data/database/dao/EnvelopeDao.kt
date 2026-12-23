@@ -321,7 +321,8 @@ interface EnvelopeDao {
     ) {
         require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
         val currentBalance = getEnvelopeBalanceSync(envelopeId)
-        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val requestedMinor = (roundedAmount * 100.0).roundToLong()
         val currentMinor = (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
         if (requestedMinor > currentMinor) {
             throw IllegalStateException(
@@ -331,11 +332,44 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = envelopeId,
-                amount = -amount,
+                amount = -roundedAmount,
                 timestamp = timestamp,
                 notes = notes
             )
         )
+    }
+
+    @Transaction
+    suspend fun createEnvelopeWithOpeningBalance(
+        envelope: EnvelopeEntity,
+        initialBalance: Double
+    ): Long {
+        val envelopeId = insertEnvelope(envelope)
+        if (initialBalance > 0.0) {
+            val roundedInitial = FinancialMathUtils.roundFiat(initialBalance)
+            if (roundedInitial > 0.0) {
+                insertEnvelopeTransaction(
+                    EnvelopeTransactionEntity(
+                        envelopeId = envelopeId,
+                        amount = roundedInitial,
+                        timestamp = System.currentTimeMillis(),
+                        notes = "Opening balance"
+                    )
+                )
+            }
+        }
+        return envelopeId
+    }
+
+    @Transaction
+    suspend fun replaceIncomeAllocations(
+        journalId: Long,
+        rows: List<EnvelopeTransactionEntity>
+    ) {
+        deleteIncomeAllocationsByJournalId(journalId)
+        for (row in rows) {
+            insertEnvelopeTransaction(row)
+        }
     }
 
     @Query("UPDATE envelopes SET is_archived = 1, updated_at = :now WHERE id = :envelopeId")

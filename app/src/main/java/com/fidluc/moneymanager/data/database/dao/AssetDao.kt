@@ -87,6 +87,9 @@ interface AssetDao {
     )
     fun observePendingSchedules(upToTimestamp: Long): Flow<List<DepreciationScheduleEntity>>
 
+    @Query("SELECT * FROM depreciation_schedules WHERE id = :scheduleId LIMIT 1")
+    suspend fun getScheduleById(scheduleId: Long): DepreciationScheduleEntity?
+
     @Query(
         """
         UPDATE depreciation_schedules 

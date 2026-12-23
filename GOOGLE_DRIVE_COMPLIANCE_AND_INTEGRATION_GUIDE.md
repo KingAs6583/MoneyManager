@@ -55,8 +55,9 @@ questionnaire with these exact answers:
 1. **Does your app collect or share any of the required user data types?**
     - **Yes** (Only when user opts into Google Drive backup).
 2. **Is all of the user data collected by your app encrypted in transit?**
-    - **Yes** (All network traffic is encrypted via HTTPS/TLS; backup payloads are additionally
-      encrypted via AES-256-GCM).
+    - **Yes** (All network traffic is encrypted via HTTPS/TLS; password-protected manual backup
+      payloads are additionally encrypted at rest via AES-256-GCM before upload, whereas scheduled
+      auto-backups currently upload raw `.db` files over TLS).
 3. **Do you provide a way for users to request that their data be deleted?**
     - **Yes** (Users can delete backups inside the app or directly in Google Drive; local data is
       wiped via Database Reset).
@@ -108,6 +109,15 @@ questionnaire with these exact answers:
 ---
 
 ## 4. Code Implementation Architecture & File Checklist
+
+> [!NOTE]
+> This section reflects the original pre-implementation blueprint (`GoogleDriveAuthHelper.kt` and
+> `play-services-auth`). The current implementation uses Google Identity Services
+> `AuthorizationClient`, `GoogleDriveBackupManager.kt`, `GoogleDriveSyncCoordinator.kt`,
+> `GoogleDriveAutoBackupScheduler.kt` (`NetworkType.CONNECTED`, 24h period), and
+> `GoogleDriveAutoBackupWorker.kt` (currently uploads unencrypted `mmbackup_yyyyMMdd_HHmm.db`
+> snapshots with 5-day rolling retention, preserving at least the latest backup). Manual backups
+> support optional AES-256-GCM password encryption (`.enc`).
 
 ```
 app/
