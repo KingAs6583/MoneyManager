@@ -95,6 +95,9 @@ fun CreateCategoryScreen(
 
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
+    val hasExistingChildren = isEditMode && allCategoryNodes.any {
+        it.accountId == categoryId && it.children.isNotEmpty()
+    }
 
     LaunchedEffect(isEditMode, activeParentId, categoriesState) {
         if (!isEditMode && activeParentId != null) {
@@ -305,6 +308,7 @@ fun CreateCategoryScreen(
                 ) {
                     FilterChip(
                         selected = isExpense,
+                        enabled = !isEditMode,
                         onClick = {
                             isExpense = true
                             activeParentId = if (isSubcategoryMode) {
@@ -337,6 +341,7 @@ fun CreateCategoryScreen(
                     )
                     FilterChip(
                         selected = !isExpense,
+                        enabled = !isEditMode,
                         onClick = {
                             isExpense = false
                             activeParentId = if (isSubcategoryMode) {
@@ -366,6 +371,14 @@ fun CreateCategoryScreen(
                             selectedLabelColor = finColors.income
                         ),
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (isEditMode) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Category type cannot be changed after creation to preserve double-entry history.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -412,6 +425,7 @@ fun CreateCategoryScreen(
                     )
                     FilterChip(
                         selected = isSubcategoryMode,
+                        enabled = !hasExistingChildren,
                         onClick = {
                             isSubcategoryMode = true
                             if (activeParentId == null && eligibleParents.isNotEmpty()) {
@@ -437,6 +451,14 @@ fun CreateCategoryScreen(
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ),
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (hasExistingChildren) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Categories with subcategories cannot become subcategories.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

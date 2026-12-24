@@ -140,7 +140,9 @@ class MoneyManagerApplication : Application(), AppContainer {
         TransactionBookmarkRepository(
             database.transactionBookmarkDao(),
             database.ledgerDao(),
-            taxTemplateRepository = taxTemplateRepository
+            taxTemplateRepository = taxTemplateRepository,
+            debtLoanRepository = debtLoanRepository,
+            accountDao = database.accountDao()
         )
     }
 
@@ -174,7 +176,8 @@ class MoneyManagerApplication : Application(), AppContainer {
             envelopeDao = database.envelopeDao(),
             accountDao = database.accountDao(),
             recurringTransactionDao = database.recurringTransactionDao(),
-            transactionRepository = transactionRepository
+            transactionRepository = transactionRepository,
+            debtLoanRepository = debtLoanRepository
         )
     }
 

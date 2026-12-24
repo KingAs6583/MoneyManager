@@ -318,7 +318,7 @@ fun ImportPortfolioScreen(
                                 }
                             )
                         }
-                        listOf("EQUITY", "ETF", "MUTUAL_FUND", "CRYPTO").forEach { type ->
+                        listOf("EQUITY", "ETF", "MUTUAL_FUND").forEach { type ->
                             FilterChip(
                                 selected = defaultAssetType == type,
                                 onClick = { defaultAssetType = type },

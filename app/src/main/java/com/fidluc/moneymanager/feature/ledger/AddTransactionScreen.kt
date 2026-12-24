@@ -260,6 +260,9 @@ fun AddTransactionScreen(
                         selectedAssetAccountId = prefill.primaryAccountId
                         selectedExpenseCategoryId = prefill.secondaryAccountId
                         lastAutoAssetCategoryId = prefill.secondaryAccountId
+                        isSplitEnabled = prefill.isSplitEnabled
+                        splitMode = prefill.splitMode
+                        splitParticipants = prefill.splitParticipants
                     }
 
                     2 -> { // Transfer
@@ -372,7 +375,7 @@ fun AddTransactionScreen(
         viewModel = viewModel,
         coroutineScope = coroutineScope,
         snackbarHostState = snackbarHostState,
-        isSplitEnabled = isSplitEnabled && prefillJournalId == null,
+        isSplitEnabled = isSplitEnabled,
         splitMode = splitMode,
         splitParticipants = splitParticipants
     )
@@ -607,7 +610,7 @@ fun AddTransactionScreen(
                     showInlineCategorySheet = true
                 },
                 formatter = formatter,
-                showSplitSection = prefillJournalId == null,
+                showSplitSection = true,
                 isSplitEnabled = isSplitEnabled,
                 onToggleSplit = { enabled ->
                     isSplitEnabled = enabled

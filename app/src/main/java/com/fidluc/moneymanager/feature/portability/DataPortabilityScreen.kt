@@ -547,9 +547,9 @@ private fun MergeComparePreviewDialog(
     val hasBlockedAssets = preview.blockingLinkedAssetCount > 0
     val hasChanges = !hasBlockedAssets && (
             preview.newAccountsCount > 0 ||
-            preview.updatedAccountsCount > 0 ||
-            preview.newTransactionsCount > 0 ||
-            preview.updatedTransactionsCount > 0
+                    preview.updatedAccountsCount > 0 ||
+                    preview.newTransactionsCount > 0 ||
+                    preview.updatedTransactionsCount > 0
             )
 
     MoneyManagerAlertDialog(

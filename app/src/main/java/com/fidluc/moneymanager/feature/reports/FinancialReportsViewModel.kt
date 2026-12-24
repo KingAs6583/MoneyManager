@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.data.portability.DatePreset
+import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
@@ -13,6 +14,7 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.util.LastExportedFile
 import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
+import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -206,12 +208,17 @@ class FinancialReportsViewModel(
 
                 if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
                     var exportedCount = 0
+                    val taxPolicyConfig = appSettingsDataStore.taxPolicyConfigFlow.first()
                     (appContext.contentResolver.openOutputStream(uri, "wt")
                         ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
                         exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
                             startTime = startTime,
                             endTime = endTime,
-                            outputStream = out
+                            outputStream = out,
+                            taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                                taxpayerType = TaxpayerType.SALARIED,
+                                taxPolicyConfig = taxPolicyConfig
+                            )
                         )
                     } ?: throw IllegalStateException("Unable to open destination file.")
                     val fileName = resolveExportDisplayName(

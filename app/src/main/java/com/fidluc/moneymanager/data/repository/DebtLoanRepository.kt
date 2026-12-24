@@ -626,7 +626,8 @@ class DebtLoanRepository(
         paymentDueDay: Int? = null,
         emiAmount: Double? = null,
         assetId: Long? = null,
-        interestType: InterestCalculationType? = null
+        interestType: InterestCalculationType? = null,
+        clearAssetLink: Boolean = false
     ) = amendmentDelegate.updateDebtLoanDetails(
         debtId = debtId,
         counterpartyName = counterpartyName,
@@ -637,7 +638,8 @@ class DebtLoanRepository(
         paymentDueDay = paymentDueDay,
         emiAmount = emiAmount,
         assetId = assetId,
-        interestType = interestType
+        interestType = interestType,
+        clearAssetLink = clearAssetLink
     )
 
     /**
@@ -755,4 +757,155 @@ class DebtLoanRepository(
             )
         }
     )
+
+    /**
+     * Resolves and provisions P2P debit legs for a single multi-leg split expense journal entry.
+     * Supports auto-netting against an active Payable before adding to or creating a Receivable.
+     * Must be called inside an active database transaction.
+     */
+    suspend fun resolveSplitExpenseDebitLegs(
+        friendShares: List<Pair<String, Double>>,
+        notes: String,
+        timestamp: Long
+    ): List<LedgerEntryEntity> {
+        val legs = mutableListOf<LedgerEntryEntity>()
+        val cleanNotes = notes.trim()
+        val allDebts = debtLoanDao.getAllDebts()
+
+        for ((rawName, rawAmount) in friendShares) {
+            val roundedShare = FinancialMathUtils.roundFiat(rawAmount)
+            if (roundedShare <= 0.005) continue
+            val normalizedName = rawName.toStandardizedName()
+            if (normalizedName.isBlank()) continue
+
+            var remaining = roundedShare
+            val matching = allDebts.filter {
+                it.debtType != DebtType.FORMAL_LOAN &&
+                        it.debtType != DebtType.CREDIT_CARD &&
+                        it.counterpartyName.trim().equals(normalizedName, ignoreCase = true)
+            }
+            val borrowedRecord =
+                matching.firstOrNull { it.debtType == DebtType.BORROWED_FROM_OTHER }
+            val lentRecord = matching.firstOrNull { it.debtType == DebtType.LENT_TO_OTHER }
+
+            if (borrowedRecord != null && borrowedRecord.status == DebtStatus.ACTIVE) {
+                val payableBalance = FinancialMathUtils.roundFiat(
+                    debtLoanDao.getOutstandingBalance(borrowedRecord.accountId)
+                )
+                if (payableBalance > 0.005) {
+                    val offset = FinancialMathUtils.roundFiat(minOf(remaining, payableBalance))
+                    legs.add(
+                        LedgerEntryEntity(
+                            journalId = 0L,
+                            accountId = borrowedRecord.accountId,
+                            amount = offset,
+                            entryType = EntryType.DEBIT,
+                            notes = cleanNotes.ifBlank { "Split offset against Payable ($normalizedName)" }
+                        )
+                    )
+                    remaining = FinancialMathUtils.roundFiat(remaining - offset)
+                }
+            }
+
+            if (remaining > 0.005) {
+                val targetAccountId = if (lentRecord != null) {
+                    debtLoanDao.updateDebtLoan(
+                        lentRecord.copy(
+                            principalAmount = FinancialMathUtils.roundFiat(lentRecord.principalAmount + remaining),
+                            status = DebtStatus.ACTIVE,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    lentRecord.accountId
+                } else {
+                    val accountName = "Receivable: $normalizedName"
+                    val existingAccount = accountDao.getAccountByName(accountName)
+                    val accId = existingAccount?.id ?: accountDao.insertAccount(
+                        AccountEntity(
+                            name = accountName,
+                            type = AccountType.ASSET,
+                            subType = AccountSubType.RECEIVABLE
+                        )
+                    )
+                    val existingDebt = debtLoanDao.getDebtLoanByAccountId(accId)
+                    if (existingDebt != null) {
+                        debtLoanDao.updateDebtLoan(
+                            existingDebt.copy(
+                                principalAmount = FinancialMathUtils.roundFiat(existingDebt.principalAmount + remaining),
+                                status = DebtStatus.ACTIVE,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    } else {
+                        debtLoanDao.insertDebtLoan(
+                            DebtLoanEntity(
+                                accountId = accId,
+                                counterpartyName = normalizedName,
+                                debtType = DebtType.LENT_TO_OTHER,
+                                principalAmount = remaining,
+                                startDate = timestamp,
+                                status = DebtStatus.ACTIVE,
+                                notes = cleanNotes
+                            )
+                        )
+                    }
+                    accId
+                }
+                legs.add(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = targetAccountId,
+                        amount = remaining,
+                        entryType = EntryType.DEBIT,
+                        notes = cleanNotes.ifBlank { "Split: $normalizedName" }
+                    )
+                )
+            }
+        }
+        return legs
+    }
+
+    /**
+     * Adjusts DebtLoanEntity.principalAmount downward for old Receivable legs being replaced
+     * during an in-place split expense edit. Must be called inside an active database transaction.
+     */
+    suspend fun revertSplitExpensePrincipalAdjustments(existingLegs: List<LedgerEntryEntity>) {
+        for (leg in existingLegs) {
+            if (leg.entryType != EntryType.DEBIT) continue
+            val debt = debtLoanDao.getDebtLoanByAccountId(leg.accountId) ?: continue
+            if (debt.debtType == DebtType.LENT_TO_OTHER) {
+                val adjusted = FinancialMathUtils.roundFiat(
+                    (debt.principalAmount - leg.amount).coerceAtLeast(0.0)
+                )
+                debtLoanDao.updateDebtLoan(
+                    debt.copy(
+                        principalAmount = adjusted,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Re-evaluates DebtStatus (ACTIVE vs SETTLED) for the supplied counterparty account IDs
+     * based on live ledger balances. Leaves WRITTEN_OFF debts unchanged.
+     */
+    suspend fun syncDebtStatusesForAccounts(accountIds: Set<Long>) {
+        for (accountId in accountIds) {
+            val debt = debtLoanDao.getDebtLoanByAccountId(accountId) ?: continue
+            if (debt.status == DebtStatus.DEFAULTED) continue
+            val liveBalance = FinancialMathUtils.roundFiat(
+                debtLoanDao.getOutstandingBalance(accountId)
+            )
+            val targetStatus = if (kotlin.math.abs(liveBalance) <= 0.005) {
+                DebtStatus.SETTLED
+            } else {
+                DebtStatus.ACTIVE
+            }
+            if (debt.status != targetStatus) {
+                debtLoanDao.updateDebtStatus(debt.id, targetStatus)
+            }
+        }
+    }
 }

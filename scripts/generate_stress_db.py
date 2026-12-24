@@ -203,6 +203,59 @@ def generate_stress_database(out_path, target_count):
         staged_rows
     )
 
+    # Seed active assets, executed depreciation schedules, and linked maintenance journals
+    print("[*] Seeding Active Assets, Depreciation Schedules & Maintenance Journals...")
+    asset_rows = []
+    dep_rows = []
+    maint_journals = []
+    maint_legs = []
+    dep_id = 1
+    next_j_id = target_count + 1
+    for a_id in range(1, 21):
+        purchase_date = now_ms - (a_id * 30 + 60) * day_ms
+        purchase_cost = round(25000.0 + a_id * 5000.0, 2)
+        salvage_value = round(purchase_cost * 0.1, 2)
+        life_months = 36
+        asset_rows.append((
+            a_id, 10, f"Stress Asset #{a_id}", "EQUIPMENT", purchase_date, purchase_cost,
+            0.0, salvage_value, life_months, "STRAIGHT_LINE", 1.0, "unit", purchase_cost,
+            purchase_cost, "", "ACTIVE", 2, 0.0, 0.0, 1, f"Stress fixture asset #{a_id}", now_ms
+        ))
+        monthly_dep = round((purchase_cost - salvage_value) / life_months, 2)
+        acc_dep = 0.0
+        for p_idx in range(1, 4):
+            acc_dep = round(acc_dep + monthly_dep, 2)
+            book_val = round(purchase_cost - acc_dep, 2)
+            dep_ts = purchase_date + p_idx * 30 * day_ms
+            dep_rows.append((dep_id, a_id, p_idx, dep_ts, monthly_dep, acc_dep, book_val, 1, None))
+            dep_id += 1
+        maint_ts = purchase_date + 45 * day_ms
+        maint_amt = round(500.0 + a_id * 50.0, 2)
+        maint_journals.append((
+            next_j_id, maint_ts, f"Maintenance for Stress Asset #{a_id}", f"TX-MAINT-{a_id:04d}",
+            "MANUAL", 0, a_id, maint_ts, maint_ts
+        ))
+        maint_legs.append((next_j_id, 30, None, "DEBIT", maint_amt))
+        maint_legs.append((next_j_id, 10, None, "CREDIT", maint_amt))
+        next_j_id += 1
+
+    cur.executemany(
+        "INSERT INTO asset_holdings (id, account_id, asset_name, category, purchase_date, purchase_cost, frictional_cost, salvage_value, useful_life_months, depreciation_method, quantity, unit, unit_price, current_market_rate, purity, status, reserve_envelope_id, expected_return_rate, opportunity_cost_rate, include_in_net_worth, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        asset_rows
+    )
+    cur.executemany(
+        "INSERT INTO depreciation_schedules (id, asset_id, period_index, period_timestamp, depreciation_amount, accumulated_depreciation, book_value, is_executed, executed_journal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        dep_rows
+    )
+    cur.executemany(
+        "INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        maint_journals
+    )
+    cur.executemany(
+        "INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (?, ?, ?, ?, ?)",
+        maint_legs
+    )
+
     conn.commit()
     elapsed = time.time() - start_time
     file_size_mb = os.path.getsize(out_path) / (1024 * 1024)

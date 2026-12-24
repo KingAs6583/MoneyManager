@@ -15,7 +15,7 @@ object DefaultDataSeeder {
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (2, 'Retained Earnings Equity', 'EQUITY', 'CAPITAL', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
 
         // 2. Default Income Categories (Fixed enum sub_type: INCOME_CATEGORY)
-        db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (3, 'Salary & Wages', 'INCOME', 'INCOME_CATEGORY', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
+        db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (3, 'Salary', 'INCOME', 'INCOME_CATEGORY', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
 
         // 3. Default Expense Categories (Fixed enum sub_type: EXPENSE_CATEGORY)
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (4, 'Food & Dining', 'EXPENSE', 'EXPENSE_CATEGORY', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
@@ -33,7 +33,7 @@ object DefaultDataSeeder {
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (11, 'Income Tax Expense', 'EXPENSE', 'EXPENSE_CATEGORY', 55, 1, '$currencyCode', $timestamp, $timestamp, 1)")
 
         // 4b. Starter Passive Income & Utilities Subcategories (aligned with SystemCategoryProvisioner, IDs >= 57)
-        db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (57, 'Investment & Passive Income', 'INCOME', 'INCOME_CATEGORY', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
+        db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (57, 'Investment Income', 'INCOME', 'INCOME_CATEGORY', NULL, 1, '$currencyCode', $timestamp, $timestamp, 1)")
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (58, 'Dividend Income', 'INCOME', 'INCOME_CATEGORY', 57, 1, '$currencyCode', $timestamp, $timestamp, 1)")
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (59, 'Interest Income', 'INCOME', 'INCOME_CATEGORY', 57, 1, '$currencyCode', $timestamp, $timestamp, 1)")
         db.execSQL("INSERT OR IGNORE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at, include_in_net_worth) VALUES (60, 'Rewards & Cashback', 'INCOME', 'INCOME_CATEGORY', 57, 1, '$currencyCode', $timestamp, $timestamp, 1)")

@@ -230,7 +230,8 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val debtViewModel: DebtLoanViewModel = viewModel(
             factory = DebtLoanViewModel.Factory(
                 debtLoanRepository = app.debtLoanRepository,
-                accountRepository = app.accountRepository
+                accountRepository = app.accountRepository,
+                assetRepository = app.assetRepository
             )
         )
         CreateDebtLoanScreen(

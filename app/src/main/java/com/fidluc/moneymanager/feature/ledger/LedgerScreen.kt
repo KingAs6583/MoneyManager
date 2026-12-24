@@ -189,7 +189,7 @@ fun LedgerScreen(
             }
             val isSameDay =
                 selCal.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR) &&
-                    selCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+                        selCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
             if (isSameDay) now else headerState.selectedDateMillis
         }
     }

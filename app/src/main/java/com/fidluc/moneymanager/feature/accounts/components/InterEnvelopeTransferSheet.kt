@@ -116,9 +116,22 @@ fun InterEnvelopeTransferSheet(
             if (target != null) {
                 // Envelope Selection & Search View
                 val isSource = target == EnvelopePickerTarget.SOURCE
-                val filteredEnvelopes = remember(envelopes, pickerSearchQuery) {
-                    if (pickerSearchQuery.isBlank()) envelopes
-                    else envelopes.filter {
+                val filteredEnvelopes = remember(
+                    envelopes,
+                    pickerSearchQuery,
+                    isSource,
+                    fromEnvelope.envelopeId,
+                    toEnvelope?.envelopeId
+                ) {
+                    val excludedId =
+                        if (isSource) toEnvelope?.envelopeId else fromEnvelope.envelopeId
+                    val candidates = if (excludedId != null) {
+                        envelopes.filter { it.envelopeId != excludedId }
+                    } else {
+                        envelopes
+                    }
+                    if (pickerSearchQuery.isBlank()) candidates
+                    else candidates.filter {
                         it.envelopeName.contains(pickerSearchQuery, ignoreCase = true) ||
                                 it.envelopeType.name.contains(pickerSearchQuery, ignoreCase = true)
                     }

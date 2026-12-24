@@ -36,13 +36,20 @@ import androidx.room.PrimaryKey
             parentColumns = ["id"],
             childColumns = ["tax_account_id"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = DebtLoanEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["debt_loan_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
         Index(value = ["from_account_id"], name = "index_bookmark_from_account"),
         Index(value = ["to_account_id"], name = "index_bookmark_to_account"),
         Index(value = ["envelope_id"], name = "index_bookmark_envelope"),
-        Index(value = ["tax_account_id"], name = "index_bookmark_tax_account")
+        Index(value = ["tax_account_id"], name = "index_bookmark_tax_account"),
+        Index(value = ["debt_loan_id"], name = "index_bookmark_debt_loan")
     ]
 )
 data class TransactionBookmarkEntity(
@@ -79,6 +86,9 @@ data class TransactionBookmarkEntity(
 
     @ColumnInfo(name = "tax_account_id")
     val taxAccountId: Long? = null,
+
+    @ColumnInfo(name = "debt_loan_id")
+    val debtLoanId: Long? = null,
 
     @ColumnInfo(name = "inherit_tax_from_profile", defaultValue = "0")
     val inheritTaxFromProfile: Boolean = false,

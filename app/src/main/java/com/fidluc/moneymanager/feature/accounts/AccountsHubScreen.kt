@@ -178,7 +178,7 @@ fun AccountCategoryHubScreen(
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
                             TopBarOverflowMenuItem(
-                                text = "Budget & Envelope Rules",
+                                text = "Envelope Rules",
                                 icon = Icons.Outlined.FilterList,
                                 onClick = {
                                     showOverflowMenu = false
@@ -194,7 +194,7 @@ fun AccountCategoryHubScreen(
                                 }
                             )
                             TopBarOverflowMenuItem(
-                                text = "Personal Lending & Debts",
+                                text = "Personal Lending",
                                 icon = Icons.Outlined.Handshake,
                                 onClick = {
                                     showOverflowMenu = false
@@ -310,7 +310,8 @@ fun AccountCategoryHubScreen(
                                 onPeriodFilterChange = { viewModel.setCategoryPeriodFilter(it) },
                                 onNavigateToCreateCategory = onNavigateToCreateCategory,
                                 onNavigateToCategoryDetail = onNavigateToCategoryDetail,
-                                onNavigateToEditCategory = onNavigateToEditCategory
+                                onNavigateToEditCategory = onNavigateToEditCategory,
+                                onArchiveCategory = { viewModel.archiveCategory(it) }
                             )
                         }
 

@@ -295,6 +295,7 @@ fun CreateDebtLoanScreen(
                                     emiAmount = emiVal,
                                     assetId = selectedAssetId,
                                     interestType = interestType,
+                                    clearAssetLink = selectedAssetId == null,
                                     onSuccess = onNavigateBack
                                 )
                                 return@Button

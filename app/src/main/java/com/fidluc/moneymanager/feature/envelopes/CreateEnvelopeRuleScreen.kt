@@ -257,7 +257,7 @@ fun CreateEnvelopeRuleScreen(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Archived spillover envelope preserved — choose a replacement or clear it.",
+                            text = "Archived spillover envelope preserved: choose a replacement or clear it.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f)

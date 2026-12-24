@@ -186,12 +186,12 @@ SECTIONS = [
                 "Accounts -> 'Categories' -> Tap 'Monthly Salary' (and compare an Expense parent category)",
                 "'Monthly Salary' (Income) and 'Dining' (Expense parent with 'Cafes' subcategory + direct tx) exist.",
                 "Period chips: Month | This FY | All Time\n"
-                "Conditional sections: SPEND SHARE (Expense only) | Subcategories (parent w/ children) | Direct Transactions (parent w/ direct tx) vs Transactions (leaf) | Envelope Allocation Rules (clickable card)",
+                "Conditional sections: SPEND SHARE (Expense only when > 0% spend share) | Subcategories (parent w/ children) | Direct Transactions (parent w/ direct tx) vs Transactions (leaf) | Envelope Allocation Rules (clickable card)",
                 "1. Open Category Detail for 'Monthly Salary' (Income) and switch 'Month', 'This FY', 'All Time'.\n"
-                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories.\n"
+                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories (nor for Expense categories with 0% spend share).\n"
                 "3. Tap the 'Envelope Allocation Rules' card (no separate add button).\n"
                 "4. Confirm 'EnvelopeRulesScreen' opens with 'Monthly Salary' expanded and scrolled into view while all other categories remain visible.\n"
-                "5. Repeat Detail check on 'Dining' (Expense parent) to confirm 'SPEND SHARE', 'Subcategories', and 'Direct Transactions' appear.",
+                "5. Repeat Detail check on 'Dining' (Expense parent with spend > 0%) to confirm 'SPEND SHARE', 'Subcategories', and 'Direct Transactions' appear.",
                 "Conditional sections match category type (Income vs Expense, Parent vs Leaf). Tapping 'Envelope Allocation Rules' expands 'Monthly Salary' and scrolls it into view without filtering out other categories.",
                 "Medium",
             ),
@@ -526,32 +526,33 @@ SECTIONS = [
                 "Trans -> FAB ('Add Transaction') -> 'Loans & Assets' -> 'Friend / Personal IOU' (4-tab Lend | Receive | Borrow | Pay Back)",
                 "HDFC Bank exists.",
                 "Tabs (4): Lend | Receive | Borrow | Pay Back\n"
-                "First contact: tap Person/Counterparty selector -> '+ Add New Person' (opens CreateDebtLoanScreen)\n"
+                "First contact: tap Person/Counterparty selector -> 'Add New Person' (opens CreateDebtLoanScreen)\n"
                 "Entry 1 (Lend): Amit | 5000 | Pay From Account: HDFC Bank | Due Date (Optional): +30 days\n"
                 "Entry 2 (Borrow): Amit | 2000 | Deposit To Account: HDFC Bank | Due Date (Optional) visible on Lend/Borrow only\n"
                 "Check: Live 'Net: ... -> After: ...' preview & over-settlement warning",
-                "1. Open 'Wealth' -> 'Debts' -> FAB (+) -> '+ I Lent Money'.\n"
-                "2. Tap 'Person / Counterparty' -> '+ Add New Person' -> create 'Amit'.\n"
-                "3. Enter 5000, 'Pay From Account' = HDFC Bank, optional 'Due Date (Optional)' = +30 days, and tap 'Save Lend'.\n"
-                "4. Re-open -> 'Borrow' tab -> pick existing 'Amit', enter 2000, 'Deposit To Account' = HDFC Bank, check 'Net -> After' preview -> tap 'Save Borrow'.\n"
-                "5. Briefly check 'Receive' with 4000 to verify over-settlement balance-flip warning (do not save).",
+                "1. Open 'Trans' -> FAB ('Add Transaction') -> 'Loans & Assets' -> 'Friend / Personal IOU'.\n"
+                "2. Tap 'Person / Counterparty' -> 'Add New Person' -> create 'Amit'.\n"
+                "3. Verify 4 tabs ('Lend', 'Receive', 'Borrow', 'Pay Back') scroll cleanly with no ellipsis.\n"
+                "4. Enter 5000, 'Pay From Account' = HDFC Bank, optional 'Due Date (Optional)' = +30 days, and tap 'Save Lend'.\n"
+                "5. Re-open -> 'Borrow' tab -> pick existing 'Amit', enter 2000, 'Deposit To Account' = HDFC Bank, check 'Net -> After' preview -> tap 'Save Borrow'.\n"
+                "6. Briefly check 'Receive' with 4000 to verify over-settlement balance-flip warning (do not save).",
                 "Both entries auto-net under the single 'Amit' contact (net receivable = ₹3,000). 'Due Date (Optional)' renders only on 'Lend'/'Borrow'. Over-settlement warns before flipping balance direction.",
                 "Medium",
             ),
             (
                 "TC-05-05", "Section 5", "P2P Top-Up, Extend Date, Write-Off & Recovery",
-                "Wealth -> 'Debts' -> Tap 'Amit' (PersonDebtDetailScreen)",
+                "Wealth -> 'Debts' -> 'Personal IOUs (N)' -> Tap 'Amit' (PersonDebtDetailScreen)",
                 "Amit P2P record exists with positive receivable (TC-05-04). To test 'Extend Date' / inline 'Write Off', due date MUST be overdue (< today).",
                 "Period chips: Month | All Time\n"
                 "Overdue-only inline buttons: 'Extend Date' (+7 Days | +15 Days | +30 Days | Pick Custom Date) | 'Write Off Bad Debt'\n"
                 "Overflow menu: Share Statement | Lend More / Borrow More | Write Off Bad Debt (lent + active) | Recover Bad Debt (lent + settled) | Reopen (settled) | Edit Loan\n"
-                "Bottom sheets: 'Write Off Bad Debt?' -> 'Write Off' | 'Recover Bad Debt' -> 'Record Recovery'",
-                "1. Open 'Amit' detail screen and toggle 'Month' / 'All Time'.\n"
+                "Bottom sheets: 'Receive Repayment' -> 'Confirm Repayment Transaction' | 'Write Off Bad Debt?' -> 'Write Off' | 'Recover Bad Debt' -> 'Record Recovery'",
+                "1. Open 'Wealth' -> 'Debts' -> toggle 'Personal IOUs (N)' -> tap 'Amit' and toggle 'Month' / 'All Time'.\n"
                 "2. Confirm 'Extend Date' is HIDDEN while due date is +30 days in future; set due date to past -> confirm 'Extend Date' and inline 'Write Off Bad Debt' appear.\n"
                 "3. Test 'Extend Date' chips (+7/+15/+30 Days, Pick Custom Date).\n"
-                "4. Test 'Receive Payment' (partial ₹1,000 into HDFC Bank).\n"
+                "4. Tap 'Receive Payment' -> verify in-place 'Receive Repayment' sheet opens (partial ₹1,000 into HDFC Bank -> 'Confirm Repayment Transaction').\n"
                 "5. Open 3-dot overflow -> 'Write Off Bad Debt' -> confirm 'Write Off' -> reopen overflow -> 'Recover Bad Debt' -> enter 500 into HDFC Bank -> 'Record Recovery'.",
-                "Inline 'Extend Date' & 'Write Off' respect isOverdue visibility. Write-off settles receivable cleanly; recovery posts Bank vs Bad Debt Recovery Income with balanced ledger legs.",
+                "Inline 'Extend Date' & 'Write Off' respect isOverdue visibility. Write-off settles receivable cleanly; recovery posts a balanced 4-leg entry through Amit's receivable account so it appears in Amit's P2P history and statement.",
                 "Medium",
             ),
             (
@@ -660,15 +661,15 @@ SECTIONS = [
         "Section 7",
         [
             (
-                "TC-07-01", "Section 7", "Add Equity, ETF, Mutual Fund & Crypto Holdings",
-                "Bottom Bar -> Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'",
+                "TC-07-01", "Section 7", "Add Equity, ETF & Mutual Fund Holdings",
+                "Bottom Bar -> Wealth -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade'",
                 "Zerodha demat account exists with cash balance.",
                 "Sub-tabs: Stocks & ETFs | Mutual Funds | Fixed Income | Swing | Orders\n"
                 "Trade Execution Mode (4): Buy Holding | Sell Holding | Open Swing | Past Swing\n"
-                "Asset Class: Equity | ETF | Mutual Fund | Crypto\n"
+                "Asset Class: Equity | ETF | Mutual Fund\n"
                 "Portfolio Target (when existing holdings > 0): Existing Holding (N) | New Scrip / Ticker\n"
                 "Extras: bidirectional Total Amount | Auto-Calculated Taxes & Fees (Brokerage, STT, Stamp Duty, Exchange+SEBI, GST 18%, DP) | Earmark for Sinking Fund Replacement (Optional) | Notes & Trade Rationale | Low-balance warning",
-                "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'.\n"
+                "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade'.\n"
                 "2. Verify dynamic top-bar title, all 4 modes, and 'Mutual Fund' chip label.\n"
                 "3. Pick 'Buy Holding', 'Equity', 'New Scrip / Ticker', Zerodha, Symbol = TCS, Company = Tata Consultancy Services, Qty = 10, Price = 3500.\n"
                 "4. Check bidirectional 'Total Amount', expand 'Auto-Calculated Taxes & Fees', and test low-balance warning when outflow > broker cash.\n"
@@ -680,30 +681,31 @@ SECTIONS = [
                 "TC-07-02", "Section 7", "Fixed Deposit & Bond Coupon + Liquidation",
                 "Wealth -> 'Invest' -> 'Fixed Income' sub-tab -> FAB (+) -> '+ Add Holding / FD'",
                 "HDFC Bank exists (FDs live under Investments -> Fixed Income, NOT Debts).",
-                "Asset chips (6, defaults to EQUITY -> switch to FIXED DEPOSIT): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF | CRYPTO\n"
-                "Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
-                "Principal: 100000 | Rate: 7.0% | Tenure: 12 mo\n"
-                "Compounding (4): MONTHLY | QUARTERLY | SEMI ANNUAL | ANNUAL\n"
-                "Earnings Mode: Cumulative | Periodic Payout ('Interest Payout Bank Account')\n"
+                "Asset chips (5, defaults to EQUITY -> switch to FIXED DEPOSIT or BOND): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF\n"
+                "FD Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
+                "Principal: 100000 | Rate: 7.0% | Tenure: 12 mo | Compounding: QUARTERLY | Earnings Mode: Cumulative | Periodic Payout\n"
+                "Bond: switch chip to BOND | Face Value | Coupon Rate % | Units | Maturity Date\n"
                 "Pre-Existing Position / Opening Balance: ON/OFF ('Deduct Principal From Bank / Cash Account' when OFF)",
                 "1. Open 'Wealth' -> 'Invest' -> 'Fixed Income' -> FAB (+) -> '+ Add Holding / FD'.\n"
                 "2. Switch default 'EQUITY' chip to 'FIXED DEPOSIT'.\n"
                 "3. Confirm save stays disabled until 'Deposit Identifier / Symbol' is filled.\n"
                 "4. Enter Principal = 100000, Rate = 7.0, Tenure = 12, 'QUARTERLY', 'Cumulative' (also toggle 'Periodic Payout' to inspect payout bank picker).\n"
                 "5. Inspect 'Maturity Calculation Preview' and tap 'Add Term Deposit'.\n"
-                "6. Tap card -> 'Liquidate / Settle' -> test 'Final Settlement Proceeds' (< invested triggers early-withdrawal penalty line) -> 'Confirm Settlement'.",
-                "FD saves under Fixed Income with accurate cumulative accrued interest per lot. Liquidation previews principal, accrued interest, optional early-withdrawal penalty, and double-entry impact accurately.",
+                "6. Tap FD card -> verify dedicated Fixed Income Detail screen opens showing Earning Mode ('Cumulative (Compounded)') and maturity details.\n"
+                "7. Tap 'Liquidate / Settle' -> toggle 'Maturity / Refund' vs 'Early Break' -> test optional Premature Break Penalty (e.g. 500) -> inspect double-entry preview -> 'Confirm Settlement'.\n"
+                "8. Repeat creation with chip 'BOND' and verify it opens the dedicated Fixed Income Detail screen with Coupon Rate.",
+                "FD and Bond save under Fixed Income and open the dedicated Fixed Income Detail screen showing Earning Mode and coupon/maturity info. Liquidation supports Maturity vs Early Break with explicit penalty expense leg.",
                 "Medium",
             ),
             (
                 "TC-07-03", "Section 7", "Record Trade & Close Swing Trade",
-                "Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade' (NEW INFY trade)",
+                "Wealth -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade' (NEW INFY trade)",
                 "Zerodha demat account exists with cash balance.",
                 "Swing tab filters: All Trades | Open (N) | Closed\n"
                 "Open: Mode = Open Swing | INFY | Qty 5 | Buy 1500 | Button: 'Open Swing Trade'\n"
                 "Close ('Exit Trade' button -> 'Close Swing Trade'): Quantity to Exit chips (25% | 50% | 100% (Full)) | Delivery Swing vs Intraday | auto-calculated Exit Statutory Charges (zero manually if testing gross)\n"
                 "Confirm: 'Confirm Exit Trade' -> dialog 'Confirm Full Swing Exit' / 'Confirm Loss Exit'",
-                "1. Open '+ Buy / Sell Trade' -> 'Open Swing' -> 'New Scrip / Ticker' INFY (5 @ 1500, Zerodha) -> 'Open Swing Trade'.\n"
+                "1. Open 'Buy / Sell Trade' -> 'Open Swing' -> 'New Scrip / Ticker' INFY (5 @ 1500, Zerodha) -> 'Open Swing Trade'.\n"
                 "2. Go to 'Swing' sub-tab; verify 'All Trades', 'Open (N)', 'Closed' chips.\n"
                 "3. Tap 'Exit Trade' on INFY card.\n"
                 "4. Test '25%'/'50%'/'100% (Full)' exit chips and 'Delivery Swing' vs 'Intraday' presets.\n"
@@ -909,7 +911,7 @@ SECTIONS = [
                 "Broker portfolio CSV/XLSX/PDF exists on device; Zerodha demat account exists.",
                 "Picker: 'Choose Statement File' / 'Change Statement File' (CSV, Excel, PDF)\n"
                 "HoldingImportMode (3): Update & Insert | Insert New Only | Update Existing Only\n"
-                "Intent: Long-Term | Trading | Asset types (4): EQUITY | ETF | MUTUAL FUND | CRYPTO\n"
+                "Intent: Long-Term | Trading | Asset types (3): EQUITY | ETF | MUTUAL FUND\n"
                 "Toggle: 'Pre-existing (Opening Balance)' (default ON)\n"
                 "3. FIELD MAPPING: Symbol / Share Name * | Quantity * | Buy / Avg Price | Current Price (LTP) | Company Name (Opt) | Asset Class (Opt)\n"
                 "Submit: 'Import <N> Holdings'",

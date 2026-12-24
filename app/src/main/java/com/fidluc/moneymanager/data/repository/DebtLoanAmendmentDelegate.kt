@@ -153,7 +153,8 @@ internal class DebtLoanAmendmentDelegate(
         paymentDueDay: Int? = null,
         emiAmount: Double? = null,
         assetId: Long? = null,
-        interestType: InterestCalculationType? = null
+        interestType: InterestCalculationType? = null,
+        clearAssetLink: Boolean = false
     ) = withContext(ioDispatcher) {
         transactionRunner.run {
             val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@run
@@ -170,7 +171,7 @@ internal class DebtLoanAmendmentDelegate(
                 tenureMonths = tenureMonths ?: existing.tenureMonths,
                 paymentDueDay = paymentDueDay ?: existing.paymentDueDay,
                 emiAmount = emiAmount ?: existing.emiAmount,
-                assetId = assetId ?: existing.assetId,
+                assetId = if (clearAssetLink) null else (assetId ?: existing.assetId),
                 updatedAt = now
             )
             debtLoanDao.updateDebtLoan(updatedDebt)

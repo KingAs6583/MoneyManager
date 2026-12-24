@@ -43,7 +43,8 @@ fun CategoriesTabContent(
     modifier: Modifier = Modifier,
     searchQuery: String = "",
     onPeriodFilterChange: (CategoryPeriodFilter) -> Unit = {},
-    onNavigateToEditCategory: (categoryId: Long) -> Unit = {}
+    onNavigateToEditCategory: (categoryId: Long) -> Unit = {},
+    onArchiveCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income
@@ -147,7 +148,7 @@ fun CategoriesTabContent(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
@@ -164,7 +165,7 @@ fun CategoriesTabContent(
                         text = "${uiState.periodFilter.label} ⇄",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -199,7 +200,8 @@ fun CategoriesTabContent(
                     expandAllSignal = expandAllSignal,
                     onAddChild = { onNavigateToCreateCategory(node.accountId) },
                     onNodeClick = { onNavigateToCategoryDetail(it) },
-                    onEditCategory = { onNavigateToEditCategory(it) }
+                    onEditCategory = { onNavigateToEditCategory(it) },
+                    onArchiveCategory = { onArchiveCategory(it) }
                 )
             }
         }

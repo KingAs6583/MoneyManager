@@ -203,6 +203,9 @@ sealed interface AppRoutes {
     @Serializable
     data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
 
+    @Serializable
+    data class FixedIncomeDetailRoute(val holdingId: Long) : AppRoutes
+
     // Full-Screen Detail Routes: Physical Capital Assets
     @Serializable
     data class AssetHistoryRoute(val assetId: Long) : AppRoutes

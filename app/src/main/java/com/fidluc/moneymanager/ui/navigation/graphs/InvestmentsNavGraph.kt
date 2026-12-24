@@ -20,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -31,6 +32,7 @@ import com.fidluc.moneymanager.feature.investments.capitalassets.AddCapitalizedA
 import com.fidluc.moneymanager.feature.investments.capitalassets.AssetHistoryScreen
 import com.fidluc.moneymanager.feature.investments.capitalassets.LiquidateAssetScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.AddSecurityPositionScreen
+import com.fidluc.moneymanager.feature.investments.portfolio.FixedIncomeDetailScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.ImportPortfolioScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.LiquidateFixedIncomeScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.RecordCorporateActionScreen
@@ -126,14 +128,21 @@ fun NavGraphBuilder.investmentsNavGraph(
                 navController.navigate(AppRoutes.AddSecurityPositionRoute)
             },
             onNavigateToRecordTrade = { initialAssetType, symbol, companyName, price ->
-                navController.navigate(
-                    AppRoutes.RecordTradeRoute(
-                        initialAssetType = initialAssetType,
-                        initialSymbol = symbol,
-                        initialCompanyName = companyName,
-                        initialPrice = price
+                if (initialAssetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
+                    initialAssetType.equals("BOND", ignoreCase = true) ||
+                    initialAssetType.equals("SGB", ignoreCase = true)
+                ) {
+                    navController.navigate(AppRoutes.AddSecurityPositionRoute)
+                } else {
+                    navController.navigate(
+                        AppRoutes.RecordTradeRoute(
+                            initialAssetType = initialAssetType,
+                            initialSymbol = symbol,
+                            initialCompanyName = companyName,
+                            initialPrice = price
+                        )
                     )
-                )
+                }
             },
             onNavigateToEditTrade = { tradeId ->
                 navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = tradeId))
@@ -487,6 +496,37 @@ fun NavGraphBuilder.investmentsNavGraph(
     // 6. Stock / Security Detail
     composable<AppRoutes.StockDetailRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.StockDetailRoute>()
+        val isFixedIncomeRoute = route.assetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
+                route.assetType.equals("BOND", ignoreCase = true) ||
+                route.assetType.equals("SGB", ignoreCase = true)
+        if (isFixedIncomeRoute) {
+            val allPositions by app.investmentRepository.observeAllPositions()
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val allAccounts by app.accountRepository.observeAllActiveAccounts()
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val matchedPos = remember(allPositions, route.symbol, route.assetType) {
+                allPositions.firstOrNull { pos ->
+                    pos.symbol.equals(route.symbol, ignoreCase = true) &&
+                            pos.assetType.equals(route.assetType, ignoreCase = true)
+                }
+            }
+            if (matchedPos != null) {
+                val payoutBankName = matchedPos.payoutBankAccountId?.let { bankId ->
+                    allAccounts.firstOrNull { it.id == bankId }?.name
+                }
+                FixedIncomeDetailScreen(
+                    position = matchedPos,
+                    payoutBankName = payoutBankName,
+                    onNavigateBack = { navController.popBackStack() },
+                    onLiquidateClick = { posId ->
+                        navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
+                    }
+                )
+            } else {
+                MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+            }
+            return@composable
+        }
         val stockDetailViewModel: StockDetailViewModel = viewModel(
             factory = StockDetailViewModel.Factory(
                 symbol = route.symbol,
@@ -823,24 +863,61 @@ fun NavGraphBuilder.investmentsNavGraph(
                     positionId = pos.id,
                     interestRate = pos.interestRate,
                     maturityDate = pos.maturityDate,
-                    accruedInterest = accrued
+                    accruedInterest = accrued,
+                    isCumulative = pos.isCumulative,
+                    compoundingFrequency = pos.compoundingFrequency,
+                    payoutBankAccountId = pos.payoutBankAccountId,
+                    startDate = pos.startDate
                 )
             }
             LiquidateFixedIncomeScreen(
                 holding = holding,
                 bankAccounts = auxiliaryState.bankAccounts,
                 onNavigateBack = { navController.popBackStack() },
-                onConfirm = { posId, bankId, amount ->
+                onConfirm = { posId, bankId, amount, isEarlyBreak, penaltyAmount ->
                     investmentsViewModel.liquidateFixedIncomePosition(
                         positionId = posId,
                         destinationBankAccountId = bankId,
                         finalSettlementAmount = amount,
+                        isEarlyBreak = isEarlyBreak,
+                        penaltyAmount = penaltyAmount,
                         onSuccess = { navController.popBackStack() }
                     )
                 },
                 snackbarHostState = snackbarHostState
             )
         } else if (!isLoadingPosition) {
+            MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+        }
+    }
+
+    // 14. Dedicated Fixed Income Detail (FD / Bond / SGB)
+    composable<AppRoutes.FixedIncomeDetailRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.FixedIncomeDetailRoute>()
+        val allAccounts by app.accountRepository.observeAllActiveAccounts()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        var loadedPosition by remember(route.holdingId) {
+            mutableStateOf<InvestmentPositionEntity?>(null)
+        }
+        var isLoading by remember(route.holdingId) { mutableStateOf(true) }
+        LaunchedEffect(route.holdingId) {
+            loadedPosition = app.investmentRepository.getPositionById(route.holdingId)
+            isLoading = false
+        }
+        val pos = loadedPosition
+        if (pos != null) {
+            val payoutBankName = pos.payoutBankAccountId?.let { bankId ->
+                allAccounts.firstOrNull { it.id == bankId }?.name
+            }
+            FixedIncomeDetailScreen(
+                position = pos,
+                payoutBankName = payoutBankName,
+                onNavigateBack = { navController.popBackStack() },
+                onLiquidateClick = { posId ->
+                    navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
+                }
+            )
+        } else if (!isLoading) {
             MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
         }
     }

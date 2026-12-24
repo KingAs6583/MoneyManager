@@ -21,6 +21,7 @@ import com.fidluc.moneymanager.data.database.model.CashDispositionTuple
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
@@ -307,6 +308,185 @@ class TransactionRepository(
         }
 
         ledgerDao.insertBalancedTransaction(journal, legs, envelopeAllocations)
+    }
+
+    /**
+     * Builds balanced multi-leg expense + P2P split entries and inserts them as a single
+     * JournalEntryEntity so Edit, Void, and Delete operate atomically on one transaction.
+     */
+    suspend fun recordSplitExpense(
+        myShare: Double,
+        additionalDebitLegs: List<LedgerEntryEntity>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long? = null,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        sourceType: SourceType = SourceType.MANUAL
+    ): Long = withContext(ioDispatcher) {
+        require(myShare.isFinite() && myShare > 0.0) { "Your share must be positive: $myShare" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be non-negative: $frictionalCost" }
+        val roundedMyShare = FinancialMathUtils.roundFiat(myShare)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val myGrossTotal =
+            FinancialMathUtils.roundFiat(roundedMyShare + roundedTax + roundedFriction)
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Split Expense" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
+
+        val journal = JournalEntryEntity(
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            sourceType = sourceType,
+            linkedAssetId = linkedAssetId,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
+        )
+
+        val baseLegs = updateHelper.buildExpenseLegs(
+            journalId = 0L,
+            amount = roundedMyShare,
+            grossTotal = myGrossTotal,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            sanitizedNotes = sanitizedNotes,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction,
+            taxAccountId = taxAccountId
+        )
+
+        val allDebits = baseLegs.filter { it.entryType == EntryType.DEBIT } + additionalDebitLegs
+        val totalCredit = FinancialMathUtils.roundFiat(allDebits.sumOf { it.amount })
+        val creditLeg = LedgerEntryEntity(
+            journalId = 0L,
+            accountId = fromAccountId,
+            amount = totalCredit,
+            entryType = EntryType.CREDIT,
+            notes = sanitizedNotes
+        )
+
+        val envelopeAllocations = if (envelopeId != null) {
+            listOf(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = -myGrossTotal,
+                    timestamp = timestamp,
+                    notes = sanitizedDesc
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        ledgerDao.insertBalancedTransaction(journal, allDebits + creditLeg, envelopeAllocations)
+    }
+
+    /**
+     * Atomically updates an existing split expense transaction in place on the same journalId.
+     */
+    suspend fun updateSplitExpense(
+        journalId: Long,
+        myShare: Double,
+        additionalDebitLegs: List<LedgerEntryEntity>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long? = null,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = withContext(ioDispatcher) {
+        require(myShare.isFinite() && myShare > 0.0) { "Your share must be positive: $myShare" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be non-negative: $frictionalCost" }
+        val roundedMyShare = FinancialMathUtils.roundFiat(myShare)
+        val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
+        val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
+        val myGrossTotal =
+            FinancialMathUtils.roundFiat(roundedMyShare + roundedTax + roundedFriction)
+        val sanitizedDesc = description.toSentenceCase().ifBlank { "Split Expense" }
+        val sanitizedNotes = notes.trim()
+        val sanitizedRefNo = referenceNo.trim()
+
+        val existingJournal = ledgerDao.getJournalEntryById(journalId)
+        val journal = existingJournal?.copy(
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            linkedAssetId = linkedAssetId,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
+        ) ?: JournalEntryEntity(
+            id = journalId,
+            timestamp = timestamp,
+            description = sanitizedDesc,
+            referenceNo = sanitizedRefNo,
+            sourceType = SourceType.MANUAL,
+            isVoided = false,
+            linkedAssetId = linkedAssetId,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction
+        )
+
+        val baseLegs = updateHelper.buildExpenseLegs(
+            journalId = journalId,
+            amount = roundedMyShare,
+            grossTotal = myGrossTotal,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            sanitizedNotes = sanitizedNotes,
+            taxAmount = roundedTax,
+            frictionalCost = roundedFriction,
+            taxAccountId = taxAccountId
+        )
+
+        val normalizedExtra = additionalDebitLegs.map { it.copy(journalId = journalId) }
+        val allDebits = baseLegs.filter { it.entryType == EntryType.DEBIT } + normalizedExtra
+        val totalCredit = FinancialMathUtils.roundFiat(allDebits.sumOf { it.amount })
+        val creditLeg = LedgerEntryEntity(
+            journalId = journalId,
+            accountId = fromAccountId,
+            amount = totalCredit,
+            entryType = EntryType.CREDIT,
+            notes = sanitizedNotes
+        )
+
+        val envelopeAllocations = if (envelopeId != null) {
+            listOf(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = journalId,
+                    amount = -myGrossTotal,
+                    timestamp = timestamp,
+                    notes = sanitizedDesc
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        ledgerDao.updateBalancedTransaction(
+            journalId,
+            journal,
+            allDebits + creditLeg,
+            envelopeAllocations
+        )
+        journalId
     }
 
     /**
@@ -756,7 +936,11 @@ class TransactionRepository(
                 }
                 investmentTradeDao.updateTrade(trade.copy(tradeStatus = TradeStatus.CANCELLED))
             }
-            ledgerDao.voidTransaction(journalId, reason)
+            val affectedAccountIds = ledgerDao.getLedgerEntriesByJournalId(journalId)
+                .map { it.accountId }.toSet()
+            val reversalId = ledgerDao.voidTransaction(journalId, reason)
+            syncDebtStatusesForAccountIds(affectedAccountIds)
+            reversalId
         }
     }
 
@@ -776,7 +960,27 @@ class TransactionRepository(
                 }
                 investmentTradeDao.deleteTrade(trade)
             }
+            val affectedAccountIds = ledgerDao.getLedgerEntriesByJournalId(journalId)
+                .map { it.accountId }.toSet()
             ledgerDao.deleteTransaction(journalId)
+            syncDebtStatusesForAccountIds(affectedAccountIds)
+        }
+    }
+
+    private suspend fun syncDebtStatusesForAccountIds(accountIds: Set<Long>) {
+        val debtDao = database?.debtLoanDao() ?: return
+        for (accountId in accountIds) {
+            val debt = debtDao.getDebtLoanByAccountId(accountId) ?: continue
+            if (debt.status == DebtStatus.DEFAULTED) continue
+            val liveBalance = FinancialMathUtils.roundFiat(debtDao.getOutstandingBalance(accountId))
+            val targetStatus = if (kotlin.math.abs(liveBalance) <= 0.005) {
+                DebtStatus.SETTLED
+            } else {
+                DebtStatus.ACTIVE
+            }
+            if (debt.status != targetStatus) {
+                debtDao.updateDebtStatus(debt.id, targetStatus)
+            }
         }
     }
 

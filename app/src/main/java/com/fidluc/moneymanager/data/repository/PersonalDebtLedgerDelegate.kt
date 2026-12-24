@@ -115,6 +115,23 @@ internal class PersonalDebtLedgerDelegate(
                 sourceType = SourceType.MANUAL
             )
             val legs = listOf(
+                // 1. Reinstate counterparty receivable against Bad Debt Recovery income
+                // so the recovery appears in the person's P2P history and statement.
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = debt.accountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = cleanNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = recoveryIncomeId,
+                    amount = roundedAmount,
+                    entryType = EntryType.CREDIT,
+                    notes = cleanNotes
+                ),
+                // 2. Receive cash/bank deposit and immediately settle the reinstated receivable.
                 LedgerEntryEntity(
                     journalId = 0,
                     accountId = depositAccountId,
@@ -124,7 +141,7 @@ internal class PersonalDebtLedgerDelegate(
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
-                    accountId = recoveryIncomeId,
+                    accountId = debt.accountId,
                     amount = roundedAmount,
                     entryType = EntryType.CREDIT,
                     notes = cleanNotes

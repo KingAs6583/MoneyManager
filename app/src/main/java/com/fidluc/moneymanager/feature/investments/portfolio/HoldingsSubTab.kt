@@ -56,7 +56,7 @@ internal fun LazyListScope.holdingsSubTabItems(
                 PortfolioEmptyStateCard(
                     title = "No Stocks / Holdings",
                     subtitle = "Log your share purchases to aggregate holdings across your demat accounts.",
-                    buttonText = "+ Buy Stock / Holding",
+                    buttonText = "Buy Stock / Holding",
                     onAction = { onRequestRecordTrade?.invoke("EQUITY", "", "", null) }
                 )
             }

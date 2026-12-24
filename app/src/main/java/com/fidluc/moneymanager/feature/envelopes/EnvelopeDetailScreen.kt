@@ -150,7 +150,7 @@ fun EnvelopeDetailScreen(
                                     }
                                 )
                                 TopBarOverflowMenuItem(
-                                    text = "Transfer to Another Envelope",
+                                    text = "Transfer",
                                     icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false

@@ -276,6 +276,14 @@ def main():
     conn = sqlite3.connect(str(db_path))
     cur = conn.cursor()
     cur.execute("ANALYZE;")
+    active_asset_count = cur.execute("SELECT COUNT(*) FROM asset_holdings WHERE status = 'ACTIVE';").fetchone()[0]
+    exec_dep_count = cur.execute("SELECT COUNT(*) FROM depreciation_schedules WHERE is_executed = 1;").fetchone()[0]
+    maint_journal_count = cur.execute("SELECT COUNT(*) FROM journal_entries WHERE linked_asset_id IS NOT NULL AND is_voided = 0;").fetchone()[0]
+    if active_asset_count == 0 or exec_dep_count == 0 or maint_journal_count == 0:
+        raise RuntimeError(
+            f"Asset benchmark fixture incomplete: active_assets={active_asset_count}, "
+            f"executed_dep={exec_dep_count}, maintenance_journals={maint_journal_count}"
+        )
     cur.execute("SELECT MIN(timestamp), MAX(timestamp) FROM journal_entries;")
     min_ts, max_ts = cur.fetchone()
     start_ms = int(min_ts or 0)

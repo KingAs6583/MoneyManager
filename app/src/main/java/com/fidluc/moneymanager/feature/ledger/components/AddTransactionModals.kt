@@ -25,6 +25,7 @@ internal fun AddTransactionModals(
     onConfirmProtectedEnvelope: (Long) -> Unit,
     onDismissProtectedEnvelope: () -> Unit,
     showInlineAccountSheet: Boolean,
+    inlinePrefillName: String = "",
     onDismissInlineAccount: () -> Unit,
     onCreateInlineAccount: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
     showInlineCategorySheet: Boolean,
@@ -61,6 +62,8 @@ internal fun AddTransactionModals(
 
     if (showInlineAccountSheet) {
         InlineAccountCreationSheet(
+            initialName = inlinePrefillName,
+            allowSpecializedTypes = false,
             onDismiss = onDismissInlineAccount,
             onAccountCreated = onCreateInlineAccount
         )
@@ -68,6 +71,7 @@ internal fun AddTransactionModals(
 
     if (showInlineCategorySheet) {
         InlineCategoryCreationSheet(
+            initialName = inlinePrefillName,
             categoryType = inlineCategoryType,
             availableParentCategories = if (inlineCategoryType == AccountType.INCOME) incomeCategories else expenseCategories,
             onDismiss = onDismissInlineCategory,

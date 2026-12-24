@@ -260,7 +260,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 recurringRepo = app.recurringTransactionRepository,
                 accountRepo = app.accountRepository,
                 envelopeRepo = app.envelopeRepository,
-                initialRuleId = route.ruleId
+                initialRuleId = route.ruleId,
+                debtLoanRepo = app.debtLoanRepository
             )
         )
         CreateRecurringTransactionScreen(
@@ -344,7 +345,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 accountRepository = app.accountRepository,
                 envelopeRepository = app.envelopeRepository,
                 ledgerDao = app.database.ledgerDao(),
-                taxTemplateRepository = app.taxTemplateRepository
+                taxTemplateRepository = app.taxTemplateRepository,
+                debtLoanRepository = app.debtLoanRepository
             )
         )
         CreateTemplateScreen(

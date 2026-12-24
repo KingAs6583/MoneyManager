@@ -373,7 +373,7 @@ fun PersonalDebtTransactionScreen(
                         }
                     onCreateNewContactDebt(targetType)
                 },
-                addNewLabel = "+ Add New Person"
+                addNewLabel = "Add New Person"
             )
 
             if (counterparties.isEmpty()) {

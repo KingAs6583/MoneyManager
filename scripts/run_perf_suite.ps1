@@ -125,12 +125,28 @@ $mdLines = @(
 foreach ($ds in $datasetsToRun) {
     Write-Host "`n==================== DATASET: $ds ===================="
     $seedMethod = if ($ds -eq "demo") { "seedDemoOnly" } else { "seedStress10kOnly" }
-    $seedOut = Invoke-Adb @(
+    $seedOut = (Invoke-Adb @(
         "shell", "am", "instrument", "-w",
         "-e", "class", "com.fidluc.moneymanager.uitest.PerfFlowRunnerUiTest#$seedMethod",
         "$TestPackage/androidx.test.runner.AndroidJUnitRunner"
-    )
+    )) -join "`n"
+    $seedExitCode = $LASTEXITCODE
     $seedOut | Out-File -FilePath (Join-Path $OutDir "${ds}_seed.log") -Encoding utf8
+    $seedSucceeded = ($seedExitCode -eq 0) -and ($seedOut -match "OK \(\d+ test") -and ($seedOut -notmatch "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed")
+    if (-not $seedSucceeded) {
+        Write-Host "[!] ERROR: Seeding $ds failed (exit=$seedExitCode). Skipping measurements for $ds."
+        $mdLines += "## Dataset: ``$ds``"
+        $mdLines += ""
+        $mdLines += "**Status:** **ERROR** (seeding failed, exit code $seedExitCode). Measurements skipped."
+        $mdLines += ""
+        $summary.datasets[$ds] = [ordered]@{
+            status  = "ERROR"
+            reason  = "Seed failed (exit code $seedExitCode)"
+            startup = @{}
+            flows   = @{}
+        }
+        continue
+    }
     Write-Host "[*] Seeded $ds"
 
     # Cold Startup Loop

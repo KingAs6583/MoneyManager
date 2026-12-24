@@ -472,7 +472,11 @@ class LedgerViewModel(
 
     fun bulkVoidSelected() {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
+        if (ids.isEmpty()) return
+        if (!isBulkActionInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another bulk action is in progress. Please wait.")
+            return
+        }
         viewModelScope.launch {
             try {
                 val res = transactionRepository.voidTransactionsBulk(ids)
@@ -494,7 +498,11 @@ class LedgerViewModel(
 
     fun bulkDeleteSelected() {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
+        if (ids.isEmpty()) return
+        if (!isBulkActionInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another bulk action is in progress. Please wait.")
+            return
+        }
         viewModelScope.launch {
             try {
                 val res = transactionRepository.deleteTransactionsBulk(ids)
@@ -516,7 +524,11 @@ class LedgerViewModel(
 
     fun bulkRecategorizeSelected(newCategoryId: Long, expectedType: AccountType) {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
+        if (ids.isEmpty()) return
+        if (!isBulkActionInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another bulk action is in progress. Please wait.")
+            return
+        }
         viewModelScope.launch {
             try {
                 val res = transactionRepository.recategorizeTransactionsBulk(

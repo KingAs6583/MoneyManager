@@ -534,6 +534,20 @@ class AssetRepository(
                 // Credit Financed / Loan Account
                 if (roundedFinanced > 0.0) {
                     val targetLoanAccountId: Long = loanAccountId
+                        ?.also { existingLoanAccId ->
+                            if (debtLoanDao != null) {
+                                val existingLoan =
+                                    debtLoanDao.getDebtLoanByAccountId(existingLoanAccId)
+                                if (existingLoan != null && existingLoan.assetId == null) {
+                                    debtLoanDao.updateDebtLoan(
+                                        existingLoan.copy(
+                                            assetId = assetId,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         ?: if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
                             val stdCounterparty = loanCounterpartyName.toStandardizedName()
                             val newAccId = accDao.insertAccount(

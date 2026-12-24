@@ -229,6 +229,26 @@ fun CreateTemplateScreen(
                 placeholder = "Select Destination Account"
             )
 
+            // Optional Loan EMI Link (auto-splits Principal vs Interest on execution)
+            if (uiState.formalLoans.isNotEmpty() && uiState.transactionType == "TRANSFER") {
+                val selectedLoan = uiState.formalLoans.firstOrNull { it.id == uiState.debtLoanId }
+                val loanItems = remember(uiState.formalLoans) { listOf(null) + uiState.formalLoans }
+                SearchableBottomSheetSelector(
+                    label = "Loan EMI Auto-Split (Optional)",
+                    items = loanItems,
+                    selectedItem = selectedLoan,
+                    onSelect = { viewModel.onDebtLoanChange(it) },
+                    itemLabel = { it?.counterpartyName ?: "None (Standard Transfer)" },
+                    itemSecondaryLabel = {
+                        it?.let { loan -> "Rate: ${loan.interestRate}% (${loan.interestType.name})" }
+                            ?: ""
+                    },
+                    itemKey = { it?.id ?: -1L },
+                    searchPlaceholder = "Search loan...",
+                    placeholder = "None (Standard Transfer)"
+                )
+            }
+
             // Envelope Selector (Optional)
             val selectedEnv = uiState.envelopes.firstOrNull { it.id == uiState.envelopeId }
             SearchableBottomSheetSelector(

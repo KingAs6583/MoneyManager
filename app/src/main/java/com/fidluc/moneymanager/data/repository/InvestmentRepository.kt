@@ -158,7 +158,7 @@ class InvestmentRepository(
      */
     fun observeAggregatedHoldings(
         brokerAccountId: Long? = null,
-        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF")
     ): Flow<List<AggregatedHolding>> {
         val positionsFlow = if (brokerAccountId == null) {
             investmentDao.observePositionsByAssetTypes(assetTypes, IntentTag.LONG_TERM)
@@ -261,7 +261,11 @@ class InvestmentRepository(
                         interestRate = interestRate,
                         maturityDate = maturityDate,
                         accruedInterest = FinancialMathUtils.roundTo(accrued, 2),
-                        positionId = primaryPos?.id ?: 0L
+                        positionId = primaryPos?.id ?: 0L,
+                        isCumulative = primaryPos?.isCumulative ?: true,
+                        compoundingFrequency = primaryPos?.compoundingFrequency ?: "",
+                        payoutBankAccountId = primaryPos?.payoutBankAccountId,
+                        startDate = primaryPos?.startDate
                     )
                 }.sortedByDescending { it.currentMarketValue }
         }.distinctUntilChanged()
@@ -413,13 +417,17 @@ class InvestmentRepository(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0
     ): Long = runInTransaction {
         fixedIncomeEngine.liquidateFixedIncomePosition(
             positionId = positionId,
             destinationBankAccountId = destinationBankAccountId,
             finalSettlementAmount = finalSettlementAmount,
-            settlementDate = settlementDate
+            settlementDate = settlementDate,
+            isEarlyBreak = isEarlyBreak,
+            penaltyAmount = penaltyAmount
         )
     }
 

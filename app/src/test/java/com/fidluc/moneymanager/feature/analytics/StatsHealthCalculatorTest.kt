@@ -93,7 +93,7 @@ class StatsHealthCalculatorTest {
             hasFinancialActivity = false
         )
         assertEquals(0, result.score)
-        assertEquals("—", result.grade)
+        assertEquals("-", result.grade)
         assertEquals("No Data Yet", result.statusLabel)
         assertFalse(result.breakdown.hasFinancialActivity)
     }

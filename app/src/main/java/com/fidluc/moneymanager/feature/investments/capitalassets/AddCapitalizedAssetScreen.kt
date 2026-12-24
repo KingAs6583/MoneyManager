@@ -327,9 +327,17 @@ fun AddCapitalizedAssetScreen(
                     onBankAccountSelect = { selectedBankAccountId = it },
                     loanAccounts = loanAccounts,
                     selectedLoanAccountId = selectedLoanAccountId,
-                    onLoanAccountSelect = { selectedLoanAccountId = it },
+                    onLoanAccountSelect = {
+                        selectedLoanAccountId = it
+                        newLoanName = ""
+                    },
                     newLoanName = newLoanName,
-                    onNewLoanNameChange = { newLoanName = it },
+                    onNewLoanNameChange = {
+                        newLoanName = it
+                        if (it.isNotBlank()) {
+                            selectedLoanAccountId = null
+                        }
+                    },
                     downPaymentText = downPaymentText,
                     onDownPaymentChange = { downPaymentText = it },
                     financedText = financedText,

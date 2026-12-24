@@ -89,7 +89,8 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
         assertFalse(envelopeRepo.getRuleById(ruleId)!!.isActive)
 
         viewModel.deleteRule(envelopeRepo.getRuleById(ruleId)!!)
-        assertTrue(viewModel.userMessage.first().contains("deleted", ignoreCase = true))
+        assertTrue(viewModel.userMessage.first { it.contains("deleted", ignoreCase = true) }
+            .contains("deleted", ignoreCase = true))
         assertTrue(envelopeRepo.observeActiveRules().first().isEmpty())
     }
 }

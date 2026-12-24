@@ -44,7 +44,7 @@ import java.util.Calendar
  * Eliminates soft-keyboard jitter and provides live maturity / coupon previews.
  */
 private val SECURITY_ASSET_TYPES =
-    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF")
 private val COMPOUNDING_OPTIONS = listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
 
 @OptIn(ExperimentalMaterial3Api::class)

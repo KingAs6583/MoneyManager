@@ -50,7 +50,7 @@ import org.junit.runners.MethodSorters
  * Verified live-code mapping vs `.xlsx`:
  * - Wealth 4th tab is `"Invest"` (not `"Portfolio"`).
  * - SpeedDial FAB content description is `"Add Security / Trade"`, expanding to
- *   `"+ Buy / Sell Trade"` and `"+ Add Holding / FD"`.
+ *   `"Buy / Sell Trade"` and `"+ Add Holding / FD"`.
  * - Screenshots are captured ONLY on failure (per user preference).
  * - Per-test timeout enforces fast failure so broken/flaky tests never stall the phase.
  */
@@ -177,7 +177,7 @@ class Section07InvestmentsAndSwingUiTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithContentDescription("Add Security / Trade").performClick()
-        composeRule.waitForText("+ Buy / Sell Trade")
+        composeRule.waitForText("Buy / Sell Trade")
     }
 
     private fun seedTcsHolding() = runBlocking {
@@ -212,7 +212,7 @@ class Section07InvestmentsAndSwingUiTest {
     fun tc07_01_buyEquityTradeViaRecordTradeScreen() {
         openWealthInvestTab()
         expandSecurityFab()
-        composeRule.onNodeWithText("+ Buy / Sell Trade").performClick()
+        composeRule.onNodeWithText("Buy / Sell Trade").performClick()
 
         composeRule.waitForText("Record Buy Trade")
         // Verify all 4 trade modes and asset class chips

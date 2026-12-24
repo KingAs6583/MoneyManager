@@ -204,9 +204,17 @@ class InvestmentsViewModel(
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) = tradeDelegate.liquidateFixedIncomePosition(
-        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate, onSuccess
+        positionId,
+        destinationBankAccountId,
+        finalSettlementAmount,
+        settlementDate,
+        isEarlyBreak,
+        penaltyAmount,
+        onSuccess
     )
 
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =

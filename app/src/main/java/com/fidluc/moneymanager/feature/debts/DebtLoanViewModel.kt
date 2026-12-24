@@ -210,6 +210,7 @@ class DebtLoanViewModel(
         emiAmount: Double? = null,
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
+        clearAssetLink: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -224,7 +225,8 @@ class DebtLoanViewModel(
                     paymentDueDay = paymentDueDay,
                     emiAmount = emiAmount,
                     assetId = assetId,
-                    interestType = interestType
+                    interestType = interestType,
+                    clearAssetLink = clearAssetLink
                 )
                 _userMessage.trySend("Loan for $counterpartyName updated successfully.")
                 onSuccess?.invoke()
