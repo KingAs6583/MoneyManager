@@ -34,8 +34,14 @@ import com.fidluc.moneymanager.data.database.model.EntryType
         )
     ],
     indices = [
-        Index(value = ["account_id", "journal_id"], name = "index_ledger_account_journal"),
-        Index(value = ["journal_id", "entry_type"], name = "index_ledger_journal_type"),
+        Index(
+            value = ["account_id", "journal_id", "entry_type", "amount"],
+            name = "index_ledger_account_journal"
+        ),
+        Index(
+            value = ["journal_id", "entry_type", "account_id", "amount"],
+            name = "index_ledger_journal_type"
+        ),
         Index(value = ["envelope_id"], name = "index_ledger_envelope")
     ]
 )

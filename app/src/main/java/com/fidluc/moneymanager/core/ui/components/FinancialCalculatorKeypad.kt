@@ -43,7 +43,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
  * Docked financial calculator keypad for fast 1-tap arithmetic expense/income entry.
- * Evaluates expressions like `100+50*2` live, supports GST shortcut slabs (0%, 3%, 5%, 12%, 18%, 28%),
+ * Evaluates expressions like `100+50*2` live using standard arithmetic operators (`+`, `-`, `×`, `÷`, `%`),
  * and provides clear tactile feedback without triggering keyboard popups.
  */
 private val LocalKeypadButtonHeight = compositionLocalOf { 50.dp }

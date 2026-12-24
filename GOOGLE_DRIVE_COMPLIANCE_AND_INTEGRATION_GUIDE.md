@@ -98,13 +98,23 @@ questionnaire with these exact answers:
 
 ### C. Android OAuth 2.0 Client ID
 
+Because the `debug` build type uses `applicationIdSuffix = ".debug"` so it can be installed
+side-by-side with the signed release app, **debug and production require separate Android OAuth 2.0
+Client IDs** in Google Cloud Console:
+
 1. Navigate to **APIs & Services > Credentials > Create Credentials > OAuth client ID**.
 2. Select **Android**.
-3. Package Name: `com.fidluc.moneymanager`.
-4. SHA-1 Fingerprint:
-    - For Debug: Obtain by running `./gradlew :app:signingReport`.
-    - For Production: Obtain the SHA-1 from your Google Play App Signing key (Play Console > Setup >
-      App Signing).
+3. Create a client for each build variant you test/ship:
+    - **Production / Release**:
+        - Package Name: `com.fidluc.moneymanager`
+        - SHA-1 Fingerprint: Obtain from your Google Play App Signing key (Play Console > Setup >
+          App Signing) or your release keystore.
+    - **Debug** (required to test Google Drive OAuth in `debug` builds):
+        - Package Name: `com.fidluc.moneymanager.debug`
+        - SHA-1 Fingerprint: Obtain by running `./gradlew :app:signingReport` (under
+          `Variant: debug`).
+    - *(Optional)* If testing Drive OAuth in `uitest`, register `com.fidluc.moneymanager.uitest`
+      with its corresponding SHA-1 as well.
 
 ---
 
@@ -236,9 +246,10 @@ Compose card inside the Backup & Restore tab:
 - [ ] Privacy Policy URL entered and verified accessible online.
 - [ ] `https://www.googleapis.com/auth/drive.file` scope added to consent screen.
 - [ ] Test users added for development verification.
-- [ ] Android OAuth 2.0 Client ID created with package `com.fidluc.moneymanager`.
-- [ ] Debug SHA-1 fingerprint extracted and registered in Cloud Console.
-- [ ] Release SHA-1 fingerprint registered in Cloud Console.
+- [ ] Android OAuth 2.0 Client ID created for production (`com.fidluc.moneymanager`) with release
+  SHA-1 fingerprint.
+- [ ] Separate Android OAuth 2.0 Client ID created for debug (`com.fidluc.moneymanager.debug`) with
+  debug SHA-1 fingerprint (`./gradlew :app:signingReport`).
 
 ### Legal, Policy & Play Store Checklist
 

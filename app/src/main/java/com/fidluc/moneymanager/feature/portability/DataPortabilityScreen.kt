@@ -79,6 +79,10 @@ fun DataPortabilityScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        viewModel.ensureLocalBackupsLoaded()
+    }
+
     // Dialog & Interaction States for Quick Backup, DB Export/Restore
     var showPasswordPromptDialog by remember { mutableStateOf(false) }
     var passwordPromptPurpose by remember { mutableStateOf<String?>(null) }

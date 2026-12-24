@@ -99,7 +99,7 @@ class LedgerViewModel(
         _viewMode
     ) { query, accountId, type, cal, mode ->
         DataQueryState(query.trim(), accountId, type, cal, mode)
-    }.flatMapLatest { state ->
+    }.distinctUntilChanged().flatMapLatest { state ->
         when {
             state.query.isNotBlank() -> {
                 val ftsQuery = state.query.toFtsQuery()

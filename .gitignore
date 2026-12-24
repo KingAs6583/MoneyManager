@@ -45,5 +45,13 @@ brag-output*/
 .agent/skills/**
 
 inspection_results/
+perf-results/
+*.perfetto-trace
+perf.data*
+money_manager_stress*.db*
 
 .env*
+
+# Python bytecode cache
+__pycache__/
+*.pyc

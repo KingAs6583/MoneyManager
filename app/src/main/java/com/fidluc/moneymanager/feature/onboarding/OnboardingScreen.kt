@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +95,7 @@ fun OnboardingScreen(
     ) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
-    var currentStage by remember { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
+    var currentStage by rememberSaveable { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
 
     val steps = listOf(
         OnboardingStep(
@@ -168,6 +170,7 @@ fun OnboardingScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .testTag("onboarding_pager")
                 ) { pageIndex ->
                     OnboardingPageContent(step = steps[pageIndex])
                 }
@@ -280,13 +283,13 @@ private fun QuickSetupContent(
         result.toList()
     }
 
-    var selectedCurrency by remember {
+    var selectedCurrency by rememberSaveable {
         mutableStateOf(detectedSymbol.ifBlank { "₹" })
     }
-    var bankNameText by remember { mutableStateOf("") }
-    var bankBalanceText by remember { mutableStateOf("") }
-    var cashBalanceText by remember { mutableStateOf("") }
-    var enableBiometrics by remember { mutableStateOf(false) }
+    var bankNameText by rememberSaveable { mutableStateOf("") }
+    var bankBalanceText by rememberSaveable { mutableStateOf("") }
+    var cashBalanceText by rememberSaveable { mutableStateOf("") }
+    var enableBiometrics by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -462,7 +465,8 @@ private fun QuickSetupContent(
                     }
                     Switch(
                         checked = enableBiometrics,
-                        onCheckedChange = { enableBiometrics = it }
+                        onCheckedChange = { enableBiometrics = it },
+                        modifier = Modifier.testTag("onboarding_biometric_switch")
                     )
                 }
             }

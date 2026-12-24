@@ -297,7 +297,7 @@ SECTIONS = [
             ),
             (
                 "TC-03-06", "Section 3", "Global Privacy Eye Toggle & Privacy Display Scaler",
-                "Any Top Bar with Privacy Eye (NOT Settings) & Settings -> 'Privacy & Device Security' -> 'Default Privacy Scaler'",
+                "Any Top Bar with Privacy Eye (NOT Settings) & Settings -> 'Privacy & Device Security' -> 'Privacy Display Scaler' (sheet title: 'Default Privacy Scaler')",
                 "Transactions and accounts exist with real balances.",
                 "Default Privacy Scaler (4): Normal (1x) | Public Scaled (10x) | Public Scaled (100x) | Hidden (••••••)\n"
                 "Privacy Eye behavior: toggles NORMAL <-> MASKED only (does NOT restore 10x/100x)",
@@ -523,7 +523,7 @@ SECTIONS = [
             ),
             (
                 "TC-05-04", "Section 5", "P2P Lending & Borrowing (Auto-Netting)",
-                "Wealth -> 'Debts' -> FAB (+) -> '+ I Lent Money' | '+ I Borrowed Money'",
+                "Trans -> FAB ('Add Transaction') -> 'Loans & Assets' -> 'Friend / Personal IOU' (4-tab Lend | Receive | Borrow | Pay Back)",
                 "HDFC Bank exists.",
                 "Tabs (4): Lend | Receive | Borrow | Pay Back\n"
                 "First contact: tap Person/Counterparty selector -> '+ Add New Person' (opens CreateDebtLoanScreen)\n"
@@ -661,14 +661,14 @@ SECTIONS = [
         [
             (
                 "TC-07-01", "Section 7", "Add Equity, ETF, Mutual Fund & Crypto Holdings",
-                "Bottom Bar -> Wealth -> 'Portfolio' -> FAB (+) -> '+ Buy / Sell Trade'",
+                "Bottom Bar -> Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'",
                 "Zerodha demat account exists with cash balance.",
                 "Sub-tabs: Stocks & ETFs | Mutual Funds | Fixed Income | Swing | Orders\n"
                 "Trade Execution Mode (4): Buy Holding | Sell Holding | Open Swing | Past Swing\n"
                 "Asset Class: Equity | ETF | Mutual Fund | Crypto\n"
                 "Portfolio Target (when existing holdings > 0): Existing Holding (N) | New Scrip / Ticker\n"
                 "Extras: bidirectional Total Amount | Auto-Calculated Taxes & Fees (Brokerage, STT, Stamp Duty, Exchange+SEBI, GST 18%, DP) | Earmark for Sinking Fund Replacement (Optional) | Notes & Trade Rationale | Low-balance warning",
-                "1. Open 'Wealth' -> 'Portfolio' -> FAB (+) -> '+ Buy / Sell Trade'.\n"
+                "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'.\n"
                 "2. Verify dynamic top-bar title, all 4 modes, and 'Mutual Fund' chip label.\n"
                 "3. Pick 'Buy Holding', 'Equity', 'New Scrip / Ticker', Zerodha, Symbol = TCS, Company = Tata Consultancy Services, Qty = 10, Price = 3500.\n"
                 "4. Check bidirectional 'Total Amount', expand 'Auto-Calculated Taxes & Fees', and test low-balance warning when outflow > broker cash.\n"
@@ -678,7 +678,7 @@ SECTIONS = [
             ),
             (
                 "TC-07-02", "Section 7", "Fixed Deposit & Bond Coupon + Liquidation",
-                "Wealth -> 'Portfolio' -> 'Fixed Income' sub-tab -> FAB (+) -> '+ Add Holding / FD'",
+                "Wealth -> 'Invest' -> 'Fixed Income' sub-tab -> FAB (+) -> '+ Add Holding / FD'",
                 "HDFC Bank exists (FDs live under Investments -> Fixed Income, NOT Debts).",
                 "Asset chips (6, defaults to EQUITY -> switch to FIXED DEPOSIT): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF | CRYPTO\n"
                 "Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
@@ -686,7 +686,7 @@ SECTIONS = [
                 "Compounding (4): MONTHLY | QUARTERLY | SEMI ANNUAL | ANNUAL\n"
                 "Earnings Mode: Cumulative | Periodic Payout ('Interest Payout Bank Account')\n"
                 "Pre-Existing Position / Opening Balance: ON/OFF ('Deduct Principal From Bank / Cash Account' when OFF)",
-                "1. Open 'Wealth' -> 'Portfolio' -> 'Fixed Income' -> FAB (+) -> '+ Add Holding / FD'.\n"
+                "1. Open 'Wealth' -> 'Invest' -> 'Fixed Income' -> FAB (+) -> '+ Add Holding / FD'.\n"
                 "2. Switch default 'EQUITY' chip to 'FIXED DEPOSIT'.\n"
                 "3. Confirm save stays disabled until 'Deposit Identifier / Symbol' is filled.\n"
                 "4. Enter Principal = 100000, Rate = 7.0, Tenure = 12, 'QUARTERLY', 'Cumulative' (also toggle 'Periodic Payout' to inspect payout bank picker).\n"
@@ -697,7 +697,7 @@ SECTIONS = [
             ),
             (
                 "TC-07-03", "Section 7", "Record Trade & Close Swing Trade",
-                "Wealth -> 'Portfolio' -> FAB (+) -> '+ Buy / Sell Trade' (NEW INFY trade)",
+                "Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade' (NEW INFY trade)",
                 "Zerodha demat account exists with cash balance.",
                 "Swing tab filters: All Trades | Open (N) | Closed\n"
                 "Open: Mode = Open Swing | INFY | Qty 5 | Buy 1500 | Button: 'Open Swing Trade'\n"
@@ -713,7 +713,7 @@ SECTIONS = [
             ),
             (
                 "TC-07-04", "Section 7", "Corporate Actions (Dividend, Split, Bonus)",
-                "Wealth -> 'Portfolio' -> Tap 'TCS' -> 'Action / Div' (or overflow -> 'Corporate Action')",
+                "Wealth -> 'Invest' -> Tap 'TCS' -> 'Action / Div' (or overflow -> 'Corporate Action')",
                 "TCS holding (10 @ ₹3,500) exists; HDFC Bank exists.",
                 "Mode chips (3): Dividend Payout | Stock Split | Bonus Issue\n"
                 "Dividend: Receiving Bank * HDFC Bank | Gross 500 | TDS 50 -> Net ₹450 | 'Record Dividend Payout (<amt>)'\n"
@@ -796,7 +796,7 @@ SECTIONS = [
                 "TC-08-04", "Section 8", "Calculator & GST + Trophy Cabinet",
                 "Settings -> 'Financial Calculator & GST' | 'Achievements & Milestones'",
                 "App open.",
-                "Calculator: 1200 + 18% GST -> press '=' (reveals 'CALCULATION TAPE (N)' & 'Copy Result' when standalone & != 0) | Overflow: 'Clear Tape' | CTA: 'New Transaction'\n"
+                "Calculator: 1200+18% (arithmetic + and % keys) -> press '=' (reveals 'CALCULATION TAPE (N)' & 'Copy Result' when standalone & != 0) | Overflow: 'Clear Tape' | CTA: 'New Transaction'\n"
                 "Trophy Cabinet: Locked sheet ('HOW TO UNLOCK', 'Progress', 'Got It') vs Unlocked sheet ('WHAT WAS ACCOMPLISHED', 'Replay Celebration', 'Close') | Debug-only: 'Milestone Test Lab'",
                 "1. Open 'Financial Calculator & GST', enter expression, press '=' -> confirm 'CALCULATION TAPE (N)' and 'Copy Result' appear.\n"
                 "2. Test 'Clear Tape' in overflow menu and 'New Transaction' button.\n"

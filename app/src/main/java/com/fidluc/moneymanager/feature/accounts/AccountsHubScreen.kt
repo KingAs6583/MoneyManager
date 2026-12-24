@@ -100,7 +100,7 @@ fun AccountCategoryHubScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
-    val tabs = listOf("Accounts", "Categories", "Envelopes")
+    val tabs = remember { listOf("Accounts", "Categories", "Envelopes") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 

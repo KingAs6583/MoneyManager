@@ -174,12 +174,15 @@ fun SettingsScreen(
                         onClick = { activeSheet = SettingsSheetType.NUMBER_SCALE }
                     )
 
-                    SettingsNavigationItem(
-                        title = "Date Format",
-                        subtitle = DateUtils.formatDate(
+                    val formattedToday = remember(displayPrefs.dateFormat) {
+                        DateUtils.formatDate(
                             System.currentTimeMillis(),
                             displayPrefs.dateFormat
-                        ),
+                        )
+                    }
+                    SettingsNavigationItem(
+                        title = "Date Format",
+                        subtitle = formattedToday,
                         icon = Icons.Outlined.CalendarMonth,
                         onClick = { activeSheet = SettingsSheetType.DATE_FORMAT }
                     )
