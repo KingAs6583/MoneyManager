@@ -175,7 +175,12 @@ private fun DriveHeader(isConnected: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(
                 imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Filled.Backup,
                 contentDescription = null,
@@ -186,7 +191,9 @@ private fun DriveHeader(isConnected: Boolean) {
             Text(
                 "Google Drive Cloud Backup",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Surface(
@@ -197,8 +204,11 @@ private fun DriveHeader(isConnected: Boolean) {
         ) {
             Text(
                 text = if (isConnected) "Connected" else "Disconnected",
-                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
                 color = if (isConnected) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }

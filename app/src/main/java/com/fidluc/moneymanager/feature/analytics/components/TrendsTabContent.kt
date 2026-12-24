@@ -76,8 +76,10 @@ import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLa
 import com.patrykandpatrick.vico.compose.common.Fill
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
+import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 
 private val TnumTextStyle = TextStyle(fontFeatureSettings = "tnum")
+private val TrendLabelsKey = ExtraStore.Key<List<String>>()
 
 /**
  * Trends Tab Content: 6-Month Historical Arc with grouped Vico bar chart,
@@ -116,6 +118,7 @@ fun TrendsTabContent(
             val incomes = state.trendPoints.map { it.income }
             val expenses = state.trendPoints.map { it.expenses }
             val netSurplus = state.trendPoints.map { it.netSurplus }
+            val labels = state.trendPoints.map { it.monthLabel.ifBlank { "—" } }
             modelProducer.runTransaction {
                 when (chartMode) {
                     TrendsChartMode.COMBO if canShowLineChart -> {
@@ -142,6 +145,7 @@ fun TrendsTabContent(
                         }
                     }
                 }
+                extras { it[TrendLabelsKey] = labels }
             }
         }
     }
@@ -228,13 +232,16 @@ fun TrendsTabContent(
         )
     }
 
-    val bottomAxisFormatter = remember(state.trendPoints) {
-        CartesianValueFormatter { _, x, _ ->
-            state.trendPoints.getOrNull(x.toInt())?.monthLabel ?: ""
+    val bottomAxisFormatter = remember {
+        CartesianValueFormatter { context, x, _ ->
+            context.model.extraStore.getOrNull(TrendLabelsKey)
+                ?.getOrNull(x.toInt())
+                ?.takeIf { it.isNotBlank() }
+                ?: "—"
         }
     }
     val verticalAxisFormatter = remember(formatter) {
-        CartesianValueFormatter { _, y, _ -> formatter.formatOverview(y) }
+        CartesianValueFormatter { _, y, _ -> formatter.formatOverview(y).ifBlank { "0" } }
     }
 
     LazyColumn(

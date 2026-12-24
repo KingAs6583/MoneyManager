@@ -1,0 +1,95 @@
+package com.fidluc.moneymanager.feature.envelopes
+
+import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.MainDispatcherRule
+import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.RuleType
+import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.database.BaseDatabaseTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private lateinit var accountRepo: AccountRepository
+    private lateinit var envelopeRepo: EnvelopeRepository
+    private lateinit var viewModel: EnvelopeRulesViewModel
+
+    private var salaryId: Long = 0L
+    private var ruleId: Long = 0L
+
+    @Before
+    override fun setUp() {
+        super.setUp()
+        accountRepo = AccountRepository(accountDao, Dispatchers.Unconfined)
+        envelopeRepo = EnvelopeRepository(envelopeDao, Dispatchers.Unconfined)
+
+        runBlocking {
+            salaryId = accountRepo.createAccount(
+                "Salary",
+                AccountType.INCOME,
+                AccountSubType.INCOME_CATEGORY
+            )
+            val savingsId = envelopeRepo.createEnvelope("Savings", "#009688", "savings")
+            ruleId = envelopeRepo.saveRule(
+                EnvelopeRuleEntity(
+                    incomeCategoryId = salaryId,
+                    envelopeId = savingsId,
+                    ruleType = RuleType.PERCENTAGE,
+                    allocationValue = 25.0,
+                    priority = 1,
+                    isActive = true
+                )
+            )
+        }
+
+        viewModel = EnvelopeRulesViewModel(
+            envelopeRepository = envelopeRepo,
+            accountRepository = accountRepo
+        )
+    }
+
+    @After
+    override fun tearDown() {
+        viewModel.viewModelScope.cancel()
+        super.tearDown()
+    }
+
+    @Test
+    fun categoryRulesItems_aggregatesPercentageAndFixedTotals() = runTest {
+        val items = viewModel.categoryRulesItems.first { it.isNotEmpty() }
+        val salaryItem = items.first { it.category.id == salaryId }
+        assertEquals(25.0, salaryItem.totalPercentage, 0.001)
+        assertEquals(0.0, salaryItem.totalFixed, 0.001)
+        assertEquals(1, salaryItem.rules.size)
+    }
+
+    @Test
+    fun toggleAndDeleteRule_updateDatabaseAndEmitMessage() = runTest {
+        val rule = envelopeRepo.getRuleById(ruleId)!!
+        viewModel.toggleRuleActive(rule)
+        assertFalse(envelopeRepo.getRuleById(ruleId)!!.isActive)
+
+        viewModel.deleteRule(envelopeRepo.getRuleById(ruleId)!!)
+        assertTrue(viewModel.userMessage.first().contains("deleted", ignoreCase = true))
+        assertTrue(envelopeRepo.observeActiveRules().first().isEmpty())
+    }
+}

@@ -26,6 +26,8 @@ android {
         }
     }
 
+    testBuildType = "uitest"
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -74,12 +76,24 @@ android {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
         }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         create("benchmark") {
             initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             isDebuggable = false
             isProfileable = true
+        }
+        create("uitest") {
+            initWith(buildTypes.getByName("debug"))
+            applicationIdSuffix = ".uitest"
+            versionNameSuffix = "-uitest"
+            matchingFallbacks += listOf("debug")
+            isDebuggable = true
         }
     }
     compileOptions {
@@ -210,8 +224,10 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.uiautomator)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    add("uitestImplementation", libs.androidx.compose.ui.test.manifest)
 }
 
 kotlin {

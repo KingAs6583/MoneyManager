@@ -40,6 +40,25 @@ class MacrobenchmarkTest {
     }
 
     @Test
+    fun warmStartup() = benchmarkRule.measureRepeated(
+        packageName = TARGET_PACKAGE,
+        metrics = listOf(StartupTimingMetric()),
+        compilationMode = CompilationMode.Partial(),
+        iterations = 5,
+        startupMode = StartupMode.WARM,
+        setupBlock = {
+            pressHome()
+            startActivityAndWait()
+            device.waitForIdle()
+            dismissOnboardingIfPresent()
+        }
+    ) {
+        pressHome()
+        startActivityAndWait()
+        device.waitForIdle()
+    }
+
+    @Test
     fun navigationAndScrollFrameTiming() = benchmarkRule.measureRepeated(
         packageName = TARGET_PACKAGE,
         metrics = listOf(FrameTimingMetric()),
@@ -50,10 +69,11 @@ class MacrobenchmarkTest {
             pressHome()
             startActivityAndWait()
             device.waitForIdle()
+            dismissOnboardingIfPresent()
         }
     ) {
         val tabSubTabs = linkedMapOf(
-            "Ledger" to emptyList(),
+            "Trans" to emptyList(),
             "Accounts" to listOf("Accounts", "Categories", "Envelopes"),
             "Wealth" to listOf("Overview", "Assets", "Debts", "Invest"),
             "Stats" to listOf("Health", "Split", "Trends"),
@@ -69,8 +89,30 @@ class MacrobenchmarkTest {
                 val subTab = device.wait(Until.findObject(By.text(subTabLabel)), 1000) ?: continue
                 subTab.click()
                 device.waitForIdle()
+                if (tabLabel == "Stats" && (subTabLabel == "Health" || subTabLabel == "Trends")) {
+                    cycleTimeframeChips()
+                }
                 scrollActiveList()
             }
+        }
+    }
+
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.dismissOnboardingIfPresent() {
+        val labels = listOf("Skip", "Get Started", "Continue")
+        for (label in labels) {
+            val btn = device.wait(Until.findObject(By.textContains(label)), 800)
+            if (btn != null && btn.isClickable) {
+                runCatching { btn.click() }
+                device.waitForIdle()
+            }
+        }
+    }
+
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.cycleTimeframeChips() {
+        for (chip in listOf("6M", "12M", "FY")) {
+            val node = device.wait(Until.findObject(By.text(chip)), 600) ?: continue
+            runCatching { node.click() }
+            device.waitForIdle()
         }
     }
 
@@ -84,6 +126,6 @@ class MacrobenchmarkTest {
     }
 
     private companion object {
-        const val TARGET_PACKAGE = "com.fidluc.moneymanager"
+        const val TARGET_PACKAGE = "com.fidluc.moneymanager.benchmark"
     }
 }

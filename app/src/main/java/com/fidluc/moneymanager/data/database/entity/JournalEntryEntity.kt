@@ -28,6 +28,10 @@ import com.fidluc.moneymanager.data.database.model.SourceType
     ],
     indices = [
         Index(value = ["timestamp"], name = "index_journal_timestamp"),
+        Index(
+            value = ["is_voided", "reversal_of_id", "timestamp", "id"],
+            name = "index_journal_active_timestamp"
+        ),
         Index(value = ["import_batch_id"], name = "index_journal_batch"),
         Index(value = ["reversal_of_id"], name = "index_journal_reversal"),
         Index(value = ["linked_asset_id"], name = "index_journal_linked_asset"),

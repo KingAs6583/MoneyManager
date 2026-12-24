@@ -354,6 +354,10 @@ object BankStatementParser {
             SimpleDateFormat(it, Locale.US).apply { isLenient = false }
         }
         val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        val localTimeZone = TimeZone.getDefault()
+        var activeFormat = primaryFormat
+        val reusableDate = Date()
 
         var pending: PendingStatementRow? = null
 
@@ -361,16 +365,19 @@ object BankStatementParser {
             val row = pending ?: return
             pending = null
             val rawDesc = row.description.trim()
-            val cleanDesc = sanitizeDescription(rawDesc)
-            val extractedRef = extractReferenceTokens(rawDesc)
+            val flattened = flattenDescription(rawDesc)
+            val cleanDesc = sanitizeFlattenedDescription(flattened)
+            val extractedRef = extractReferenceTokensFromFlattened(flattened)
             val amountForHash = if (row.debitAmount > 0.0) row.debitAmount else row.creditAmount
             val fingerprint =
-                computeFingerprint(
-                    targetAccountId,
-                    row.timestamp,
-                    amountForHash,
-                    cleanDesc,
-                    extractedRef
+                computeFingerprintWithDayBucket(
+                    accountId = targetAccountId,
+                    dayBucket = CalendarDayDeduplicator.toEpochDay(row.timestamp, localTimeZone),
+                    amount = amountForHash,
+                    description = cleanDesc,
+                    reference = extractedRef,
+                    versionPrefix = "v2",
+                    digest = sha256
                 )
             val isDuplicate = existingFingerprints.contains(fingerprint)
 
@@ -434,14 +441,18 @@ object BankStatementParser {
             }
             totalRows++
 
-            val timestamp = parseDateTimestampFast(rawDate, primaryFormat, fallbackFormats)
+            val timestamp =
+                parseDateTimestampCached(rawDate, activeFormat, fallbackFormats) { matched ->
+                    activeFormat = matched
+                }
             if (timestamp == null) {
                 invalidDateCount++
                 return@forEachRow
             }
+            reusableDate.time = timestamp
             pending = PendingStatementRow(
                 timestamp = timestamp,
-                formattedDate = displayFormat.format(Date(timestamp)),
+                formattedDate = displayFormat.format(reusableDate),
                 description = rawDescText,
                 debitAmount = debitAmount,
                 creditAmount = creditAmount,
@@ -567,17 +578,24 @@ object BankStatementParser {
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
     private val DELIMITER_SPLIT_REGEX = Regex("[/|;]+")
 
+    private fun flattenDescription(raw: String): String {
+        if (raw.isEmpty()) return ""
+        return raw.replace(NEWLINE_REGEX, "")
+            .replace("\t", " ")
+            .replace("\r", " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+    }
+
     /**
      * Normalizes banking descriptions by collapsing wrapped newlines, splitting on common
      * delimiters (`/`, `|`, `;`), stripping purely numeric reference tokens, and joining
      * remaining alphanumeric segments with `-`. Guards against CSV formula injection.
      */
-    fun sanitizeDescription(raw: String): String {
-        val flattened = raw.replace(NEWLINE_REGEX, "")
-            .replace("\t", " ")
-            .replace("\r", " ")
-            .replace(MULTI_SPACE_REGEX, " ")
-            .trim()
+    fun sanitizeDescription(raw: String): String =
+        sanitizeFlattenedDescription(flattenDescription(raw))
+
+    private fun sanitizeFlattenedDescription(flattened: String): String {
         if (flattened.isEmpty()) return "Imported Transaction"
 
         val result = if (DELIMITER_SPLIT_REGEX.containsMatchIn(flattened)) {
@@ -601,9 +619,11 @@ object BankStatementParser {
      * Extracts long numeric reference tokens (length >= 6, e.g. UTR or NACH refs) from
      * delimited bank descriptions for exact duplicate matching and audit notes.
      */
-    fun extractReferenceTokens(raw: String): String? {
-        val flattened = raw.replace(NEWLINE_REGEX, "").trim()
-        if (!DELIMITER_SPLIT_REGEX.containsMatchIn(flattened)) return null
+    fun extractReferenceTokens(raw: String): String? =
+        extractReferenceTokensFromFlattened(flattenDescription(raw))
+
+    private fun extractReferenceTokensFromFlattened(flattened: String): String? {
+        if (flattened.isEmpty() || !DELIMITER_SPLIT_REGEX.containsMatchIn(flattened)) return null
         val refs = flattened.split(DELIMITER_SPLIT_REGEX)
             .map { it.trim() }
             .filter { token -> token.length >= 6 && token.all { it.isDigit() } }
@@ -616,10 +636,42 @@ object BankStatementParser {
     private val crDrMarkerRegex = Regex("""(?i)\(?(?:\b|(?<=\d))(?:cr|dr)\.?\)?(?=\s|$|\))""")
 
     private fun parseSignedAmount(raw: String): Double? {
-        if (raw.isBlank()) return null
-        var text =
-            raw.trim { it.isWhitespace() || it == '\u00A0' || it == '\u2007' || it == '\u202F' }
-        if (text.isEmpty()) return null
+        if (raw.isEmpty()) return null
+        var start = 0
+        var end = raw.length
+        while (start < end && isAmountWhitespace(raw[start])) start++
+        while (end > start && isAmountWhitespace(raw[end - 1])) end--
+        if (start >= end) return null
+
+        // Fast path for plain numeric cells (digits, commas, decimal point, leading/trailing +/-)
+        var hasComma = false
+        var hasDigit = false
+        var isSimpleNumeric = true
+        for (i in start until end) {
+            val c = raw[i]
+            when {
+                c in '0'..'9' -> hasDigit = true
+                c == '.' -> Unit
+                c == ',' -> hasComma = true
+                (c == '-' || c == '+') && (i == start || i == end - 1) -> Unit
+                else -> {
+                    isSimpleNumeric = false
+                    break
+                }
+            }
+        }
+        if (isSimpleNumeric && hasDigit) {
+            val slice = if (start == 0 && end == raw.length) raw else raw.substring(start, end)
+            var normalized = if (hasComma) slice.replace(",", "") else slice
+            if (normalized.endsWith("-") && normalized.length > 1) {
+                normalized = "-" + normalized.dropLast(1)
+            } else if (normalized.endsWith("+") && normalized.length > 1) {
+                normalized = normalized.dropLast(1)
+            }
+            return normalized.toDoubleOrNull()?.takeIf { it.isFinite() }
+        }
+
+        var text = if (start == 0 && end == raw.length) raw else raw.substring(start, end)
 
         val isParenNegative = text.startsWith("(") && text.endsWith(")")
         if (isParenNegative) {
@@ -643,6 +695,9 @@ object BankStatementParser {
         return if (isParenNegative) -abs(parsed) else parsed
     }
 
+    private fun isAmountWhitespace(c: Char): Boolean =
+        c.isWhitespace() || c == '\u00A0' || c == '\u2007' || c == '\u202F'
+
     private fun detectDateFormat(sample: String): String {
         val serial = sample.toDoubleOrNull()
         if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
@@ -658,28 +713,36 @@ object BankStatementParser {
         return "dd/MM/yyyy"
     }
 
-    private fun parseDateTimestampFast(
+    private inline fun parseDateTimestampCached(
         rawDate: String,
-        primaryFormat: SimpleDateFormat,
-        fallbackFormats: List<SimpleDateFormat>
+        activeFormat: SimpleDateFormat,
+        fallbackFormats: List<SimpleDateFormat>,
+        onFormatMatched: (SimpleDateFormat) -> Unit
     ): Long? {
         if (rawDate.isBlank()) return null
-        val serial = rawDate.toDoubleOrNull()
-        if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
-            val cal = Calendar.getInstance(TimeZone.getDefault(), Locale.US).apply {
-                clear()
-                set(1899, Calendar.DECEMBER, 30, 0, 0, 0)
-                add(Calendar.DAY_OF_YEAR, serial.toInt())
+        val firstChar = rawDate[0]
+        if (firstChar in '0'..'9') {
+            val serial = rawDate.toDoubleOrNull()
+            if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
+                val cal = Calendar.getInstance(TimeZone.getDefault(), Locale.US).apply {
+                    clear()
+                    set(1899, Calendar.DECEMBER, 30, 0, 0, 0)
+                    add(Calendar.DAY_OF_YEAR, serial.toInt())
+                }
+                return cal.timeInMillis
             }
-            return cal.timeInMillis
         }
         try {
-            primaryFormat.parse(rawDate)?.let { return it.time }
+            activeFormat.parse(rawDate)?.let { return it.time }
         } catch (_: Exception) {
         }
         for (sdf in fallbackFormats) {
+            if (sdf === activeFormat) continue
             try {
-                sdf.parse(rawDate)?.let { return it.time }
+                sdf.parse(rawDate)?.let {
+                    onFormatMatched(sdf)
+                    return it.time
+                }
             } catch (_: Exception) {
             }
         }
@@ -744,7 +807,8 @@ object BankStatementParser {
         amount: Double,
         description: String,
         reference: String?,
-        versionPrefix: String?
+        versionPrefix: String?,
+        digest: MessageDigest? = null
     ): String {
         val refPart = reference?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
         val amountStr = formatFixed(amount, 2)
@@ -755,7 +819,7 @@ object BankStatementParser {
             "$accountId|$dayBucket|$amountStr|$descNorm"
         }
         val normalized = if (versionPrefix != null) "$versionPrefix|$basePayload" else basePayload
-        val md = MessageDigest.getInstance("SHA-256")
+        val md = digest?.apply { reset() } ?: MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(normalized.toByteArray(Charsets.UTF_8))
         return toHexLower(bytes)
     }

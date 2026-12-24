@@ -96,7 +96,7 @@ fun CalendarMonthGrid(
         c
     }
 
-    val daysGrid = remember(selectedMonthLabel, firstDayOfWeek) {
+    val daysGrid = remember(selectedDateMillis, selectedMonthLabel, firstDayOfWeek) {
         buildCalendarGrid(cal, firstDayOfWeek)
     }
 

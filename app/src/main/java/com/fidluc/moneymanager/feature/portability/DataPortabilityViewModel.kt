@@ -108,7 +108,7 @@ class DataPortabilityViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
+            started = SharingStarted.Lazily,
             initialValue = null
         )
 
@@ -214,8 +214,9 @@ class DataPortabilityViewModel(
         _isEncryptionEnabled.value = enabled
     }
 
+    private var hasLoadedLocalBackups = false
+
     init {
-        loadLocalBackups()
         if (googleDriveBackupManager != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 googleDriveBackupManager.connectedAccountEmail.collect { email ->
@@ -225,6 +226,12 @@ class DataPortabilityViewModel(
                 }
             }
         }
+    }
+
+    fun ensureLocalBackupsLoaded() {
+        if (hasLoadedLocalBackups) return
+        hasLoadedLocalBackups = true
+        loadLocalBackups()
     }
 
     fun loadLocalBackups() {
