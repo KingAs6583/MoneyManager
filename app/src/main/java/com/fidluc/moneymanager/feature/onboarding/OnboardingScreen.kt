@@ -283,13 +283,13 @@ private fun QuickSetupContent(
         result.toList()
     }
 
-    var selectedCurrency by remember {
+    var selectedCurrency by rememberSaveable {
         mutableStateOf(detectedSymbol.ifBlank { "₹" })
     }
-    var bankNameText by remember { mutableStateOf("") }
-    var bankBalanceText by remember { mutableStateOf("") }
-    var cashBalanceText by remember { mutableStateOf("") }
-    var enableBiometrics by remember { mutableStateOf(false) }
+    var bankNameText by rememberSaveable { mutableStateOf("") }
+    var bankBalanceText by rememberSaveable { mutableStateOf("") }
+    var cashBalanceText by rememberSaveable { mutableStateOf("") }
+    var enableBiometrics by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier

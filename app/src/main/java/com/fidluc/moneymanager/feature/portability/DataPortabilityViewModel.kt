@@ -108,7 +108,7 @@ class DataPortabilityViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Lazily,
+            started = SharingStarted.WhileSubscribed(5000L),
             initialValue = null
         )
 

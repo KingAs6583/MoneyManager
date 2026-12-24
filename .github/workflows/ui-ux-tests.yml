@@ -75,9 +75,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: |
+            set +e
             ./gradlew connectedUitestAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" --no-configuration-cache
+            TEST_EXIT=$?
             mkdir -p test-screenshots
             adb pull /sdcard/Android/data/com.fidluc.moneymanager.uitest/files/uitest-screenshots test-screenshots/ || true
+            exit $TEST_EXIT
 
       - name: Upload Failure Screenshots & Test Reports
         if: always()

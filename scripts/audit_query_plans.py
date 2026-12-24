@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -309,11 +310,10 @@ def main():
 
         flags = []
         for detail in plan_details:
-            if any(tbl in detail for tbl in ("SCAN journal_entries", "SCAN ledger_entries", "SCAN j", "SCAN l")):
-                if "SCAN je" in detail or "SCAN j " in detail or "SCAN journal_entries" in detail:
-                    flags.append("FULL_SCAN_JOURNAL")
-                if "SCAN le" in detail or "SCAN l " in detail or "SCAN ledger_entries" in detail:
-                    flags.append("FULL_SCAN_LEDGER")
+            if re.search(r"\bSCAN (?:journal_entries|je|j)\b", detail):
+                flags.append("FULL_SCAN_JOURNAL")
+            if re.search(r"\bSCAN (?:ledger_entries|le|l)\b", detail):
+                flags.append("FULL_SCAN_LEDGER")
             if "USE TEMP B-TREE" in detail:
                 flags.append("TEMP_BTREE")
         flags = sorted(set(flags))

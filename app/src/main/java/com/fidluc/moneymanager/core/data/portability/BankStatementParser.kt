@@ -356,7 +356,7 @@ object BankStatementParser {
         val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
         val sha256 = MessageDigest.getInstance("SHA-256")
         val localTimeZone = TimeZone.getDefault()
-        var activeFormat = primaryFormat
+        var cachedFallbackFormat: SimpleDateFormat? = null
         val reusableDate = Date()
 
         var pending: PendingStatementRow? = null
@@ -442,8 +442,13 @@ object BankStatementParser {
             totalRows++
 
             val timestamp =
-                parseDateTimestampCached(rawDate, activeFormat, fallbackFormats) { matched ->
-                    activeFormat = matched
+                parseDateTimestampCached(
+                    rawDate = rawDate,
+                    primaryFormat = primaryFormat,
+                    cachedFallbackFormat = cachedFallbackFormat,
+                    fallbackFormats = fallbackFormats
+                ) { matched ->
+                    cachedFallbackFormat = matched
                 }
             if (timestamp == null) {
                 invalidDateCount++
@@ -715,9 +720,10 @@ object BankStatementParser {
 
     private inline fun parseDateTimestampCached(
         rawDate: String,
-        activeFormat: SimpleDateFormat,
+        primaryFormat: SimpleDateFormat,
+        cachedFallbackFormat: SimpleDateFormat?,
         fallbackFormats: List<SimpleDateFormat>,
-        onFormatMatched: (SimpleDateFormat) -> Unit
+        onFallbackMatched: (SimpleDateFormat) -> Unit
     ): Long? {
         if (rawDate.isBlank()) return null
         val firstChar = rawDate[0]
@@ -733,14 +739,20 @@ object BankStatementParser {
             }
         }
         try {
-            activeFormat.parse(rawDate)?.let { return it.time }
+            primaryFormat.parse(rawDate)?.let { return it.time }
         } catch (_: Exception) {
         }
+        if (cachedFallbackFormat != null && cachedFallbackFormat !== primaryFormat) {
+            try {
+                cachedFallbackFormat.parse(rawDate)?.let { return it.time }
+            } catch (_: Exception) {
+            }
+        }
         for (sdf in fallbackFormats) {
-            if (sdf === activeFormat) continue
+            if (sdf === primaryFormat || sdf === cachedFallbackFormat) continue
             try {
                 sdf.parse(rawDate)?.let {
-                    onFormatMatched(sdf)
+                    onFallbackMatched(sdf)
                     return it.time
                 }
             } catch (_: Exception) {
