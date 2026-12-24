@@ -135,4 +135,62 @@ class StartupCatchUpEngineTest : BaseDatabaseTest() {
             val journals = ledgerDao.observeRecentTransactions(10).first()
             assertTrue(journals.isEmpty())
         }
+
+    @Test
+    fun catchUpIfNecessary_nonMonthlyLoanLinkedRule_doesNotPost() = runTest(testDispatcher) {
+        val debtLoanRepo = com.fidluc.moneymanager.data.repository.DebtLoanRepository(
+            debtLoanDao = debtLoanDao,
+            accountDao = accountDao,
+            ledgerDao = ledgerDao,
+            ioDispatcher = testDispatcher
+        )
+        val loanId = debtLoanRepo.createLoanWithLedgerEntry(
+            counterpartyName = "ICICI Car Loan",
+            debtType = com.fidluc.moneymanager.data.database.model.DebtType.FORMAL_LOAN,
+            amount = 300_000.0,
+            bankAccountId = bankAccountId
+        )
+        val loanAccountId = debtLoanRepo.getDebtLoanById(loanId)!!.accountId
+        val engineWithLoans = StartupCatchUpEngine(
+            appConfigDataStore = appConfigDataStore,
+            envelopeDao = envelopeDao,
+            accountDao = accountDao,
+            recurringTransactionDao = recurringTransactionDao,
+            transactionRepository = transactionRepository,
+            debtLoanRepository = debtLoanRepo,
+            defaultDispatcher = testDispatcher
+        )
+
+        val now = System.currentTimeMillis()
+        val twoDaysAgo = now - TimeUnit.DAYS.toMillis(2)
+        appConfigDataStore.setLastCatchUpTimestamp(now - TimeUnit.DAYS.toMillis(3))
+
+        val recurringId = recurringTransactionDao.insertRecurring(
+            RecurringTransactionEntity(
+                title = "Weekly Loan EMI",
+                amount = 5000.0,
+                fromAccountId = bankAccountId,
+                toAccountId = loanAccountId,
+                debtLoanId = loanId,
+                frequency = RecurrenceFrequency.WEEKLY,
+                nextDueDate = twoDaysAgo,
+                autoPost = true,
+                isActive = true
+            )
+        )
+
+        val journalsBefore = ledgerDao.observeRecentTransactions(10).first().size
+        var threw = false
+        try {
+            engineWithLoans.catchUpIfNecessary()
+        } catch (e: IllegalStateException) {
+            threw = e.message?.contains("MONTHLY", ignoreCase = true) == true
+        }
+        val journalsAfter = ledgerDao.observeRecentTransactions(10).first().size
+
+        assertTrue("Expected IllegalStateException requiring MONTHLY frequency", threw)
+        assertEquals(journalsBefore, journalsAfter)
+        val unchangedRule = recurringTransactionDao.getRecurringById(recurringId)
+        assertEquals(twoDaysAgo, unchangedRule?.nextDueDate)
+    }
 }

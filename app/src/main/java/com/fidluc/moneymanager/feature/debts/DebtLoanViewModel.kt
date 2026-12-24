@@ -158,6 +158,8 @@ class DebtLoanViewModel(
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        isDirectToSeller: Boolean = false,
+        directAssetAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -178,7 +180,9 @@ class DebtLoanViewModel(
                     assetId = assetId,
                     isOpeningBalance = isOpeningBalance,
                     openingRemainingAmount = openingRemainingAmount,
-                    interestType = interestType
+                    interestType = interestType,
+                    isDirectToSeller = isDirectToSeller,
+                    directAssetAccountId = directAssetAccountId
                 )
                 _userMessage.trySend(
                     when (debtType) {

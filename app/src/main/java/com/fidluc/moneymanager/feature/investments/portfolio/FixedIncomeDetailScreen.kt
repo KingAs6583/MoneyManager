@@ -196,8 +196,14 @@ fun FixedIncomeDetailScreen(
                             )
                         }
                         if (daysToMaturity != null) {
-                            val matBadge =
-                                if (daysToMaturity > 0L) "${daysToMaturity}d to maturity" else "Matured"
+                            val maturityMillis = position.maturityDate
+                            val isMatured =
+                                maturityMillis != null && maturityMillis <= System.currentTimeMillis()
+                            val matBadge = when {
+                                isMatured -> "Matured"
+                                daysToMaturity > 0L -> "${daysToMaturity}d to maturity"
+                                else -> "Less than 1 day"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)

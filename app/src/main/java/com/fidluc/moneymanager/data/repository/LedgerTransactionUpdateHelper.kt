@@ -131,7 +131,9 @@ internal class LedgerTransactionUpdateHelper(
             referenceNo = sanitizedRefNo,
             linkedAssetId = linkedAssetId,
             taxAmount = roundedTax,
-            frictionalCost = roundedFriction
+            frictionalCost = roundedFriction,
+            splitGrossTaxAmount = null,
+            splitGrossFrictionAmount = null
         ) ?: JournalEntryEntity(
             id = journalId,
             timestamp = timestamp,
@@ -141,7 +143,9 @@ internal class LedgerTransactionUpdateHelper(
             isVoided = false,
             linkedAssetId = linkedAssetId,
             taxAmount = roundedTax,
-            frictionalCost = roundedFriction
+            frictionalCost = roundedFriction,
+            splitGrossTaxAmount = null,
+            splitGrossFrictionAmount = null
         )
 
         val legs = buildExpenseLegs(

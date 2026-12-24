@@ -186,7 +186,7 @@ fun AddCapitalizedAssetScreen(
 
     val isFormValid = remember(
         name, selectedCategory, isEditMode, canEditCost, costText, frictionalText, isOpeningBalance,
-        paymentOption, downPaymentText, financedText
+        paymentOption, downPaymentText, financedText, selectedLoanAccountId, newLoanName
     ) {
         if (name.isBlank()) return@remember false
         if (selectedCategory == null) return@remember false
@@ -199,9 +199,11 @@ fun AddCapitalizedAssetScreen(
         if (cost <= 0.0) return@remember false
         if (isOpeningBalance || paymentOption != "SPLIT") return@remember true
         val total = cost + (frictionalText.toDoubleOrNull() ?: 0.0)
-        val splitSum =
-            (downPaymentText.toDoubleOrNull() ?: 0.0) + (financedText.toDoubleOrNull() ?: 0.0)
-        abs(total - splitSum) < 0.01
+        val financedAmt = financedText.toDoubleOrNull() ?: 0.0
+        val splitSum = (downPaymentText.toDoubleOrNull() ?: 0.0) + financedAmt
+        val hasLoanSource =
+            financedAmt <= 0.0 || selectedLoanAccountId != null || newLoanName.isNotBlank()
+        abs(total - splitSum) < 0.01 && hasLoanSource
     }
 
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -467,6 +469,11 @@ fun AddCapitalizedAssetScreen(
                             !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
                                     abs(total - splitSum) >= 0.01 ->
                                 "Down payment + financed amount must equal total cost."
+
+                            !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
+                                    (financedText.toDoubleOrNull() ?: 0.0) > 0.0 &&
+                                    selectedLoanAccountId == null && newLoanName.isBlank() ->
+                                "Please select an existing loan or enter a new lender name."
 
                             else -> "Please complete all required fields."
                         }

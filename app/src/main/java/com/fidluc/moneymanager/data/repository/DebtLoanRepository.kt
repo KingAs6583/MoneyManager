@@ -116,7 +116,9 @@ class DebtLoanRepository(
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING,
-        linkedParentJournalId: Long? = null
+        linkedParentJournalId: Long? = null,
+        isDirectToSeller: Boolean = false,
+        directAssetAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -264,6 +266,40 @@ class DebtLoanRepository(
                             )
                         )
                     }
+                    ledgerDao.insertBalancedTransaction(journal, legs)
+                } else if (isDirectToSeller && debtType == DebtType.FORMAL_LOAN) {
+                    val resolvedAssetAccountId = directAssetAccountId?.takeIf { it > 0L }
+                        ?: assetId?.takeIf { it > 0L }?.let { id ->
+                            database?.assetDao()?.getAssetById(id)?.accountId
+                        }
+                    require(resolvedAssetAccountId != null && resolvedAssetAccountId > 0L) {
+                        "A financed asset must be selected for Direct to Seller loans"
+                    }
+
+                    val journal = JournalEntryEntity(
+                        timestamp = startDate,
+                        description = "Loan disbursed to seller from $nameTrimmed",
+                        sourceType = SourceType.MANUAL,
+                        linkedAssetId = assetId,
+                        linkedParentJournalId = linkedParentJournalId
+                    )
+
+                    val legs = listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = resolvedAssetAccountId,
+                            amount = roundedAmount,
+                            entryType = EntryType.DEBIT,
+                            notes = notes.ifBlank { "Financed asset via $nameTrimmed" }
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = counterpartyAccountId,
+                            amount = roundedAmount,
+                            entryType = EntryType.CREDIT,
+                            notes = notes.ifBlank { "Direct-to-seller loan liability" }
+                        )
+                    )
                     ledgerDao.insertBalancedTransaction(journal, legs)
                 } else {
                     // Standard bank cash funding
@@ -766,7 +802,8 @@ class DebtLoanRepository(
     suspend fun resolveSplitExpenseDebitLegs(
         friendShares: List<Pair<String, Double>>,
         notes: String,
-        timestamp: Long
+        timestamp: Long,
+        excludedPayableOffsets: Map<Long, Double> = emptyMap()
     ): List<LedgerEntryEntity> {
         val legs = mutableListOf<LedgerEntryEntity>()
         val cleanNotes = notes.trim()
@@ -788,11 +825,15 @@ class DebtLoanRepository(
                 matching.firstOrNull { it.debtType == DebtType.BORROWED_FROM_OTHER }
             val lentRecord = matching.firstOrNull { it.debtType == DebtType.LENT_TO_OTHER }
 
-            if (borrowedRecord != null && borrowedRecord.status == DebtStatus.ACTIVE) {
+            if (borrowedRecord != null && borrowedRecord.status != DebtStatus.DEFAULTED) {
+                val restoredOffset = excludedPayableOffsets[borrowedRecord.accountId] ?: 0.0
                 val payableBalance = FinancialMathUtils.roundFiat(
-                    debtLoanDao.getOutstandingBalance(borrowedRecord.accountId)
+                    debtLoanDao.getOutstandingBalance(borrowedRecord.accountId) + restoredOffset
                 )
                 if (payableBalance > 0.005) {
+                    if (borrowedRecord.status == DebtStatus.SETTLED) {
+                        debtLoanDao.updateDebtStatus(borrowedRecord.id, DebtStatus.ACTIVE)
+                    }
                     val offset = FinancialMathUtils.roundFiat(minOf(remaining, payableBalance))
                     legs.add(
                         LedgerEntryEntity(

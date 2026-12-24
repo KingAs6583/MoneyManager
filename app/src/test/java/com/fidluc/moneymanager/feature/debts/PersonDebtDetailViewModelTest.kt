@@ -87,4 +87,64 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
             vm.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun receivableUiState_excludesInternalReinstatementDebitFromOutflow() =
+        runTest(testDispatcher) {
+            val bankId = accountRepository.createAccount(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+            val rahulId = accountRepository.createAccount(
+                name = "Receivable: Rahul",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+
+            // External lending of 500
+            transactionRepository.recordTransfer(
+                amount = 500.0,
+                fromAccountId = bankId,
+                toAccountId = rahulId,
+                description = "Lent to Rahul"
+            )
+            // Paired internal reinstatement journal (both DEBIT and CREDIT on Rahul's account)
+            val now = System.currentTimeMillis()
+            ledgerDao.insertBalancedTransaction(
+                journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                    timestamp = now,
+                    description = "Debt reinstatement"
+                ),
+                legs = listOf(
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = rahulId,
+                        amount = 200.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = rahulId,
+                        amount = 200.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                    )
+                )
+            )
+
+            val vm = PersonDebtDetailViewModel(
+                debtLoanId = null,
+                accountId = rahulId,
+                debtLoanRepository = debtLoanRepository,
+                accountRepository = accountRepository,
+                transactionRepository = transactionRepository
+            )
+            try {
+                val state = vm.uiState.first { it.transactions.size == 2 }
+                assertEquals(500.0, state.periodOutflow, 0.001)
+                assertEquals(200.0, state.periodInflow, 0.001)
+            } finally {
+                vm.viewModelScope.cancel()
+            }
+        }
 }

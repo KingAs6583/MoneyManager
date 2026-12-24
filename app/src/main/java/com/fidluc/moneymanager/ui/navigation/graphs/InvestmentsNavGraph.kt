@@ -125,14 +125,21 @@ fun NavGraphBuilder.investmentsNavGraph(
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
             },
             onNavigateToAddSecurity = {
-                navController.navigate(AppRoutes.AddSecurityPositionRoute)
+                navController.navigate(AppRoutes.AddSecurityPositionRoute())
             },
             onNavigateToRecordTrade = { initialAssetType, symbol, companyName, price ->
                 if (initialAssetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
                     initialAssetType.equals("BOND", ignoreCase = true) ||
                     initialAssetType.equals("SGB", ignoreCase = true)
                 ) {
-                    navController.navigate(AppRoutes.AddSecurityPositionRoute)
+                    navController.navigate(
+                        AppRoutes.AddSecurityPositionRoute(
+                            initialAssetType = initialAssetType,
+                            initialSymbol = symbol,
+                            initialCompanyName = companyName,
+                            initialPrice = price
+                        )
+                    )
                 } else {
                     navController.navigate(
                         AppRoutes.RecordTradeRoute(
@@ -291,7 +298,8 @@ fun NavGraphBuilder.investmentsNavGraph(
     }
 
     // 5. Add Security Position
-    composable<AppRoutes.AddSecurityPositionRoute> {
+    composable<AppRoutes.AddSecurityPositionRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.AddSecurityPositionRoute>()
         val investmentsViewModel: InvestmentsViewModel = viewModel(
             factory = InvestmentsViewModel.Factory(
                 investmentRepository = app.investmentRepository,
@@ -319,6 +327,10 @@ fun NavGraphBuilder.investmentsNavGraph(
             },
             viewModel = investmentsViewModel,
             snackbarHostState = snackbarHostState,
+            initialAssetType = route.initialAssetType,
+            initialSymbol = route.initialSymbol,
+            initialCompanyName = route.initialCompanyName,
+            initialPrice = route.initialPrice,
             onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice, brokerAccId, fee, taxes, isOpeningBalance, interestRate, maturityDate, startDate, compoundingFreq, isCumulative, faceValue, payoutBankAccId ->
                 investmentsViewModel.addSecurityPosition(
                     symbol = symbol,
@@ -504,12 +516,13 @@ fun NavGraphBuilder.investmentsNavGraph(
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             val allAccounts by app.accountRepository.observeAllActiveAccounts()
                 .collectAsStateWithLifecycle(initialValue = emptyList())
-            val matchedPos = remember(allPositions, route.symbol, route.assetType) {
-                allPositions.firstOrNull { pos ->
+            val matchingPositions = remember(allPositions, route.symbol, route.assetType) {
+                allPositions.filter { pos ->
                     pos.symbol.equals(route.symbol, ignoreCase = true) &&
                             pos.assetType.equals(route.assetType, ignoreCase = true)
                 }
             }
+            val matchedPos = matchingPositions.singleOrNull()
             if (matchedPos != null) {
                 val payoutBankName = matchedPos.payoutBankAccountId?.let { bankId ->
                     allAccounts.firstOrNull { it.id == bankId }?.name

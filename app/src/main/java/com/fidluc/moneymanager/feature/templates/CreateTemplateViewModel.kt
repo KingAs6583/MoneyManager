@@ -274,7 +274,17 @@ class CreateTemplateViewModel(
     }
 
     fun onFromAccountChange(id: Long) = _uiState.update { it.copy(fromAccountId = id) }
-    fun onToAccountChange(id: Long) = _uiState.update { it.copy(toAccountId = id) }
+    fun onToAccountChange(id: Long) = _uiState.update { current ->
+        val linkedLoan = current.debtLoanId?.let { loanId ->
+            current.formalLoans.firstOrNull { it.id == loanId }
+        }
+        val shouldClearLoan = current.debtLoanId != null &&
+                (linkedLoan == null || linkedLoan.accountId != id)
+        current.copy(
+            toAccountId = id,
+            debtLoanId = if (shouldClearLoan) null else current.debtLoanId
+        )
+    }
     fun onEnvelopeChange(id: Long?) = _uiState.update { it.copy(envelopeId = id) }
     fun onDebtLoanChange(loan: DebtLoanEntity?) = _uiState.update { current ->
         if (loan == null) {
@@ -326,6 +336,17 @@ class CreateTemplateViewModel(
 
         val hasTax = state.hasTax
         val inheritTax = state.hasTax && state.inheritTaxFromProfile
+        if (state.debtLoanId != null && (hasTax || inheritTax)) {
+            _errorChannel.trySend("Tax settings are not supported for loan-linked EMI templates. Disable tax first.")
+            return
+        }
+        if (state.debtLoanId != null) {
+            val linkedLoan = state.formalLoans.firstOrNull { it.id == state.debtLoanId }
+            if (linkedLoan != null && linkedLoan.accountId != toId) {
+                _errorChannel.trySend("Destination account must match the linked loan account.")
+                return
+            }
+        }
         val profile = state.activeTaxProfile
 
         val effectiveTaxRate = if (hasTax && inheritTax) {

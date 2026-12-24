@@ -42,6 +42,9 @@ sealed interface AppRoutes {
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
 
     @Serializable
+    data class MultiLegJournalEntryRoute(val editJournalId: Long? = null) : AppRoutes
+
+    @Serializable
     data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes
 
     @Serializable
@@ -165,7 +168,12 @@ sealed interface AppRoutes {
     ) : AppRoutes
 
     @Serializable
-    data object AddSecurityPositionRoute : AppRoutes
+    data class AddSecurityPositionRoute(
+        val initialAssetType: String = "EQUITY",
+        val initialSymbol: String = "",
+        val initialCompanyName: String = "",
+        val initialPrice: Double? = null
+    ) : AppRoutes
 
     @Serializable
     data object ImportPortfolioRoute : AppRoutes

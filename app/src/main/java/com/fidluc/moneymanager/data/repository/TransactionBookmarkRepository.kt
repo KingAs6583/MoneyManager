@@ -69,6 +69,11 @@ class TransactionBookmarkRepository(
 
         val linkedLoanId = template.debtLoanId
         if (linkedLoanId != null && debtLoanRepository != null) {
+            if (template.hasTax || template.inheritTaxFromProfile) {
+                throw IllegalArgumentException(
+                    "Tax settings are not supported on loan-linked EMI templates. Disable tax before booking."
+                )
+            }
             val loan = debtLoanRepository.getDebtLoanById(linkedLoanId)
             if (loan != null) {
                 val liveBalance =

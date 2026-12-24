@@ -239,6 +239,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             initialType = route.initialType,
             prefilledCounterpartyName = route.prefilledCounterpartyName,
             debtLoanId = route.debtLoanId,
+            onNavigateToCreateAsset = {
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute())
+            },
             onNavigateBack = { navController.popBackStack() }
         )
     }

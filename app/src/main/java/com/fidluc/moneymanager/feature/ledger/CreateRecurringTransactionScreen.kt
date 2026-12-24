@@ -111,6 +111,7 @@ fun CreateRecurringTransactionScreen(
 
     LaunchedEffect(
         uiState.existingRule,
+        uiState.existingLinkedLoan,
         uiState.assetAccounts,
         uiState.expenseAccounts,
         uiState.incomeAccounts,
@@ -133,8 +134,10 @@ fun CreateRecurringTransactionScreen(
             toExp != null -> 0
             else -> 2
         }
-        selectedLoan =
-            rule.debtLoanId?.let { id -> uiState.formalLoans.firstOrNull { it.id == id } }
+        selectedLoan = rule.debtLoanId?.let { id ->
+            uiState.formalLoans.firstOrNull { it.id == id }
+                ?: uiState.existingLinkedLoan?.takeIf { it.id == id }
+        }
         selectedFromAccount = fromInc ?: fromAsset
         selectedToAccount = toExp ?: toAsset
         val matchedEnvelope =

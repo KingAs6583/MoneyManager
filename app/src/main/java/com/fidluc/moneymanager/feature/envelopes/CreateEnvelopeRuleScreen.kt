@@ -107,12 +107,6 @@ fun CreateEnvelopeRuleScreen(
             }
             if (selectedCategory == null && viewModel.initialCategoryId != null) {
                 selectedCategory = incomeCategories.find { it.id == viewModel.initialCategoryId }
-            } else if (
-                selectedCategory == null &&
-                viewModel.initialEnvelopeId == null &&
-                incomeCategories.isNotEmpty()
-            ) {
-                selectedCategory = incomeCategories.first()
             }
         }
     }

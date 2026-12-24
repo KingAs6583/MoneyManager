@@ -40,6 +40,7 @@ data class CreateRecurringUiState(
     val categoryAccounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
     val formalLoans: List<DebtLoanEntity> = emptyList(),
+    val existingLinkedLoan: DebtLoanEntity? = null,
     val existingRule: RecurringTransactionEntity? = null,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false
@@ -54,6 +55,7 @@ class CreateRecurringTransactionViewModel(
 ) : ViewModel() {
 
     private val _existingRule = MutableStateFlow<RecurringTransactionEntity?>(null)
+    private val _existingLinkedLoan = MutableStateFlow<DebtLoanEntity?>(null)
     private val _isSaving = MutableStateFlow(false)
     private val _isSaved = MutableStateFlow(false)
 
@@ -61,10 +63,11 @@ class CreateRecurringTransactionViewModel(
         accountRepo.observeAllActiveAccounts(),
         envelopeRepo.observeActiveEnvelopes(),
         debtLoanRepo?.observeDebtsByType(DebtType.FORMAL_LOAN) ?: flowOf(emptyList()),
+        _existingLinkedLoan,
         combine(_existingRule, _isSaving, _isSaved) { rule, saving, saved ->
             Triple(rule, saving, saved)
         }
-    ) { accounts, envelopes, formalLoans, (existingRule, isSaving, isSaved) ->
+    ) { accounts, envelopes, formalLoans, existingLinkedLoan, (existingRule, isSaving, isSaved) ->
         val assetAccounts =
             accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
         val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
@@ -79,6 +82,7 @@ class CreateRecurringTransactionViewModel(
             categoryAccounts = categoryAccounts,
             envelopes = envelopes,
             formalLoans = formalLoans,
+            existingLinkedLoan = existingLinkedLoan,
             existingRule = existingRule,
             isSaving = isSaving,
             isSaved = isSaved
@@ -98,6 +102,10 @@ class CreateRecurringTransactionViewModel(
                 val existing = recurringRepo.getRecurringById(initialRuleId)
                 if (existing != null) {
                     _existingRule.value = existing
+                    val linkedLoanId = existing.debtLoanId
+                    if (linkedLoanId != null && debtLoanRepo != null) {
+                        _existingLinkedLoan.value = debtLoanRepo.getDebtLoanById(linkedLoanId)
+                    }
                 }
             }
         }

@@ -386,6 +386,30 @@ fun InterEnvelopeTransferSheet(
                         )
                     }
 
+                    // Quick Swap Direction Button (prevents getting trapped when reversing 2 envelopes)
+                    val currentTo = toEnvelope
+                    if (currentTo != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val prevFrom = fromEnvelope
+                                    fromEnvelope = currentTo
+                                    toEnvelope = prevFrom
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "⇅ Swap Direction",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+
                     // Destination Envelope Card (Tap to pick)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(

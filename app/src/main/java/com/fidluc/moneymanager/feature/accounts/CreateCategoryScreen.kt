@@ -136,6 +136,12 @@ fun CreateCategoryScreen(
             }
             val accountEntity = viewModel.getAccountById(categoryId)
             if (accountEntity != null) {
+                if (found == null) {
+                    name = accountEntity.name
+                    activeParentId = accountEntity.parentId
+                    isSubcategoryMode = accountEntity.parentId != null
+                }
+                isExpense = accountEntity.type == AccountType.EXPENSE
                 selectedDefaultAssetId = accountEntity.defaultAssetId
             }
         }

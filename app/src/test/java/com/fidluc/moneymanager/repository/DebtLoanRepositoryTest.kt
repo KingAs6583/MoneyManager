@@ -1,10 +1,14 @@
 package com.fidluc.moneymanager.repository
 
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -155,5 +160,125 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
         assertTrue(failed)
         assertEquals(initialAccounts, accountDao.getAllAccounts().size)
         assertEquals(initialDebts, debtLoanDao.getAllDebts().size)
+    }
+
+    @Test
+    fun formalLoanDirectToSeller_debitsAssetCreditsLoanWithNoBankLeg() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val carAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Asset: Honda City",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val assetId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = carAccountId,
+                assetName = "Honda City",
+                category = AssetCategory.VEHICLE,
+                purchaseDate = System.currentTimeMillis(),
+                purchaseCost = 800000.0,
+                usefulLifeMonths = 120,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "ICICI Car Loan",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 600000.0,
+            bankAccountId = bankAccountId,
+            assetId = assetId,
+            isDirectToSeller = true,
+            directAssetAccountId = carAccountId
+        )
+
+        val loan = debtLoanRepository.getDebtLoanById(loanId)
+        assertNotNull(loan)
+        assertEquals(assetId, loan!!.assetId)
+
+        val journals = ledgerDao.getAllJournalEntries()
+        assertEquals(1, journals.size)
+        val journal = journals.first()
+        val legs = ledgerDao.getLedgerEntriesByJournalId(journal.id)
+        assertEquals(assetId, journal.linkedAssetId)
+        assertEquals(
+            "Loan disbursed to seller from ICICI Car Loan",
+            journal.description
+        )
+        assertEquals(2, legs.size)
+        assertTrue(legs.none { it.accountId == bankAccountId })
+
+        val debitLeg = legs.first { it.entryType == EntryType.DEBIT }
+        val creditLeg = legs.first { it.entryType == EntryType.CREDIT }
+        assertEquals(carAccountId, debitLeg.accountId)
+        assertEquals(600000.0, debitLeg.amount, 0.001)
+        assertEquals(loan.accountId, creditLeg.accountId)
+        assertEquals(600000.0, creditLeg.amount, 0.001)
+    }
+
+    @Test
+    fun updateDebtLoanDetails_canAssignAndClearCollateralAsset() = runTest {
+        val bankAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "SBI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val carAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Asset: SUV",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val assetId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = carAccountId,
+                assetName = "SUV",
+                category = AssetCategory.VEHICLE,
+                purchaseDate = System.currentTimeMillis(),
+                purchaseCost = 1200000.0,
+                usefulLifeMonths = 120,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "SBI Auto",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 900000.0,
+            bankAccountId = bankAccountId
+        )
+
+        debtLoanRepository.updateDebtLoanDetails(
+            debtId = loanId,
+            counterpartyName = "SBI Auto",
+            dueDate = null,
+            interestRate = 8.5,
+            notes = "Linked SUV",
+            assetId = assetId,
+            clearAssetLink = false
+        )
+        assertEquals(assetId, debtLoanRepository.getDebtLoanById(loanId)?.assetId)
+
+        debtLoanRepository.updateDebtLoanDetails(
+            debtId = loanId,
+            counterpartyName = "SBI Auto",
+            dueDate = null,
+            interestRate = 8.5,
+            notes = "Unlinked SUV",
+            assetId = null,
+            clearAssetLink = true
+        )
+        assertNull(debtLoanRepository.getDebtLoanById(loanId)?.assetId)
     }
 }

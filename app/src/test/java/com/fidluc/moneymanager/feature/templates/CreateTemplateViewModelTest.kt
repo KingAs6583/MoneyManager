@@ -133,4 +133,45 @@ class CreateTemplateViewModelTest : BaseDatabaseTest() {
         assertNull(state.fromAccountId)
         assertNull(state.toAccountId)
     }
+
+    @Test
+    fun onToAccountChange_awayFromLinkedLoan_clearsDebtLoanId() = runTest {
+        val debtLoanRepo = com.fidluc.moneymanager.data.repository.DebtLoanRepository(
+            debtLoanDao = debtLoanDao,
+            accountDao = accountDao,
+            ledgerDao = ledgerDao,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        val loanId = debtLoanRepo.createLoanWithLedgerEntry(
+            counterpartyName = "Axis Home Loan",
+            debtType = com.fidluc.moneymanager.data.database.model.DebtType.FORMAL_LOAN,
+            amount = 500_000.0,
+            bankAccountId = bankId
+        )
+        val loanAccountId = debtLoanRepo.getDebtLoanById(loanId)!!.accountId
+
+        val loanVm = CreateTemplateViewModel(
+            templateId = null,
+            prefillJournalId = null,
+            bookmarkRepository = bookmarkRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo,
+            ledgerDao = ledgerDao,
+            debtLoanRepository = debtLoanRepo
+        )
+        try {
+            val loan = loanVm.uiState.first { it.formalLoans.any { item -> item.id == loanId } }
+                .formalLoans.first { it.id == loanId }
+            loanVm.onTransactionTypeChange("TRANSFER")
+            loanVm.onDebtLoanChange(loan)
+            assertEquals(loanId, loanVm.uiState.value.debtLoanId)
+            assertEquals(loanAccountId, loanVm.uiState.value.toAccountId)
+
+            loanVm.onToAccountChange(coffeeId)
+            assertNull(loanVm.uiState.value.debtLoanId)
+            assertEquals(coffeeId, loanVm.uiState.value.toAccountId)
+        } finally {
+            loanVm.viewModelScope.cancel()
+        }
+    }
 }

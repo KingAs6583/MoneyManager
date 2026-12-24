@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -333,6 +335,8 @@ fun CloseSwingTradeScreen(
                             maxLines = 1
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val formattedExitDate =
+                            DateUtils.formatDate(exitTimestamp, LocalDateFormat.current)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surface,
@@ -342,6 +346,9 @@ fun CloseSwingTradeScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Exit Date: $formattedExitDate"
+                                }
                                 .clickable { showDatePicker = true }
                         ) {
                             Row(
@@ -355,7 +362,7 @@ fun CloseSwingTradeScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    DateUtils.formatDate(exitTimestamp, LocalDateFormat.current),
+                                    formattedExitDate,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

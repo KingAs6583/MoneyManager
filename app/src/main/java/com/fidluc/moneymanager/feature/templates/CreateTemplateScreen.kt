@@ -230,7 +230,9 @@ fun CreateTemplateScreen(
             )
 
             // Optional Loan EMI Link (auto-splits Principal vs Interest on execution)
-            if (uiState.formalLoans.isNotEmpty() && uiState.transactionType == "TRANSFER") {
+            if (uiState.transactionType == "TRANSFER" &&
+                (uiState.formalLoans.isNotEmpty() || uiState.debtLoanId != null)
+            ) {
                 val selectedLoan = uiState.formalLoans.firstOrNull { it.id == uiState.debtLoanId }
                 val loanItems = remember(uiState.formalLoans) { listOf(null) + uiState.formalLoans }
                 SearchableBottomSheetSelector(
@@ -245,7 +247,14 @@ fun CreateTemplateScreen(
                     },
                     itemKey = { it?.id ?: -1L },
                     searchPlaceholder = "Search loan...",
-                    placeholder = "None (Standard Transfer)"
+                    placeholder = if (uiState.debtLoanId != null && selectedLoan == null) {
+                        "Linked Loan #${uiState.debtLoanId} (Inactive / Settled)"
+                    } else {
+                        "None (Standard Transfer)"
+                    },
+                    onClearSelection = if (uiState.debtLoanId != null) {
+                        { viewModel.onDebtLoanChange(null) }
+                    } else null
                 )
             }
 

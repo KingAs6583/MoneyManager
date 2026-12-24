@@ -158,6 +158,11 @@ class StartupCatchUpEngine(
 
         val linkedLoanId = recurring.debtLoanId
         if (linkedLoanId != null && debtLoanRepository != null) {
+            if (recurring.frequency != RecurrenceFrequency.MONTHLY) {
+                throw IllegalStateException(
+                    "Loan-linked recurring rule '${recurring.title}' requires MONTHLY frequency for accurate amortization."
+                )
+            }
             val loan = debtLoanRepository.getDebtLoanById(linkedLoanId)
             if (loan != null) {
                 val liveBalance =

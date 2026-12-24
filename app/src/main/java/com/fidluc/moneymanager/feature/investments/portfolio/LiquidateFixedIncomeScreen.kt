@@ -72,8 +72,15 @@ fun LiquidateFixedIncomeScreen(
     }
 
     val parsedAmount = settlementAmountText.toDoubleOrNull() ?: 0.0
-    val explicitPenalty = if (isEarlyBreak) {
-        (penaltyAmountText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    val parsedPenalty = if (!isEarlyBreak || penaltyAmountText.isBlank()) {
+        0.0
+    } else {
+        penaltyAmountText.trim().toDoubleOrNull()
+    }
+    val penaltyError = isEarlyBreak && penaltyAmountText.isNotBlank() &&
+            (parsedPenalty == null || parsedPenalty < 0.0)
+    val explicitPenalty = if (isEarlyBreak && parsedPenalty != null && parsedPenalty >= 0.0) {
+        parsedPenalty
     } else {
         0.0
     }
@@ -127,7 +134,7 @@ fun LiquidateFixedIncomeScreen(
                                     explicitPenalty
                                 )
                             },
-                            enabled = parsedAmount > 0.0 && selectedBankAccountId != null && holding.positionId > 0L,
+                            enabled = parsedAmount > 0.0 && selectedBankAccountId != null && holding.positionId > 0L && !penaltyError,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.5f)
                         ) {
@@ -275,10 +282,18 @@ fun LiquidateFixedIncomeScreen(
                     onValueChange = { penaltyAmountText = it },
                     label = "Premature Break Penalty / Charges (${formatter.currencySymbol}, optional)",
                     placeholder = "e.g. 500",
+                    isError = penaltyError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (penaltyError) {
+                    Text(
+                        text = "Enter a valid non-negative penalty amount or leave blank for 0.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

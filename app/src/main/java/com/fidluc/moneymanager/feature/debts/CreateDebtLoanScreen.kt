@@ -59,7 +59,8 @@ fun CreateDebtLoanScreen(
     modifier: Modifier = Modifier,
     initialType: String = "LENT_TO_OTHER",
     prefilledCounterpartyName: String? = null,
-    debtLoanId: Long? = null
+    debtLoanId: Long? = null,
+    onNavigateToCreateAsset: () -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -132,6 +133,7 @@ fun CreateDebtLoanScreen(
     var paymentDueDayText by remember { mutableStateOf("5") }
     var selectedAssetId by remember { mutableStateOf<Long?>(null) }
     var isOpeningBalance by remember { mutableStateOf(false) }
+    var isDirectToSeller by remember { mutableStateOf(false) }
     val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
 
     var notes by remember { mutableStateOf("") }
@@ -324,7 +326,18 @@ fun CreateDebtLoanScreen(
                                 } else {
                                     null
                                 }
-                            if (!isOpeningBalance && selectedBankId == 0L) {
+                            val directSellerMode =
+                                !isOpeningBalance && isDirectToSeller && debtType == DebtType.FORMAL_LOAN
+                            val selectedFinancedAsset = if (directSellerMode) {
+                                activeAssets.firstOrNull { it.id == selectedAssetId }
+                            } else {
+                                null
+                            }
+                            if (directSellerMode && selectedFinancedAsset == null) {
+                                bankError = "Please select or create a Financed Asset above"
+                                return@Button
+                            }
+                            if (!isOpeningBalance && !directSellerMode && selectedBankId == 0L) {
                                 bankError = "Please select a funding account (Bank or Cash)"
                                 return@Button
                             }
@@ -347,6 +360,8 @@ fun CreateDebtLoanScreen(
                                 isOpeningBalance = isOpeningBalance,
                                 openingRemainingAmount = parsedRemaining,
                                 interestType = interestType,
+                                isDirectToSeller = directSellerMode,
+                                directAssetAccountId = selectedFinancedAsset?.accountId,
                                 onSuccess = onNavigateBack
                             )
                         },
@@ -397,7 +412,7 @@ fun CreateDebtLoanScreen(
                 ) {
                     Text(
                         text = if (debtType == DebtType.FORMAL_LOAN) {
-                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, and Notes."
+                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, Collateral, and Notes."
                         } else {
                             "Type, Counterparty, Principal, and Account are locked to preserve ledger integrity. You can edit Due Date and Notes."
                         },
@@ -414,10 +429,18 @@ fun CreateDebtLoanScreen(
                     debtType = it
                     selectedContactAccountId = null
                     isOpeningBalance = false
+                    if (it != DebtType.FORMAL_LOAN) {
+                        isDirectToSeller = false
+                    }
+                    bankError = null
                 },
                 isEditMode = isEditMode,
                 isOpeningBalance = isOpeningBalance,
-                onOpeningBalanceChange = { isOpeningBalance = it },
+                onOpeningBalanceChange = {
+                    isOpeningBalance = it
+                    if (it) isDirectToSeller = false
+                    bankError = null
+                },
                 counterpartyName = counterpartyName,
                 onCounterpartyNameChange = {
                     counterpartyName = it
@@ -483,8 +506,13 @@ fun CreateDebtLoanScreen(
                 liveCalculatedEmi = liveCalculatedEmi,
                 activeAssets = activeAssets,
                 selectedAssetId = selectedAssetId,
-                onAssetSelect = { selectedAssetId = it },
-                formatter = formatter
+                onAssetSelect = {
+                    selectedAssetId = it
+                    if (it != null) bankError = null
+                },
+                formatter = formatter,
+                isDirectToSeller = isDirectToSeller && debtType == DebtType.FORMAL_LOAN && !isOpeningBalance && !isEditMode,
+                onCreateFinancedAsset = onNavigateToCreateAsset
             )
 
             // Auto-calculate maturity date for Formal Loans from Start Date + Tenure Months
@@ -522,6 +550,11 @@ fun CreateDebtLoanScreen(
                 showDateFields = remember(isEditMode, debtType, amountText) {
                     isEditMode || debtType == DebtType.FORMAL_LOAN || (amountText.toDoubleOrNull()
                         ?: 0.0) > 0.0
+                },
+                isDirectToSeller = isDirectToSeller,
+                onDirectToSellerChange = {
+                    isDirectToSeller = it
+                    bankError = null
                 }
             )
 

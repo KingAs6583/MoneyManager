@@ -399,5 +399,204 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         assertTrue(legs.any { it.accountId == taxWithholding && it.amount == 1000.0 })
         org.junit.Assert.assertNull(accountDao.getAccountByName("Tax Withholding / Receivable"))
     }
+
+    @Test
+    fun voidAndDeleteSplitExpense_reversesReceivablePrincipalOnce() = runTest {
+        val repoWithDb = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            database = db
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val rahulAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Receivable: Rahul",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val debtId = db.debtLoanDao().insertDebtLoan(
+            com.fidluc.moneymanager.data.database.entity.DebtLoanEntity(
+                accountId = rahulAccId,
+                counterpartyName = "Rahul",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.LENT_TO_OTHER,
+                principalAmount = 500.0,
+                startDate = 1_700_000_000_000L,
+                status = com.fidluc.moneymanager.data.database.model.DebtStatus.ACTIVE
+            )
+        )
+
+        val splitJournalId = repoWithDb.recordSplitExpense(
+            myShare = 300.0,
+            additionalDebitLegs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = rahulAccId,
+                    amount = 200.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                )
+            ),
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Dinner split"
+        )
+
+        repoWithDb.voidTransaction(splitJournalId, "Duplicate")
+        assertEquals(300.0, db.debtLoanDao().getDebtLoanById(debtId)!!.principalAmount, 0.001)
+
+        // Deleting an already-voided split must not subtract principal a second time
+        repoWithDb.deleteTransaction(splitJournalId)
+        assertEquals(300.0, db.debtLoanDao().getDebtLoanById(debtId)!!.principalAmount, 0.001)
+    }
+
+    @Test
+    fun recordAndUpdateSplitExpense_persistsAndClearsGrossTaxMetadata() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val taxAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "GST",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val friendAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Receivable: Alex",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val friendLeg = com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+            journalId = 0L,
+            accountId = friendAccId,
+            amount = 60.0,
+            entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+        )
+
+        val journalId = transactionRepository.recordSplitExpense(
+            myShare = 50.0,
+            additionalDebitLegs = listOf(friendLeg),
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Dinner",
+            taxAmount = 9.0,
+            frictionalCost = 1.0,
+            taxAccountId = taxAccId,
+            grossTaxAmount = 18.0,
+            grossFrictionalCost = 2.0
+        )
+
+        val saved = ledgerDao.getJournalEntryById(journalId)!!
+        assertEquals(9.0, saved.taxAmount, 0.001)
+        assertEquals(1.0, saved.frictionalCost, 0.001)
+        assertEquals(18.0, saved.splitGrossTaxAmount!!, 0.001)
+        assertEquals(2.0, saved.splitGrossFrictionAmount!!, 0.001)
+
+        // Updating without extra costs must clear gross metadata to null (no stale values)
+        transactionRepository.updateSplitExpense(
+            journalId = journalId,
+            myShare = 50.0,
+            additionalDebitLegs = listOf(friendLeg.copy(amount = 50.0)),
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Dinner",
+            taxAmount = 0.0,
+            frictionalCost = 0.0,
+            taxAccountId = null,
+            grossTaxAmount = null,
+            grossFrictionalCost = null
+        )
+
+        val updated = ledgerDao.getJournalEntryById(journalId)!!
+        assertEquals(0.0, updated.taxAmount, 0.001)
+        assertEquals(0.0, updated.frictionalCost, 0.001)
+        org.junit.Assert.assertNull(updated.splitGrossTaxAmount)
+        org.junit.Assert.assertNull(updated.splitGrossFrictionAmount)
+    }
+
+    @Test
+    fun updateExpense_clearsSplitGrossTaxMetadataWhenUnsplit() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val taxAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "GST",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val friendAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Receivable: Sam",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+
+        val journalId = transactionRepository.recordSplitExpense(
+            myShare = 50.0,
+            additionalDebitLegs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = friendAccId,
+                    amount = 60.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                )
+            ),
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Lunch",
+            taxAmount = 9.0,
+            frictionalCost = 1.0,
+            taxAccountId = taxAccId,
+            grossTaxAmount = 18.0,
+            grossFrictionalCost = 2.0
+        )
+
+        transactionRepository.updateExpense(
+            journalId = journalId,
+            amount = 100.0,
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Lunch",
+            taxAmount = 18.0,
+            frictionalCost = 2.0,
+            taxAccountId = taxAccId
+        )
+
+        val unsplit = ledgerDao.getJournalEntryById(journalId)!!
+        assertEquals(18.0, unsplit.taxAmount, 0.001)
+        assertEquals(2.0, unsplit.frictionalCost, 0.001)
+        org.junit.Assert.assertNull(unsplit.splitGrossTaxAmount)
+        org.junit.Assert.assertNull(unsplit.splitGrossFrictionAmount)
+    }
 }
 

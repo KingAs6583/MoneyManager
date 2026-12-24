@@ -225,6 +225,25 @@ class PersonDebtDetailViewModel(
             it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
         }
 
+        // Exclude internal reinstatement debits (e.g., bad debt recovery journals that both
+        // debit and credit this person's account in the same journal) from cash outflow totals,
+        // while keeping the full history visible in `transactions`.
+        val internalReinstatementDebit = txList.sumOf { item ->
+            val accId = account?.id ?: return@sumOf 0.0
+            val debitOnAcc = item.legs
+                .filter { it.accountId == accId && it.entryType == EntryType.DEBIT }
+                .sumOf { it.amount }
+            val creditOnAcc = item.legs
+                .filter { it.accountId == accId && it.entryType == EntryType.CREDIT }
+                .sumOf { it.amount }
+            if (debitOnAcc > 0.005 && creditOnAcc > 0.005) {
+                minOf(debitOnAcc, creditOnAcc)
+            } else {
+                0.0
+            }
+        }
+        val adjustedOutflow = (kpis.first - internalReinstatementDebit).coerceAtLeast(0.0)
+
         PersonDebtDetailUiState(
             summary = summary,
             account = account,
@@ -240,7 +259,7 @@ class PersonDebtDetailViewModel(
             // CREDIT on Receivable (repaid to you) or Payable (borrowed by you) = cash IN
             // DEBIT on Receivable (lent by you) or Payable (paid back by you) = cash OUT
             periodInflow = kpis.second,
-            periodOutflow = kpis.first,
+            periodOutflow = adjustedOutflow,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

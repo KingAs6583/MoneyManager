@@ -23,6 +23,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,7 +60,9 @@ fun DebtLoanRepaymentAccountCard(
     onDueDateChange: (Long?) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
-    showDateFields: Boolean = true
+    showDateFields: Boolean = true,
+    isDirectToSeller: Boolean = false,
+    onDirectToSellerChange: (Boolean) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val isLent = debtType == DebtType.LENT_TO_OTHER
@@ -95,54 +98,109 @@ fun DebtLoanRepaymentAccountCard(
                     )
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = if (isLent) "PAID FROM (SOURCE ACCOUNT)" else "DEPOSITED TO (DESTINATION ACCOUNT)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (bankAccountsState.bankAccounts.isEmpty()) {
-                        Text(
-                            text = "No liquid bank or cash accounts found.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
+                    if (debtType == DebtType.FORMAL_LOAN) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            bankAccountsState.bankAccounts.forEach { acc ->
-                                val isSelected = selectedBankId == acc.id
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onBankSelect(acc.id) },
-                                    label = {
-                                        Text(
-                                            text = acc.name,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = finColors.walletBlue,
-                                        selectedLabelColor = Color.White
-                                    )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = "DIRECT TO SELLER (NO BANK FLOW)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = "Lender pays seller directly — debits Financed Asset & credits Loan without inflating bank cash flow.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Switch(
+                                checked = isDirectToSeller,
+                                onCheckedChange = onDirectToSellerChange
+                            )
                         }
                     }
 
-                    if (bankError != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    if (debtType == DebtType.FORMAL_LOAN && isDirectToSeller) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = finColors.walletBlue.copy(alpha = 0.1f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No bank account leg will be posted. Select or create the financed asset in Collateral / Security above.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        if (bankError != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = bankError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.coral
+                            )
+                        }
+                    } else {
                         Text(
-                            text = bankError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = finColors.coral
+                            text = if (isLent) "PAID FROM (SOURCE ACCOUNT)" else "DEPOSITED TO (DESTINATION ACCOUNT)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 1.sp
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (bankAccountsState.bankAccounts.isEmpty()) {
+                            Text(
+                                text = "No liquid bank or cash accounts found.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                bankAccountsState.bankAccounts.forEach { acc ->
+                                    val isSelected = selectedBankId == acc.id
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onBankSelect(acc.id) },
+                                        label = {
+                                            Text(
+                                                text = acc.name,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = finColors.walletBlue,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        if (bankError != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = bankError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = finColors.coral
+                            )
+                        }
                     }
                 }
             }

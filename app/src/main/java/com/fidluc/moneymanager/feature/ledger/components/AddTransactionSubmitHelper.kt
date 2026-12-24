@@ -127,6 +127,8 @@ internal fun submitAddTransaction(
                 } else {
                     Triple(splitCalc.myShare, 0.0, 0.0)
                 }
+                val grossTaxToStore = if (hasExtraCosts) taxAmount else null
+                val grossFrictionToStore = if (hasExtraCosts) frictionalCost else null
                 onSetSubmitting(true)
                 if (prefillJournalId != null) {
                     viewModel.updateSplitExpense(
@@ -142,7 +144,9 @@ internal fun submitAddTransaction(
                         taxAmount = myTaxShare,
                         frictionalCost = myFeeShare,
                         taxAccountId = selectedTaxAccountId,
-                        timestamp = selectedTimestamp
+                        timestamp = selectedTimestamp,
+                        grossTaxAmount = grossTaxToStore,
+                        grossFrictionalCost = grossFrictionToStore
                     )
                 } else {
                     viewModel.saveSplitExpense(
@@ -157,7 +161,9 @@ internal fun submitAddTransaction(
                         taxAmount = myTaxShare,
                         frictionalCost = myFeeShare,
                         taxAccountId = selectedTaxAccountId,
-                        timestamp = selectedTimestamp
+                        timestamp = selectedTimestamp,
+                        grossTaxAmount = grossTaxToStore,
+                        grossFrictionalCost = grossFrictionToStore
                     )
                 }
             } else if (isSplitEnabled && splitParticipants.isEmpty()) {

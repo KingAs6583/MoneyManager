@@ -167,4 +167,55 @@ class CreateRecurringTransactionViewModelTest : BaseDatabaseTest() {
             editVm.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun editExistingRule_retainsSettledLinkedLoanIdentity() = runTest {
+        val debtLoanRepo = com.fidluc.moneymanager.data.repository.DebtLoanRepository(
+            debtLoanDao = debtLoanDao,
+            accountDao = accountDao,
+            ledgerDao = ledgerDao
+        )
+        val loanAccountId = accountRepo.createAccount(
+            name = "Loan: Old Car",
+            type = AccountType.LIABILITY,
+            subType = AccountSubType.LOAN
+        )
+        val settledLoanId = debtLoanDao.insertDebtLoan(
+            com.fidluc.moneymanager.data.database.entity.DebtLoanEntity(
+                accountId = loanAccountId,
+                counterpartyName = "Old Car Loan",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.FORMAL_LOAN,
+                principalAmount = 100_000.0,
+                startDate = 5_000L,
+                status = com.fidluc.moneymanager.data.database.model.DebtStatus.SETTLED
+            )
+        )
+        val ruleId = recurringRepo.createRecurring(
+            com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity(
+                title = "Old Car EMI",
+                amount = 10_000.0,
+                fromAccountId = bankId,
+                toAccountId = loanAccountId,
+                debtLoanId = settledLoanId,
+                frequency = RecurrenceFrequency.MONTHLY,
+                nextDueDate = 5_000L,
+                autoPost = true
+            )
+        )
+
+        val editVm = CreateRecurringTransactionViewModel(
+            recurringRepo = recurringRepo,
+            accountRepo = accountRepo,
+            envelopeRepo = envelopeRepo,
+            initialRuleId = ruleId,
+            debtLoanRepo = debtLoanRepo
+        )
+        try {
+            val loaded = editVm.uiState.first { it.existingLinkedLoan != null }
+            assertEquals(settledLoanId, loaded.existingLinkedLoan?.id)
+            assertTrue(loaded.formalLoans.none { it.id == settledLoanId })
+        } finally {
+            editVm.viewModelScope.cancel()
+        }
+    }
 }

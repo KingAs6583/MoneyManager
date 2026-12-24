@@ -742,10 +742,7 @@ object BankStatementParser {
             primaryFormat.parse(rawDate)?.let { return it.time }
         } catch (_: Exception) {
         }
-        if (cachedFallbackFormat != null &&
-            cachedFallbackFormat !== primaryFormat &&
-            cachedFallbackFormat === fallbackFormats.firstOrNull()
-        ) {
+        if (cachedFallbackFormat != null && cachedFallbackFormat !== primaryFormat) {
             try {
                 cachedFallbackFormat.parse(rawDate)?.let { return it.time }
             } catch (_: Exception) {

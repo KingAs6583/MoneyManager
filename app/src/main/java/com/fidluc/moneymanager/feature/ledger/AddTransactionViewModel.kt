@@ -315,7 +315,9 @@ class AddTransactionViewModel(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
     ) {
         viewModelScope.launch(Dispatchers.Default) {
             try {
@@ -348,7 +350,9 @@ class AddTransactionViewModel(
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
                         taxAccountId = taxAccountId,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        grossTaxAmount = grossTaxAmount,
+                        grossFrictionalCost = grossFrictionalCost
                     )
                     debtRepo.syncDebtStatusesForAccounts(
                         p2pDebitLegs.map { it.accountId }.toSet()
@@ -375,7 +379,9 @@ class AddTransactionViewModel(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
     ) {
         viewModelScope.launch(Dispatchers.Default) {
             try {
@@ -398,10 +404,17 @@ class AddTransactionViewModel(
 
                     debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
 
+                    val excludedPayableOffsets = oldDebitLegs
+                        .groupBy { it.accountId }
+                        .mapValues { (_, legsForAcc) ->
+                            FinancialMathUtils.roundFiat(legsForAcc.sumOf { it.amount })
+                        }
+
                     val p2pDebitLegs = debtRepo.resolveSplitExpenseDebitLegs(
                         friendShares = friendShares,
                         notes = splitNote,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        excludedPayableOffsets = excludedPayableOffsets
                     )
                     transactionRepository.updateSplitExpense(
                         journalId = journalId,
@@ -416,7 +429,9 @@ class AddTransactionViewModel(
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
                         taxAccountId = taxAccountId,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        grossTaxAmount = grossTaxAmount,
+                        grossFrictionalCost = grossFrictionalCost
                     )
                     val newAccountIds = p2pDebitLegs.map { it.accountId }.toSet()
                     debtRepo.syncDebtStatusesForAccounts(oldAccountIds + newAccountIds)
@@ -722,8 +737,18 @@ class AddTransactionViewModel(
                     } else {
                         grossAmount
                     }
+                    val preSplitTax = journal.splitGrossTaxAmount ?: journal.taxAmount
+                    val preSplitFriction =
+                        journal.splitGrossFrictionAmount ?: journal.frictionalCost
+                    val friendTaxAndFriction = if (hasSplitLegs) {
+                        ((preSplitTax - journal.taxAmount) + (preSplitFriction - journal.frictionalCost))
+                            .coerceAtLeast(0.0)
+                    } else {
+                        0.0
+                    }
                     val baseAmount = if (hasSplitLegs) {
-                        FinancialMathUtils.roundFiat(myBaseAmount + totalFriendShares)
+                        FinancialMathUtils.roundFiat(myBaseAmount + totalFriendShares - friendTaxAndFriction)
+                            .coerceAtLeast(0.0)
                     } else {
                         myBaseAmount
                     }
@@ -750,9 +775,9 @@ class AddTransactionViewModel(
                         envelopeId = legEnvelopeId,
                         description = journal.description,
                         notes = notes,
-                        taxAmount = journal.taxAmount,
+                        taxAmount = preSplitTax,
                         taxAccountId = expenseTaxDebitLeg?.accountId,
-                        frictionalCost = journal.frictionalCost,
+                        frictionalCost = preSplitFriction,
                         linkedAssetId = journal.linkedAssetId,
                         timestamp = journal.timestamp,
                         isSplitEnabled = hasSplitLegs,

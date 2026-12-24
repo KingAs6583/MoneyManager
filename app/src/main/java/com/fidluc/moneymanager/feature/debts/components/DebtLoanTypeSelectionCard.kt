@@ -505,7 +505,7 @@ fun DebtLoanTypeSelectionCard(
                     MoneyManagerTextField(
                         value = counterpartyName,
                         onValueChange = onCounterpartyNameChange,
-                        readOnly = isEditMode,
+                        readOnly = false,
                         label = "$entityLabel Name",
                         placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., City Bank, Auto Finance" else "e.g., Friend, Landlord, Colleague",
                         isError = nameError != null,
