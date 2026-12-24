@@ -294,6 +294,8 @@ fun AccountDetailScreen(
                         accountEntity = headerState.account,
                         accountMap = txState.accountMap,
                         runningBalances = txState.runningBalances,
+                        hasMore = txState.hasMore,
+                        onLoadMore = { viewModel.loadMoreTransactions() },
                         onNavigateToTransactionDetail = onNavigateToTransactionDetail,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -333,6 +335,8 @@ fun AccountDetailScreen(
                                     accountEntity = headerState.account,
                                     accountMap = txState.accountMap,
                                     runningBalances = txState.runningBalances,
+                                    hasMore = txState.hasMore,
+                                    onLoadMore = { viewModel.loadMoreTransactions() },
                                     onNavigateToTransactionDetail = onNavigateToTransactionDetail
                                 )
                             }

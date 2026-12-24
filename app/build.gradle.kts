@@ -26,6 +26,8 @@ android {
         }
     }
 
+    testBuildType = "uitest"
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -41,10 +43,22 @@ android {
     buildTypes {
         release {
             val releaseSigning = signingConfigs.getByName("release")
-            signingConfig = if (releaseSigning.storeFile != null) {
-                releaseSigning
-            } else {
-                signingConfigs.getByName("debug")
+            val allowUnsignedRelease = providers.gradleProperty("allowUnsignedRelease")
+                .map { it.equals("true", ignoreCase = true) }
+                .orElse(false)
+                .get()
+            val isPackagedReleaseRequested = gradle.startParameter.taskNames.any {
+                it.contains("assembleRelease", ignoreCase = true) ||
+                        it.contains("bundleRelease", ignoreCase = true)
+            }
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            } else if (isPackagedReleaseRequested && !allowUnsignedRelease) {
+                throw GradleException(
+                    "Release packaging requires KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables (or pass -PallowUnsignedRelease=true for unsigned CI/dev builds)."
+                )
+            } else if (!allowUnsignedRelease) {
+                signingConfig = signingConfigs.getByName("debug")
             }
             optimization {
                 enable = true
@@ -62,12 +76,24 @@ android {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
         }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         create("benchmark") {
             initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             isDebuggable = false
             isProfileable = true
+        }
+        create("uitest") {
+            initWith(buildTypes.getByName("debug"))
+            applicationIdSuffix = ".uitest"
+            versionNameSuffix = "-uitest"
+            matchingFallbacks += listOf("debug")
+            isDebuggable = true
         }
     }
     compileOptions {
@@ -109,16 +135,21 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "2048m"
-                it.forkEvery = 15
+                it.forkEvery = 40
+                val includeStressTests =
+                    providers.gradleProperty("includeStressTests").orNull == "true"
+                if (!includeStressTests) {
+                    it.exclude("**/stresstest/**")
+                }
             }
         }
     }
 
     lint {
         lintConfig = file("lint.xml")
-        abortOnError = false
+        abortOnError = true
         checkDependencies = false
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         ignoreTestSources = true
         checkTestSources = false
         disable += setOf("TrustAllX509TrustManager")
@@ -193,8 +224,10 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.uiautomator)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    add("uitestImplementation", libs.androidx.compose.ui.test.manifest)
 }
 
 kotlin {

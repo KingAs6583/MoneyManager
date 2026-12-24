@@ -436,6 +436,15 @@ class DebtLoanRepository(
         foreclosureExpenseAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
+            require(principalAmount.isFinite() && principalAmount >= 0.0) {
+                "Principal amount must be finite and non-negative: $principalAmount"
+            }
+            require(interestAmount.isFinite() && interestAmount >= 0.0) {
+                "Interest amount must be finite and non-negative: $interestAmount"
+            }
+            require(foreclosureCharges.isFinite() && foreclosureCharges >= 0.0) {
+                "Foreclosure charges must be finite and non-negative: $foreclosureCharges"
+            }
             val roundedPrincipal = FinancialMathUtils.roundFiat(principalAmount)
             val roundedInterest = FinancialMathUtils.roundFiat(interestAmount)
             val roundedCharges = FinancialMathUtils.roundFiat(foreclosureCharges)

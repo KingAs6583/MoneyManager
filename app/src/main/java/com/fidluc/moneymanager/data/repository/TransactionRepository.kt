@@ -328,7 +328,9 @@ class TransactionRepository(
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Income amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be finite and non-negative: $frictionalCost" }
         val roundedGross = FinancialMathUtils.roundFiat(amount)
         val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
         val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
@@ -429,7 +431,9 @@ class TransactionRepository(
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Income amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be finite and non-negative: $frictionalCost" }
         val roundedGross = FinancialMathUtils.roundFiat(amount)
         val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
         val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
@@ -539,7 +543,9 @@ class TransactionRepository(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Transfer amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be positive: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Transfer amount must be at least 0.01: $amount" }
         require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
 
         val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
@@ -556,7 +562,7 @@ class TransactionRepository(
                 journalId = 0,
                 accountId = toAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.DEBIT,
                 notes = sanitizedNotes
             ),
@@ -564,7 +570,7 @@ class TransactionRepository(
                 journalId = 0,
                 accountId = fromAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.CREDIT,
                 notes = sanitizedNotes
             )
@@ -612,7 +618,9 @@ class TransactionRepository(
         accountType: AccountType = AccountType.ASSET,
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        if (amount <= 0.0) return@withContext 0L
+        require(amount.isFinite()) { "Opening balance must be finite: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        if (roundedAmount <= 0.0) return@withContext 0L
         val sanitizedName = accountName.toStandardizedName()
 
         val journal = JournalEntryEntity(
@@ -626,14 +634,14 @@ class TransactionRepository(
                 LedgerEntryEntity(
                     journalId = 0,
                     accountId = openingEquityAccountId,
-                    amount = amount,
+                    amount = roundedAmount,
                     entryType = EntryType.DEBIT,
                     notes = "Opening balance equity debit for liability"
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
                     accountId = accountId,
-                    amount = amount,
+                    amount = roundedAmount,
                     entryType = EntryType.CREDIT,
                     notes = "Initial opening liability balance"
                 )
@@ -643,14 +651,14 @@ class TransactionRepository(
                 LedgerEntryEntity(
                     journalId = 0,
                     accountId = accountId,
-                    amount = amount,
+                    amount = roundedAmount,
                     entryType = EntryType.DEBIT,
                     notes = "Initial opening asset balance"
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
                     accountId = openingEquityAccountId,
-                    amount = amount,
+                    amount = roundedAmount,
                     entryType = EntryType.CREDIT,
                     notes = "Opening balance equity credit"
                 )
@@ -672,9 +680,11 @@ class TransactionRepository(
         accountName: String,
         accountType: AccountType = AccountType.ASSET
     ) = withContext(ioDispatcher) {
+        require(amount.isFinite()) { "Opening balance must be finite: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         val existing = ledgerDao.getOpeningBalanceTransactionForAccount(accountId)
         if (existing != null) {
-            if (amount <= 0.0) {
+            if (roundedAmount <= 0.0) {
                 ledgerDao.deleteTransaction(existing.journal.id)
             } else {
                 val sanitizedName = accountName.toStandardizedName()
@@ -689,14 +699,14 @@ class TransactionRepository(
                         LedgerEntryEntity(
                             journalId = existing.journal.id,
                             accountId = targetEquityId,
-                            amount = amount,
+                            amount = roundedAmount,
                             entryType = EntryType.DEBIT,
                             notes = "Opening balance equity debit for liability"
                         ),
                         LedgerEntryEntity(
                             journalId = existing.journal.id,
                             accountId = accountId,
-                            amount = amount,
+                            amount = roundedAmount,
                             entryType = EntryType.CREDIT,
                             notes = "Initial opening liability balance"
                         )
@@ -706,14 +716,14 @@ class TransactionRepository(
                         LedgerEntryEntity(
                             journalId = existing.journal.id,
                             accountId = accountId,
-                            amount = amount,
+                            amount = roundedAmount,
                             entryType = EntryType.DEBIT,
                             notes = "Initial opening asset balance"
                         ),
                         LedgerEntryEntity(
                             journalId = existing.journal.id,
                             accountId = targetEquityId,
-                            amount = amount,
+                            amount = roundedAmount,
                             entryType = EntryType.CREDIT,
                             notes = "Opening balance equity credit"
                         )
@@ -721,9 +731,9 @@ class TransactionRepository(
                 }
                 ledgerDao.updateBalancedTransaction(existing.journal.id, journal, legs, emptyList())
             }
-        } else if (amount > 0.0) {
+        } else if (roundedAmount > 0.0) {
             recordOpeningBalance(
-                amount = amount,
+                amount = roundedAmount,
                 accountId = accountId,
                 openingEquityAccountId = openingEquityAccountId,
                 accountName = accountName,
@@ -811,7 +821,7 @@ class TransactionRepository(
         }
 
     fun observeLinkedChildJournals(parentJournalId: Long): Flow<List<JournalEntryEntity>> =
-        ledgerDao.observeLinkedChildJournals(parentJournalId)
+        ledgerDao.observeLinkedChildJournals(parentJournalId).distinctUntilChanged()
 
     /**
      * Atomically update an existing income transaction in place, preserving journal ID and all foreign references.
@@ -902,4 +912,15 @@ class TransactionRepository(
     fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double> =
         analyticsDao.observeAccountSignedBalanceBefore(accountId, beforeTimestamp)
             .distinctUntilChanged()
+
+    fun observeAccountSignedBalanceBefore(
+        accountId: Long,
+        beforeTimestamp: Long,
+        beforeJournalId: Long
+    ): Flow<Double> =
+        analyticsDao.observeAccountSignedBalanceBefore(
+            accountId,
+            beforeTimestamp,
+            beforeJournalId
+        ).distinctUntilChanged()
 }

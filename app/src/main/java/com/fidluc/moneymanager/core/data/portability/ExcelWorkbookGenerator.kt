@@ -9,6 +9,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import com.fidluc.sheetstream.PredefinedStyle
 import com.fidluc.sheetstream.SheetStream
@@ -66,7 +67,10 @@ object ExcelWorkbookGenerator {
         val taxpayerType: TaxpayerType,
         val profileName: String = "",
         val estimatedIncomeTax: Double = 0.0,
-        val allowableDeductions: Double = 0.0
+        val allowableDeductions: Double = 0.0,
+        val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
+        val cessOrSurtaxPct: Double = 0.0,
+        val applyCessToCapitalGains: Boolean = true
     )
 
     suspend fun generateFiscalYearWorkbook(
@@ -210,7 +214,11 @@ object ExcelWorkbookGenerator {
             database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaidTax =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(periodTrades)
+        val effectiveTaxPolicyConfig = taxContext?.taxPolicyConfig ?: TaxPolicyConfig()
+        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(
+            trades = periodTrades,
+            config = effectiveTaxPolicyConfig
+        )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
 
@@ -481,9 +489,16 @@ object ExcelWorkbookGenerator {
                         )
                     }
                     row {
+                        val cessPct = (taxContext?.cessOrSurtaxPct ?: 0.0).coerceAtLeast(0.0)
+                        val cgTaxWithCess =
+                            if (taxContext?.applyCessToCapitalGains != false && cessPct > 0.0) {
+                                round2(cgSummary.totalCapitalGainsTax * (1.0 + cessPct / 100.0))
+                            } else {
+                                round2(cgSummary.totalCapitalGainsTax)
+                            }
                         cell("Total Capital Gains Tax")
                         cell("CAPITAL_GAINS")
-                        cell(round2(cgSummary.totalCapitalGainsTax), PredefinedStyle.EXPENSE)
+                        cell(cgTaxWithCess, PredefinedStyle.EXPENSE)
                     }
                     row {
                         cell("TDS / Withholding Tax Paid")

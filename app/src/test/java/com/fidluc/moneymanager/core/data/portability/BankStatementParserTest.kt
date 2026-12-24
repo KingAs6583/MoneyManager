@@ -475,4 +475,12 @@ class BankStatementParserTest {
             java.util.TimeZone.setDefault(originalTz)
         }
     }
+
+    @Test
+    fun sanitizeNumber_rejectsNaNAndInfinity() {
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("NaN"))
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("Infinity"))
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("-Infinity"))
+        assertEquals(1234.5, PortfolioHoldingsCsvParser.sanitizeNumber("₹1,234.50")!!, 0.001)
+    }
 }

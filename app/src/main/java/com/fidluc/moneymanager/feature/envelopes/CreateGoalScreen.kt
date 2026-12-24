@@ -252,7 +252,7 @@ fun CreateGoalScreen(
                         return@Button
                     }
                     val target = targetText.toDoubleOrNull() ?: 0.0
-                    if (target <= 0.0) {
+                    if (!target.isFinite() || target <= 0.0) {
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar("Target savings amount must be greater than zero")
                         }
@@ -260,6 +260,12 @@ fun CreateGoalScreen(
                     }
 
                     val initialSaved = savedText.toDoubleOrNull() ?: 0.0
+                    if (!initialSaved.isFinite() || initialSaved < 0.0) {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Initial saved amount must be a valid non-negative number")
+                        }
+                        return@Button
+                    }
                     val goal =
                         (initialGoal ?: GoalEntity(name = trimmedName, targetAmount = target)).copy(
                             name = trimmedName,

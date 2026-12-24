@@ -63,6 +63,12 @@ data class StagedTransactionEntity(
     @ColumnInfo(name = "description")
     val description: String,
 
+    @ColumnInfo(name = "raw_description")
+    val rawDescription: String? = null,
+
+    @ColumnInfo(name = "extracted_reference")
+    val extractedReference: String? = null,
+
     @ColumnInfo(name = "debit_amount")
     val debitAmount: Double,
 

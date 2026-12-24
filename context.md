@@ -27,8 +27,9 @@ DataStore, and Material Design 3.
       SQLite aggregate queries (`SUM(quantity * current_price)`) remain mathematically continuous,
       non-breaking, and instant at all times without network lag or missing data fallbacks.
     - `AndroidManifest.xml` declares `INTERNET` and `ACCESS_NETWORK_STATE` **solely** for optional,
-      user-initiated zero-knowledge AES-256-GCM Google Drive cloud backup & restore
-      (`GoogleDriveBackupManager` / `GoogleDriveAutoBackupWorker`).
+      user-initiated Google Drive cloud backup & restore (`GoogleDriveBackupManager` /
+      `GoogleDriveAutoBackupWorker`). Password-protected manual backups use AES-256-GCM encryption;
+      scheduled auto-backups currently upload raw `.db` snapshots over TLS.
     - Zero telemetry, zero third-party analytics, zero ads, and bank-grade privacy.
 2. **Modified Double-Entry Accounting Engine**:
     - Every transaction follows formal double-entry bookkeeping
@@ -76,6 +77,29 @@ DataStore, and Material Design 3.
       `transactionsUiState`, etc.) sharing upstream streams via `shareIn` or private flows.
     - Inactive tabs/sheets in Compose have zero active subscribers, stopping Room database
       observation after 5 seconds via `WhileSubscribed(5000L)`.
+
+### Core Real-World Workflows:
+
+- **Weekly Statement Reconciliation:** Separate real accounts (salary, dedicated spending/UPI, and
+  cash) are reconciled offline against CSV/TSV, Excel, and PDF statements with a staged Sandbox,
+  `BANK_CHARGES` triage, learned merchant rules (`MerchantRuleEntity`), and 1-to-1 same-day
+  duplicate detection (`CalendarDayDeduplicator`, including Sandbox-vs-Sandbox duplicates).
+- **Protected Reserves & Co-Mingled Funds:** Decoupled virtual envelopes (`EnvelopeEntity`) handle
+  both purpose-based salary/income allocations and isolating protected or co-mingled/third-party
+  held funds inside a shared bank account (`is_protected = 1`) without altering real ledger
+  accounts.
+- **Asset Lifecycle & Replacement Sinking Funds:** Capitalized physical assets track useful life,
+  depreciation schedules, frictional costs (The Gold Rule), lifetime maintenance TCO, and optional
+  stock/investment sinking-fund links (`sinking_fund_asset_id`). Warranty/serial details are stored
+  as free-text in `notes`.
+- **Multi-Brokerage & Dual-Intent Investing:** Separate brokerage accounts combined with `LONG_TERM`
+  vs. `TRADING` intent tags allow holding the same security for both long-term wealth and active
+  swing trading while tracking itemized statutory/DP charges (`dp_charges`) and corporate actions.
+- **Dual-Role P2P Lending & Bad Debt:** A single counterparty can act as both borrower and lender
+  with automatic Dr/Cr net offsetting, plus explicit bad debt write-off and recovery workflows.
+- **Offline Spreadsheet Alternative & Daily Backups:** Designed as a phone-first, offline-capable
+  double-entry system with automated daily local SAF folder (`LocalAutoBackupWorker`) and optional
+  Google Drive (`GoogleDriveAutoBackupWorker`) `.db` snapshots.
 
 ---
 
@@ -187,7 +211,9 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 4. **`EnvelopeEntity` (`envelopes`)**:
     - Virtual spending and reserve envelopes.
     - Fields: `id`, `name`, `color_hex`, `icon_name`, `target_monthly_budget`, `cap_amount`,
-      `order_index`, `is_archived`, `created_at`.
+      `rollover_mode` (`ACCUMULATE`, `SWEEP_TO_POOL`), `envelope_type` (`SPENDING`, `SAVINGS_GOAL`,
+      `ASSET_RESERVE`, `DEBT_PAYOFF`), `is_protected` (protects reserved or co-mingled/third-party
+      held funds), `order_index`, `is_archived`, `created_at`, `updated_at`.
     - Indices: `(name)`, `(order_index)`.
 
 5. **`EnvelopeRuleEntity` (`envelope_rules`)**:
@@ -205,7 +231,8 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
     - Fields: `id`, `account_id`, `asset_name`, `category` (`AssetCategory`), `purchase_date`,
       `purchase_cost`, `frictional_cost`, `salvage_value`, `useful_life_months`,
       `depreciation_method`, `quantity`, `unit`, `unit_price`, `current_market_rate`, `purity`,
-      `status`, `reserve_envelope_id`, `include_in_net_worth`, `notes`.
+      `status`, `reserve_envelope_id`, `include_in_net_worth`, `notes` (free-text, including
+      serial/warranty info; no separate warranty date column).
 
 8. **`DepreciationScheduleEntity` (`depreciation_schedules`)**:
     - Amortization wear-and-tear schedules (`STRAIGHT_LINE`, `REDUCING_BALANCE`).
@@ -254,7 +281,8 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
 
 18. **`InvestmentTradeEntity` (`investment_trades`)**:
     - Executed trade orders, swing positions, itemized statutory/brokerage charges (`brokerage_fee`,
-      `stt`, `stamp_duty`, `exchange_turnover_fee`, `gst`), and realized net P&L records.
+      `stt`, `stamp_duty`, `exchange_turnover_fee`, `gst`, `dp_charges`, `total_charges`), and
+      realized P&L records (`gross_pnl`, `net_pnl`, `trade_status`).
     - Links to `accounts` (`account_id`), `journal_entries` (`journal_id`), and `asset_holdings`
       (`sinking_fund_asset_id`) with `intent_tag` (`LONG_TERM` vs `TRADING`), `trade_type`,
       `trade_timestamp`, `exit_timestamp`, `quantity`, `entry_price`, and `exit_price`.
@@ -264,13 +292,19 @@ $$\text{Net Worth} = \text{Total Assets} - \text{Total Liabilities}$$
       `country_code`, `currency_code`, `is_custom`, `is_default`, `fiscal_year_start_month`).
     - Stores `standard_deduction`, `income_tax_brackets_json`, `zero_tax_rebate_limit`,
       `cess_or_surtax_pct`, capital gains holding periods & rates (`stcg_rate`, `ltcg_rate`,
-      `ltcg_annual_exemption`), `advance_tax_threshold`, `advance_tax_schedule_json`, indirect tax
-      defaults (`GST`/`VAT`), and withholding (`TDS`) defaults.
+      `other_ltcg_rate`, `ltcg_annual_exemption`), `advance_tax_threshold`,
+      `advance_tax_schedule_json`, indirect tax defaults (`GST`/`VAT`), withholding (`TDS`)
+      defaults, and adaptive policy flags (`rebate_mode`, `max_rebate_amount`,
+      `allow_itemized_deductions`, `allow_stcl_against_ltcg`, `apply_cess_to_capital_gains`).
+    - Seeded with 8 templates in `DefaultDataSeeder.kt`: `in_new_2024`, `in_old_2024`,
+      `us_federal_2024`, `uk_hmrc_2024`, `sg_iras_2024` (Singapore IRAS), `au_ato_2024`
+      (Australia ATO), `universal_custom`, and `universal_flat_15`.
 
 20. **`StagedTransactionEntity` (`staged_transactions`)**:
     - Sandbox staging rows parsed from CSV, Excel (`.xls`/`.xlsx`), or PDF bank/credit-card
-      statements prior to double-entry ledger commit, tracking duplicate match status
-      (`FuzzyDuplicateMatcher`), suggested category/account, and approval state.
+      statements prior to double-entry ledger commit, storing nullable `raw_description` and
+      `extracted_reference` alongside duplicate match status (`FuzzyDuplicateMatcher`), suggested
+      category/account, and approval state.
 
 21. **`MerchantRuleEntity` (`merchant_rules`)**:
     - Learned merchant/narration-to-category mapping rules automatically persisted during Statement
@@ -348,7 +382,7 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 ### Phase 1: Core Navigation & Clean Architecture
 
 - **Home is Ledger**: `LedgerRoute` is the primary `startDestination`.
-- **Bottom Navigation Structure**: `[ Trans (Ledger) | Stats | Accounts | Portfolio | Settings ]`.
+- **Bottom Navigation Structure**: `[ Ledger | Accounts | Wealth | Stats | Settings ]`.
 - **Net Worth Command Center**: Consolidated inside Portfolio (`InvestmentsScreen.kt`) with
   visual eye mask toggle (`NORMAL` ↔ `MASKED`), while Accounts (`AccountsHubScreen.kt`) directly
   lists all
@@ -409,9 +443,12 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
     - **Dual Restore Flow**: Full Restore (with automatic safety rollback snapshot) vs Smart Merge &
       Append Records (diffs accounts and deduplicates transactions using SQLite with zero app
       restart).
-- **Bank Statement CSV Ingestion Wizard**:
-    - 100% on-device streaming parser (`BufferedReader.lineSequence()`) with SHA-256 fingerprint
-      deduplication.
+- **Bank Statement Ingestion Wizard (CSV / Excel / PDF)**:
+    - 100% on-device streaming parser (`sheetstream`, `pdftablestream`, and line-by-line CSV/TSV)
+      with SHA-256 fingerprint deduplication, 1-to-1 same-day duplicate checks across both Ledger
+      and
+      Sandbox-vs-Sandbox (`CalendarDayDeduplicator`), and ±2-day fuzzy matching
+      (`FuzzyDuplicateMatcher`).
     - 3-step wizard: Pick Account & CSV $\rightarrow$ Confirm Column Mapping, Date Format & Fallback
       Category $\rightarrow$ Dry-run preview summary & atomic commit.
 
@@ -503,21 +540,24 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
       Cash Flow, Tax Schedule PDF/CSV export. Navigable directly from Analytics (`StatsScreen.kt`
       TopBar) and Settings. Features interactive Material 3 `DateRangePicker` modal for custom
       scoping periods.
-    - **Bank Statement Ingestion (`feature/statements`)**: CSV/OFX/QIF bank statement parsing,
-      column auto-mapping with interactive manual dropdown overrides, SHA-256 fingerprint
+  - **Bank Statement Ingestion (`feature/statements`)**: CSV/TSV, Excel (`.xls`/`.xlsx`), and PDF
+    bank/card statement parsing (`sheetstream`, `pdftablestream`), column auto-mapping with
+    interactive manual dropdown overrides, `CalendarDayDeduplicator` + `FuzzyDuplicateMatcher`
       deduplication, and atomic double-entry batch import. Modularized into 3 distinct step
       components (`StatementTargetFileStep`, `StatementColumnMappingStep`,
       `StatementPreviewCommitStep`). Navigable from Ledger (`LedgerScreen.kt`), Account Detail
       (`AccountDetailScreen.kt`), and Settings with prefilled `targetAccountId`.
     - **Data Portability & Encrypted Cloud Backup (`feature/portability`)**: Streamlined to strictly
-      handle AES-256-GCM database backups, Google Drive auto-sync, SAF snapshot export/restore, and
-      SQLite vacuum/defrag. Cloud sync is cleanly delegated to `GoogleDriveSyncCoordinator.kt`.
+      handle optional AES-256-GCM encrypted manual database backups, daily local SAF auto-backup
+      (`LocalAutoBackupScheduler` / `LocalAutoBackupWorker`), Google Drive auto-sync, SAF snapshot
+      export/restore, and SQLite vacuum/defrag. Cloud sync is cleanly delegated to
+      `GoogleDriveSyncCoordinator.kt`.
       Modularized into standalone cards (`VaultOverviewCard`, `QuickBackupCard`,
       `LocalBackupsListCard`, `ExternalFileBackupCard` inside Advanced accordion,
       `GoogleDriveBackupCard` with collapsible list and live last-synced timestamp).
-- **Anti-God Object & File Size Guardrail**: Every single file strictly capped under 300-350 lines;
-  single-responsibility ViewModels exposing sliced, lifecycle-bound StateFlows
-  (`WhileSubscribed(5000L)`).
+- **Anti-God Object & File Size Guardrail**: Target modular files under ~350 lines (see
+  `issues.md` for the active >850-line watchlist); single-responsibility ViewModels exposing sliced,
+  lifecycle-bound StateFlows (`WhileSubscribed(5000L)`).
 - **Stream I/O & Memory Safety**: Line-by-line buffered stream parsing (`BufferedReader.useLines`),
   eliminating giant heap allocations. Reusable date formatters pre-instantiated per parse run,
   achieving zero allocations in hot row loops.
@@ -597,15 +637,19 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
 
 ### Phase 13: Google Drive Encrypted Backup, Charts, Modular NavGraphs & QA Test Hub
 
-- **Google Drive Cloud Backup (`core/cloud/`)**:
+- **Google Drive Cloud Backup & Local Auto-Backup (`core/cloud/`, `core/data/portability/`)**:
     - `GoogleDriveBackupManager` uses Google Identity Services (`AuthorizationClient`) and Drive API
-      v3 to manage zero-knowledge AES-256-GCM encrypted backups in the `"MoneyManager Backups"`
-      folder. Asynchronously resolves real account email via `Drive.about().get()` and exposes
-      `lastSyncedTimestamp`.
-    - `GoogleDriveAutoBackupScheduler` & `GoogleDriveAutoBackupWorker` schedule periodic background
-      WorkManager backups when `auto_drive_backup_enabled` is active. Enforces age-based 5-day
-      retention (`BACKUP_MAX_AGE_MS = 5 days`), fresh metadata synchronization before pruning, and
-      always preserves the latest backup.
+      v3 to manage optional AES-256-GCM encrypted manual backups and daily `.db` auto-backups in the
+      `"MoneyManager Backups"` folder. Asynchronously resolves real account email via
+      `Drive.about().get()` and exposes `lastSyncedTimestamp`.
+    - `GoogleDriveAutoBackupScheduler` & `GoogleDriveAutoBackupWorker` schedule daily (24h, 2h flex)
+      WorkManager backups with `NetworkType.CONNECTED` and battery-not-low constraints when
+      `auto_drive_backup_enabled` is active. Currently uploads unencrypted `.db` snapshots
+      (`password = null`, `isEncrypted = false`), enforces age-based 5-day retention
+      (`BACKUP_MAX_AGE_MS = 5 days`), syncs fresh metadata before pruning, and always preserves the
+      latest backup.
+    - `LocalAutoBackupScheduler` & `LocalAutoBackupWorker` run a matching daily WorkManager task
+      saving unencrypted `.db` snapshots into the user's selected SAF `Backups/` folder.
     - Cloud backups and auto-snapshots follow standard human-readable naming
       `mmbackup_yyyyMMdd_HHmm.db[.enc]`.
     - UI de-cluttering: `BackupRestoreTabContent` prioritizes Google Drive at the top, includes
@@ -740,8 +784,9 @@ com.fidluc.moneymanager/
    analytics SDKs, or live external market-data/currency-conversion APIs. All market valuations
    (`current_price`, `current_market_rate`, LTP) are strictly local last-entered values set manually
    by the user (defaulting to purchase cost basis, never `null`). Network permissions (`INTERNET`,
-   `ACCESS_NETWORK_STATE`) are restricted exclusively to optional user-initiated AES-256-GCM
-   Google Drive backup & restore.
+   `ACCESS_NETWORK_STATE`) are restricted exclusively to optional user-initiated Google Drive
+   backup & restore (AES-256-GCM encryption for password-protected manual backups; scheduled
+   auto-backups currently upload raw `.db` snapshots over TLS).
 2. **Pre-Production Unified Schema & Future Migrations**: While pre-production, the app maintains a
    clean unified baseline at `version = 1` with
    `fallbackToDestructiveMigration(dropAllTables = true)`. Once released to production, all future
@@ -851,13 +896,14 @@ com.fidluc.moneymanager/
       with pre-filled deficit amounts
       to keep the primary tab list fast, minimal, and focused.
 16. **Anti-God Object, Domain Separation & Stream Parsing Invariant**:
-    - Every source file must strictly remain under 300-350 lines. ViewModels must have a single
-      clear domain responsibility.
+    - Aim to keep source files modular (target ~300–350 lines; active watchlist tracked in
+      `issues.md`). ViewModels must have a single clear domain responsibility.
     - Financial Reports, Bank Statement Ingestion, and System Data Portability/Backup must remain
       strictly decoupled across distinct feature packages (`feature/reports`, `feature/statements`,
       `feature/portability`).
-    - File ingestion (CSV/OFX) must always use line-by-line streaming (`BufferedReader.useLines` /
-      `lineSequence()`) and limit file sizes (<15MB) to prevent heap spikes and GC stalls.
+    - File ingestion (CSV/TSV, Excel `.xls`/`.xlsx`, and PDF) must always use streaming readers
+      (`sheetstream`, `pdftablestream`, `BufferedReader.useLines` / `lineSequence()`) and limit file
+      sizes (<15MB) to prevent heap spikes and GC stalls.
     - All external text descriptions from statement files must be sanitized of formula triggers
       (`=`, `+`, `-`, `@`) prior to database insertion.
     - Exported PDF documents must be generated to cache files deterministically and shared via
@@ -886,7 +932,7 @@ com.fidluc.moneymanager/
       collapsing headers via `exitUntilCollapsed` nested scrolling so fixed cards do not starve
       scrollable list real-estate on small displays.
 18. **Phase 3–5 Runtime Optimization Standards**:
-    - **`viewModelFactory` DSL**: All 27 ViewModel factories use
+    - **`viewModelFactory` DSL**: All 28 ViewModel factories (across 31 ViewModel classes) use
       `viewModelFactory { initializer { ... } }`
       in companion objects (zero `@Suppress("UNCHECKED_CAST")` boilerplate or anonymous
       `ViewModelProvider.Factory` classes).

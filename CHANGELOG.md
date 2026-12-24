@@ -6,6 +6,15 @@ All notable changes to Money Manager are documented in this file.
 
 ### Added
 
+- **Country-Adaptive Tax Templates (`tax_templates`):** Added 6 policy columns (`rebate_mode`,
+  `max_rebate_amount`, `allow_itemized_deductions`, `allow_stcl_against_ltcg`, `other_ltcg_rate`,
+  `apply_cess_to_capital_gains`), full profile JSON import/export in `TaxProfileParser` and
+  `TaxJsonEditorTab`, and 2 new seeded profiles (`sg_iras_2024`, `au_ato_2024`) for 8 total.
+- **Statement Staging Durability (`staged_transactions`):** Added nullable `raw_description` and
+  `extracted_reference` columns (DB stays v1) plus `AssetDao.getScheduleById()` and
+  `DatabaseMergePreview.blockingLinkedAssetCount`.
+- **Account Detail `ALL_TIME` Pagination:** Added `_allTimeLimit = 200`, `loadMoreTransactions()`,
+  `hasMore`, and SQLite carry-over support in `AccountDetailViewModel`.
 - **P2P Split Backend Linkage (`TC-04-07`):** Added nullable `linked_parent_journal_id` column and
   `index_journal_linked_parent` index on `journal_entries`, with insert-time propagation from split
   expenses to P2P receivable/repayment journals.
@@ -18,6 +27,22 @@ All notable changes to Money Manager are documented in this file.
 
 ### Changed & Fixed
 
+- **Deep Code Review Remediation (Phases 1-7, 44/44 Audit Findings Closed):**
+    - Proportional cess split into `C5` (actual YTD income tax) and `C8` (capital gains tax gated by
+      `applyCessToCapitalGains`) while preserving `C9`-`C14` references in `ExcelWorkbookGenerator`.
+    - Backup/merge/CSV hardening: `BackupSqliteValidator` parity, `preserveSafetySnapshot` wipe,
+      two-pass account hierarchy & journal link backfill, `"mc_"` temp prefix (`MAX_PATH`), and
+      `isFinite()` guards across repositories, parsers, and ViewModels.
+    - Atomicity & guards: `EnvelopeDao.replaceIncomeAllocations` &
+      `createEnvelopeWithOpeningBalance`,
+      `InvestmentRepository.updatePrice`/`updatePriceForSymbol`,
+      `PersonalDebtLedgerDelegate.recoverBadDebt`,
+      `LedgerViewModel` bulk `AtomicBoolean` guard, `InvestmentsAssetDelegate` decoupled optional
+      depreciation reserve + `depreciationInFlight` guard, and `PERF-02` `.distinctUntilChanged()`.
+    - Analytics & pre-launch polish: income-bearing health SR calculations, decoupled `StatsSplit` /
+      `StatsTrends` flows, `REL-02` (fail-loud release keystore + lint gates), `LOG-01`
+      (`AppLogger.d` + R8 `e(...)` strip), and `UX-01` (`TextOverflow.Ellipsis` +
+      `heightIn(max = ...)`).
 - **Income Reallocation (`TC-04-01`, `TC-04-09`):** Wired
   `AddTransactionViewModel.updateIncome(...)` to re-run `EnvelopeAllocationEngine` and replace
   allocations via `EnvelopeRepository.replaceIncomeAllocationsForJournal`.

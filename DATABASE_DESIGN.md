@@ -217,7 +217,7 @@ Central registry of all financial accounts and categories across the 5 primary a
 | `currency`             | `TEXT`      | `NOT NULL DEFAULT 'INR'`                               | ISO 4217 currency code                                                                                                                        |
 | `is_active`            | `INTEGER`   | `NOT NULL DEFAULT 1`                                   | Boolean flag (1=Active, 0=Archived)                                                                                                           |
 | `include_in_net_worth` | `INTEGER`   | `NOT NULL DEFAULT 1`                                   | 1 if account balance is counted in Net Worth totals, 0 if excluded                                                                            |
-| `display_percentage`   | `REAL`      | `NOT NULL DEFAULT 100.0`                               | Stealth presentation multiplier for income accounts (e.g. 70.0 for 70%)                                                                       |
+| `display_percentage`   | `REAL`      | `NOT NULL DEFAULT 100.0`                               | Stealth presentation multiplier applied in Stealth Mode (e.g. 70.0 for 70%)                                                                   |
 | `notes`                | `TEXT`      | `DEFAULT ''`                                           | Optional user notes or account number info                                                                                                    |
 | `created_at`           | `INTEGER`   | `NOT NULL`                                             | Epoch timestamp in milliseconds                                                                                                               |
 | `updated_at`           | `INTEGER`   | `NOT NULL`                                             | Epoch timestamp in milliseconds                                                                                                               |
@@ -279,17 +279,20 @@ Enforces $\sum \text{Debit} = \sum \text{Credit}$.
 
 Virtual envelopes representing budgeting allocations against aggregate liquid cash.
 
-| Column Name             | SQLite Type | Constraints                 | Description                                                      |
-|:------------------------|:------------|:----------------------------|:-----------------------------------------------------------------|
-| `id`                    | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT` | Unique envelope ID                                               |
-| `name`                  | `TEXT`      | `NOT NULL UNIQUE`           | Envelope label (e.g., "Essentials", "Emergency", "Upgrades")     |
-| `color_hex`             | `TEXT`      | `NOT NULL`                  | Color token for Compose UI rendering (e.g., `#10B981`)           |
-| `icon_name`             | `TEXT`      | `NOT NULL`                  | Vector icon identifier                                           |
-| `target_monthly_budget` | `REAL`      | `NOT NULL DEFAULT 0.0`      | Target monthly allocation                                        |
-| `cap_amount`            | `REAL`      | `NOT NULL DEFAULT 0.0`      | Maximum cap (e.g., ₹2,00,000 for emergency fund, 0 for uncapped) |
-| `order_index`           | `INTEGER`   | `NOT NULL DEFAULT 0`        | UI display ordering                                              |
-| `is_archived`           | `INTEGER`   | `NOT NULL DEFAULT 0`        | 1 if archived, 0 if active                                       |
-| `created_at`            | `INTEGER`   | `NOT NULL`                  | Epoch timestamp                                                  |
+| Column Name             | SQLite Type | Constraints                     | Description                                                                     |
+|:------------------------|:------------|:--------------------------------|:--------------------------------------------------------------------------------|
+| `id`                    | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT`     | Unique envelope ID                                                              |
+| `name`                  | `TEXT`      | `NOT NULL UNIQUE`               | Envelope label (e.g., "Essentials", "Emergency", "Upgrades")                    |
+| `color_hex`             | `TEXT`      | `NOT NULL`                      | Color token for Compose UI rendering (e.g., `#10B981`)                          |
+| `icon_name`             | `TEXT`      | `NOT NULL`                      | Vector icon identifier                                                          |
+| `target_monthly_budget` | `REAL`      | `NOT NULL DEFAULT 0.0`          | Target monthly allocation                                                       |
+| `cap_amount`            | `REAL`      | `NOT NULL DEFAULT 0.0`          | Maximum cap (e.g., ₹2,00,000 for emergency fund, 0 for uncapped)                |
+| `rollover_mode`         | `TEXT`      | `NOT NULL DEFAULT 'ACCUMULATE'` | `ACCUMULATE` (sinking fund) or `SWEEP_TO_POOL` (monthly reset)                  |
+| `envelope_type`         | `TEXT`      | `NOT NULL DEFAULT 'SPENDING'`   | `SPENDING`, `SAVINGS_GOAL`, `ASSET_RESERVE`, or `DEBT_PAYOFF`                   |
+| `is_protected`          | `INTEGER`   | `NOT NULL DEFAULT 0`            | 1 to protect reserved or co-mingled/third-party held funds from casual spending |
+| `order_index`           | `INTEGER`   | `NOT NULL DEFAULT 0`            | UI display ordering                                                             |
+| `is_archived`           | `INTEGER`   | `NOT NULL DEFAULT 0`            | 1 if archived, 0 if active                                                      |
+| `created_at`            | `INTEGER`   | `NOT NULL`                      | Epoch timestamp                                                                 |
 
 ---
 
@@ -333,22 +336,23 @@ Records income distributions, expense deductions, and inter-envelope transfers.
 
 Tracks durable goods, jewelry, and capital goods that depreciate or appreciate.
 
-| Column Name            | SQLite Type | Constraints                                             | Description                                                               |
-|:-----------------------|:------------|:--------------------------------------------------------|:--------------------------------------------------------------------------|
-| `id`                   | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT`                             | Unique asset holding ID                                                   |
-| `account_id`           | `INTEGER`   | `NOT NULL, REFERENCES accounts(id) ON DELETE RESTRICT`  | Associated Asset account                                                  |
-| `name`                 | `TEXT`      | `NOT NULL`                                              | Asset title (e.g., "MacBook Pro M3", "24K Gold Bar")                      |
-| `category`             | `TEXT`      | `NOT NULL`                                              | `ELECTRONICS`, `VEHICLE`, `GOLD`, `REAL_ESTATE`, `OTHER`                  |
-| `purchase_date`        | `INTEGER`   | `NOT NULL`                                              | Date of purchase (millis)                                                 |
-| `purchase_cost`        | `REAL`      | `NOT NULL`                                              | Base realizable purchase cost (capitalized in ledger)                     |
-| `frictional_cost`      | `REAL`      | `NOT NULL DEFAULT 0.0`                                  | Sunk costs paid (GST, making charges, brokerage)                          |
-| `total_outlay`         | `REAL`      | `NOT NULL`                                              | Total cash paid (`purchase_cost + frictional_cost`)                       |
-| `salvage_value`        | `REAL`      | `NOT NULL DEFAULT 0.0`                                  | Expected salvage value at end of life                                     |
-| `useful_life_months`   | `INTEGER`   | `NOT NULL DEFAULT 0`                                    | Amortization period in months                                             |
-| `depreciation_method`  | `TEXT`      | `NOT NULL DEFAULT 'STRAIGHT_LINE'`                      | `STRAIGHT_LINE`, `REDUCING_BALANCE`, `NONE`                               |
-| `reserve_envelope_id`  | `INTEGER`   | `NULLABLE, REFERENCES envelopes(id) ON DELETE SET NULL` | Envelope accumulating replacement cash                                    |
-| `include_in_net_worth` | `INTEGER`   | `NOT NULL DEFAULT 1`                                    | 1 if asset book value is counted in Net Worth calculations, 0 if excluded |
-| `status`               | `TEXT`      | `NOT NULL DEFAULT 'ACTIVE'`                             | `ACTIVE`, `DEPRECIATED`, `SOLD`                                           |
+| Column Name            | SQLite Type | Constraints                                             | Description                                                                      |
+|:-----------------------|:------------|:--------------------------------------------------------|:---------------------------------------------------------------------------------|
+| `id`                   | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT`                             | Unique asset holding ID                                                          |
+| `account_id`           | `INTEGER`   | `NOT NULL, REFERENCES accounts(id) ON DELETE RESTRICT`  | Associated Asset account                                                         |
+| `name`                 | `TEXT`      | `NOT NULL`                                              | Asset title (e.g., "MacBook Pro M3", "24K Gold Bar")                             |
+| `category`             | `TEXT`      | `NOT NULL`                                              | `ELECTRONICS`, `VEHICLE`, `GOLD`, `REAL_ESTATE`, `OTHER`                         |
+| `purchase_date`        | `INTEGER`   | `NOT NULL`                                              | Date of purchase (millis)                                                        |
+| `purchase_cost`        | `REAL`      | `NOT NULL`                                              | Base realizable purchase cost (capitalized in ledger)                            |
+| `frictional_cost`      | `REAL`      | `NOT NULL DEFAULT 0.0`                                  | Sunk costs paid (GST, making charges, brokerage)                                 |
+| `total_outlay`         | `REAL`      | `NOT NULL`                                              | Total cash paid (`purchase_cost + frictional_cost`)                              |
+| `salvage_value`        | `REAL`      | `NOT NULL DEFAULT 0.0`                                  | Expected salvage value at end of life                                            |
+| `useful_life_months`   | `INTEGER`   | `NOT NULL DEFAULT 0`                                    | Amortization period in months                                                    |
+| `depreciation_method`  | `TEXT`      | `NOT NULL DEFAULT 'STRAIGHT_LINE'`                      | `STRAIGHT_LINE`, `REDUCING_BALANCE`, `NONE`                                      |
+| `reserve_envelope_id`  | `INTEGER`   | `NULLABLE, REFERENCES envelopes(id) ON DELETE SET NULL` | Envelope accumulating replacement cash                                           |
+| `include_in_net_worth` | `INTEGER`   | `NOT NULL DEFAULT 1`                                    | 1 if asset book value is counted in Net Worth calculations, 0 if excluded        |
+| `status`               | `TEXT`      | `NOT NULL DEFAULT 'ACTIVE'`                             | `ACTIVE`, `DEPRECIATED`, `SOLD`                                                  |
+| `notes`                | `TEXT`      | `DEFAULT ''`                                            | Free-text notes (serial numbers, warranty details; no dedicated warranty column) |
 
 ---
 
@@ -475,11 +479,17 @@ CREATE VIRTUAL TABLE transactions_fts USING fts5(
 - **Table 17 (`account_fiscal_snapshots`)**: `AccountFiscalSnapshotEntity` — Fiscal-year
   closing/opening snapshots for fast rollups.
 - **Table 18 (`investment_trades`)**: `InvestmentTradeEntity` — Executed buy/sell/swing trades with
-  itemized statutory charges and `LONG_TERM` / `TRADING` intent.
+  itemized statutory charges (`brokerage_fee`, `stt`, `stamp_duty`, `exchange_turnover_fee`, `gst`,
+  `dp_charges`, `total_charges`), realized P&L (`gross_pnl`, `net_pnl`), `trade_status`, and
+  `LONG_TERM` / `TRADING` intent.
 - **Table 19 (`tax_templates`)**: `TaxTemplateEntity` — Multi-jurisdiction statutory & custom tax
-  brackets, CG rates, and advance tax schedules.
+  brackets, CG rates, advance tax schedules, and country-adaptive policy fields (`rebate_mode`,
+  `max_rebate_amount`, `allow_itemized_deductions`, `allow_stcl_against_ltcg`, `other_ltcg_rate`,
+  `apply_cess_to_capital_gains`). Seeded with 8 profiles including `sg_iras_2024` (Singapore) and
+  `au_ato_2024` (Australia).
 - **Table 20 (`staged_transactions`)** (`StagedImportDao`): `StagedTransactionEntity` — Statement
-  Sandbox staging rows (CSV/Excel/PDF) with duplicate status (`FuzzyDuplicateMatcher`), optional
+  Sandbox staging rows (CSV/Excel/PDF) with nullable `raw_description` and `extracted_reference`
+  for durable re-parsing/dedup, duplicate status (`FuzzyDuplicateMatcher`), optional
   `linked_asset_id` for Asset Service/Repair linking, and review state (`PENDING`, `UNCATEGORIZED`,
   `CONFIRMED_MOVED`, `DISCARDED`) before ledger commit.
 - **Table 21 (`merchant_rules`)** (`StagedImportDao`): `MerchantRuleEntity` — Learned

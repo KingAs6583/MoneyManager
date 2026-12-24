@@ -50,15 +50,15 @@ object CapitalGainsTaxEngine {
                     trade.assetType.equals("ETF", ignoreCase = true)
 
             if (isEquityOrMutualFund) {
-                // Listed equity / equity mutual funds: >= 365 days is Long Term
-                if (holdingDays >= 365) {
+                // Listed equity / equity mutual funds: holding threshold from active tax policy/template
+                if (holdingDays >= config.equityHoldingPeriodDays) {
                     equityLtcg += gainOrLoss
                 } else {
                     equityStcg += gainOrLoss
                 }
             } else {
-                // Gold / Bullion / Physical Assets: >= 730 days (24 months) is Long Term
-                if (holdingDays >= 730) {
+                // Gold / Bullion / Physical Assets: holding threshold from active tax policy/template
+                if (holdingDays >= config.otherAssetHoldingPeriodDays) {
                     otherLtcg += gainOrLoss
                 } else {
                     otherStcg += gainOrLoss
@@ -100,14 +100,16 @@ object CapitalGainsTaxEngine {
         }
         var remainingStcl = (if (netEquityStcg < 0.0) abs(netEquityStcg) else 0.0) +
                 (if (netOtherStcg < 0.0) abs(netOtherStcg) else 0.0)
-        if (remainingStcl > 0.0 && netLtcg > 0.0) {
-            val absorbed = min(remainingStcl, netLtcg)
-            netLtcg -= absorbed
-            remainingStcl -= absorbed
-        }
-        if (remainingStcl > 0.0 && netOtherLtcgPos > 0.0) {
-            val absorbed = min(remainingStcl, netOtherLtcgPos)
-            netOtherLtcgPos -= absorbed
+        if (config.allowStclAgainstLtcg) {
+            if (remainingStcl > 0.0 && netLtcg > 0.0) {
+                val absorbed = min(remainingStcl, netLtcg)
+                netLtcg -= absorbed
+                remainingStcl -= absorbed
+            }
+            if (remainingStcl > 0.0 && netOtherLtcgPos > 0.0) {
+                val absorbed = min(remainingStcl, netOtherLtcgPos)
+                netOtherLtcgPos -= absorbed
+            }
         }
 
         val positiveEquityStcg = netEquityStcg.coerceAtLeast(0.0)
@@ -120,7 +122,7 @@ object CapitalGainsTaxEngine {
 
         val stcgTax = FinancialMathUtils.roundTo(positiveEquityStcg * config.stcgRate, 2)
         val ltcgTax = FinancialMathUtils.roundTo(
-            (taxableEquityLtcg * config.ltcgRate) + (positiveOtherLtcg * BULLION_LTCG_RATE),
+            (taxableEquityLtcg * config.ltcgRate) + (positiveOtherLtcg * config.otherLtcgRate),
             2
         )
         val totalTax = FinancialMathUtils.roundTo(stcgTax + ltcgTax, 2)

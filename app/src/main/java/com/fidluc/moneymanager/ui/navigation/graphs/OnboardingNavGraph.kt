@@ -61,8 +61,10 @@ fun NavGraphBuilder.onboardingNavGraph(
                         arrayOf(detectedCode)
                     )
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    navController.navigate(AppRoutes.LedgerRoute) {
-                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    withContext(Dispatchers.Main) {
+                        navController.navigate(AppRoutes.LedgerRoute) {
+                            popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                        }
                     }
                 }
             },
@@ -155,8 +157,10 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
 
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    navController.navigate(AppRoutes.LedgerRoute) {
-                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    withContext(Dispatchers.Main) {
+                        navController.navigate(AppRoutes.LedgerRoute) {
+                            popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                        }
                     }
                 }
             }

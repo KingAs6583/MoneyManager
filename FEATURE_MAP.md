@@ -1046,8 +1046,9 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 
 - [
   `GoogleDriveBackupManager.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/GoogleDriveBackupManager.kt) -
-  App-specific `drive.file` / `MoneyManager Backups` storage manager for AES-256 encrypted snapshots
-  using Google Identity Services (GIS) `AuthorizationClient` and Drive API v3. Asynchronously
+  App-specific `drive.file` / `MoneyManager Backups` storage manager supporting optional AES-256
+  encrypted manual snapshots and raw `.db` auto-backups using Google Identity Services (GIS)
+  `AuthorizationClient` and Drive API v3. Asynchronously
   resolves the authenticated user's real email via
   `Drive.about().get().setFields("user(emailAddress)")`, manages `lastSyncedTimestamp` StateFlow,
   supports custom remote file naming, and coordinates live upload, download, and deletion.
@@ -1062,11 +1063,12 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
 - [
   `GoogleDriveAutoBackupScheduler.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/worker/GoogleDriveAutoBackupScheduler.kt) & [
   `GoogleDriveAutoBackupWorker.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/cloud/worker/GoogleDriveAutoBackupWorker.kt) -
-  AndroidX WorkManager periodic background worker with battery and unmetered Wi-Fi constraints.
-  Enforces strict age-based rolling retention (`BACKUP_MAX_AGE_MS = 5 days`), queries fresh metadata
-  via `syncCloudBackups()` to prevent stale reads, guarantees that the most recent backup is always
-  preserved, and uploads snapshots following the standard `mmbackup_yyyyMMdd_HHmm.db` naming
-  pattern.
+  AndroidX WorkManager periodic background worker (every 24h, 2h flex) with `NetworkType.CONNECTED`
+  and battery-not-low constraints. Enforces strict age-based rolling retention
+  (`BACKUP_MAX_AGE_MS = 5 days`), queries fresh metadata via `syncCloudBackups()` to prevent stale
+  reads, guarantees that the most recent backup is always preserved, and currently uploads
+  unencrypted snapshots (`password = null`, `isEncrypted = false`) following the standard
+  `mmbackup_yyyyMMdd_HHmm.db` naming pattern.
 
 ### Engines & Parsers (`core/data/portability/`)
 
@@ -1083,6 +1085,17 @@ reports (P&L, Balance Sheet, Ledger Audits) with fiscal year filtering.
   `BackupSqliteValidator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/BackupSqliteValidator.kt),
   and [
   `DatabaseMergeEngine.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DatabaseMergeEngine.kt).
+- [
+  `LocalAutoBackupScheduler.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/LocalAutoBackupScheduler.kt) & [
+  `LocalAutoBackupWorker.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/LocalAutoBackupWorker.kt) -
+  Periodic daily WorkManager backup writing unencrypted SQLite snapshots into the user's selected
+  SAF `Backups/` workspace folder.
+- [
+  `CalendarDayDeduplicator.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/CalendarDayDeduplicator.kt) & [
+  `FuzzyDuplicateMatcher.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/FuzzyDuplicateMatcher.kt) -
+  1-to-1 same-day duplicate detection across both committed Ledger entries and pending Sandbox rows
+  (catching duplicate charges within the same imported statement), paired with ±2-day fuzzy
+  settlement-lag matching.
 - [
   `DataPortabilityModels.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/data/portability/DataPortabilityModels.kt)
 
@@ -1236,7 +1249,9 @@ and provides interactive side-by-side regime comparison.
   `TaxTemplateDao.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/dao/TaxTemplateDao.kt)
 - **Entity**: [
   `TaxTemplateEntity.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/database/entity/TaxTemplateEntity.kt)
-  (Table: `tax_templates`)
+  (Table: `tax_templates`, 8 seeded templates including `sg_iras_2024` and `au_ato_2024`; supports
+  full DB/JSON adaptive rule flags via `TaxProfileParser.parseFullProfileJson()` /
+  `serializeFullProfileJson()` and proportional `C5`/`C8` cess export in `ExcelWorkbookGenerator`).
 
 ### Navigation Graph
 

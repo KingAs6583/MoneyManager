@@ -224,7 +224,9 @@ internal class InvestmentsTradeDelegate(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null
     ) {
         when (mode) {
             TradeEntryMode.BUY_HOLDING, TradeEntryMode.SELL_HOLDING -> {
@@ -273,6 +275,8 @@ internal class InvestmentsTradeDelegate(
                     brokerage + stt + stampDuty + exchangeCharges + gst + dpCharges,
                     2
                 )
+                val resolvedExitTs = exitTimestamp ?: System.currentTimeMillis()
+                val resolvedEntryTs = entryTimestamp ?: (resolvedExitTs - 86_400_000L)
                 portfolioTradingDelegate.recordCompletedSwingTrade(
                     brokerAccountId = brokerId,
                     symbol = symbol,
@@ -280,8 +284,8 @@ internal class InvestmentsTradeDelegate(
                     quantity = quantity,
                     entryPrice = price,
                     exitPrice = exitPrice,
-                    entryTimestamp = System.currentTimeMillis() - 86_400_000L,
-                    exitTimestamp = System.currentTimeMillis(),
+                    entryTimestamp = resolvedEntryTs,
+                    exitTimestamp = resolvedExitTs,
                     totalCharges = totalCharges,
                     notes = notes,
                     onSuccess = onSuccess
@@ -311,7 +315,9 @@ internal class InvestmentsTradeDelegate(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null
     ) {
         coroutineScope.launch {
             try {

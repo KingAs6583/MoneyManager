@@ -56,9 +56,12 @@ class TransactionDetailViewModel(
 
     val uiState: StateFlow<TransactionDetailUiState> = combine(
         transactionRepository.observeTransactionById(journalId),
-        accountRepository.observeAllActiveAccounts(),
+        accountRepository.observeAllAccountsIncludingArchived(),
         envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        envelopeRepository.observeActiveEnvelopes(),
+        combine(
+            envelopeRepository.observeActiveEnvelopes(),
+            envelopeRepository.observeArchivedEnvelopes()
+        ) { active, archived -> active + archived },
         transactionRepository.observeLinkedChildTransactions(journalId)
     ) { tx, accounts, envTxs, envelopes, childTxs ->
         val linkedSplits = childTxs.map { child ->

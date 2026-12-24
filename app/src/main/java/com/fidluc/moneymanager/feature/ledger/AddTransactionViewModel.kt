@@ -572,6 +572,10 @@ class AddTransactionViewModel(
                         val acc = accountsById[it.accountId]
                         acc != null && acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)
                     } ?: debitLegs.firstOrNull()
+                    val incomeTaxDebitLeg = debitLegs.firstOrNull { leg ->
+                        leg != depositDebitLeg &&
+                                accountsById[leg.accountId]?.type == AccountType.ASSET
+                    }
 
                     val baseAmount = incomeCreditLeg?.amount ?: debitLegs.sumOf { it.amount }
 
@@ -584,6 +588,7 @@ class AddTransactionViewModel(
                         description = journal.description,
                         notes = notes,
                         taxAmount = journal.taxAmount,
+                        taxAccountId = incomeTaxDebitLeg?.accountId,
                         frictionalCost = journal.frictionalCost,
                         linkedAssetId = journal.linkedAssetId,
                         timestamp = journal.timestamp
@@ -610,6 +615,19 @@ class AddTransactionViewModel(
                         grossAmount
                     }
 
+                    val expenseTaxDebitLeg = if (debitLegs.size > 1) {
+                        debitLegs.firstOrNull { leg ->
+                            leg != expenseDebitLeg &&
+                                    accountsById[leg.accountId]?.let { acc ->
+                                        acc.type == AccountType.EXPENSE ||
+                                                acc.type == AccountType.LIABILITY ||
+                                                acc.type == AccountType.ASSET
+                                    } == true
+                        }
+                    } else {
+                        null
+                    }
+
                     TransactionEditPrefill(
                         tabIndex = 1,
                         baseAmount = baseAmount,
@@ -619,6 +637,7 @@ class AddTransactionViewModel(
                         description = journal.description,
                         notes = notes,
                         taxAmount = journal.taxAmount,
+                        taxAccountId = expenseTaxDebitLeg?.accountId,
                         frictionalCost = journal.frictionalCost,
                         linkedAssetId = journal.linkedAssetId,
                         timestamp = journal.timestamp
@@ -807,37 +826,46 @@ class AddTransactionViewModel(
         initialBalance: Double
     ): Long? {
         return try {
-            val stdName = name.toStandardizedName()
-            val newId = accountRepository.createAccount(
-                name = stdName,
-                type = type,
-                subType = subType
-            )
-            if (initialBalance > 0.0) {
-                val allAccounts = accountRepository.observeAllAccountsIncludingArchived().first()
-                val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
-                val equityId = accounts.firstOrNull {
-                    it.isActive && it.name.contains("Opening Balances Equity", ignoreCase = true)
-                }?.id
-                    ?: accounts.firstOrNull {
-                        it.name.contains("Opening Balances Equity", ignoreCase = true)
-                    }?.id
-                    ?: accounts.firstOrNull { it.isActive }?.id
-                    ?: accounts.firstOrNull()?.id
-                    ?: accountRepository.createAccount(
-                        name = "Opening Balances Equity",
-                        type = AccountType.EQUITY,
-                        subType = AccountSubType.CAPITAL
-                    )
-                transactionRepository.recordOpeningBalance(
-                    amount = initialBalance,
-                    accountId = newId,
-                    openingEquityAccountId = equityId,
-                    accountName = stdName,
-                    accountType = type
-                )
+            require(initialBalance.isFinite() && initialBalance >= 0.0) {
+                "Initial balance must be finite and non-negative"
             }
-            newId
+            val stdName = name.toStandardizedName()
+            transactionRepository.runInTransaction {
+                val newId = accountRepository.createAccount(
+                    name = stdName,
+                    type = type,
+                    subType = subType
+                )
+                if (initialBalance > 0.0) {
+                    val allAccounts =
+                        accountRepository.observeAllAccountsIncludingArchived().first()
+                    val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
+                    val equityId = accounts.firstOrNull {
+                        it.isActive && it.name.contains(
+                            "Opening Balances Equity",
+                            ignoreCase = true
+                        )
+                    }?.id
+                        ?: accounts.firstOrNull {
+                            it.name.contains("Opening Balances Equity", ignoreCase = true)
+                        }?.id
+                        ?: accounts.firstOrNull { it.isActive }?.id
+                        ?: accounts.firstOrNull()?.id
+                        ?: accountRepository.createAccount(
+                            name = "Opening Balances Equity",
+                            type = AccountType.EQUITY,
+                            subType = AccountSubType.CAPITAL
+                        )
+                    transactionRepository.recordOpeningBalance(
+                        amount = initialBalance,
+                        accountId = newId,
+                        openingEquityAccountId = equityId,
+                        accountName = stdName,
+                        accountType = type
+                    )
+                }
+                newId
+            }
         } catch (e: Exception) {
             _errorChannel.trySend(e.message ?: "Failed to create account")
             null

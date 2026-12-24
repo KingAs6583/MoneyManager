@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 private data class DataQueryState(
@@ -98,7 +99,7 @@ class LedgerViewModel(
         _viewMode
     ) { query, accountId, type, cal, mode ->
         DataQueryState(query.trim(), accountId, type, cal, mode)
-    }.flatMapLatest { state ->
+    }.distinctUntilChanged().flatMapLatest { state ->
         when {
             state.query.isNotBlank() -> {
                 val ftsQuery = state.query.toFtsQuery()
@@ -467,9 +468,11 @@ class LedgerViewModel(
         _selectedJournalIds.value = emptySet()
     }
 
+    private val isBulkActionInFlight = AtomicBoolean(false)
+
     fun bulkVoidSelected() {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 val res = transactionRepository.voidTransactionsBulk(ids)
@@ -483,13 +486,15 @@ class LedgerViewModel(
                 )
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to void selected transactions")
+            } finally {
+                isBulkActionInFlight.set(false)
             }
         }
     }
 
     fun bulkDeleteSelected() {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 val res = transactionRepository.deleteTransactionsBulk(ids)
@@ -503,13 +508,15 @@ class LedgerViewModel(
                 )
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete selected transactions")
+            } finally {
+                isBulkActionInFlight.set(false)
             }
         }
     }
 
     fun bulkRecategorizeSelected(newCategoryId: Long, expectedType: AccountType) {
         val ids = _selectedJournalIds.value.toList()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || !isBulkActionInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 val res = transactionRepository.recategorizeTransactionsBulk(
@@ -527,6 +534,8 @@ class LedgerViewModel(
                 )
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to recategorize transactions")
+            } finally {
+                isBulkActionInFlight.set(false)
             }
         }
     }

@@ -79,6 +79,10 @@ fun DataPortabilityScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        viewModel.ensureLocalBackupsLoaded()
+    }
+
     // Dialog & Interaction States for Quick Backup, DB Export/Restore
     var showPasswordPromptDialog by remember { mutableStateOf(false) }
     var passwordPromptPurpose by remember { mutableStateOf<String?>(null) }
@@ -540,10 +544,13 @@ private fun MergeComparePreviewDialog(
 
         BackupVersionRelation.NEWER_BACKUP -> null
     }
-    val hasChanges = preview.newAccountsCount > 0 ||
+    val hasBlockedAssets = preview.blockingLinkedAssetCount > 0
+    val hasChanges = !hasBlockedAssets && (
+            preview.newAccountsCount > 0 ||
             preview.updatedAccountsCount > 0 ||
             preview.newTransactionsCount > 0 ||
             preview.updatedTransactionsCount > 0
+            )
 
     MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
@@ -571,6 +578,20 @@ private fun MergeComparePreviewDialog(
                         )
                     }
                 }
+                if (hasBlockedAssets) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "${preview.blockingLinkedAssetCount} modified linked-asset journal(s) cannot be merged safely. Use Full Restore instead.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 HorizontalDivider()
                 PreviewCountRow("New accounts", preview.newAccountsCount)
                 PreviewCountRow("Updated / renamed accounts", preview.updatedAccountsCount)
@@ -581,7 +602,13 @@ private fun MergeComparePreviewDialog(
         },
         confirmButton = {
             Button(onClick = onConfirmMerge, enabled = hasChanges) {
-                Text(if (hasChanges) "Merge Changes" else "Nothing to Merge")
+                Text(
+                    when {
+                        hasBlockedAssets -> "Blocked (Use Restore)"
+                        hasChanges -> "Merge Changes"
+                        else -> "Nothing to Merge"
+                    }
+                )
             }
         },
         dismissButton = {

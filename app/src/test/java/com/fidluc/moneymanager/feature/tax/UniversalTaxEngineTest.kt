@@ -9,6 +9,7 @@ import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestoneModel
 import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.TaxProfileParser
+import com.fidluc.moneymanager.domain.tax.TaxRebateMode
 import com.fidluc.moneymanager.domain.tax.TaxRegime
 import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
@@ -31,6 +32,8 @@ class UniversalTaxEngineTest {
         isDefault = true,
         fiscalYearStartMonth = 4,
         standardDeduction = 75000.0,
+        allowItemizedDeductions = false,
+        rebateMode = TaxRebateMode.MARGINAL_RELIEF,
         brackets = listOf(
             TaxBracketModel(300000.0, 0.0),
             TaxBracketModel(700000.0, 5.0),
@@ -84,6 +87,7 @@ class UniversalTaxEngineTest {
         otherAssetHoldingPeriodDays = 365,
         stcgRate = 0.22,
         ltcgRate = 0.15,
+        otherLtcgRate = 0.15,
         ltcgAnnualExemption = 0.0,
         advanceTaxThreshold = 1000.0,
         advanceTaxSchedule = listOf(
@@ -524,6 +528,8 @@ class UniversalTaxEngineTest {
             isDefault = true,
             fiscalYearStartMonth = 4,
             standardDeduction = 50000.0,
+            rebateMode = TaxRebateMode.FULL_REBATE,
+            maxRebateAmount = 12500.0,
             brackets = listOf(
                 TaxBracketModel(250000.0, 0.0),
                 TaxBracketModel(500000.0, 5.0),
@@ -562,6 +568,80 @@ class UniversalTaxEngineTest {
         assertEquals(14500.0, aboveLimit.baseSlabTax, 0.01)
         assertEquals(0.0, aboveLimit.rebateAmount, 0.01)
         assertEquals(15080.0, aboveLimit.totalTaxLiability, 0.01)
+    }
+
+    @Test
+    fun testTaxProfileParser_fullProfileJsonRoundTripAndValidation() {
+        val sgEntity = TaxTemplateEntity(
+            id = "sg_custom_test",
+            displayName = "Singapore Custom",
+            countryCode = "SG",
+            currencyCode = "SGD",
+            isCustom = true,
+            isDefault = false,
+            fiscalYearStartMonth = 1,
+            standardDeduction = 0.0,
+            incomeTaxBracketsJson = """[{"upTo":20000.0,"rate":0.0},{"upTo":40000.0,"rate":3.5}]""",
+            zeroTaxRebateLimit = 0.0,
+            cessOrSurtaxPct = 0.0,
+            equityHoldingPeriodDays = 365,
+            otherAssetHoldingPeriodDays = 365,
+            stcgRate = 0.0,
+            ltcgRate = 0.0,
+            ltcgAnnualExemption = 0.0,
+            advanceTaxThreshold = 0.0,
+            advanceTaxScheduleJson = "[]",
+            defaultIndirectTaxRate = 9.0,
+            defaultIndirectTaxMode = "INCLUSIVE",
+            indirectTaxName = "GST",
+            defaultWithholdingRate = 0.0,
+            withholdingTaxName = "Withholding",
+            rebateMode = TaxRebateMode.NONE.name,
+            maxRebateAmount = 0.0,
+            allowItemizedDeductions = true,
+            allowStclAgainstLtcg = false,
+            otherLtcgRate = 0.0,
+            applyCessToCapitalGains = false
+        )
+
+        val json = TaxProfileParser.serializeFullProfileJson(sgEntity)
+        val parsed = TaxProfileParser.parseFullProfileJson(json).getOrThrow()
+        val domain = TaxProfileParser.toDomain(parsed)
+
+        assertEquals("sg_custom_test", domain.id)
+        assertEquals("SG", domain.countryCode)
+        assertEquals("SGD", domain.currencyCode)
+        assertEquals(false, domain.allowStclAgainstLtcg)
+        assertEquals(false, domain.applyCessToCapitalGains)
+        assertEquals(0.0, domain.otherLtcgRate, 0.001)
+        assertEquals(9.0, domain.defaultIndirectTaxRate, 0.001)
+
+        val invalid = json.replace("\"stcgRate\":0.0", "\"stcgRate\":-0.5")
+        assertTrue(TaxProfileParser.parseFullProfileJson(invalid).isFailure)
+    }
+
+    @Test
+    fun testUniversalTaxEngine_applyCessToCapitalGainsFlag() {
+        val profileNoCgCess = indiaNewProfile.copy(
+            id = "au_like_test",
+            zeroTaxRebateLimit = 0.0,
+            rebateMode = TaxRebateMode.NONE,
+            standardDeduction = 0.0,
+            cessOrSurtaxPct = 10.0,
+            applyCessToCapitalGains = false,
+            brackets = listOf(TaxBracketModel(Double.MAX_VALUE, 10.0))
+        )
+
+        val result = UniversalTaxEngine.calculateTax(
+            grossIncome = 1000.0,
+            capitalGainsTax = 500.0,
+            profile = profileNoCgCess
+        )
+
+        // Normal tax = 100. Cess applies only to normal tax (10), NOT capital gains (500).
+        assertEquals(100.0, result.taxAfterRebate, 0.01)
+        assertEquals(10.0, result.surtaxOrCess, 0.01)
+        assertEquals(610.0, result.totalTaxLiability, 0.01)
     }
 }
 

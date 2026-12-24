@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -76,6 +77,7 @@ data class AccountTransactionsTabUiState(
     val transactions: List<JournalWithLegs> = emptyList(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
     val runningBalances: Map<Long, Double> = emptyMap(),
+    val hasMore: Boolean = false,
     val isLoading: Boolean = false
 )
 
@@ -100,7 +102,8 @@ private data class RangePeriodData(
     val transactions: List<JournalWithLegs>,
     val totalDebit: Double,
     val totalCredit: Double,
-    val openingBalance: Double
+    val openingBalance: Double,
+    val hasMore: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -122,12 +125,18 @@ class AccountDetailViewModel(
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
+    private val _allTimeLimit = MutableStateFlow(200)
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
-    private val rangeFlow = combine(_calendar, _viewMode) { cal, mode ->
-        Pair(cal, mode)
-    }.flatMapLatest { (cal, mode) ->
+    fun loadMoreTransactions() {
+        _allTimeLimit.value += 200
+    }
+
+    private val rangeFlow =
+        combine(_calendar, _viewMode, _allTimeLimit) { cal, mode, allTimeLimit ->
+            Triple(cal, mode, allTimeLimit)
+        }.flatMapLatest { (cal, mode, allTimeLimit) ->
         val startTime: Long
         val endTime: Long
         val label: String
@@ -178,19 +187,39 @@ class AccountDetailViewModel(
             }
         }
 
+            val queryLimit =
+                if (mode == AccountDetailViewMode.ALL_TIME) allTimeLimit else Int.MAX_VALUE
+            val txFlow = transactionRepository.observeTransactionsForAccountInRange(
+                accountId,
+                startTime,
+                endTime,
+                limit = queryLimit
+            )
         val openingFlow = if (mode == AccountDetailViewMode.ALL_TIME) {
-            flowOf(0.0)
+            txFlow.flatMapLatest { txs ->
+                if (txs.size < queryLimit) {
+                    flowOf(0.0)
+                } else {
+                    val oldest = txs.minWithOrNull(
+                        compareBy<JournalWithLegs> { it.journal.timestamp }.thenBy { it.journal.id }
+                    )
+                    if (oldest == null) {
+                        flowOf(0.0)
+                    } else {
+                        transactionRepository.observeAccountSignedBalanceBefore(
+                            accountId = accountId,
+                            beforeTimestamp = oldest.journal.timestamp,
+                            beforeJournalId = oldest.journal.id
+                        )
+                    }
+                }
+            }
         } else {
             transactionRepository.observeAccountSignedBalanceBefore(accountId, startTime)
         }
 
         combine(
-            transactionRepository.observeTransactionsForAccountInRange(
-                accountId,
-                startTime,
-                endTime,
-                limit = Int.MAX_VALUE
-            ),
+            txFlow,
             transactionRepository.observeAccountLegTotalInRange(
                 accountId,
                 EntryType.DEBIT,
@@ -205,7 +234,17 @@ class AccountDetailViewModel(
             ),
             openingFlow
         ) { txList, totalDebit, totalCredit, openingBal ->
-            RangePeriodData(mode, label, startTime, txList, totalDebit, totalCredit, openingBal)
+            val hasMore = mode == AccountDetailViewMode.ALL_TIME && txList.size >= queryLimit
+            RangePeriodData(
+                mode,
+                label,
+                startTime,
+                txList,
+                totalDebit,
+                totalCredit,
+                openingBal,
+                hasMore
+            )
         }
     }
 
@@ -264,7 +303,7 @@ class AccountDetailViewModel(
 
     val transactionsTabUiState: StateFlow<AccountTransactionsTabUiState> = combine(
         rangeFlow,
-        accountRepository.observeAllActiveAccounts(),
+        accountRepository.observeAllAccountsIncludingArchived(),
         accountRepository.observeAccount(accountId)
     ) { periodData, allAccounts, account ->
         val txList = periodData.transactions
@@ -291,6 +330,7 @@ class AccountDetailViewModel(
             transactions = txList,
             accountMap = allAccounts.associateBy { it.id },
             runningBalances = runningMap,
+            hasMore = periodData.hasMore,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -299,12 +339,58 @@ class AccountDetailViewModel(
         initialValue = AccountTransactionsTabUiState(isLoading = true)
     )
 
+    private val categorySlicesTransactionsFlow = combine(_calendar, _viewMode) { cal, mode ->
+        when (mode) {
+            AccountDetailViewMode.ALL_TIME -> 0L to Long.MAX_VALUE
+            AccountDetailViewMode.MONTH -> {
+                val monthCal = (cal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val endCal = (monthCal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                monthCal.timeInMillis to endCal.timeInMillis
+            }
+
+            else -> {
+                val dayCal = (cal.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val endCal = (dayCal.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                dayCal.timeInMillis to endCal.timeInMillis
+            }
+        }
+    }.distinctUntilChanged().flatMapLatest { (startTime, endTime) ->
+        transactionRepository.observeTransactionsForAccountInRange(
+            accountId = accountId,
+            startTime = startTime,
+            endTime = endTime,
+            limit = Int.MAX_VALUE
+        )
+    }
+
     val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> = combine(
-        rangeFlow,
-        accountRepository.observeAllActiveAccounts()
-    ) { periodData, allAccounts ->
+        categorySlicesTransactionsFlow,
+        accountRepository.observeAllAccountsIncludingArchived()
+    ) { allPeriodTransactions, allAccounts ->
         val allAccountsMap = allAccounts.associateBy { it.id }
-        val slices = computeCategorySlices(accountId, periodData.transactions, allAccountsMap)
+        val slices = computeCategorySlices(accountId, allPeriodTransactions, allAccountsMap)
         AccountCategorySlicesTabUiState(
             categorySlices = slices,
             isLoading = false

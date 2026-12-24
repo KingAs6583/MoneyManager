@@ -360,6 +360,7 @@ object DatabaseBackupEngine {
             throw e
         }
 
+        var preserveSafetySnapshot = false
         try {
             if (liveDbFile.exists()) {
                 checkpointWal(database)
@@ -416,6 +417,7 @@ object DatabaseBackupEngine {
                         secureWipeAndDelete(safetySnapshotFile)
                         MoneyManagerDatabase.resetInstance(context)
                     } catch (rollbackError: Exception) {
+                        preserveSafetySnapshot = true
                         AppLogger.e(
                             TAG,
                             "Rollback failed; retaining safety snapshot at ${safetySnapshotFile.absolutePath}",
@@ -433,6 +435,9 @@ object DatabaseBackupEngine {
                 )
             }
         } finally {
+            if (!preserveSafetySnapshot && safetySnapshotFile.exists()) {
+                secureWipeAndDelete(safetySnapshotFile)
+            }
             secureWipeAndDelete(workingSqliteFile)
         }
     }

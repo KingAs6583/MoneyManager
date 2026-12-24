@@ -20,11 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -46,47 +47,51 @@ class CreateRecurringTransactionViewModel(
     val initialRuleId: Long? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CreateRecurringUiState())
-    val uiState: StateFlow<CreateRecurringUiState> = _uiState.asStateFlow()
+    private val _existingRule = MutableStateFlow<RecurringTransactionEntity?>(null)
+    private val _isSaving = MutableStateFlow(false)
+    private val _isSaved = MutableStateFlow(false)
+
+    val uiState: StateFlow<CreateRecurringUiState> = combine(
+        accountRepo.observeAllActiveAccounts(),
+        envelopeRepo.observeActiveEnvelopes(),
+        _existingRule,
+        _isSaving,
+        _isSaved
+    ) { accounts, envelopes, existingRule, isSaving, isSaved ->
+        val assetAccounts =
+            accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
+        val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
+        val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
+        val categoryAccounts = accounts.filter {
+            it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
+        }
+        CreateRecurringUiState(
+            assetAccounts = assetAccounts,
+            expenseAccounts = expenseAccounts,
+            incomeAccounts = incomeAccounts,
+            categoryAccounts = categoryAccounts,
+            envelopes = envelopes,
+            existingRule = existingRule,
+            isSaving = isSaving,
+            isSaved = isSaved
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CreateRecurringUiState()
+    )
 
     private val _errorChannel = Channel<String>(Channel.BUFFERED)
     val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     init {
-        loadData()
         if (initialRuleId != null && initialRuleId > 0L) {
             viewModelScope.launch {
                 val existing = recurringRepo.getRecurringById(initialRuleId)
                 if (existing != null) {
-                    _uiState.update { it.copy(existingRule = existing) }
+                    _existingRule.value = existing
                 }
             }
-        }
-    }
-
-    private fun loadData() {
-        viewModelScope.launch(Dispatchers.Default) {
-            combine(
-                accountRepo.observeAllActiveAccounts(),
-                envelopeRepo.observeActiveEnvelopes()
-            ) { accounts, envelopes ->
-                val assetAccounts =
-                    accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
-                val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
-                val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
-                val categoryAccounts = accounts.filter {
-                    it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
-                }
-                _uiState.update {
-                    it.copy(
-                        assetAccounts = assetAccounts,
-                        expenseAccounts = expenseAccounts,
-                        incomeAccounts = incomeAccounts,
-                        categoryAccounts = categoryAccounts,
-                        envelopes = envelopes
-                    )
-                }
-            }.collect {}
         }
     }
 
@@ -104,7 +109,7 @@ class CreateRecurringTransactionViewModel(
             _errorChannel.trySend("Title cannot be blank")
             return
         }
-        if (amount <= 0.0) {
+        if (!amount.isFinite() || amount <= 0.0) {
             _errorChannel.trySend("Amount must be greater than zero")
             return
         }
@@ -112,11 +117,15 @@ class CreateRecurringTransactionViewModel(
             _errorChannel.trySend("Please select both source and destination accounts")
             return
         }
+        if (fromAccountId == toAccountId) {
+            _errorChannel.trySend("Source and destination accounts must be different")
+            return
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
+            _isSaving.value = true
             try {
-                val existing = _uiState.value.existingRule
+                val existing = _existingRule.value
                 if (existing != null) {
                     recurringRepo.updateRecurring(
                         existing.copy(
@@ -145,9 +154,10 @@ class CreateRecurringTransactionViewModel(
                         )
                     )
                 }
-                _uiState.update { it.copy(isSaving = false, isSaved = true) }
+                _isSaving.value = false
+                _isSaved.value = true
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
+                _isSaving.value = false
                 _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
             }
         }

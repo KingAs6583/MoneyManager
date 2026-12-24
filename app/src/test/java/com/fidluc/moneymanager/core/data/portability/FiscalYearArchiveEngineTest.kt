@@ -137,7 +137,7 @@ class FiscalYearArchiveEngineTest {
     }
 
     @Test
-    fun closeFiscalYearAndArchive_postsOpeningBalancePrunesUnlinkedAndBlocksRestoreMerge() =
+    fun closeFyArchive_postsOpeningPrunesAndBlocksMerge() =
         runTest {
             val accountDao = fileDb.accountDao()
             val ledgerDao = fileDb.ledgerDao()

@@ -87,8 +87,11 @@ internal class StatementParsingDelegate(
                 duplicateStatus = row.duplicateStatus,
                 matchedDescription = row.matchedDescription,
                 stagedId = row.id,
-                rawDescription = rawDescriptionMap[row.fingerprint]?.first ?: row.description,
-                extractedReference = rawDescriptionMap[row.fingerprint]?.second,
+                rawDescription = row.rawDescription
+                    ?: rawDescriptionMap[row.fingerprint]?.first
+                    ?: row.description,
+                extractedReference = row.extractedReference
+                    ?: rawDescriptionMap[row.fingerprint]?.second,
                 linkedAssetId = row.linkedAssetId,
                 linkedAssetName = row.linkedAssetId?.let { capitalAssetsById[it]?.assetName }
                     .orEmpty(),

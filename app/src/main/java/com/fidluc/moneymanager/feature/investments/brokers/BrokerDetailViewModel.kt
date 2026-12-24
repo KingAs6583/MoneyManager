@@ -126,7 +126,7 @@ class BrokerDetailViewModel(
     ) {
         viewModelScope.launch {
             try {
-                if (amount <= 0.0) {
+                if (!amount.isFinite() || amount <= 0.0) {
                     _userMessage.trySend("Transfer amount must be greater than zero")
                     return@launch
                 }

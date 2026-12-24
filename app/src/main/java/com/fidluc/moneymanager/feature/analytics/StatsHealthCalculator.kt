@@ -111,7 +111,8 @@ internal object StatsHealthCalculator {
         totalLiabilities: Double,
         creditUtilizationPct: Double,
         hasCreditCards: Boolean = true,
-        hasFinancialActivity: Boolean = true
+        hasFinancialActivity: Boolean = true,
+        hasConfiguredCreditLimit: Boolean = true
     ): HealthScoreResult {
         if (!hasFinancialActivity) {
             return HealthScoreResult(
@@ -138,6 +139,9 @@ internal object StatsHealthCalculator {
         val debtScore = 15.0 * (1.0 - debtRatio).coerceIn(0.0, 1.0)
         val creditScore = if (!hasCreditCards) {
             if (savingsRate > 0.0) 15.0 else 8.0
+        } else if (!hasConfiguredCreditLimit) {
+            // Card exists without a configured limit: neutral score rather than rewarding 0% utilization
+            10.0
         } else if (creditUtilizationPct <= 30.0) {
             15.0
         } else {
@@ -170,7 +174,11 @@ internal object StatsHealthCalculator {
                 "Build liquid runway to 180 days (+${lostRunway} pts)"
 
             lostCredit >= lostDebt && lostCredit > 2 ->
-                "Keep credit card usage under 30% (+${lostCredit} pts)"
+                if (hasCreditCards && !hasConfiguredCreditLimit) {
+                    "Set credit card limit to track utilization (+${lostCredit} pts)"
+                } else {
+                    "Keep credit card usage under 30% (+${lostCredit} pts)"
+                }
 
             lostDebt > 2 ->
                 "Pay down liabilities to raise net worth (+${lostDebt} pts)"
@@ -388,6 +396,7 @@ internal object StatsHealthCalculator {
         var maxSr = Double.NEGATIVE_INFINITY
         var minSr = Double.POSITIVE_INFINITY
         var activeMonths = 0
+        var incomeMonths = 0
         var totalSpend = 0.0
         var totalIncome = 0.0
         var sumSavingsRate = 0.0
@@ -396,10 +405,13 @@ internal object StatsHealthCalculator {
         points.forEachIndexed { idx, pt ->
             totalSpend += pt.expenses
             totalIncome += pt.income
-            sumSavingsRate += pt.savingsRate
             if (pt.income > 0.0 || pt.expenses > 0.0) {
                 hasData = true
                 activeMonths++
+            }
+            if (pt.income > 0.0) {
+                incomeMonths++
+                sumSavingsRate += pt.savingsRate
                 if (pt.savingsRate > maxSr) {
                     maxSr = pt.savingsRate
                     bestIdx = idx
@@ -421,7 +433,7 @@ internal object StatsHealthCalculator {
         val expPct = if (latest != null && prev != null && prev.expenses > 0.0) {
             ((latest.expenses - prev.expenses) / prev.expenses) * 100.0
         } else null
-        val meanPointSr = if (hasData && points.isNotEmpty()) sumSavingsRate / points.size else null
+        val meanPointSr = if (incomeMonths > 0) sumSavingsRate / incomeMonths else null
         val srPp =
             if (latest != null && meanPointSr != null) latest.savingsRate - meanPointSr else null
 

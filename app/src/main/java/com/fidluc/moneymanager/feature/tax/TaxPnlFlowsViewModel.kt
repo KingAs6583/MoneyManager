@@ -57,35 +57,34 @@ class TaxPnlFlowsViewModel(
     }
 
     private val activeFyTaxProvisionFlow = combine(
-        fyBoundaryFlow,
-        taxTemplateRepository.activeProfileFlow
-    ) { boundary, profile -> boundary to profile }
-        .flatMapLatest { (boundary, profile) ->
+        fyBoundaryFlow.flatMapLatest { boundary ->
             combine(
-                activeFyIncomeCategoriesFlow,
-                activeFySpendingCategoriesFlow,
                 investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime),
                 transactionRepository.observePrepaidTaxTotalsBetween(
                     boundary.startTime,
                     boundary.endTime
                 )
-            ) { incomeCats, spendingCats, trades, prepaid ->
-                val grossIncome = incomeCats.sumOf { it.totalAmount }
-                val allowableDeductions = if (profile.allowItemizedDeductions) {
-                    extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
-                } else {
-                    0.0
-                }
-                val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
-                UniversalTaxEngine.calculateTax(
-                    grossIncome = grossIncome,
-                    allowableDeductions = allowableDeductions,
-                    capitalGainsTax = cg.totalCapitalGainsTax,
-                    prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
-                    profile = profile
-                ).totalTaxLiability
-            }
+            ) { trades, prepaid -> trades to prepaid }
+        },
+        activeFyIncomeCategoriesFlow,
+        activeFySpendingCategoriesFlow,
+        taxTemplateRepository.activeProfileFlow
+    ) { (trades, prepaid), incomeCats, spendingCats, profile ->
+        val grossIncome = incomeCats.sumOf { it.totalAmount }
+        val allowableDeductions = if (profile.allowItemizedDeductions) {
+            extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
+        } else {
+            0.0
         }
+        val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
+        UniversalTaxEngine.calculateTax(
+            grossIncome = grossIncome,
+            allowableDeductions = allowableDeductions,
+            capitalGainsTax = cg.totalCapitalGainsTax,
+            prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
+            profile = profile
+        ).totalTaxLiability
+    }
 
     val categoryBreakdownUiState: StateFlow<TaxCategoryBreakdownUiState> = combine(
         activeFyIncomeCategoriesFlow,

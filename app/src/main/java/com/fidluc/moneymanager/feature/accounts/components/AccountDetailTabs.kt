@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -38,7 +39,9 @@ internal fun AccountTransactionsTab(
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     modifier: Modifier = Modifier,
     accountMap: Map<Long, AccountEntity> = emptyMap(),
-    runningBalances: Map<Long, Double> = emptyMap()
+    runningBalances: Map<Long, Double> = emptyMap(),
+    hasMore: Boolean = false,
+    onLoadMore: () -> Unit = {}
 ) {
     if (transactions.isEmpty()) {
         Box(
@@ -78,6 +81,18 @@ internal fun AccountTransactionsTab(
                     onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
                     onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                 )
+            }
+            if (hasMore) {
+                item(key = "acc_tx_load_more") {
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Text("Load More Transactions")
+                    }
+                }
             }
         }
     }

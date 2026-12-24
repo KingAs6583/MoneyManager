@@ -592,7 +592,14 @@ fun CreateCategoryScreen(
                                     selectedDefaultAssetId =
                                         if (selectedDefaultAssetId == asset.id) null else asset.id
                                 },
-                                label = { Text(asset.assetName, fontSize = 12.sp, maxLines = 1) }
+                                label = {
+                                    Text(
+                                        text = asset.assetName,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }

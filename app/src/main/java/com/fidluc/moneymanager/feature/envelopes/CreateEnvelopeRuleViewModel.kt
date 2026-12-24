@@ -79,6 +79,11 @@ class CreateEnvelopeRuleViewModel(
                     _userMessage.trySend("Percentage cannot exceed 100%.")
                     return@launch
                 }
+                if (spilloverEnvelopeId != null && spilloverEnvelopeId == envelopeId) {
+                    _userMessage.trySend("Spillover envelope cannot be the same as the target envelope.")
+                    return@launch
+                }
+                val safePriority = priority.coerceAtLeast(1)
 
                 val currentRule = _existingRule.value
                 if (currentRule != null) {
@@ -88,7 +93,7 @@ class CreateEnvelopeRuleViewModel(
                             envelopeId = envelopeId,
                             ruleType = ruleType,
                             allocationValue = allocationValue,
-                            priority = priority,
+                            priority = safePriority,
                             spilloverEnvelopeId = spilloverEnvelopeId
                         )
                     )
@@ -100,7 +105,7 @@ class CreateEnvelopeRuleViewModel(
                             envelopeId = envelopeId,
                             ruleType = ruleType,
                             allocationValue = allocationValue,
-                            priority = priority,
+                            priority = safePriority,
                             spilloverEnvelopeId = spilloverEnvelopeId,
                             isActive = true
                         )

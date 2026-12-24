@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.data.database.dao
 
 import androidx.room.Dao
 import androidx.room.Query
-import androidx.room.Transaction
 import com.fidluc.moneymanager.data.database.model.CashDispositionTuple
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
@@ -31,10 +30,10 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(l.amount), 0.0) AS total_amount,
             COUNT(DISTINCT j.id) AS tx_count,
             COALESCE(e.target_monthly_budget, 0.0) AS budget_target_monthly
-        FROM accounts a
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
         LEFT JOIN envelopes e ON a.default_envelope_id = e.id
-        INNER JOIN ledger_entries l ON a.id = l.account_id
-        INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE' 
           AND l.entry_type = 'DEBIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
@@ -61,9 +60,9 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(l.amount), 0.0) AS total_amount,
             COUNT(DISTINCT j.id) AS tx_count,
             0.0 AS budget_target_monthly
-        FROM accounts a
-        INNER JOIN ledger_entries l ON a.id = l.account_id
-        INNER JOIN journal_entries j ON l.journal_id = j.id
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
         WHERE a.type = 'INCOME' 
           AND l.entry_type = 'CREDIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
@@ -86,9 +85,9 @@ interface LedgerAnalyticsDao {
         SELECT 
             strftime('%Y-%m', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS monthKey,
             COALESCE(SUM(l.amount), 0.0) AS total
-        FROM accounts a
-        INNER JOIN ledger_entries l ON a.id = l.account_id
-        INNER JOIN journal_entries j ON l.journal_id = j.id
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
         WHERE a.type = 'EXPENSE' 
           AND l.entry_type = 'DEBIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
@@ -110,9 +109,9 @@ interface LedgerAnalyticsDao {
         SELECT 
             strftime('%Y-%m', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS monthKey,
             COALESCE(SUM(l.amount), 0.0) AS total
-        FROM accounts a
-        INNER JOIN ledger_entries l ON a.id = l.account_id
-        INNER JOIN journal_entries j ON l.journal_id = j.id
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
         WHERE a.type = 'INCOME' 
           AND l.entry_type = 'CREDIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
@@ -362,11 +361,10 @@ interface LedgerAnalyticsDao {
     /**
      * Daily cash flow breakdown (Income vs Expense) between two timestamps.
      */
-    @Transaction
     @Query(
         """
         SELECT 
-            strftime('%Y-%m-%d', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS date_key,
+            date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
             COALESCE(SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS income_amount,
             COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS expense_amount
         FROM journal_entries j
@@ -379,7 +377,6 @@ interface LedgerAnalyticsDao {
     )
     fun observeDailyCashFlowBetween(startTime: Long, endTime: Long): Flow<List<DailyCashFlowTuple>>
 
-    @Transaction
     @Query(
         """
         SELECT COALESCE(SUM(
@@ -398,4 +395,27 @@ interface LedgerAnalyticsDao {
     """
     )
     fun observeAccountSignedBalanceBefore(accountId: Long, beforeTimestamp: Long): Flow<Double>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(
+            CASE WHEN a.type IN ('ASSET', 'EXPENSE') THEN
+                CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+            ELSE
+                CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+            END
+        ), 0.0)
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE l.account_id = :accountId
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND (j.timestamp < :beforeTimestamp OR (j.timestamp = :beforeTimestamp AND j.id < :beforeJournalId))
+    """
+    )
+    fun observeAccountSignedBalanceBefore(
+        accountId: Long,
+        beforeTimestamp: Long,
+        beforeJournalId: Long
+    ): Flow<Double>
 }

@@ -15,9 +15,13 @@ object UniversalTaxEngine {
         prepaidCredits: Double = 0.0,
         profile: TaxProfileModel
     ): UniversalTaxAssessment {
-        val roundedGross = FinancialMathUtils.roundFiat(grossIncome)
+        val safeGross = if (grossIncome.isFinite()) grossIncome else 0.0
+        val safeAllowable = if (allowableDeductions.isFinite()) allowableDeductions else 0.0
+        val safeCapitalGainsTax = if (capitalGainsTax.isFinite()) capitalGainsTax else 0.0
+        val safePrepaidCredits = if (prepaidCredits.isFinite()) prepaidCredits else 0.0
+        val roundedGross = FinancialMathUtils.roundFiat(safeGross)
         val standardDed = FinancialMathUtils.roundFiat(profile.standardDeduction)
-        val allowableDed = FinancialMathUtils.roundFiat(allowableDeductions)
+        val allowableDed = FinancialMathUtils.roundFiat(safeAllowable)
         val totalDeductions = FinancialMathUtils.roundFiat(standardDed + allowableDed)
         val taxableNormalIncome = (roundedGross - totalDeductions).coerceAtLeast(0.0)
 
@@ -58,23 +62,9 @@ object UniversalTaxEngine {
             slabBreakdown.add("Above ${formatThreshold(previousThreshold)} (${marginalRate}%)" to excessTax)
         }
 
-        // Evaluate zero-tax rebate threshold & marginal relief
+        // Evaluate zero-tax rebate threshold & marginal relief purely from profile configuration
         var rebate = 0.0
-        val effectiveRebateMode =
-            if (profile.rebateMode == TaxRebateMode.NONE && profile.zeroTaxRebateLimit > 0.0) {
-                if (profile.id.startsWith("in_new") || profile.id.contains(
-                        "marginal",
-                        ignoreCase = true
-                    )
-                ) {
-                    TaxRebateMode.MARGINAL_RELIEF
-                } else {
-                    TaxRebateMode.FULL_REBATE
-                }
-            } else {
-                profile.rebateMode
-            }
-        when (effectiveRebateMode) {
+        when (profile.rebateMode) {
             TaxRebateMode.NONE -> {
                 rebate = 0.0
             }
@@ -105,12 +95,17 @@ object UniversalTaxEngine {
         }
 
         val taxAfterRebate = (runningTax - rebate).coerceAtLeast(0.0)
-        val taxBeforeCess = taxAfterRebate + capitalGainsTax
+        val taxBaseForCess = if (profile.applyCessToCapitalGains) {
+            taxAfterRebate + safeCapitalGainsTax
+        } else {
+            taxAfterRebate
+        }
         val surtaxOrCess =
-            FinancialMathUtils.roundFiat((taxBeforeCess * profile.cessOrSurtaxPct) / 100.0)
+            FinancialMathUtils.roundFiat((taxBaseForCess * profile.cessOrSurtaxPct) / 100.0)
         val totalTaxLiability =
-            FinancialMathUtils.roundFiat(taxBeforeCess + surtaxOrCess)
-        val netPayableOrRefund = FinancialMathUtils.roundFiat(totalTaxLiability - prepaidCredits)
+            FinancialMathUtils.roundFiat(taxAfterRebate + safeCapitalGainsTax + surtaxOrCess)
+        val netPayableOrRefund =
+            FinancialMathUtils.roundFiat(totalTaxLiability - safePrepaidCredits)
         val effectiveRate = if (roundedGross > 0.0) {
             FinancialMathUtils.roundFiat((totalTaxLiability / roundedGross) * 100.0)
         } else 0.0
@@ -124,10 +119,10 @@ object UniversalTaxEngine {
             baseSlabTax = runningTax,
             rebateAmount = rebate,
             taxAfterRebate = taxAfterRebate,
-            capitalGainsTax = capitalGainsTax,
+            capitalGainsTax = safeCapitalGainsTax,
             surtaxOrCess = surtaxOrCess,
             totalTaxLiability = totalTaxLiability,
-            prepaidCredits = prepaidCredits,
+            prepaidCredits = safePrepaidCredits,
             netPayableOrRefund = netPayableOrRefund,
             effectiveRatePct = effectiveRate,
             marginalRatePct = marginalRate,

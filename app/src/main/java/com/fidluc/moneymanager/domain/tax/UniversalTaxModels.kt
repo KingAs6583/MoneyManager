@@ -66,7 +66,44 @@ data class TaxProfileModel(
     val defaultIndirectTaxMode: String,
     val indirectTaxName: String,
     val defaultWithholdingRate: Double,
-    val withholdingTaxName: String
+    val withholdingTaxName: String,
+    val otherLtcgRate: Double = 0.125,
+    val applyCessToCapitalGains: Boolean = true
+)
+
+/**
+ * Self-contained JSON import/export DTO for sharing or loading full country tax profiles.
+ */
+@Immutable
+@Serializable
+data class TaxProfileJsonDto(
+    val id: String,
+    val displayName: String,
+    val countryCode: String,
+    val currencyCode: String,
+    val fiscalYearStartMonth: Int = 1,
+    val standardDeduction: Double = 0.0,
+    val allowItemizedDeductions: Boolean = true,
+    val rebateMode: String = TaxRebateMode.NONE.name,
+    val maxRebateAmount: Double = 0.0,
+    val allowStclAgainstLtcg: Boolean = true,
+    val brackets: List<TaxBracketModel> = emptyList(),
+    val zeroTaxRebateLimit: Double = 0.0,
+    val cessOrSurtaxPct: Double = 0.0,
+    val applyCessToCapitalGains: Boolean = true,
+    val equityHoldingPeriodDays: Int = 365,
+    val otherAssetHoldingPeriodDays: Int = 730,
+    val stcgRate: Double = 0.0,
+    val ltcgRate: Double = 0.0,
+    val otherLtcgRate: Double = 0.0,
+    val ltcgAnnualExemption: Double = 0.0,
+    val advanceTaxThreshold: Double = 0.0,
+    val advanceTaxSchedule: List<AdvanceTaxMilestoneModel> = emptyList(),
+    val defaultIndirectTaxRate: Double = 0.0,
+    val defaultIndirectTaxMode: String = "EXCLUSIVE",
+    val indirectTaxName: String = "Tax",
+    val defaultWithholdingRate: Double = 0.0,
+    val withholdingTaxName: String = "Withholding"
 )
 
 /**

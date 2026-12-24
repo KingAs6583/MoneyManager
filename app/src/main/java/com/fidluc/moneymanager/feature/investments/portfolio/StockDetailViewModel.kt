@@ -50,6 +50,7 @@ class StockDetailViewModel(
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)
+    private val _activeAssetType = MutableStateFlow(assetType)
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
@@ -59,14 +60,16 @@ class StockDetailViewModel(
     private val _corporateActionCompletedEvent = Channel<Unit>(Channel.BUFFERED)
     val corporateActionCompletedEvent = _corporateActionCompletedEvent.receiveAsFlow()
 
-    private val holdingFlow = _activeSymbol.flatMapLatest { activeSym ->
+    private val holdingFlow = combine(_activeSymbol, _activeAssetType) { activeSym, activeType ->
+        activeSym to activeType
+    }.flatMapLatest { (activeSym, activeType) ->
         investmentRepository.observeAggregatedHoldings(
             brokerAccountId = null,
             assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
         ).map { holdings ->
             val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
-            if (!assetType.isNullOrBlank()) {
-                matching.firstOrNull { it.assetType.equals(assetType, ignoreCase = true) }
+            if (!activeType.isNullOrBlank()) {
+                matching.firstOrNull { it.assetType.equals(activeType, ignoreCase = true) }
                     ?: matching.firstOrNull()
             } else {
                 matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
@@ -83,22 +86,23 @@ class StockDetailViewModel(
         investmentRepository.observeCorporateActionsBySymbol(activeSym)
     }.flowOn(Dispatchers.Default)
 
-    private val allActiveAccountsFlow = accountRepository.observeAllActiveAccounts()
+    private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
         .flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<StockDetailUiState> = combine(
         holdingFlow,
         tradesFlow,
         corporateActionsFlow,
-        allActiveAccountsFlow
+        allAccountsFlow
     ) { holding, trades, corporateActions, allAccounts ->
+        val activeAccounts = allAccounts.filter { it.isActive }
         val brokers =
-            allAccounts.filter {
+            activeAccounts.filter {
                 it.type == AccountType.ASSET &&
                         it.subType == AccountSubType.BROKERAGE &&
                         !it.isInternalSecurityAccount()
             }
-        val banks = allAccounts.filter {
+        val banks = activeAccounts.filter {
             it.type == AccountType.ASSET && (
                     it.subType == AccountSubType.BANK ||
                             it.subType == AccountSubType.CASH
@@ -123,7 +127,7 @@ class StockDetailViewModel(
         viewModelScope.launch {
             try {
                 val activeSym = _activeSymbol.value
-                val currentType = assetType ?: uiState.value.holding?.assetType
+                val currentType = _activeAssetType.value ?: uiState.value.holding?.assetType
                 investmentRepository.updatePriceForSymbol(
                     symbol = activeSym,
                     newPrice = newPrice,
@@ -147,7 +151,7 @@ class StockDetailViewModel(
             try {
                 val oldSym = _activeSymbol.value
                 val cleanNew = newSymbol.trim().uppercase()
-                val originalType = assetType ?: uiState.value.holding?.assetType
+                val originalType = _activeAssetType.value ?: uiState.value.holding?.assetType
                 investmentRepository.updateHoldingDetails(
                     oldSymbol = oldSym,
                     newSymbol = cleanNew,
@@ -158,6 +162,7 @@ class StockDetailViewModel(
                     originalAssetType = originalType
                 )
                 _activeSymbol.value = cleanNew
+                _activeAssetType.value = newAssetType
                 _userMessage.trySend("Updated $cleanNew holding details")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update holding")
@@ -194,7 +199,7 @@ class StockDetailViewModel(
                     taxWithheld = taxWithheld,
                     dividendDate = System.currentTimeMillis(),
                     notes = notes,
-                    assetType = assetType
+                    assetType = _activeAssetType.value
                 )
                 _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
                 _corporateActionCompletedEvent.send(Unit)
@@ -219,7 +224,7 @@ class StockDetailViewModel(
                     ratioDenominator = ratioDenominator,
                     splitDate = System.currentTimeMillis(),
                     notes = notes,
-                    assetType = assetType
+                    assetType = _activeAssetType.value
                 )
                 _userMessage.trySend(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."

@@ -20,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,13 +64,15 @@ fun CreateEnvelopeRuleScreen(
     var selectedCategory by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedTargetEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedSpilloverEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
+    var preservedArchivedSpilloverId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var didPrefillExisting by remember(existingRule?.id) { mutableStateOf(false) }
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
     var valueText by remember { mutableStateOf("") }
     var priorityText by remember { mutableStateOf("1") }
 
     val isEditMode = existingRule != null
 
-    // Pre-populate when category, envelope, or existingRule loads
+    // Pre-populate once per rule so upstream Room emissions never overwrite in-progress edits
     LaunchedEffect(
         incomeCategories,
         envelopes,
@@ -78,14 +81,26 @@ fun CreateEnvelopeRuleScreen(
         viewModel.initialEnvelopeId
     ) {
         if (existingRule != null) {
-            val rule = existingRule!!
-            selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
-            selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
-            selectedSpilloverEnvelope =
-                rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
-            selectedRuleType = rule.ruleType
-            valueText = rule.allocationValue.toString()
-            priorityText = rule.priority.toString()
+            if (!didPrefillExisting) {
+                val rule = existingRule!!
+                selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
+                selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                val activeSpillover =
+                    rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+                selectedSpilloverEnvelope = activeSpillover
+                preservedArchivedSpilloverId =
+                    if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
+                        rule.spilloverEnvelopeId
+                    } else {
+                        null
+                    }
+                selectedRuleType = rule.ruleType
+                valueText = rule.allocationValue.toString()
+                priorityText = rule.priority.toString()
+                if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
+                    didPrefillExisting = true
+                }
+            }
         } else {
             if (selectedTargetEnvelope == null && viewModel.initialEnvelopeId != null) {
                 selectedTargetEnvelope = envelopes.find { it.id == viewModel.initialEnvelopeId }
@@ -222,13 +237,41 @@ fun CreateEnvelopeRuleScreen(
                     label = "Cap Spillover Overflow Envelope (Optional)",
                     items = spilloverCandidates,
                     selectedItem = selectedSpilloverEnvelope,
-                    onSelect = { selectedSpilloverEnvelope = it },
+                    onSelect = {
+                        selectedSpilloverEnvelope = it
+                        preservedArchivedSpilloverId = null
+                    },
                     itemLabel = { it.name },
                     itemKey = { it.id },
                     searchPlaceholder = "Search spillover envelope...",
-                    placeholder = "None (Optional)",
-                    onClearSelection = { selectedSpilloverEnvelope = null }
+                    placeholder = if (preservedArchivedSpilloverId != null) "Archived envelope preserved" else "None (Optional)",
+                    onClearSelection = {
+                        selectedSpilloverEnvelope = null
+                        preservedArchivedSpilloverId = null
+                    }
                 )
+                if (preservedArchivedSpilloverId != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Archived spillover envelope preserved — choose a replacement or clear it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedSpilloverEnvelope = null
+                                preservedArchivedSpilloverId = null
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                }
                 Text(
                     text = "If target envelope hits its cap limit, surplus cash automatically flows here",
                     style = MaterialTheme.typography.bodySmall,
@@ -243,23 +286,24 @@ fun CreateEnvelopeRuleScreen(
                     val cat = selectedCategory
                     val targetEnv = selectedTargetEnvelope
                     val value = valueText.toDoubleOrNull() ?: 0.0
-                    val priority = priorityText.toIntOrNull() ?: 1
+                    val priority = (priorityText.toIntOrNull() ?: 1).coerceAtLeast(1)
 
-                    if (cat != null && targetEnv != null && value > 0.0) {
+                    if (cat != null && targetEnv != null && value.isFinite() && value > 0.0) {
                         viewModel.saveRule(
                             incomeCategoryId = cat.id,
                             envelopeId = targetEnv.id,
                             ruleType = selectedRuleType,
                             allocationValue = value,
                             priority = priority,
-                            spilloverEnvelopeId = selectedSpilloverEnvelope?.id,
+                            spilloverEnvelopeId = selectedSpilloverEnvelope?.id
+                                ?: preservedArchivedSpilloverId,
                             onSuccess = onNavigateBack
                         )
                     }
                 },
                 enabled = selectedCategory != null &&
                         selectedTargetEnvelope != null &&
-                        (valueText.toDoubleOrNull() ?: 0.0) > 0.0,
+                        (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier

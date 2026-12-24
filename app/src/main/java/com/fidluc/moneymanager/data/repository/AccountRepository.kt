@@ -133,45 +133,34 @@ class AccountRepository(
                 entities
             }
 
-            val parents = filteredEntities.filter { it.parentId == null }
+            val idSet = filteredEntities.mapTo(HashSet()) { it.id }
             val childrenByParent =
                 filteredEntities.filter { it.parentId != null }.groupBy { it.parentId }
 
-            parents.map { parent ->
-                val directBal = balanceMap[parent.id]?.currentBalance ?: 0.0
-                val childEntities = childrenByParent[parent.id] ?: emptyList()
+            fun buildNode(entity: AccountEntity, ancestors: Set<Long>): AccountTreeNode {
+                val directBal = balanceMap[entity.id]?.currentBalance ?: 0.0
+                val nextAncestors = ancestors + entity.id
+                val childNodes = (childrenByParent[entity.id] ?: emptyList())
+                    .filter { it.id !in nextAncestors }
+                    .map { child -> buildNode(child, nextAncestors) }
+                val totalGroupBal = directBal + childNodes.sumOf { it.groupTotalBalance }
 
-                val childNodes = childEntities.map { child ->
-                    val childBal = balanceMap[child.id]?.currentBalance ?: 0.0
-                    AccountTreeNode(
-                        accountId = child.id,
-                        name = child.name,
-                        type = child.type,
-                        subType = child.subType,
-                        parentId = child.parentId,
-                        directBalance = childBal,
-                        groupTotalBalance = childBal,
-                        includeInNetWorth = child.includeInNetWorth,
-                        displayPercentage = child.displayPercentage,
-                        children = emptyList()
-                    )
-                }
-
-                val totalGroupBal = directBal + childNodes.sumOf { it.directBalance }
-
-                AccountTreeNode(
-                    accountId = parent.id,
-                    name = parent.name,
-                    type = parent.type,
-                    subType = parent.subType,
-                    parentId = null,
+                return AccountTreeNode(
+                    accountId = entity.id,
+                    name = entity.name,
+                    type = entity.type,
+                    subType = entity.subType,
+                    parentId = entity.parentId,
                     directBalance = directBal,
                     groupTotalBalance = totalGroupBal,
-                    includeInNetWorth = parent.includeInNetWorth,
-                    displayPercentage = parent.displayPercentage,
+                    includeInNetWorth = entity.includeInNetWorth,
+                    displayPercentage = entity.displayPercentage,
                     children = childNodes
                 )
             }
+
+            val roots = filteredEntities.filter { it.parentId == null || it.parentId !in idSet }
+            roots.map { root -> buildNode(root, emptySet()) }
         }.distinctUntilChanged().flowOn(ioDispatcher)
 
     fun observeNetWorth(): Flow<Double> =
@@ -274,9 +263,16 @@ class AccountRepository(
 
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
         withContext(ioDispatcher) {
-            val existing = accountDao.getAccountById(8L)
-                ?: accountDao.getAccountByName("Advance / Estimated Tax")
-                ?: accountDao.getAccountByName("Advance Tax Paid")
+            val isTaxReceivable: (AccountEntity) -> Boolean = {
+                it.type == AccountType.ASSET && it.subType == AccountSubType.RECEIVABLE
+            }
+            val existing =
+                accountDao.getAccountByName("Advance Tax")?.takeIf(isTaxReceivable)
+                    ?: accountDao.getAccountByName("Advance / Estimated Tax")
+                        ?.takeIf(isTaxReceivable)
+                    ?: accountDao.getAccountByName("Advance Tax Paid")
+                        ?.takeIf(isTaxReceivable)
+                    ?: accountDao.getAccountById(8L)?.takeIf(isTaxReceivable)
             if (existing != null) return@withContext existing
             val newId = createAccount(
                 name = "Advance / Estimated Tax",

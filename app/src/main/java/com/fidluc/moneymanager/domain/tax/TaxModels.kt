@@ -85,8 +85,32 @@ data class TaxPolicyConfig(
     val cap80D: Double = 75_000.0,
     val cap80CCD1B: Double = 50_000.0,
     val cap24b: Double = 200_000.0,
-    val cap80TTA: Double = 10_000.0
+    val cap80TTA: Double = 10_000.0,
+    val equityHoldingPeriodDays: Int = 365,
+    val otherAssetHoldingPeriodDays: Int = 730,
+    val otherLtcgRate: Double = 0.125,
+    val allowStclAgainstLtcg: Boolean = true,
+    val cessOrSurtaxPct: Double = 0.0,
+    val applyCessToCapitalGains: Boolean = true
 )
+
+/**
+ * Derives a country-adaptive [TaxPolicyConfig] from the active [TaxProfileModel],
+ * preserving itemized deduction caps from [base].
+ */
+fun TaxProfileModel.toPolicyConfig(base: TaxPolicyConfig = TaxPolicyConfig()): TaxPolicyConfig =
+    base.copy(
+        ltcgExemptionLimit = ltcgAnnualExemption,
+        stcgRate = stcgRate,
+        ltcgRate = ltcgRate,
+        advanceTaxThreshold = advanceTaxThreshold,
+        equityHoldingPeriodDays = equityHoldingPeriodDays.coerceAtLeast(1),
+        otherAssetHoldingPeriodDays = otherAssetHoldingPeriodDays.coerceAtLeast(1),
+        otherLtcgRate = otherLtcgRate.coerceAtLeast(0.0),
+        allowStclAgainstLtcg = allowStclAgainstLtcg,
+        cessOrSurtaxPct = cessOrSurtaxPct.coerceAtLeast(0.0),
+        applyCessToCapitalGains = applyCessToCapitalGains
+    )
 
 /**
  * Statutory Advance Tax installment milestone progress.

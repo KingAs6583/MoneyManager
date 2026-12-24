@@ -87,6 +87,9 @@ interface AssetDao {
     )
     fun observePendingSchedules(upToTimestamp: Long): Flow<List<DepreciationScheduleEntity>>
 
+    @Query("SELECT * FROM depreciation_schedules WHERE id = :scheduleId LIMIT 1")
+    suspend fun getScheduleById(scheduleId: Long): DepreciationScheduleEntity?
+
     @Query(
         """
         UPDATE depreciation_schedules 
@@ -112,9 +115,33 @@ interface AssetDao {
      * Native calculation of current net book value (Purchase Cost - Accumulated Depreciation)
      * for all active capitalized assets directly in SQLite.
      */
-    @Transaction
     @Query(
         """
+        WITH dep_totals AS (
+            SELECT
+                asset_id,
+                SUM(depreciation_amount) AS accumulated_depreciation
+            FROM depreciation_schedules
+            WHERE is_executed = 1
+            GROUP BY asset_id
+        ),
+        maintenance_totals AS (
+            SELECT
+                je.linked_asset_id AS asset_id,
+                SUM(le.amount) AS lifetime_maintenance_cost
+            FROM journal_entries je
+            INNER JOIN ledger_entries le ON le.journal_id = je.id
+            INNER JOIN accounts acc ON acc.id = le.account_id
+            WHERE je.linked_asset_id IS NOT NULL
+              AND je.is_voided = 0
+              AND je.reversal_of_id IS NULL
+              AND je.source_type != 'DEPRECIATION'
+              AND je.description NOT LIKE 'Acquisition & Capitalization:%'
+              AND acc.type = 'EXPENSE'
+              AND acc.name != 'Frictional & Acquisition Expenses'
+              AND le.entry_type = 'DEBIT'
+            GROUP BY je.linked_asset_id
+        )
         SELECT 
             a.id AS asset_id,
             a.asset_name AS name,
@@ -124,24 +151,13 @@ interface AssetDao {
             a.purity AS purity,
             a.purchase_cost AS purchase_cost,
             a.include_in_net_worth AS include_in_net_worth,
-            COALESCE(SUM(CASE WHEN ds.is_executed = 1 THEN ds.depreciation_amount ELSE 0.0 END), 0.0) AS accumulated_depreciation,
-            (a.purchase_cost - COALESCE(SUM(CASE WHEN ds.is_executed = 1 THEN ds.depreciation_amount ELSE 0.0 END), 0.0)) AS net_book_value,
-            (
-                SELECT COALESCE(SUM(le.amount), 0.0)
-                FROM ledger_entries le
-                JOIN journal_entries je ON le.journal_id = je.id
-                JOIN accounts acc ON le.account_id = acc.id
-                WHERE je.linked_asset_id = a.id 
-                  AND acc.type = 'EXPENSE' 
-                  AND je.is_voided = 0
-                  AND je.reversal_of_id IS NULL
-                  AND je.source_type != 'DEPRECIATION'
-                  AND le.entry_type = 'DEBIT'
-            ) AS lifetime_maintenance_cost
+            COALESCE(dt.accumulated_depreciation, 0.0) AS accumulated_depreciation,
+            (a.purchase_cost - COALESCE(dt.accumulated_depreciation, 0.0)) AS net_book_value,
+            COALESCE(mt.lifetime_maintenance_cost, 0.0) AS lifetime_maintenance_cost
         FROM asset_holdings a
-        LEFT JOIN depreciation_schedules ds ON a.id = ds.asset_id
+        LEFT JOIN dep_totals dt ON a.id = dt.asset_id
+        LEFT JOIN maintenance_totals mt ON a.id = mt.asset_id
         WHERE a.status = 'ACTIVE'
-        GROUP BY a.id
         ORDER BY a.purchase_date DESC
     """
     )
@@ -151,18 +167,19 @@ interface AssetDao {
      * Query lifetime maintenance & repair cost for a specific asset directly from SQLite.
      * Computes Total Cost of Ownership (TCO) maintenance component.
      */
-    @Transaction
     @Query(
         """
         SELECT COALESCE(SUM(le.amount), 0.0)
-        FROM ledger_entries le
-        JOIN journal_entries je ON le.journal_id = je.id
-        JOIN accounts a ON le.account_id = a.id
+        FROM journal_entries je
+        INNER JOIN ledger_entries le ON le.journal_id = je.id
+        INNER JOIN accounts a ON le.account_id = a.id
         WHERE je.linked_asset_id = :assetId 
           AND a.type = 'EXPENSE' 
           AND je.is_voided = 0
           AND je.reversal_of_id IS NULL
           AND je.source_type != 'DEPRECIATION'
+          AND je.description NOT LIKE 'Acquisition & Capitalization:%'
+          AND a.name != 'Frictional & Acquisition Expenses'
           AND le.entry_type = 'DEBIT'
     """
     )

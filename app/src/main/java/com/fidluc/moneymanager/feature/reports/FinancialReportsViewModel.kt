@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -42,7 +43,7 @@ import java.util.TimeZone
 class FinancialReportsViewModel(
     application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
-    appSettingsDataStore: AppSettingsDataStore
+    private val appSettingsDataStore: AppSettingsDataStore
 ) : AndroidViewModel(application) {
 
     private val appContext: Context get() = getApplication<Application>().applicationContext
@@ -57,7 +58,8 @@ class FinancialReportsViewModel(
     private data class PreviewQueryKey(
         val reportType: ReportType,
         val startTime: Long,
-        val endTime: Long
+        val endTime: Long,
+        val taxPolicyConfig: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
     )
 
     private data class PreviewLoadState(
@@ -118,14 +120,17 @@ class FinancialReportsViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    private val previewFlow = resolvedRangeFlow
-        .map { resolved ->
-            PreviewQueryKey(
-                resolved.config.selectedReportType,
-                resolved.startTime,
-                resolved.endTime
-            )
-        }
+    private val previewFlow = combine(
+        resolvedRangeFlow,
+        appSettingsDataStore.taxPolicyConfigFlow
+    ) { resolved, taxPolicy ->
+        PreviewQueryKey(
+            resolved.config.selectedReportType,
+            resolved.startTime,
+            resolved.endTime,
+            taxPolicy
+        )
+    }
         .distinctUntilChanged()
         .flatMapLatest { key ->
             flow {
@@ -133,7 +138,8 @@ class FinancialReportsViewModel(
                 val summary = dataPortabilityRepository.computeReportPreview(
                     reportType = key.reportType,
                     startTime = key.startTime,
-                    endTime = key.endTime
+                    endTime = key.endTime,
+                    taxPolicyConfig = key.taxPolicyConfig
                 )
                 emit(PreviewLoadState(summary = summary, isLoading = false))
             }
@@ -244,7 +250,8 @@ class FinancialReportsViewModel(
                         ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
                             startTime,
                             endTime,
-                            currency
+                            currency,
+                            config = appSettingsDataStore.taxPolicyConfigFlow.first()
                         )
 
                         ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(

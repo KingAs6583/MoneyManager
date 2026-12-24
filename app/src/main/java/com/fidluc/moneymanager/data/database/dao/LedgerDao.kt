@@ -291,6 +291,8 @@ interface LedgerDao {
           AND a.type = 'EXPENSE'
           AND le.entry_type = 'DEBIT'
           AND j.source_type != 'DEPRECIATION'
+          AND j.description NOT LIKE 'Acquisition & Capitalization:%'
+          AND a.name != 'Frictional & Acquisition Expenses'
         ORDER BY j.timestamp DESC
     """
     )

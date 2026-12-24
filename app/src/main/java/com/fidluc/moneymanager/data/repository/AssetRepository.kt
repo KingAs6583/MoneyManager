@@ -157,6 +157,11 @@ class AssetRepository(
         }
     }
 
+    suspend fun getScheduleById(scheduleId: Long): DepreciationScheduleEntity? =
+        withContext(ioDispatcher) {
+            assetDao.getScheduleById(scheduleId)
+        }
+
     suspend fun markScheduleExecuted(scheduleId: Long, journalId: Long) =
         withContext(ioDispatcher) {
             assetDao.markScheduleExecuted(scheduleId, journalId)
@@ -415,6 +420,26 @@ class AssetRepository(
         loanCounterpartyName: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
+            require(purchaseCost.isFinite() && purchaseCost >= 0.0) {
+                "Purchase cost must be finite and non-negative: $purchaseCost"
+            }
+            require(frictionalCost.isFinite() && frictionalCost >= 0.0) {
+                "Frictional cost must be finite and non-negative: $frictionalCost"
+            }
+            require(salvageValue.isFinite() && salvageValue >= 0.0) {
+                "Salvage value must be finite and non-negative: $salvageValue"
+            }
+            require(downPaymentAmount.isFinite() && downPaymentAmount >= 0.0) {
+                "Down payment must be finite and non-negative: $downPaymentAmount"
+            }
+            require(financedAmount.isFinite() && financedAmount >= 0.0) {
+                "Financed amount must be finite and non-negative: $financedAmount"
+            }
+            val roundedPurchaseCost = FinancialMathUtils.roundFiat(purchaseCost)
+            val roundedFrictionalCost = FinancialMathUtils.roundFiat(frictionalCost)
+            val roundedSalvageValue = FinancialMathUtils.roundFiat(salvageValue)
+            val roundedDownPayment = FinancialMathUtils.roundFiat(downPaymentAmount)
+            val roundedFinanced = FinancialMathUtils.roundFiat(financedAmount)
             val accDao = accountDao
                 ?: throw IllegalStateException("AccountDao required for capitalized asset creation")
 
@@ -443,9 +468,9 @@ class AssetRepository(
                 assetName = stdAssetName,
                 category = category,
                 purchaseDate = purchaseDate,
-                purchaseCost = purchaseCost,
-                frictionalCost = frictionalCost,
-                salvageValue = salvageValue,
+                purchaseCost = roundedPurchaseCost,
+                frictionalCost = roundedFrictionalCost,
+                salvageValue = roundedSalvageValue,
                 usefulLifeMonths = usefulLifeMonths,
                 depreciationMethod = depreciationMethod,
                 quantity = quantity,
@@ -467,14 +492,14 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = assetAccountId,
-                        amount = purchaseCost,
+                        amount = roundedPurchaseCost,
                         entryType = EntryType.DEBIT,
                         notes = "Capitalized Asset Cost"
                     )
                 )
 
                 // The Gold Rule: Debit Frictional Cost if > 0
-                if (frictionalCost > 0.0) {
+                if (roundedFrictionalCost > 0.0) {
                     val frictionalAccountId = SystemCategoryProvisioner.ensureSystemCategory(
                         accountDao = accDao,
                         parentName = SystemCategoryProvisioner.PARENT_ASSET_CAPITAL_EXPENSE,
@@ -486,7 +511,7 @@ class AssetRepository(
                         LedgerEntryEntity(
                             journalId = 0,
                             accountId = frictionalAccountId,
-                            amount = frictionalCost,
+                            amount = roundedFrictionalCost,
                             entryType = EntryType.DEBIT,
                             notes = "Sunk / Acquisition Costs"
                         )
@@ -494,12 +519,12 @@ class AssetRepository(
                 }
 
                 // Credit Down Payment Account
-                if (downPaymentAmount > 0.0 && downPaymentAccountId != null) {
+                if (roundedDownPayment > 0.0 && downPaymentAccountId != null) {
                     legs.add(
                         LedgerEntryEntity(
                             journalId = 0,
                             accountId = downPaymentAccountId,
-                            amount = downPaymentAmount,
+                            amount = roundedDownPayment,
                             entryType = EntryType.CREDIT,
                             notes = "Down payment"
                         )
@@ -507,7 +532,7 @@ class AssetRepository(
                 }
 
                 // Credit Financed / Loan Account
-                if (financedAmount > 0.0) {
+                if (roundedFinanced > 0.0) {
                     val targetLoanAccountId: Long = loanAccountId
                         ?: if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
                             val stdCounterparty = loanCounterpartyName.toStandardizedName()
@@ -524,7 +549,7 @@ class AssetRepository(
                                     assetId = assetId,
                                     counterpartyName = stdCounterparty,
                                     debtType = DebtType.FORMAL_LOAN,
-                                    principalAmount = financedAmount,
+                                    principalAmount = roundedFinanced,
                                     startDate = purchaseDate,
                                     notes = "Financing for $stdAssetName"
                                 )
@@ -539,20 +564,20 @@ class AssetRepository(
                         LedgerEntryEntity(
                             journalId = 0,
                             accountId = targetLoanAccountId,
-                            amount = financedAmount,
+                            amount = roundedFinanced,
                             entryType = EntryType.CREDIT,
                             notes = "Financed principal"
                         )
                     )
                 }
 
-                val totalDebits = purchaseCost + frictionalCost
+                val totalDebits =
+                    FinancialMathUtils.roundFiat(roundedPurchaseCost + roundedFrictionalCost)
                 val totalCredits =
                     legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
 
                 // If user did not cover full purchase cost via down payment + loan splits, allocate remainder from funding account
-                val remainingToFund =
-                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(totalDebits - totalCredits)
+                val remainingToFund = FinancialMathUtils.roundFiat(totalDebits - totalCredits)
                 if (remainingToFund > 0.0001 && downPaymentAccountId != null) {
                     legs.add(
                         LedgerEntryEntity(
@@ -573,7 +598,7 @@ class AssetRepository(
                 )
 
                 ledgerDao.insertBalancedTransaction(journal, legs)
-            } else if (isOpeningBalance && ledgerDao != null && purchaseCost > 0.0) {
+            } else if (isOpeningBalance && ledgerDao != null && roundedPurchaseCost > 0.0) {
                 val allAccounts = accDao.getAllAccounts()
                 val equityAccount = allAccounts.firstOrNull {
                     it.type == AccountType.EQUITY && it.name.contains(
@@ -598,14 +623,14 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = assetAccountId,
-                        amount = purchaseCost,
+                        amount = roundedPurchaseCost,
                         entryType = EntryType.DEBIT,
                         notes = "Opening balance capitalized asset"
                     ),
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = equityAccountId,
-                        amount = purchaseCost,
+                        amount = roundedPurchaseCost,
                         entryType = EntryType.CREDIT,
                         notes = "Opening balance equity credit"
                     )
@@ -632,6 +657,14 @@ class AssetRepository(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
+            require(grossSalePrice.isFinite() && grossSalePrice >= 0.0) {
+                "Gross sale price must be finite and non-negative: $grossSalePrice"
+            }
+            require(sellingFees.isFinite() && sellingFees >= 0.0) {
+                "Selling fees must be finite and non-negative: $sellingFees"
+            }
+            val roundedGrossSale = FinancialMathUtils.roundFiat(grossSalePrice)
+            val roundedSellingFees = FinancialMathUtils.roundFiat(sellingFees)
             val asset = assetDao.getAssetById(assetId)
                 ?: throw IllegalArgumentException("Asset not found: $assetId")
             require(asset.status == AssetStatus.ACTIVE) {
@@ -643,13 +676,19 @@ class AssetRepository(
                 ledgerDao ?: throw IllegalStateException("LedgerDao required for asset disposal")
 
             val accumulatedDepreciation = assetDao.getAccumulatedDepreciation(assetId)
-            val remainingBookValue =
+            val remainingBookValue = FinancialMathUtils.roundFiat(
                 (asset.purchaseCost - accumulatedDepreciation).coerceAtLeast(0.0)
-
-            val signedNetProceeds = if (disposalType == "SCRAPPED" || disposalType == "DONATED") {
+            )
+            val isNoProceedsDisposal = disposalType == "SCRAPPED" || disposalType == "DONATED"
+            val effectiveSellingFees = if (isNoProceedsDisposal && destinationAccountId == null) {
                 0.0
             } else {
-                FinancialMathUtils.roundFiat(grossSalePrice - sellingFees)
+                roundedSellingFees
+            }
+            val signedNetProceeds = if (isNoProceedsDisposal) {
+                FinancialMathUtils.roundFiat(-effectiveSellingFees)
+            } else {
+                FinancialMathUtils.roundFiat(roundedGrossSale - effectiveSellingFees)
             }
 
             val legs = mutableListOf<LedgerEntryEntity>()
@@ -697,7 +736,7 @@ class AssetRepository(
             }
 
             // 3. Debit Selling Fees if > 0
-            if (sellingFees > 0.0) {
+            if (effectiveSellingFees > 0.0) {
                 val feeAccId = SystemCategoryProvisioner.ensureSystemCategory(
                     accountDao = accDao,
                     parentName = SystemCategoryProvisioner.PARENT_ASSET_CAPITAL_EXPENSE,
@@ -709,7 +748,7 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = feeAccId,
-                        amount = sellingFees,
+                        amount = effectiveSellingFees,
                         entryType = EntryType.DEBIT,
                         notes = "Disposal Commission & Fees"
                     )
@@ -721,7 +760,7 @@ class AssetRepository(
                 legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
             val totalCreditsSoFar =
                 legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
-            val diff = totalDebitsSoFar - totalCreditsSoFar
+            val diff = FinancialMathUtils.roundFiat(totalDebitsSoFar - totalCreditsSoFar)
 
             if (diff > 0.0001) {
                 // Net Gain -> Credit Income
