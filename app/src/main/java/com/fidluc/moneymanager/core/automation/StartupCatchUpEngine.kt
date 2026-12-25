@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.automation
 
+import android.util.Log
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
@@ -8,10 +9,14 @@ import com.fidluc.moneymanager.data.database.dao.RecurringTransactionDao
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import com.fidluc.moneymanager.data.repository.SystemCategoryProvisioner
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +38,8 @@ class StartupCatchUpEngine(
     private val accountDao: AccountDao,
     private val recurringTransactionDao: RecurringTransactionDao,
     private val transactionRepository: TransactionRepository,
-    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val debtLoanRepository: DebtLoanRepository? = null
 ) {
 
     suspend fun catchUpIfNecessary() = withContext(defaultDispatcher) {
@@ -109,12 +115,28 @@ class StartupCatchUpEngine(
         val allEnvelopes = envelopeDao.getActiveEnvelopesSync().associateBy { it.id }
 
         for (recurring in dueTransactions) {
-            var nextDue = recurring.nextDueDate
-            while (nextDue <= currentTimestamp) {
-                executeSingleRecurringTransaction(recurring, nextDue, allEnvelopes)
-                nextDue = calculateNextDueDate(nextDue, recurring.frequency, recurring.interval)
+            try {
+                var nextDue = recurring.nextDueDate
+                while (nextDue <= currentTimestamp) {
+                    executeSingleRecurringTransaction(recurring, nextDue, allEnvelopes)
+                    nextDue = calculateNextDueDate(nextDue, recurring.frequency, recurring.interval)
+                }
+                recurringTransactionDao.markExecuted(recurring.id, nextDue, currentTimestamp)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                Log.w(
+                    "StartupCatchUpEngine",
+                    "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
+                )
+                recurringTransactionDao.setRecurringActive(recurring.id, isActive = false)
+            } catch (e: IllegalStateException) {
+                Log.w(
+                    "StartupCatchUpEngine",
+                    "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
+                )
+                recurringTransactionDao.setRecurringActive(recurring.id, isActive = false)
             }
-            recurringTransactionDao.markExecuted(recurring.id, nextDue, currentTimestamp)
         }
     }
 
@@ -150,6 +172,47 @@ class StartupCatchUpEngine(
         val toAccount = accountDao.getAccountById(recurring.toAccountId)
 
         if (fromAccount == null || toAccount == null) return
+
+        val linkedLoanId = recurring.debtLoanId
+        if (linkedLoanId != null && debtLoanRepository != null) {
+            if (recurring.frequency != RecurrenceFrequency.MONTHLY) {
+                throw IllegalStateException(
+                    "Loan-linked recurring rule '${recurring.title}' requires MONTHLY frequency for accurate amortization."
+                )
+            }
+            val loan = debtLoanRepository.getDebtLoanById(linkedLoanId)
+            if (loan != null) {
+                val liveBalance =
+                    debtLoanRepository.observeOutstandingBalance(loan.accountId).first()
+                val (principalPart, interestPart) = LoanAmortizationEngine.calculateSmartSplit(
+                    totalPayment = recurring.amount,
+                    outstandingBalance = liveBalance,
+                    annualInterestRatePercent = loan.interestRate,
+                    interestType = loan.interestType,
+                    originalPrincipal = loan.principalAmount
+                )
+                val interestExpenseAccountId = if (interestPart > 0.0001) {
+                    SystemCategoryProvisioner.ensureSystemCategory(
+                        accountDao = accountDao,
+                        parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                        childName = "Interest Expense",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                } else null
+                debtLoanRepository.recordLoanEmiRepayment(
+                    debtId = loan.id,
+                    loanAccountId = loan.accountId,
+                    principalAmount = principalPart,
+                    interestAmount = interestPart,
+                    interestExpenseAccountId = interestExpenseAccountId,
+                    bankAccountId = fromAccount.id,
+                    notes = recurring.notes.ifBlank { recurring.title },
+                    timestamp = executionTimestamp
+                )
+                return
+            }
+        }
 
         when {
             // Income Transaction: fromAccount is INCOME category, toAccount is ASSET

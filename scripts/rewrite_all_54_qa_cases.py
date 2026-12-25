@@ -1,11 +1,12 @@
 """Rebuild & sync MoneyManager_Manual_QA_Test_Suite.xlsx with live Compose UI labels,
-full option/branch/validation combinations, and Phases 1-7 remediation coverage (59 TCs).
+full option/branch/validation combinations, and Phases 1-7 + QA Batch 3 / Single-Source
+Asset-Loan / Multi-Leg / Review Remediation coverage (62 TCs).
 
-- Keeps the 6 code-unaffected Pass rows as Pass (preserving Actual Result, Tested By, Test Date, Bug ID / Notes).
-- Resets the 19 Pass rows affected by Phases 1-7 back to Not Run (and clears nothing else unless not Pass).
-- Adds 5 new TC rows for uncovered Phase 1-7 flows: TC-02-08, TC-06-05, TC-08-06, TC-08-07, TC-08-08.
+- Keeps code-unaffected Pass rows as Pass (preserving Actual Result, Tested By, Test Date, Bug ID / Notes).
+- Resets Pass rows affected by code changes back to Not Run.
+- Adds new TC rows for uncovered flows: TC-02-08, TC-04-11, TC-04-12, TC-05-07, TC-06-05, TC-08-06, TC-08-07, TC-08-08.
 - Preserves existing template styles, borders, colors, and column widths.
-- Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas, Status DataValidation (J2:J69), and FreezePanes (A2).
+- Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas, Status DataValidation, and FreezePanes (A2).
 - Leaves the 'issue not in sequene' tab and MoneyManager_Manual_QA_Test_Suite.pdf untouched.
 """
 from copy import copy
@@ -15,15 +16,16 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 XLSX_PATH = "MoneyManager_Manual_QA_Test_Suite.xlsx"
 
-# 19 previously-Pass rows touched by Phases 1-7 remediation -> reset to Not Run
+# Previously-Pass rows touched by Phases 1-7 + subsequent QA/review fixes -> reset to Not Run
 RESET_TO_NOT_RUN = {
     "TC-02-02", "TC-02-03", "TC-02-04", "TC-02-07",
     "TC-03-01", "TC-03-03", "TC-03-04", "TC-03-05",
     "TC-04-01", "TC-04-02", "TC-04-03", "TC-04-04",
-    "TC-04-05", "TC-04-08", "TC-04-10",
-    "TC-05-01", "TC-05-03",
+    "TC-04-05", "TC-04-06", "TC-04-07", "TC-04-08", "TC-04-10",
+    "TC-05-01", "TC-05-02", "TC-05-03", "TC-05-04", "TC-05-05",
     "TC-06-01",
-    "TC-07-01",
+    "TC-07-01", "TC-07-02", "TC-07-03",
+    "TC-08-05",
 }
 
 # Tuple: (test_id, section_label, feature_screen, nav_path, preconditions, example_data, test_steps, expected_result, priority)
@@ -147,8 +149,9 @@ SECTIONS = [
                 "2. Verify 'SUGGESTIONS' horizontal chips; create 'Dining' ('Expense', 'Top-level Category') and check 'DEFAULT LINKED ASSET (OPTIONAL)' chips exclude archived assets.\n"
                 "3. Tap FAB (+), enter 'Cafes', pick 'Subcategory' ('New Subcategory'), select 'Parent Category' = Dining, inspect 'Move N existing transaction(s) from \"Dining\"' checkbox (unchecked vs checked), and tap 'Create Subcategory'.\n"
                 "4. Create 'Monthly Salary' ('Income', 'Top-level Category') -> 'Create Category'.\n"
-                "5. Open Edit on an Expense category that already has a saved archived default asset: confirm 'None' clearing option stays visible while archived assets remain unselectable.",
-                "Parent/child hierarchy nests 'Cafes' under 'Dining' and 'Monthly Salary' under Income. Checking migration reassigns parent direct transactions to the subcategory. Archived assets are never selectable, while 'None' stays visible to clear an existing archived default. Long labels truncate cleanly with ellipsis.",
+                "5. Open Edit on an Expense category that already has a saved archived default asset: confirm 'None' clearing option stays visible while archived assets remain unselectable.\n"
+                "6. Open Edit on an archived Income category (with Stealth Display Percentage != 100): confirm stored type ('Income') and 'displayPercentage' load once without resetting pending user edits on background tree updates.",
+                "Parent/child hierarchy nests 'Cafes' under 'Dining' and 'Monthly Salary' under Income. Checking migration reassigns parent direct transactions to the subcategory. Archived assets are never selectable, while 'None' stays visible to clear an existing archived default. Edit mode loads stored type & stealth % once (including archived categories) without clobbering pending edits. Long labels truncate cleanly with ellipsis.",
                 "High",
             ),
             (
@@ -186,12 +189,12 @@ SECTIONS = [
                 "Accounts -> 'Categories' -> Tap 'Monthly Salary' (and compare an Expense parent category)",
                 "'Monthly Salary' (Income) and 'Dining' (Expense parent with 'Cafes' subcategory + direct tx) exist.",
                 "Period chips: Month | This FY | All Time\n"
-                "Conditional sections: SPEND SHARE (Expense only) | Subcategories (parent w/ children) | Direct Transactions (parent w/ direct tx) vs Transactions (leaf) | Envelope Allocation Rules (clickable card)",
+                "Conditional sections: SPEND SHARE (Expense only when > 0% spend share) | Subcategories (parent w/ children) | Direct Transactions (parent w/ direct tx) vs Transactions (leaf) | Envelope Allocation Rules (clickable card)",
                 "1. Open Category Detail for 'Monthly Salary' (Income) and switch 'Month', 'This FY', 'All Time'.\n"
-                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories.\n"
+                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories (nor for Expense categories with 0% spend share).\n"
                 "3. Tap the 'Envelope Allocation Rules' card (no separate add button).\n"
                 "4. Confirm 'EnvelopeRulesScreen' opens with 'Monthly Salary' expanded and scrolled into view while all other categories remain visible.\n"
-                "5. Repeat Detail check on 'Dining' (Expense parent) to confirm 'SPEND SHARE', 'Subcategories', and 'Direct Transactions' appear.",
+                "5. Repeat Detail check on 'Dining' (Expense parent with spend > 0%) to confirm 'SPEND SHARE', 'Subcategories', and 'Direct Transactions' appear.",
                 "Conditional sections match category type (Income vs Expense, Parent vs Leaf). Tapping 'Envelope Allocation Rules' expands 'Monthly Salary' and scrolls it into view without filtering out other categories.",
                 "Medium",
             ),
@@ -257,9 +260,9 @@ SECTIONS = [
                 "Case B (Normal source transfer): From Groceries -> To Wants | ₹1,000\n"
                 "Case C (Protected Expense): Trans -> FAB -> Expense linked to Emergency Fund",
                 "1. On 'Envelopes' tab, tap 'Move' on Emergency Fund (Protected) and verify source picker is disabled with red text 'Anti-stealing policy: This reserve envelope is protected. Funds cannot be transferred out of it.' and 'Transfer Funds' button disabled.\n"
-                "2. Tap 'Move' on Groceries (Normal), test quick chips (+₹500, +₹1000, +₹2000, Max Balance), select destination, and tap 'Transfer Funds'.\n"
+                "2. Tap 'Move' on Groceries (Normal), test quick chips (+₹500, +₹1000, +₹2000, Max Balance), select destination, test swap/clear selection to reverse direction while verifying self-transfer is blocked, and tap 'Transfer Funds'.\n"
                 "3. Go to 'Trans' -> FAB -> Expense, select 'Emergency Fund' as Budget Envelope, and attempt to save -> verify 'Protected Reserve Envelope' confirmation dialog with 'Use Envelope' button.",
-                "Inter-envelope transfer HARD-BLOCKS moving funds out of a Protected envelope. Normal transfers succeed immediately and respect quick chips. Expense from a Protected envelope shows the confirmation override dialog ('Use Envelope'). Sheet stays bounded without clipping.",
+                "Inter-envelope transfer HARD-BLOCKS moving funds out of a Protected envelope. Normal transfers succeed immediately, respect quick chips, and allow reversing direction via swap/clear while preventing same-envelope self-transfer. Expense from a Protected envelope shows the confirmation override dialog ('Use Envelope'). Sheet stays bounded without clipping.",
                 "High",
             ),
             (
@@ -325,9 +328,9 @@ SECTIONS = [
                 "1. Open 'Trans' -> FAB (+) -> '+ Income'.\n"
                 "2. Enter Amount = 100000, 'Deposit Account' = HDFC Bank, 'Income Category' = Monthly Salary, Title = Acme Corp Salary.\n"
                 "3. Expand 'Tax / TDS', inspect 'Paycheck Tax (TDS)' chips (0%, 5%, 10%, 20%, 30%), optionally apply TDS + Tax Account.\n"
-                "4. Inspect 'Auto-Allocation Preview' and tap 'Save Income'.\n"
-                "5. Verify snackbar 'Income allocated across N envelope(s)' with 'Inspect Allocation' action.\n"
-                "6. Edit saved income -> change Amount to 120000 (verify taxAccountId prefill if TDS was set) -> tap 'Update Income'.",
+                "4. Inspect 'Auto-Allocation Preview' (pre-save) and tap 'Save Income'.\n"
+                "5. Confirm no redundant post-save allocation snackbar is required since preview already displayed exact splits.\n"
+                "6. Edit saved income (including a TDS variant) -> verify it opens the transaction editor (NOT the tax withholding account editor), change Amount to 120000 (verify taxAccountId prefill if TDS was set) -> tap 'Update Income'.",
                 "Zero-TDS variant: initial save increases HDFC Bank by ₹1,00,000 and allocates 50k/30k/20k into envelopes; editing to ₹1,20,000 atomically replaces allocations with 60k/36k/24k via replaceIncomeAllocationsForJournal without duplicating rows. "
                 "Nonzero-TDS variant (e.g., 10% TDS): initial save deposits net ₹90,000 into HDFC Bank and allocates 50/30/20 of net income (45k/27k/18k); editing to ₹1,20,000 (net ₹1,08,000) replaces allocations with 54k/32.4k/21.6k without duplicating rows.",
                 "High",
@@ -387,8 +390,9 @@ SECTIONS = [
                 "2. Verify type chips ('Expense', 'Income', 'Transfer') and all 6 frequency chips.\n"
                 "3. Fill 'Rule Title' = Monthly Rent, 'Amount (₹)' = 15000, accounts/category, 'Budget Envelope (Optional)' = Bills, 'Start / Next Due Date', 'Monthly'.\n"
                 "4. Toggle 'Auto-Post Transaction' OFF (note: starts ON by default) and tap 'Save Recurring Rule'.\n"
-                "5. Under 'Due for Confirmation (N)', test 'Confirm & Post' and 'Skip Cycle'.",
-                "Rule saves with Auto-Post OFF. 'Confirm & Post' writes one balanced ledger entry and advances next due date; 'Skip Cycle' advances due date without posting.",
+                "5. Under 'Due for Confirmation (N)', test 'Confirm & Post' and 'Skip Cycle'.\n"
+                "6. Loan-linked recurring check: create/verify a loan-linked rule enforces MONTHLY frequency (non-monthly rejected on save; existing legacy non-monthly loan rule is auto-deactivated individually in StartupCatchUpEngine without blocking other valid due rules).",
+                "Rule saves with Auto-Post OFF. 'Confirm & Post' writes one balanced ledger entry and advances next due date; 'Skip Cycle' advances due date without posting. Loan-linked recurring rules are strictly MONTHLY and cannot block other due rules.",
                 "Medium",
             ),
             (
@@ -404,8 +408,9 @@ SECTIONS = [
                 "2. Tap 'Add Template' (or '+' FAB -> 'New Template').\n"
                 "3. Test type chips ('EXPENSE', 'INCOME', 'TRANSFER'); enter 'Morning Coffee', 250, 'Paid From Account *' = HDFC Bank.\n"
                 "4. Toggle 'Enable Tax Calculation', test 'Exclusive (+ Tax)' vs 'Inclusive (In Total)' and 'Custom Rate' ('Tax Rate (%) *'), select 'Tax Account *', and tap 'Save Template'.\n"
-                "5. Tap saved template -> on 'Confirm Booking' sheet test editable Amount + quick-add chips, verify 'Debit:'/'Credit:'/'Tax Split', and book.",
-                "Template saves and 1-tap booking posts the exact balanced transaction (including exclusive/inclusive tax split) immediately.",
+                "5. Tap saved template -> on 'Confirm Booking' sheet test editable Amount + quick-add chips, verify 'Debit:'/'Credit:'/'Tax Split', and book.\n"
+                "6. Loan-linked template check: change destination account away from linked loan and verify debtLoanId clears consistently (same-account re-select retains it, including inactive/settled loans with Clear action visible); confirm tax settings are never silently ignored on loan-linked booking.",
+                "Template saves and 1-tap booking posts the exact balanced transaction (including exclusive/inclusive tax split) immediately. Loan-linked templates keep destination and debtLoanId consistent and handle inactive loans & tax settings cleanly.",
                 "Low",
             ),
             (
@@ -420,8 +425,10 @@ SECTIONS = [
                 "2. Toggle 'Split this expense' ON (confirm absent on Income tab).\n"
                 "3. Select 'Equal', tap 'Add / Pick Friends' (becomes 'Edit Friends (N)'), add Rahul & Priya (₹400 each).\n"
                 "4. Switch to 'Exact (₹)' to test invalid sum rejection and valid 'My Share (Expense)' update, then back to Equal.\n"
-                "5. Tap 'Save Expense' -> open saved Dinner in 'Trans' -> scroll to 'Linked P2P Splits' card -> tap Rahul's row.",
-                "Dinner logs without doubling spend; two ₹400 P2P receivables link via linked_parent_journal_id. Tax/fee allocates proportionally to your share. 'Linked P2P Splits' card opens Rahul's detail cleanly.",
+                "5. Tap 'Save Expense' -> open saved Dinner in 'Trans' -> scroll to 'Linked P2P Splits' card -> tap Rahul's row.\n"
+                "6. Split tax/fee round-trip: record a split WITH tax/fees and a tax-free split (0.0); open Edit on each and save unchanged -> confirm total payment does NOT inflate.\n"
+                "7. Void/Delete split check: void a split child and verify receivable principal reverses once; delete the already-voided split and confirm principal is NOT subtracted a second time.",
+                "Dinner logs without doubling spend; two ₹400 P2P receivables link via linked_parent_journal_id. splitGrossTaxAmount & splitGrossFrictionAmount persist non-null (including 0.0 for tax-free splits) so unchanged edits never inflate totals. Voiding/deleting reverses principal exactly once. 'Linked P2P Splits' card opens Rahul's detail cleanly.",
                 "High",
             ),
             (
@@ -462,8 +469,34 @@ SECTIONS = [
                 "Edge case: archive linked envelope -> reopen Edit Recurring Rule -> shows 'Archived / Missing Envelope (Select or Clear)' + 'Clear' button",
                 "1. Open 'Scheduled Rules' -> tap inline Edit icon on 'Monthly Rent' -> 'Edit Recurring Rule'.\n"
                 "2. Verify all fields prefill; change 'Amount (₹)' = 16500 and 'Rule Title' = Monthly Rent (2026) -> tap 'Save Changes'.\n"
-                "3. (Edge case) Archive the linked envelope, reopen Edit, confirm 'Archived / Missing Envelope (Select or Clear)' appears and 'Save Changes' is disabled until you tap 'Clear' or pick a replacement.",
-                "Valid edit updates rule in place without duplicates. Archived envelope is never silently dropped to null; user must explicitly clear or replace it before saving.",
+                "3. (Edge case) Archive the linked envelope, reopen Edit, confirm 'Archived / Missing Envelope (Select or Clear)' appears and 'Save Changes' is disabled until you tap 'Clear' or pick a replacement.\n"
+                "4. (Settled loan edge case) Edit a rule linked to a settled loan: confirm stored loan identity & destination persist and turning Auto-Post OFF saves without requiring a replacement loan.",
+                "Valid edit updates rule in place without duplicates. Archived envelope is never silently dropped to null; user must explicitly clear or replace it before saving. Settled linked loans retain identity when editing and allow disabling Auto-Post.",
+                "Medium",
+            ),
+            (
+                "TC-04-11", "Section 4", "Multi-Leg Journal Entry & Per-Leg Rounding",
+                "Bottom Bar -> Trans -> FAB (+) -> Multi-Leg Journal Entry",
+                "HDFC Bank and Expense/Tax categories exist.",
+                "Example split: Food DR 100.00 | GST Input DR 18.00 | HDFC Bank CR 118.00\n"
+                "Rounding test: 3-decimal leg inputs checked against displayed total & saved DB values",
+                "1. Open Multi-Leg Journal Entry screen.\n"
+                "2. Add balanced legs: Food DR 100, GST DR 18, HDFC Bank CR 118.\n"
+                "3. Test sub-cent / 3-decimal amounts to confirm balance check, UI display, and persistence all use per-leg rounded amounts.\n"
+                "4. Save and inspect entry in Transaction Detail.\n"
+                "5. Void/delete a multi-leg journal and verify no unrelated P2P receivable principal is modified.",
+                "Balanced multi-leg journal saves atomically with exact per-leg rounded debit/credit parity (SUM(DR) == SUM(CR)). Voiding or deleting reverses only its own ledger effect and never mutates P2P receivable principal.",
+                "High",
+            ),
+            (
+                "TC-04-12", "Section 4", "Top-Bar Search, Voided Filter & No Default Category on FAB Rule",
+                "Bottom Bar -> Trans (top bar Search & Voided filter) | Rules -> FAB (+)",
+                "At least 1 active and 1 voided transaction exist.",
+                "Checks: (a) Search bar lives on top bar of Trans | (b) Voided transactions viewable in Ledger | (c) FAB -> New Rule starts with NO default category selected",
+                "1. Open 'Trans' tab and verify Search bar is accessible directly in the top bar; search by title/category.\n"
+                "2. Open Ledger filter/view to display Voided transactions and confirm voided entries (and reversals) are clearly labeled.\n"
+                "3. Open Allocation Rules -> tap FAB (+) -> 'New Rule' and confirm Category field starts unselected (no default category pre-selected).",
+                "Top-bar search filters accurately with debounced updates. Voided transactions are inspectable directly from Ledger. New Rule FAB opens without pre-selecting any default category.",
                 "Medium",
             ),
         ],
@@ -486,8 +519,9 @@ SECTIONS = [
                 "2. Verify Step 1 choices, select 'Bank Loan', enter 'Bank / Institution Name' = Car Loan.\n"
                 "3. Test 'New (Updates Bank)' vs 'Existing (Opening)' and 'Reducing Balance' vs 'Flat Rate' (check Effective Reducing APR).\n"
                 "4. Test tenure chips, 'Due Day of Month', manual EMI override + 'Use Auto', and optional 'COLLATERAL / SECURITY'.\n"
-                "5. Pick 'DEPOSITED TO (DESTINATION ACCOUNT)' = HDFC Bank and tap 'Save Loan Setup'.",
-                "Car Loan saves with accurate 'REMAINING LIABILITY', 'Monthly EMI', 'Repaid', and 'Interest' figures on Loan Detail. Flat Rate shows accurate effective APR.",
+                "5. Pick 'DEPOSITED TO (DESTINATION ACCOUNT)' = HDFC Bank and tap 'Save Loan Setup'.\n"
+                "6. Async prefill guard: when editing a loan, verify the name field stays non-editable and Save is disabled until async prefill finishes.",
+                "Car Loan saves with accurate 'REMAINING LIABILITY', 'Monthly EMI', 'Repaid', and 'Interest' figures on Loan Detail. Flat Rate shows accurate effective APR. Async prefill prevents saving/editing stale loan name prematurely.",
                 "High",
             ),
             (
@@ -505,8 +539,9 @@ SECTIONS = [
                 "3. On 'Pay EMI': verify principal & interest prefill from calculated EMI split (interest = 0 for 0% loans); try entering > remaining balance (capped); optionally choose 'Interest Expense Category (Optional)'.\n"
                 "4. Switch to 'Prepay': verify 'Remaining: <amount>', tap 'Full Foreclosure' (one-way fill), enter Accrued Interest / Foreclosure Charges, and confirm 'Total Cash Outflow' card appears ONLY here when interest/charges > 0.\n"
                 "5. Switch to 'Top-Up' and verify no remaining-balance cap applies.\n"
-                "6. Return to 'Pay EMI', restore intended EMI split, and tap 'Save Pay EMI'.",
-                "EMI reduces 'REMAINING LIABILITY' (capped at remaining), posts interest to chosen category (or default if blank), and reduces HDFC Bank by total cash paid. 'Top-Up' allows increasing principal without repayment cap.",
+                "6. Return to 'Pay EMI', restore intended EMI split, and tap 'Save Pay EMI'.\n"
+                "7. Open the saved EMI from Ledger -> tap Edit -> confirm LoanTransactionRoute preserves journalId, loads existing payment fields, and updates in place without creating a second repayment.",
+                "EMI reduces 'REMAINING LIABILITY' (capped at remaining), posts interest to chosen category (or default if blank), and reduces HDFC Bank by total cash paid. 'Top-Up' allows increasing principal without repayment cap. Editing an existing EMI updates that journal instead of duplicating it.",
                 "High",
             ),
             (
@@ -526,32 +561,35 @@ SECTIONS = [
                 "Trans -> FAB ('Add Transaction') -> 'Loans & Assets' -> 'Friend / Personal IOU' (4-tab Lend | Receive | Borrow | Pay Back)",
                 "HDFC Bank exists.",
                 "Tabs (4): Lend | Receive | Borrow | Pay Back\n"
-                "First contact: tap Person/Counterparty selector -> '+ Add New Person' (opens CreateDebtLoanScreen)\n"
+                "First contact: tap Person/Counterparty selector -> 'Add New Person' (opens CreateDebtLoanScreen)\n"
                 "Entry 1 (Lend): Amit | 5000 | Pay From Account: HDFC Bank | Due Date (Optional): +30 days\n"
                 "Entry 2 (Borrow): Amit | 2000 | Deposit To Account: HDFC Bank | Due Date (Optional) visible on Lend/Borrow only\n"
                 "Check: Live 'Net: ... -> After: ...' preview & over-settlement warning",
-                "1. Open 'Wealth' -> 'Debts' -> FAB (+) -> '+ I Lent Money'.\n"
-                "2. Tap 'Person / Counterparty' -> '+ Add New Person' -> create 'Amit'.\n"
-                "3. Enter 5000, 'Pay From Account' = HDFC Bank, optional 'Due Date (Optional)' = +30 days, and tap 'Save Lend'.\n"
-                "4. Re-open -> 'Borrow' tab -> pick existing 'Amit', enter 2000, 'Deposit To Account' = HDFC Bank, check 'Net -> After' preview -> tap 'Save Borrow'.\n"
-                "5. Briefly check 'Receive' with 4000 to verify over-settlement balance-flip warning (do not save).",
-                "Both entries auto-net under the single 'Amit' contact (net receivable = ₹3,000). 'Due Date (Optional)' renders only on 'Lend'/'Borrow'. Over-settlement warns before flipping balance direction.",
+                "1. Open 'Trans' -> FAB ('Add Transaction') -> 'Loans & Assets' -> 'Friend / Personal IOU'.\n"
+                "2. Tap 'Person / Counterparty' -> 'Add New Person' -> create 'Amit'.\n"
+                "3. Verify 4 tabs ('Lend', 'Receive', 'Borrow', 'Pay Back') scroll cleanly with no ellipsis.\n"
+                "4. Enter 5000, 'Pay From Account' = HDFC Bank, optional 'Due Date (Optional)' = +30 days, and tap 'Save Lend'.\n"
+                "5. Re-open -> 'Borrow' tab -> pick existing 'Amit', enter 2000, 'Deposit To Account' = HDFC Bank, check 'Net -> After' preview -> tap 'Save Borrow'.\n"
+                "6. Briefly check 'Receive' with 4000 to verify over-settlement balance-flip warning (do not save).\n"
+                "7. Check Accounts list for Amit's P2P account naming: confirm short prefix ('Lent: Amit' / 'Owe: Amit', NOT 'Receivable:' / 'Payable:') and verify renaming the P2P account is enabled.",
+                "Both entries auto-net under the single 'Amit' contact (net receivable = ₹3,000) using short P2P account names ('Lent:' / 'Owe:'). P2P account name edit is enabled. 'Due Date (Optional)' renders only on 'Lend'/'Borrow'. Over-settlement warns before flipping balance direction.",
                 "Medium",
             ),
             (
                 "TC-05-05", "Section 5", "P2P Top-Up, Extend Date, Write-Off & Recovery",
-                "Wealth -> 'Debts' -> Tap 'Amit' (PersonDebtDetailScreen)",
+                "Wealth -> 'Debts' -> 'Personal IOUs (N)' -> Tap 'Amit' (PersonDebtDetailScreen)",
                 "Amit P2P record exists with positive receivable (TC-05-04). To test 'Extend Date' / inline 'Write Off', due date MUST be overdue (< today).",
                 "Period chips: Month | All Time\n"
                 "Overdue-only inline buttons: 'Extend Date' (+7 Days | +15 Days | +30 Days | Pick Custom Date) | 'Write Off Bad Debt'\n"
                 "Overflow menu: Share Statement | Lend More / Borrow More | Write Off Bad Debt (lent + active) | Recover Bad Debt (lent + settled) | Reopen (settled) | Edit Loan\n"
-                "Bottom sheets: 'Write Off Bad Debt?' -> 'Write Off' | 'Recover Bad Debt' -> 'Record Recovery'",
-                "1. Open 'Amit' detail screen and toggle 'Month' / 'All Time'.\n"
+                "Bottom sheets: 'Receive Repayment' -> 'Confirm Repayment Transaction' | 'Write Off Bad Debt?' -> 'Write Off' | 'Recover Bad Debt' -> 'Record Recovery'",
+                "1. Open 'Wealth' -> 'Debts' -> toggle 'Personal IOUs (N)' -> tap 'Amit' and toggle 'Month' / 'All Time'.\n"
                 "2. Confirm 'Extend Date' is HIDDEN while due date is +30 days in future; set due date to past -> confirm 'Extend Date' and inline 'Write Off Bad Debt' appear.\n"
                 "3. Test 'Extend Date' chips (+7/+15/+30 Days, Pick Custom Date).\n"
-                "4. Test 'Receive Payment' (partial ₹1,000 into HDFC Bank).\n"
-                "5. Open 3-dot overflow -> 'Write Off Bad Debt' -> confirm 'Write Off' -> reopen overflow -> 'Recover Bad Debt' -> enter 500 into HDFC Bank -> 'Record Recovery'.",
-                "Inline 'Extend Date' & 'Write Off' respect isOverdue visibility. Write-off settles receivable cleanly; recovery posts Bank vs Bad Debt Recovery Income with balanced ledger legs.",
+                "4. Tap 'Receive Payment' -> verify in-place 'Receive Repayment' sheet opens (partial ₹1,000 into HDFC Bank -> 'Confirm Repayment Transaction').\n"
+                "5. Open 3-dot overflow -> 'Write Off Bad Debt' -> confirm 'Write Off' -> reopen overflow -> 'Recover Bad Debt' -> enter 500 into HDFC Bank -> 'Record Recovery'.\n"
+                "6. Verify PersonDebtDetail KPIs exclude internal reinstatement debit across the FULL selected period (not just the 100-entry UI slice) while preserving recovery history and keeping genuine lending+repayment outflows/inflows separate.",
+                "Inline 'Extend Date' & 'Write Off' respect isOverdue visibility. Write-off settles receivable cleanly; recovery posts a balanced 4-leg entry through Amit's receivable account so it appears in history without inflating outflow totals.",
                 "Medium",
             ),
             (
@@ -567,6 +605,22 @@ SECTIONS = [
                 "3. Go back and test section header 'Pay Bill' (1 card = prefilled; 2+ cards = blank Transfer screen).\n"
                 "4. Verify Cash & Banks 3-dot menus do NOT contain 'Pay Bill'.",
                 "Card 3-dot always prefills HDFC Regalia and due amount; header 'Pay Bill' prefills only for single card; Cash & Banks omit 'Pay Bill'.",
+                "High",
+            ),
+            (
+                "TC-05-07", "Section 5", "Single-Source Asset + Loan Routing & Independent Lender Naming",
+                "Wealth -> 'Assets' -> FAB (+) ('Capitalize Physical Asset') | Debts -> FAB (+) ('Bank Loan')",
+                "HDFC Bank exists.",
+                "Modes: Full Cash | Full Loan | Down Payment + Loan (Split) | Pre-Owned (Opening Balance)\n"
+                "Naming: 'Loan: Apex Bank - Sedan', second loan from same lender: 'Loan: Apex Bank - Sedan (2)'\n"
+                "Direct-to-seller check: NO fake bank loan disbursement entry",
+                "1. In 'Capitalize Physical Asset', select '100% Loan / Debt' -> verify lender name (or existing loan) is REQUIRED before Save enables.\n"
+                "2. Tap the inline 'Switch to Split (Down Payment + Loan)' banner -> enter down payment + financed amount + bank/lender -> save.\n"
+                "3. Verify direct-to-seller accounting: asset capitalized and loan liability created with NO inflated bank inflow/outflow disbursement.\n"
+                "4. Create a second loan-financed asset with the same lender -> verify independent loan account with '(2)' suffix.\n"
+                "5. Switch to 'Pre-Owned / Opening Balance' after typing values in another mode -> confirm stale values do not carry over.\n"
+                "6. Tap Edit on the asset/loan and confirm routing goes cleanly to the single source of truth without creating duplicate legs.",
+                "Asset + loan creation has zero cyclic deadlock. Lender validation works in both Full Loan and Split modes. Multiple loans per lender stay independent. Direct-to-seller financing avoids fake bank cashflow inflation. Pre-owned clears stale mode inputs.",
                 "High",
             ),
         ],
@@ -660,15 +714,15 @@ SECTIONS = [
         "Section 7",
         [
             (
-                "TC-07-01", "Section 7", "Add Equity, ETF, Mutual Fund & Crypto Holdings",
-                "Bottom Bar -> Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'",
+                "TC-07-01", "Section 7", "Add Equity, ETF & Mutual Fund Holdings",
+                "Bottom Bar -> Wealth -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade'",
                 "Zerodha demat account exists with cash balance.",
                 "Sub-tabs: Stocks & ETFs | Mutual Funds | Fixed Income | Swing | Orders\n"
                 "Trade Execution Mode (4): Buy Holding | Sell Holding | Open Swing | Past Swing\n"
-                "Asset Class: Equity | ETF | Mutual Fund | Crypto\n"
+                "Asset Class: Equity | ETF | Mutual Fund\n"
                 "Portfolio Target (when existing holdings > 0): Existing Holding (N) | New Scrip / Ticker\n"
                 "Extras: bidirectional Total Amount | Auto-Calculated Taxes & Fees (Brokerage, STT, Stamp Duty, Exchange+SEBI, GST 18%, DP) | Earmark for Sinking Fund Replacement (Optional) | Notes & Trade Rationale | Low-balance warning",
-                "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade'.\n"
+                "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade'.\n"
                 "2. Verify dynamic top-bar title, all 4 modes, and 'Mutual Fund' chip label.\n"
                 "3. Pick 'Buy Holding', 'Equity', 'New Scrip / Ticker', Zerodha, Symbol = TCS, Company = Tata Consultancy Services, Qty = 10, Price = 3500.\n"
                 "4. Check bidirectional 'Total Amount', expand 'Auto-Calculated Taxes & Fees', and test low-balance warning when outflow > broker cash.\n"
@@ -680,34 +734,35 @@ SECTIONS = [
                 "TC-07-02", "Section 7", "Fixed Deposit & Bond Coupon + Liquidation",
                 "Wealth -> 'Invest' -> 'Fixed Income' sub-tab -> FAB (+) -> '+ Add Holding / FD'",
                 "HDFC Bank exists (FDs live under Investments -> Fixed Income, NOT Debts).",
-                "Asset chips (6, defaults to EQUITY -> switch to FIXED DEPOSIT): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF | CRYPTO\n"
-                "Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
-                "Principal: 100000 | Rate: 7.0% | Tenure: 12 mo\n"
-                "Compounding (4): MONTHLY | QUARTERLY | SEMI ANNUAL | ANNUAL\n"
-                "Earnings Mode: Cumulative | Periodic Payout ('Interest Payout Bank Account')\n"
+                "Asset chips (5, defaults to EQUITY -> switch to FIXED DEPOSIT or BOND): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF\n"
+                "FD Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
+                "Principal: 100000 | Rate: 7.0% | Tenure: 12 mo | Compounding: QUARTERLY | Earnings Mode: Cumulative | Periodic Payout\n"
+                "Bond: switch chip to BOND | Face Value | Coupon Rate % | Units | Maturity Date\n"
                 "Pre-Existing Position / Opening Balance: ON/OFF ('Deduct Principal From Bank / Cash Account' when OFF)",
                 "1. Open 'Wealth' -> 'Invest' -> 'Fixed Income' -> FAB (+) -> '+ Add Holding / FD'.\n"
                 "2. Switch default 'EQUITY' chip to 'FIXED DEPOSIT'.\n"
                 "3. Confirm save stays disabled until 'Deposit Identifier / Symbol' is filled.\n"
                 "4. Enter Principal = 100000, Rate = 7.0, Tenure = 12, 'QUARTERLY', 'Cumulative' (also toggle 'Periodic Payout' to inspect payout bank picker).\n"
                 "5. Inspect 'Maturity Calculation Preview' and tap 'Add Term Deposit'.\n"
-                "6. Tap card -> 'Liquidate / Settle' -> test 'Final Settlement Proceeds' (< invested triggers early-withdrawal penalty line) -> 'Confirm Settlement'.",
-                "FD saves under Fixed Income with accurate cumulative accrued interest per lot. Liquidation previews principal, accrued interest, optional early-withdrawal penalty, and double-entry impact accurately.",
+                "6. Tap FD card -> verify dedicated Fixed Income Detail screen opens showing Earning Mode ('Cumulative (Compounded)'), accurate maturity badge ('Matured' ONLY when timestamp <= now; 'Less than 1 day' if future with 0 whole days), and position-specific ID.\n"
+                "7. Tap 'Liquidate / Settle' -> toggle 'Maturity / Refund' vs 'Early Break' -> test invalid nonblank Premature Break Penalty (e.g. 'abc') to confirm inline error & disabled Confirm -> enter valid 500 -> inspect double-entry preview -> 'Confirm Settlement'.\n"
+                "8. Repeat creation with chip 'BOND' and verify it opens the dedicated Fixed Income Detail screen with Coupon Rate; confirm existing holding editor (symbol, name, price, avg buy) remains accessible for FD/Bond/SGB.",
+                "FD and Bond save under Fixed Income and open the dedicated Fixed Income Detail screen with accurate maturity badge and position ID. Liquidation rejects invalid nonblank penalty text and posts explicit penalty expense leg on valid input.",
                 "Medium",
             ),
             (
                 "TC-07-03", "Section 7", "Record Trade & Close Swing Trade",
-                "Wealth -> 'Invest' -> FAB (+) -> '+ Buy / Sell Trade' (NEW INFY trade)",
+                "Wealth -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade' (NEW INFY trade)",
                 "Zerodha demat account exists with cash balance.",
                 "Swing tab filters: All Trades | Open (N) | Closed\n"
                 "Open: Mode = Open Swing | INFY | Qty 5 | Buy 1500 | Button: 'Open Swing Trade'\n"
                 "Close ('Exit Trade' button -> 'Close Swing Trade'): Quantity to Exit chips (25% | 50% | 100% (Full)) | Delivery Swing vs Intraday | auto-calculated Exit Statutory Charges (zero manually if testing gross)\n"
                 "Confirm: 'Confirm Exit Trade' -> dialog 'Confirm Full Swing Exit' / 'Confirm Loss Exit'",
-                "1. Open '+ Buy / Sell Trade' -> 'Open Swing' -> 'New Scrip / Ticker' INFY (5 @ 1500, Zerodha) -> 'Open Swing Trade'.\n"
+                "1. Open 'Buy / Sell Trade' -> 'Open Swing' -> 'New Scrip / Ticker' INFY (5 @ 1500, Zerodha) -> 'Open Swing Trade'.\n"
                 "2. Go to 'Swing' sub-tab; verify 'All Trades', 'Open (N)', 'Closed' chips.\n"
                 "3. Tap 'Exit Trade' on INFY card.\n"
                 "4. Test '25%'/'50%'/'100% (Full)' exit chips and 'Delivery Swing' vs 'Intraday' presets.\n"
-                "5. Enter Exit Price = 1620, inspect auto-calculated 'Exit Statutory Charges' (zero to verify +₹600 gross), tap 'Confirm Exit Trade' -> confirm dialog.",
+                "5. Enter Exit Price = 1620, inspect auto-calculated 'Exit Statutory Charges' (zero to verify +₹600 gross), verify 'Exit Date' accessibility semantics on date control (TalkBack), tap 'Confirm Exit Trade' -> confirm dialog.",
                 "INFY closes cleanly with exact In-Pocket Net P&L (gross +₹600 minus charges); TCS holding remains untouched; full/loss exits show confirmation dialog.",
                 "Medium",
             ),
@@ -813,7 +868,7 @@ SECTIONS = [
                 "Audits/Ops: Double-Entry Parity Audit | Liquid vs Envelope Pool Audit | updated_at Timestamp Audit | Sandbox & Category Hierarchy Audit | Seed Full Demo Ledger | Seed 10,000 Stress Transactions | Optimize & Defragment (VACUUM) | Reset to Production Defaults",
                 "1. On 'Settings', verify 'Privacy & Device Security' section (header, not separate screen); enable 'Biometric / PIN Screen Lock'.\n"
                 "2. Test 'Inactivity Lock Timeout' choices and background/resume app.\n"
-                "3. Open 'Open Developer & QA Hub' ('Testing & QA Lab'), inspect all 3 tabs, and run 'Double-Entry Parity Audit', 'Liquid vs Envelope Pool Audit', and 'updated_at Timestamp Audit'.\n"
+                "3. Open 'Open Developer & QA Hub' ('Testing & QA Lab') in Debug build (confirm Testing Hub / AchievementTestLabRoute is hidden in Release builds via BuildConfig.DEBUG), inspect all 3 tabs, and run 'Double-Entry Parity Audit', 'Liquid vs Envelope Pool Audit', and 'updated_at Timestamp Audit'.\n"
                 "4. Toggle 'Verbose App Console Logging' ON/OFF.",
                 "Lock screen enforces authentication on resume. All audits pass (SUM(DEBIT) == SUM(CREDIT), 0 orphan legs, liquid == envelopes + buffer).",
                 "High",
@@ -909,7 +964,7 @@ SECTIONS = [
                 "Broker portfolio CSV/XLSX/PDF exists on device; Zerodha demat account exists.",
                 "Picker: 'Choose Statement File' / 'Change Statement File' (CSV, Excel, PDF)\n"
                 "HoldingImportMode (3): Update & Insert | Insert New Only | Update Existing Only\n"
-                "Intent: Long-Term | Trading | Asset types (4): EQUITY | ETF | MUTUAL FUND | CRYPTO\n"
+                "Intent: Long-Term | Trading | Asset types (3): EQUITY | ETF | MUTUAL FUND\n"
                 "Toggle: 'Pre-existing (Opening Balance)' (default ON)\n"
                 "3. FIELD MAPPING: Symbol / Share Name * | Quantity * | Buy / Avg Price | Current Price (LTP) | Company Name (Opt) | Asset Class (Opt)\n"
                 "Submit: 'Import <N> Holdings'",

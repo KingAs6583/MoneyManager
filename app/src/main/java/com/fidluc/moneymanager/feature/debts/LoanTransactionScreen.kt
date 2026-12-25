@@ -64,6 +64,15 @@ private val LOAN_TX_TABS = listOf("Pay EMI", "Prepay", "Top-Up")
 fun LoanTransactionScreen(
     modifier: Modifier = Modifier,
     initialLoanId: Long? = null,
+    editJournalId: Long? = null,
+    initialPrincipal: Double? = null,
+    initialInterest: Double? = null,
+    initialForeclosureCharges: Double? = null,
+    initialBankAccountId: Long? = null,
+    initialInterestExpenseAccountId: Long? = null,
+    initialNotes: String? = null,
+    initialTimestamp: Long? = null,
+    initialTab: Int = 0,
     activeLoans: List<DebtLoanEntity>,
     loanRemainingBalances: Map<Long, Double> = emptyMap(),
     bankAccounts: List<AccountEntity>,
@@ -95,18 +104,23 @@ fun LoanTransactionScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    val isEditMode = editJournalId != null && editJournalId > 0L
     val tabs = LOAN_TX_TABS
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
 
     var selectedLoanId by rememberSaveable { mutableStateOf(initialLoanId) }
     val selectedLoan = remember(activeLoans, selectedLoanId) {
         activeLoans.find { it.id == selectedLoanId }
     }
 
-    var selectedBankId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedInterestExpenseAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedBankId by rememberSaveable { mutableStateOf<Long?>(initialBankAccountId) }
+    var selectedInterestExpenseAccountId by rememberSaveable {
+        mutableStateOf<Long?>(initialInterestExpenseAccountId)
+    }
 
-    var selectedTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var selectedTimestamp by rememberSaveable {
+        mutableLongStateOf(initialTimestamp ?: System.currentTimeMillis())
+    }
     var showDatePicker by remember { mutableStateOf(false) }
 
     var principalText by rememberSaveable { mutableStateOf("") }
@@ -114,9 +128,45 @@ fun LoanTransactionScreen(
     var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
     var notesText by rememberSaveable { mutableStateOf("") }
     var lastPrefilledLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var didPrefillEdit by rememberSaveable(editJournalId) { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
 
+    LaunchedEffect(
+        isEditMode,
+        editJournalId,
+        initialPrincipal,
+        initialInterest,
+        initialForeclosureCharges,
+        initialBankAccountId,
+        initialInterestExpenseAccountId,
+        initialNotes,
+        initialTimestamp,
+        initialTab
+    ) {
+        if (isEditMode && !didPrefillEdit && initialPrincipal != null) {
+            selectedTab = initialTab
+            selectedBankId = initialBankAccountId
+            selectedInterestExpenseAccountId = initialInterestExpenseAccountId
+            initialTimestamp?.let { selectedTimestamp = it }
+            principalText = initialPrincipal.let {
+                if (it % 1.0 == 0.0) it.toLong().toString()
+                else String.format(java.util.Locale.US, "%.2f", it)
+            } ?: ""
+            interestText = initialInterest?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString()
+                else String.format(java.util.Locale.US, "%.2f", it)
+            } ?: ""
+            foreclosureChargesText = initialForeclosureCharges?.takeIf { it > 0.0 }?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString()
+                else String.format(java.util.Locale.US, "%.2f", it)
+            } ?: ""
+            notesText = initialNotes ?: ""
+            didPrefillEdit = true
+        }
+    }
+
     LaunchedEffect(selectedLoan?.id, selectedTab) {
+        if (isEditMode) return@LaunchedEffect
         val currentLoanId = selectedLoan?.id
         val isNewLoan = currentLoanId != null && currentLoanId != lastPrefilledLoanId
         if (selectedTab == 0 && selectedLoan != null && (principalText.isBlank() || isNewLoan)) {
@@ -168,7 +218,7 @@ fun LoanTransactionScreen(
         isStandalone = true,
         topBar = {
             EditorTopBar(
-                title = "Loan Transaction",
+                title = if (isEditMode) "Edit Loan Transaction" else "Loan Transaction",
                 onDismiss = onNavigateBack,
                 actions = {
                     InfoIconButton(

@@ -142,6 +142,8 @@ internal class InvestmentsTradeDelegate(
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) {
         coroutineScope.launch {
@@ -150,7 +152,9 @@ internal class InvestmentsTradeDelegate(
                     positionId = positionId,
                     destinationBankAccountId = destinationBankAccountId,
                     finalSettlementAmount = finalSettlementAmount,
-                    settlementDate = settlementDate
+                    settlementDate = settlementDate,
+                    isEarlyBreak = isEarlyBreak,
+                    penaltyAmount = penaltyAmount
                 )
                 onMessage("Fixed income position settled and funds credited to bank.")
                 onSuccess()

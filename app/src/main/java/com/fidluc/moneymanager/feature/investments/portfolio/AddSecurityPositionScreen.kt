@@ -44,7 +44,7 @@ import java.util.Calendar
  * Eliminates soft-keyboard jitter and provides live maturity / coupon previews.
  */
 private val SECURITY_ASSET_TYPES =
-    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+    listOf("EQUITY", "MUTUAL_FUND", "FIXED_DEPOSIT", "BOND", "ETF")
 private val COMPOUNDING_OPTIONS = listOf("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,6 +58,10 @@ fun AddSecurityPositionScreen(
     onCreateBrokerageAccount: (String) -> Unit = {},
     viewModel: InvestmentsViewModel? = null,
     snackbarHostState: SnackbarHostState? = null,
+    initialAssetType: String = "EQUITY",
+    initialSymbol: String = "",
+    initialCompanyName: String = "",
+    initialPrice: Double? = null,
     onConfirm: (
         symbol: String,
         name: String,
@@ -79,14 +83,17 @@ fun AddSecurityPositionScreen(
         payoutBankAccountId: Long?
     ) -> Unit
 ) {
-    var symbol by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
+    val resolvedInitialPrice = initialPrice?.takeIf { it > 0.0 }?.toString() ?: ""
+    var symbol by remember(initialSymbol) { mutableStateOf(initialSymbol) }
+    var name by remember(initialCompanyName) { mutableStateOf(initialCompanyName) }
     var selectedIntent by remember { mutableStateOf(IntentTag.LONG_TERM) }
-    var selectedAssetType by remember { mutableStateOf("EQUITY") }
+    var selectedAssetType by remember(initialAssetType) {
+        mutableStateOf(initialAssetType.ifBlank { "EQUITY" }.uppercase())
+    }
     var quantityText by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
-    var buyPriceText by remember { mutableStateOf("") }
-    var currentPriceText by remember { mutableStateOf("") }
+    var buyPriceText by remember(resolvedInitialPrice) { mutableStateOf(resolvedInitialPrice) }
+    var currentPriceText by remember(resolvedInitialPrice) { mutableStateOf(resolvedInitialPrice) }
 
     var interestRateText by remember { mutableStateOf("") }
     var tenureMonthsText by remember { mutableStateOf("12") }

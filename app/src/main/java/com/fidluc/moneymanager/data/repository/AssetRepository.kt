@@ -23,6 +23,7 @@ import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
@@ -417,7 +418,12 @@ class AssetRepository(
         downPaymentAccountId: Long? = null,
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
-        loanCounterpartyName: String = ""
+        loanCounterpartyName: String = "",
+        loanInterestRate: Double = 0.0,
+        loanInterestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        loanTenureMonths: Int? = null,
+        loanPaymentDueDay: Int? = null,
+        loanEmiAmount: Double? = null
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
             require(purchaseCost.isFinite() && purchaseCost >= 0.0) {
@@ -534,11 +540,36 @@ class AssetRepository(
                 // Credit Financed / Loan Account
                 if (roundedFinanced > 0.0) {
                     val targetLoanAccountId: Long = loanAccountId
+                        ?.also { existingLoanAccId ->
+                            if (debtLoanDao != null) {
+                                val existingLoan =
+                                    debtLoanDao.getDebtLoanByAccountId(existingLoanAccId)
+                                if (existingLoan != null && existingLoan.assetId == null) {
+                                    debtLoanDao.updateDebtLoan(
+                                        existingLoan.copy(
+                                            assetId = assetId,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         ?: if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
                             val stdCounterparty = loanCounterpartyName.toStandardizedName()
+                            val baseLoanName = if (stdAssetName.isNotBlank()) {
+                                "Loan: $stdCounterparty - $stdAssetName"
+                            } else {
+                                "Loan: $stdCounterparty"
+                            }
+                            var loanAccountName = baseLoanName
+                            var loanSuffix = 2
+                            while (accDao.getAccountByName(loanAccountName) != null) {
+                                loanAccountName = "$baseLoanName ($loanSuffix)"
+                                loanSuffix++
+                            }
                             val newAccId = accDao.insertAccount(
                                 AccountEntity(
-                                    name = "Loan: $stdCounterparty",
+                                    name = loanAccountName,
                                     type = AccountType.LIABILITY,
                                     subType = AccountSubType.LOAN
                                 )
@@ -550,6 +581,12 @@ class AssetRepository(
                                     counterpartyName = stdCounterparty,
                                     debtType = DebtType.FORMAL_LOAN,
                                     principalAmount = roundedFinanced,
+                                    interestRate = loanInterestRate.coerceAtLeast(0.0),
+                                    interestType = loanInterestType,
+                                    tenureMonths = loanTenureMonths?.takeIf { it > 0 },
+                                    paymentDueDay = loanPaymentDueDay?.takeIf { it in 1..31 },
+                                    emiAmount = loanEmiAmount?.takeIf { it > 0.0 }
+                                        ?.let(FinancialMathUtils::roundFiat),
                                     startDate = purchaseDate,
                                     notes = "Financing for $stdAssetName"
                                 )

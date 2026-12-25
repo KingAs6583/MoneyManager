@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
@@ -42,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +67,6 @@ import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.components.StreakFlamePill
@@ -189,7 +193,7 @@ fun LedgerScreen(
             }
             val isSameDay =
                 selCal.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR) &&
-                    selCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+                        selCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
             if (isSameDay) now else headerState.selectedDateMillis
         }
     }
@@ -205,6 +209,65 @@ fun LedgerScreen(
                     onOpenBulkCategory = { showBulkCategorySheet = true },
                     onOpenBulkVoid = { showBulkVoidSheet = true },
                     onOpenBulkDelete = { showBulkDeleteSheet = true }
+                )
+            } else if (headerState.isSearchVisible) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                viewModel.onSearchQueryChange("")
+                                viewModel.toggleSearch()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Close Search"
+                            )
+                        }
+                    },
+                    title = {
+                        BasicTextField(
+                            value = filterState.searchQuery,
+                            onValueChange = { viewModel.onSearchQueryChange(it) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (filterState.searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search transactions...",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                        )
+                    },
+                    actions = {
+                        if (filterState.searchQuery.isNotBlank()) {
+                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 )
             } else {
                 RootHubTopBar(
@@ -485,39 +548,6 @@ fun LedgerScreen(
                     }
                 )
 
-                // Collapsible Search Bar
-                AnimatedVisibility(visible = headerState.isSearchVisible) {
-                    MoneyManagerTextField(
-                        value = filterState.searchQuery,
-                        onValueChange = { viewModel.onSearchQueryChange(it) },
-                        label = "",
-                        placeholder = "Search transactions...",
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        trailingIcon = {
-                            if (filterState.searchQuery.isNotBlank()) {
-                                IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Clear,
-                                        contentDescription = "Clear",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .focusRequester(searchFocusRequester)
-                    )
-                }
-
                 // Collapsible Filter Chips
                 AnimatedVisibility(visible = headerState.isFilterVisible) {
                     LazyRow(
@@ -530,7 +560,8 @@ fun LedgerScreen(
                             null to "All",
                             "INCOME" to "Income",
                             "EXPENSE" to "Expense",
-                            "TRANSFER" to "Transfer"
+                            "TRANSFER" to "Transfer",
+                            "VOIDED" to "Voided"
                         )
                         items(types, key = { it.second }) { (typeVal, label) ->
                             val isSelected = filterState.selectedTransactionType == typeVal
@@ -625,21 +656,30 @@ fun LedgerScreen(
                     Box(
                         modifier = Modifier.emptyStateCentered(hasTopHeader = true, hasFab = true)
                     ) {
-                        val ctaType = filterState.selectedTransactionType ?: "EXPENSE"
+                        val isVoidedFilter = filterState.selectedTransactionType == "VOIDED"
+                        val ctaType =
+                            if (isVoidedFilter) "EXPENSE" else (filterState.selectedTransactionType
+                                ?: "EXPENSE")
                         val ctaLabel = when (filterState.selectedTransactionType) {
                             "INCOME" -> "+ Add Income"
                             "TRANSFER" -> "+ Add Transfer"
                             else -> "+ Add Transaction"
                         }
                         EmptyStateView(
-                            title = "No Transactions Found",
-                            subtitle = if (filterState.searchQuery.isNotBlank()) "No records matching \"${filterState.searchQuery}\"" else "Tap '+' below to record your first transaction.",
-                            ctaLabel = ctaLabel,
-                            onCtaClick = {
-                                onNavigateToAddTransaction(
-                                    ctaType,
-                                    resolveQuickAddTimestamp()
-                                )
+                            title = if (isVoidedFilter) "No Voided Transactions" else "No Transactions Found",
+                            subtitle = when {
+                                filterState.searchQuery.isNotBlank() -> "No records matching \"${filterState.searchQuery}\""
+                                isVoidedFilter -> "No voided entries in this period."
+                                else -> "Tap '+' below to record your first transaction."
+                            },
+                            ctaLabel = if (isVoidedFilter) null else ctaLabel,
+                            onCtaClick = if (isVoidedFilter) null else {
+                                {
+                                    onNavigateToAddTransaction(
+                                        ctaType,
+                                        resolveQuickAddTimestamp()
+                                    )
+                                }
                             }
                         )
                     }

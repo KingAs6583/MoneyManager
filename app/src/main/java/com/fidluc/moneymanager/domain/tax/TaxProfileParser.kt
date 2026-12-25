@@ -143,6 +143,11 @@ object TaxProfileParser {
                 "Tax brackets must have finite non-negative upTo and rate."
             }
         }
+        dto.advanceTaxSchedule.forEach { milestone ->
+            require(milestone.pct.isFinite() && milestone.pct in 0.0..100.0) {
+                "Advance tax milestone '${milestone.quarter}' percentage (${milestone.pct}) must be between 0 and 100."
+            }
+        }
         val mode = when (dto.defaultIndirectTaxMode.trim().uppercase()) {
             "INCLUSIVE" -> "INCLUSIVE"
             "EXCLUSIVE" -> "EXCLUSIVE"

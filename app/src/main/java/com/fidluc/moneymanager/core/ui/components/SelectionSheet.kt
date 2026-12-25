@@ -54,6 +54,7 @@ fun <T> SelectionSheet(
     isSectionHeader: (T) -> Boolean = { false },
     searchPlaceholder: String = "Search...",
     onAddNewClick: (() -> Unit)? = null,
+    onAddNewWithQuery: ((String) -> Unit)? = null,
     addNewLabel: String? = null,
     sheetState: SheetState = rememberModalBottomSheetState()
 ) {
@@ -102,12 +103,17 @@ fun <T> SelectionSheet(
                 singleLine = true
             )
 
-            if (onAddNewClick != null && !addNewLabel.isNullOrBlank()) {
+            if ((onAddNewWithQuery != null || onAddNewClick != null) && !addNewLabel.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 TextButton(
                     onClick = {
+                        val query = searchQuery.trim()
                         onDismiss()
-                        onAddNewClick()
+                        if (onAddNewWithQuery != null) {
+                            onAddNewWithQuery(query)
+                        } else {
+                            onAddNewClick?.invoke()
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {

@@ -816,7 +816,7 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
     target category)*
   -
   `AppRoutes.CreateEnvelopeRuleRoute(categoryId: Long?, ruleId: Long?, envelopeId: Long? = null)`
-    *(preselects target envelope when launched from Envelope Detail)*
+  *(preselects target envelope when launched from Envelope Detail)*
     - `AppRoutes.CreateGoalRoute` *(legacy — standalone goals consolidated into `SAVINGS_GOAL`
       envelopes)*
 

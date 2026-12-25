@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -47,7 +48,9 @@ class EnvelopeRulesViewModel(
         accountRepository.observeAccountsByType(AccountType.INCOME),
         envelopeRepository.observeAllRules()
     ) { categories, rules ->
-        val activeCategories = categories.filter { it.isActive }
+        val activeCategories = categories.filter {
+            it.isActive && it.subType == AccountSubType.INCOME_CATEGORY
+        }
         val rulesByCatId = rules.groupBy { it.incomeCategoryId }
 
         activeCategories.map { cat ->

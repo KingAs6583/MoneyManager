@@ -65,7 +65,7 @@ class StockDetailViewModel(
     }.flatMapLatest { (activeSym, activeType) ->
         investmentRepository.observeAggregatedHoldings(
             brokerAccountId = null,
-            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
+            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF")
         ).map { holdings ->
             val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
             if (!activeType.isNullOrBlank()) {

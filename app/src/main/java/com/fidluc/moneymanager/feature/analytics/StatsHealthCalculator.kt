@@ -117,7 +117,7 @@ internal object StatsHealthCalculator {
         if (!hasFinancialActivity) {
             return HealthScoreResult(
                 score = 0,
-                grade = "—",
+                grade = "-",
                 statusLabel = "No Data Yet",
                 breakdown = HealthScoreBreakdown(
                     topActionTip = "Log income or expenses to unlock your health score.",

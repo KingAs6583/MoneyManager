@@ -94,7 +94,7 @@ data class StatsOverviewUiState(
 
     // Health Scorecard (Composite 0-100)
     val healthScore: Int = 0,
-    val healthGrade: String = "—",
+    val healthGrade: String = "-",
     val healthStatusLabel: String = "No Data Yet",
     val scoreBreakdown: HealthScoreBreakdown = HealthScoreBreakdown(),
 

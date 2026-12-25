@@ -118,7 +118,6 @@ internal fun EditHoldingBottomSheet(
         "EQUITY",
         "ETF",
         "MUTUAL_FUND",
-        "CRYPTO",
         "BOND",
         "GOLD",
         "COMMODITY"

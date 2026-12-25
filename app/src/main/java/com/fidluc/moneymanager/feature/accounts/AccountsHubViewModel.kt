@@ -548,6 +548,27 @@ class AccountCategoryHubViewModel(
             try {
                 val existing = accountRepository.getAccountById(categoryId)
                 if (existing != null) {
+                    if (existing.type != type) {
+                        _userMessage.trySend("Cannot change category type after creation to preserve ledger history.")
+                        return@launch
+                    }
+                    if (parentId != null) {
+                        if (parentId == categoryId) {
+                            _userMessage.trySend("A category cannot be its own parent.")
+                            return@launch
+                        }
+                        val parent = accountRepository.getAccountById(parentId)
+                        if (parent == null || parent.parentId != null) {
+                            _userMessage.trySend("A subcategory cannot become a parent category (max 2 levels).")
+                            return@launch
+                        }
+                        if (existing.parentId == null &&
+                            accountRepository.observeSubAccounts(categoryId).first().isNotEmpty()
+                        ) {
+                            _userMessage.trySend("A category with subcategories cannot be moved under another parent.")
+                            return@launch
+                        }
+                    }
                     val standardizedName = name.toStandardizedName()
                     val subType =
                         if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY

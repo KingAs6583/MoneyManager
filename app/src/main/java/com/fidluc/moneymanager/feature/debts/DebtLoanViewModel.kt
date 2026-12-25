@@ -70,7 +70,7 @@ class DebtLoanViewModel(
             if (a.id !in seenAccountIds) {
                 when (a.subType) {
                     AccountSubType.RECEIVABLE -> {
-                        val cleanName = a.name.removePrefix("Receivable: ").trim()
+                        val cleanName = a.name.removePrefix("Lent: ").trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -82,7 +82,7 @@ class DebtLoanViewModel(
                     }
 
                     AccountSubType.PAYABLE -> {
-                        val cleanName = a.name.removePrefix("Payable: ").trim()
+                        val cleanName = a.name.removePrefix("Owe: ").trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -158,6 +158,8 @@ class DebtLoanViewModel(
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        isDirectToSeller: Boolean = false,
+        directAssetAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -178,7 +180,9 @@ class DebtLoanViewModel(
                     assetId = assetId,
                     isOpeningBalance = isOpeningBalance,
                     openingRemainingAmount = openingRemainingAmount,
-                    interestType = interestType
+                    interestType = interestType,
+                    isDirectToSeller = isDirectToSeller,
+                    directAssetAccountId = directAssetAccountId
                 )
                 _userMessage.trySend(
                     when (debtType) {
@@ -210,6 +214,7 @@ class DebtLoanViewModel(
         emiAmount: Double? = null,
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
+        clearAssetLink: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -224,7 +229,8 @@ class DebtLoanViewModel(
                     paymentDueDay = paymentDueDay,
                     emiAmount = emiAmount,
                     assetId = assetId,
-                    interestType = interestType
+                    interestType = interestType,
+                    clearAssetLink = clearAssetLink
                 )
                 _userMessage.trySend("Loan for $counterpartyName updated successfully.")
                 onSuccess?.invoke()

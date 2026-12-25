@@ -1,54 +1,46 @@
 # Prioritized Codebase Audit Issues & Modularization Matrix
 
-**Audit Date:** 2026-12-23 | **Commit:** `7f134d6` (`dev`)  
+**Audit Date:** 2026-12-25 | **Base Commit:** `22f7979` (`fix/qa-issues-batch-2` + remediation
+edits)  
 **Hardware Baseline:** 2-3 GB RAM, ARM Cortex-A53 / Cortex-A55, eMMC 5.1, 720p @ 1.25x-1.5x font
 scale.  
-**Mode:** Strict READ-ONLY Audit (`0` source edits in `app/src/` or `baselineprofile/src/`).  
 **Full
 Report:** [FULL_CODEBASE_AUDIT_REPORT.md](file:///d:/Projects/MoneyManager/FULL_CODEBASE_AUDIT_REPORT.md) |
 **Prompt:** [AUDIT_PROMPT.md](file:///d:/Projects/MoneyManager/AUDIT_PROMPT.md)
 
 ---
 
-## 1. Open Audit Items (Updated 2026-12-23 After Phases 1-7 Remediation)
+## 1. Open Audit Items (Updated 2026-12-25 After Remediation)
 
-*No P0 (release-blocker) or P1 (functional/security defect) code issues found. `REL-02`, `PERF-02`,
-`UX-01`, and `LOG-01` were resolved during the 7-phase `CODE_REVIEW_AUDIT.md` remediation (full unit
-test suite green).*
+*No P0 (release-blocker) or P1 (functional/security defect) code issues found. `GC-01`, `GC-02`,
+`REL-01` (debug route guard), `PERF-01` (batched `InvestmentDao.updatePositions`), and top-3
+`MOD-01` delegate extractions are now **resolved**.*
 
-| Priority        | ID        | Dimension / Feature        | Verified Location                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Issue & Recommended Fix                                                                                                                                                                                                                                                          |
-|-----------------|-----------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Medium (P2)** | `GC-01`   | GC / `combine` Allocations | [CategoryDetailViewModel.kt:L184-L186](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/CategoryDetailViewModel.kt#L184-L186), [AccountDetailViewModel.kt:L128-L130](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/AccountDetailViewModel.kt#L128-L130), [LedgerViewModel.kt:L137-L139](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/LedgerViewModel.kt#L137-L139), [PersonDebtDetailViewModel.kt:L217](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/PersonDebtDetailViewModel.kt#L217)                                             | Remaining `Pair` / `Triple` wrapper allocations inside `combine(...)` chains (nested combines in `StatsSplitViewModel` & `StatsTrendsViewModel` decoupled in Phase 6). **Fix:** Replace with small typed `private data class` snapshots (like `SettingsViewModel.kt:L119-L135`). |
-| **Medium (P2)** | `MOD-01`  | Modularity (> 850 lines)   | `TransactionRepository.kt` (905), `AddTransactionViewModel.kt` (891), `InvestmentsNavGraph.kt` (878), `HelpTopic.kt` (873), `StatementImportViewModel.kt` (861)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 5 files grew back above 850 lines (50 total > 600 lines across 494 `.kt` files). **Fix:** Extract helper delegates / split `InvestmentsNavGraph.kt` into asset vs trading graphs (leave `HelpTopic.kt` as static copy).                                                          |
-| **Medium (P2)** | `PERF-01` | Storage / Loop Queries     | [DebtLoanAmendmentDelegate.kt:L134-L137](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/DebtLoanAmendmentDelegate.kt#L134-L137), [LedgerTransactionUpdateHelper.kt:L241-L243](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/LedgerTransactionUpdateHelper.kt#L241-L243), [InvestmentRepository.kt:L281-L284, L308-L311](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/InvestmentRepository.kt#L281-L284)                                                                                                                                                                        | Small N+1 `dao.get*` / `update*` calls inside loops over one journal's legs or one symbol's positions (low real-world impact; bounded to 1-5 items). **Fix:** Optional batch lookup/update methods if profiling ever shows write lag.                                            |
-| **Low (P3)**    | `GC-02`   | Compose Allocations        | [VisoHorizontalBarChart.kt:L281](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/charts/VisoHorizontalBarChart.kt#L281), [DebtDetailRepaymentSheet.kt:L134](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/DebtDetailRepaymentSheet.kt#L134), [DebtLoanPrincipalInterestCard.kt:L143, L334, L405](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/debts/components/DebtLoanPrincipalInterestCard.kt#L143), [InterEnvelopeTransferSheet.kt:L450](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/accounts/components/InterEnvelopeTransferSheet.kt#L450) | Minor un-remembered `flatMap`/`distinctBy`, inline `.toDoubleOrNull()` / `.toIntOrNull()`, and `listOf(...).filter` in Composable bodies. **Fix:** Wrap in `remember(...)`.                                                                                                      |
-| **Low (P3)**    | `REL-01`  | Hygiene / Debug-Only       | [SettingsNavGraph.kt:L196](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/SettingsNavGraph.kt#L196), [DataPortabilityScreen.kt:L146](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt#L146), [AchievementEngine.kt:L496-L515](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/AchievementEngine.kt#L496-L515)                                                                                                                                                                                                                                    | `onNavigateToTestLab` lambda passed unconditionally (menu safely gated in `AchievementsScreen.kt:L95`); intentional `Runtime.exit(0)` after DB restore; 7 `@Suppress("UNCHECKED_CAST")` in `AchievementEngine` combine cast.                                                     |
+| Priority        | ID        | Dimension / Feature          | Verified Location                                                                                                                                                                                                                                                                                                                                                                                                       | Issue & Recommended Fix                                                                                                                                                  |
+|-----------------|-----------|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Medium (P2)** | `MOD-01`  | Modularity (> 850 lines)     | `TransactionRepository.kt` (1166), `DatabaseMergeEngine.kt` (1135), `InvestmentsNavGraph.kt` (1059), `DebtLoanRepository.kt` (885), `LedgerDao.kt` (882), `AddTransactionViewModel.kt` (877), `TransactionDetailScreen.kt` (874), `HelpTopic.kt` (873), `AssetRepository.kt` (868), `StatementImportViewModel.kt` (863), `AddCapitalizedAssetScreen.kt` (857), `CreateCategoryScreen.kt` (857), `LedgerScreen.kt` (852) | Deferred low-ROI/high-risk splits (`DatabaseMergeEngine.kt`, `InvestmentsNavGraph.kt`) and files sitting just above 850 lines.                                           |
+| **Low (P3)**    | `PERF-01` | Storage / Small Loop Queries | [DebtLoanAmendmentDelegate.kt:L134-L137](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/DebtLoanAmendmentDelegate.kt#L134-L137), [LedgerTransactionUpdateHelper.kt:L241-L249](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/LedgerTransactionUpdateHelper.kt#L241-L249)                                                        | Remaining loops are bounded to 1-2 accounts/legs inside infrequent edits (negligible impact; `InvestmentRepository` sibling updates were batched via `updatePositions`). |
+| **Low (P3)**    | `REL-01`  | Hygiene / Intentional        | [DataPortabilityScreen.kt:L146](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/portability/DataPortabilityScreen.kt#L146), [AchievementEngine.kt:L496-L515](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/achievements/AchievementEngine.kt#L496-L515)                                                                                            | Intentional `Runtime.exit(0)` after DB restore; Kotlin 8-flow `combine(vararg)` cast (`@Suppress("UNCHECKED_CAST")`).                                                    |
 
 ---
 
-## 2. Large Files Watchlist (> 850 Lines — Verified 2026-12-23)
+## 2. Resolved on 2026-12-25 (`issues_md_remediation_plan.md`)
 
-| File                                                                                                                                                     | Lines | Layer       | Recommended Split                                                                    |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------|------:|-------------|--------------------------------------------------------------------------------------|
-| [TransactionRepository.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/data/repository/TransactionRepository.kt)          |   905 | Repository  | Extract bulk/link helpers into delegate matching `LedgerTransactionUpdateHelper.kt`. |
-| [AddTransactionViewModel.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/ledger/AddTransactionViewModel.kt)       |   891 | ViewModel   | Extract allocation/split preview state logic into a helper delegate.                 |
-| [InvestmentsNavGraph.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/InvestmentsNavGraph.kt)         |   878 | Navigation  | Split asset/broker routes from security/trading routes.                              |
-| [HelpTopic.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/core/ui/help/HelpTopic.kt)                                     |   873 | Static Copy | Optional domain split; no runtime/GC risk.                                           |
-| [StatementImportViewModel.kt](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/feature/statements/StatementImportViewModel.kt) |   861 | ViewModel   | Move remaining preview filter state mapping to `StatementImportStateMapper.kt`.      |
-
-*(45 additional files sit in the 600-850 line band;
-see [FULL_CODEBASE_AUDIT_REPORT.md](file:///d:/Projects/MoneyManager/FULL_CODEBASE_AUDIT_REPORT.md).)*
-
----
-
-## 3. Previously Resolved Milestones (Summary)
-
-All items from the 2026-12-19 audit remain **resolved and verified** at HEAD `7f134d6`:
-
-- `NAV-I1` (all 54 routes wired), `GC-L1` (`CalendarMonthGrid` `SimpleDateFormat` memoized),
-  `PERF-S4` (0 unkeyed `Lazy*` items), `GC-A4` / `GC-A1` / `GC-A2` (chart `Brush` caches outside
-  draw pass), `MOD-P2` (`DatabaseMergeEngine.kt` down to 831 lines), `GC-U1` (0 raw `List<T>` in all
-  10 `@Immutable *UiState.kt`), `SEC-A1` (`allowBackup=false` + cloud/device-transfer exclusions),
-  `UX-D1`/`UX-D2`/`UX-D3` (0 raw `AlertDialog`), `UX-L1`/`UX-L2` (0 prod `_userMessage`
-  `MutableStateFlow`), `MEM-I1` (`observeTradesPaged` present), and `feature/tax/engine/*` →
-  `domain/tax/` + `feature/investments/*` subpackage cleanup.
+- **`GC-01` (0 remaining `Pair`/`Triple` in `combine` across ViewModels):** Replaced with typed
+  `private data class` keys/tuples in `AccountDetailViewModel`, `CategoryDetailViewModel`,
+  `LedgerViewModel`, `PersonDebtDetailViewModel`, `StatsHealthViewModel`, `StatsSplitViewModel`,
+  `CreateRecurringTransactionViewModel`, and `CreateTemplateViewModel`.
+- **`GC-02` (Compose inline allocations):** Hoisted `QUICK_REPAYMENT_PCTS` and memoized
+  `parsedAmount` in `DebtDetailRepaymentSheet`; memoized `parsedAmount`/`parsedDueDay` in
+  `DebtLoanPrincipalInterestCard`; wrapped `rows.flatMap(...).distinctBy(...)` in `remember(rows)`
+  in `VisoHorizontalBarChart`.
+- **`REL-01` (Debug nav lambda):** Guarded `onNavigateToTestLab` in `SettingsNavGraph.kt` with
+  `if (BuildConfig.DEBUG)`.
+- **`PERF-01` (Batched updates):** Added
+  `@Update suspend fun updatePositions(positions: List<InvestmentPositionEntity>)` to
+  `InvestmentDao` and used it in `InvestmentRepository.updatePrice` / `updatePriceForSymbol`.
+- **`MOD-01` (Top-3 delegate splits, zero API change):**
+    - `DebtLoanRepository.kt`: `1,137` → **`885`** lines via `FormalLoanEmiDelegate.kt` (also
+      removed duplicate EMI leg-building).
+    - `TransactionRepository.kt`: `1,343` → **`1,166`** lines via `MultiLegAndSplitDelegate.kt`.
+    - `AddTransactionViewModel.kt`: `1,089` → **`877`** lines via `TransactionEditPrefillLoader.kt`.

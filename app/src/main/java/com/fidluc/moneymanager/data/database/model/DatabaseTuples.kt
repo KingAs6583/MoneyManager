@@ -209,7 +209,11 @@ data class AggregatedHolding(
     val interestRate: Double = 0.0,
     val maturityDate: Long? = null,
     val accruedInterest: Double = 0.0,
-    val positionId: Long = 0L
+    val positionId: Long = 0L,
+    val isCumulative: Boolean = true,
+    val compoundingFrequency: String = "",
+    val payoutBankAccountId: Long? = null,
+    val startDate: Long? = null
 )
 
 /**

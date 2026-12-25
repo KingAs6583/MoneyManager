@@ -153,11 +153,15 @@ internal object DatabaseMergeEngine {
                 val accountReconcile = reconcileAccounts(database, sdb, preview.isSameDevice)
                 val pendingReversalBackfills = mutableListOf<Pair<Long, Long>>()
                 val pendingLinkedParentBackfills = mutableListOf<Pair<Long, Long>>()
+                val (backupToLiveJournalIdMap, exactBackupJournalIds) =
+                    buildDuplicateJournalIdMapWithExact(sdb, preview.isSameDevice)
                 val updateResult = updateModifiedJournals(
                     database = database,
                     sdb = sdb,
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
+                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                    exactBackupJournalIds = exactBackupJournalIds,
                     pendingReversalBackfills = pendingReversalBackfills,
                     pendingLinkedParentBackfills = pendingLinkedParentBackfills
                 )
@@ -179,6 +183,8 @@ internal object DatabaseMergeEngine {
                     missingJournalIds = missingJournalIds,
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
+                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                    exactBackupJournalIds = exactBackupJournalIds,
                     pendingReversalBackfills = pendingReversalBackfills,
                     pendingLinkedParentBackfills = pendingLinkedParentBackfills
                 )
@@ -476,17 +482,34 @@ internal object DatabaseMergeEngine {
         sdb: SupportSQLiteDatabase,
         isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>,
+        backupToLiveJournalIdMap: Map<Long, Long>,
+        exactBackupJournalIds: Set<Long>,
         pendingReversalBackfills: MutableList<Pair<Long, Long>>,
         pendingLinkedParentBackfills: MutableList<Pair<Long, Long>>
     ): Pair<Int, Int> {
         if (!isSameDevice) return 0 to 0
         val modifiedRows = mutableListOf<ModifiedJournalRow>()
         val unsupportedLinkedJournalIds = mutableListOf<Long>()
+        val backupJournalColumns = readBackupJournalColumns(sdb)
+        val splitGrossTaxExpr = if ("split_gross_tax_amount" in backupJournalColumns) {
+            "b.split_gross_tax_amount"
+        } else {
+            "NULL AS split_gross_tax_amount"
+        }
+        val splitGrossFrictionExpr = if ("split_gross_friction_amount" in backupJournalColumns) {
+            "b.split_gross_friction_amount"
+        } else {
+            "NULL AS split_gross_friction_amount"
+        }
         val query = """
             SELECT b.id, b.timestamp, b.description, b.reference_no, b.source_type,
-                   b.is_voided, b.tax_amount, b.frictional_cost, b.updated_at,
+                   b.is_voided, b.tax_amount, b.frictional_cost,
+                   $splitGrossTaxExpr, $splitGrossFrictionExpr,
+                   b.updated_at,
                    b.reversal_of_id AS b_reversal_of_id,
                    b.linked_parent_journal_id AS b_linked_parent_journal_id,
+                   m.reversal_of_id AS m_reversal_of_id,
+                   m.linked_parent_journal_id AS m_linked_parent_journal_id,
                    b.linked_asset_id AS b_linked_asset_id, m.linked_asset_id AS m_linked_asset_id
             FROM backup_db.journal_entries b
             INNER JOIN main.journal_entries m
@@ -502,9 +525,13 @@ internal object DatabaseMergeEngine {
             val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
             val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
             val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
+            val splitGrossTaxIdx = cursor.getColumnIndex("split_gross_tax_amount")
+            val splitGrossFrictionIdx = cursor.getColumnIndex("split_gross_friction_amount")
             val updIdx = cursor.getColumnIndexOrThrow("updated_at")
             val bRevIdx = cursor.getColumnIndex("b_reversal_of_id")
             val bLinkedParentIdx = cursor.getColumnIndex("b_linked_parent_journal_id")
+            val mRevIdx = cursor.getColumnIndex("m_reversal_of_id")
+            val mLinkedParentIdx = cursor.getColumnIndex("m_linked_parent_journal_id")
             val bLinkedIdx = cursor.getColumnIndexOrThrow("b_linked_asset_id")
             val mLinkedIdx = cursor.getColumnIndexOrThrow("m_linked_asset_id")
             while (cursor.moveToNext()) {
@@ -522,6 +549,14 @@ internal object DatabaseMergeEngine {
                         isVoided = cursor.getInt(voidIdx),
                         taxAmount = cursor.getDouble(taxIdx),
                         frictionalCost = cursor.getDouble(costIdx),
+                        splitGrossTaxAmount = if (splitGrossTaxIdx >= 0 && !cursor.isNull(
+                                splitGrossTaxIdx
+                            )
+                        ) cursor.getDouble(splitGrossTaxIdx) else null,
+                        splitGrossFrictionAmount = if (splitGrossFrictionIdx >= 0 && !cursor.isNull(
+                                splitGrossFrictionIdx
+                            )
+                        ) cursor.getDouble(splitGrossFrictionIdx) else null,
                         updatedAt = cursor.getLong(updIdx),
                         rawReversalOfId = if (bRevIdx >= 0 && !cursor.isNull(bRevIdx)) cursor.getLong(
                             bRevIdx
@@ -529,7 +564,14 @@ internal object DatabaseMergeEngine {
                         rawLinkedParentJournalId = if (bLinkedParentIdx >= 0 && !cursor.isNull(
                                 bLinkedParentIdx
                             )
-                        ) cursor.getLong(bLinkedParentIdx) else null
+                        ) cursor.getLong(bLinkedParentIdx) else null,
+                        existingReversalOfId = if (mRevIdx >= 0 && !cursor.isNull(mRevIdx)) cursor.getLong(
+                            mRevIdx
+                        ) else null,
+                        existingLinkedParentJournalId = if (mLinkedParentIdx >= 0 && !cursor.isNull(
+                                mLinkedParentIdx
+                            )
+                        ) cursor.getLong(mLinkedParentIdx) else null
                     )
                 )
             }
@@ -577,30 +619,51 @@ internal object DatabaseMergeEngine {
                 val backupLegsCount = backupLegsCountMap[row.id] ?: 0
                 if (!areLegsBalanced(candidateLegs, backupLegsCount)) continue
 
-                val resolvedReversalId = resolveBackupJournalId(
-                    sdb = sdb,
-                    rawId = row.rawReversalOfId,
-                    backupToLiveJournalIdMap = emptyMap(),
-                    isSameDevice = true
-                )
-                val resolvedLinkedParentId = resolveBackupJournalId(
-                    sdb = sdb,
-                    rawId = row.rawLinkedParentJournalId,
-                    backupToLiveJournalIdMap = emptyMap(),
-                    isSameDevice = true
-                )
+                val resolvedReversalId =
+                    if (row.rawReversalOfId != null && row.rawReversalOfId in exactBackupJournalIds) {
+                        backupToLiveJournalIdMap[row.rawReversalOfId]
+                    } else {
+                        resolveExactSameDeviceJournalId(
+                            sdb,
+                            row.rawReversalOfId,
+                            isSameDevice = true
+                        )
+                    }
+                val resolvedLinkedParentId =
+                    if (row.rawLinkedParentJournalId != null && row.rawLinkedParentJournalId in exactBackupJournalIds) {
+                        backupToLiveJournalIdMap[row.rawLinkedParentJournalId]
+                    } else {
+                        resolveExactSameDeviceJournalId(
+                            sdb,
+                            row.rawLinkedParentJournalId,
+                            isSameDevice = true
+                        )
+                    }
                 if (resolvedReversalId == null && row.rawReversalOfId != null) {
                     pendingReversalBackfills.add(row.id to row.rawReversalOfId)
                 }
                 if (resolvedLinkedParentId == null && row.rawLinkedParentJournalId != null) {
                     pendingLinkedParentBackfills.add(row.id to row.rawLinkedParentJournalId)
                 }
+                val finalReversalId =
+                    if (row.rawReversalOfId != null && resolvedReversalId == null) {
+                        row.existingReversalOfId
+                    } else {
+                        resolvedReversalId
+                    }
+                val finalLinkedParentId =
+                    if (row.rawLinkedParentJournalId != null && resolvedLinkedParentId == null) {
+                        row.existingLinkedParentJournalId
+                    } else {
+                        resolvedLinkedParentId
+                    }
                 sdb.execSQL(
                     """
                     UPDATE journal_entries
                     SET timestamp = ?, description = ?, reference_no = ?, source_type = ?,
-                        is_voided = ?, tax_amount = ?, frictional_cost = ?, updated_at = ?,
-                        reversal_of_id = ?, linked_parent_journal_id = ?
+                        is_voided = ?, tax_amount = ?, frictional_cost = ?,
+                        split_gross_tax_amount = ?, split_gross_friction_amount = ?,
+                        updated_at = ?, reversal_of_id = ?, linked_parent_journal_id = ?
                     WHERE id = ?
                     """.trimIndent(),
                     arrayOf<Any?>(
@@ -611,9 +674,11 @@ internal object DatabaseMergeEngine {
                         row.isVoided,
                         row.taxAmount,
                         row.frictionalCost,
+                        row.splitGrossTaxAmount,
+                        row.splitGrossFrictionAmount,
                         row.updatedAt,
-                        resolvedReversalId,
-                        resolvedLinkedParentId,
+                        finalReversalId,
+                        finalLinkedParentId,
                         row.id
                     )
                 )
@@ -658,10 +723,101 @@ internal object DatabaseMergeEngine {
         val isVoided: Int,
         val taxAmount: Double,
         val frictionalCost: Double,
+        val splitGrossTaxAmount: Double? = null,
+        val splitGrossFrictionAmount: Double? = null,
         val updatedAt: Long,
         val rawReversalOfId: Long? = null,
-        val rawLinkedParentJournalId: Long? = null
+        val rawLinkedParentJournalId: Long? = null,
+        val existingReversalOfId: Long? = null,
+        val existingLinkedParentJournalId: Long? = null
     )
+
+    private fun readBackupJournalColumns(sdb: SupportSQLiteDatabase): Set<String> {
+        val cols = mutableSetOf<String>()
+        sdb.query("PRAGMA backup_db.table_info(journal_entries);").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    cols.add(cursor.getString(nameIdx))
+                }
+            }
+        }
+        return cols
+    }
+
+    private fun buildDuplicateJournalIdMap(
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean
+    ): MutableMap<Long, Long> = buildDuplicateJournalIdMapWithExact(sdb, isSameDevice).first
+
+    private fun buildDuplicateJournalIdMapWithExact(
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean
+    ): Pair<MutableMap<Long, Long>, MutableSet<Long>> {
+        val map = HashMap<Long, Long>()
+        val exactMatchBackupIds = mutableSetOf<Long>()
+        val contentCandidatesByBackupId = mutableMapOf<Long, MutableSet<Long>>()
+        val matchQuery = if (isSameDevice) {
+            """
+            SELECT b.id, m.id,
+                   CASE WHEN m.id = b.id AND m.created_at = b.created_at THEN 1 ELSE 0 END AS is_exact
+            FROM backup_db.journal_entries b
+            INNER JOIN main.journal_entries m
+              ON (m.id = b.id AND m.created_at = b.created_at)
+              OR (
+                  m.timestamp = b.timestamp
+                  AND m.description = b.description
+                  AND m.source_type = b.source_type
+                  AND m.reference_no = b.reference_no
+                  AND ABS(m.tax_amount - b.tax_amount) < 0.001
+                  AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+                  AND ABS(
+                      COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+                  ) < 0.001
+              )
+            ORDER BY is_exact DESC, m.id;
+            """.trimIndent()
+        } else {
+            """
+            SELECT b.id, m.id, 0 AS is_exact
+            FROM backup_db.journal_entries b
+            INNER JOIN main.journal_entries m
+              ON m.timestamp = b.timestamp
+             AND m.description = b.description
+             AND m.source_type = b.source_type
+             AND m.reference_no = b.reference_no
+             AND ABS(m.tax_amount - b.tax_amount) < 0.001
+             AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
+             AND ABS(
+                 COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
+                 COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
+             ) < 0.001
+            ORDER BY m.id;
+            """.trimIndent()
+        }
+        sdb.query(matchQuery).use { cursor ->
+            while (cursor.moveToNext()) {
+                val backupId = cursor.getLong(0)
+                val liveId = cursor.getLong(1)
+                val isExact = cursor.getInt(2) == 1
+                if (isExact) {
+                    if (exactMatchBackupIds.add(backupId)) {
+                        map[backupId] = liveId
+                    }
+                } else if (backupId !in exactMatchBackupIds) {
+                    contentCandidatesByBackupId.getOrPut(backupId) { mutableSetOf() }.add(liveId)
+                }
+            }
+        }
+        // Only resolve content-only matches when unambiguous (single matching live journal).
+        for ((backupId, liveIds) in contentCandidatesByBackupId) {
+            if (backupId !in exactMatchBackupIds && liveIds.size == 1) {
+                map[backupId] = liveIds.first()
+            }
+        }
+        return map to exactMatchBackupIds
+    }
 
     private fun diffMissingJournalIds(
         sdb: SupportSQLiteDatabase,
@@ -726,22 +882,35 @@ internal object DatabaseMergeEngine {
         missingJournalIds: List<Long>,
         isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>,
+        backupToLiveJournalIdMap: MutableMap<Long, Long>,
+        exactBackupJournalIds: MutableSet<Long>,
         pendingReversalBackfills: MutableList<Pair<Long, Long>>,
         pendingLinkedParentBackfills: MutableList<Pair<Long, Long>>
     ): Pair<Int, Int> {
         var transactionsImported = 0
         var skippedLinkedCount = 0
-        val backupToLiveJournalIdMap = HashMap<Long, Long>(missingJournalIds.size)
         val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(sdb) else emptySet()
         for (chunk in missingJournalIds.chunked(MERGE_BATCH_SIZE)) {
             val placeholders = chunk.joinToString(",") { "?" }
             val args = chunk.map { it.toString() }.toTypedArray()
 
+            val backupJournalColumns = readBackupJournalColumns(sdb)
+            val splitGrossTaxExpr = if ("split_gross_tax_amount" in backupJournalColumns) {
+                "split_gross_tax_amount"
+            } else {
+                "NULL AS split_gross_tax_amount"
+            }
+            val splitGrossFrictionExpr =
+                if ("split_gross_friction_amount" in backupJournalColumns) {
+                    "split_gross_friction_amount"
+                } else {
+                    "NULL AS split_gross_friction_amount"
+                }
             val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
             val rawReversalOfIds = mutableMapOf<Long, Long>()
             val rawLinkedParentIds = mutableMapOf<Long, Long>()
             sdb.query(
-                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, linked_parent_journal_id, tax_amount, frictional_cost, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
+                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, linked_parent_journal_id, tax_amount, frictional_cost, $splitGrossTaxExpr, $splitGrossFrictionExpr, created_at, updated_at FROM backup_db.journal_entries WHERE id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow("id")
@@ -755,6 +924,8 @@ internal object DatabaseMergeEngine {
                 val linkedParentIdx = cursor.getColumnIndex("linked_parent_journal_id")
                 val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
                 val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
+                val splitGrossTaxIdx = cursor.getColumnIndex("split_gross_tax_amount")
+                val splitGrossFrictionIdx = cursor.getColumnIndex("split_gross_friction_amount")
                 val crAtIdx = cursor.getColumnIndexOrThrow("created_at")
                 val updAtIdx = cursor.getColumnIndexOrThrow("updated_at")
 
@@ -792,6 +963,14 @@ internal object DatabaseMergeEngine {
                         linkedParentJournalId = null,
                         taxAmount = cursor.getDouble(taxIdx),
                         frictionalCost = cursor.getDouble(costIdx),
+                        splitGrossTaxAmount = if (splitGrossTaxIdx >= 0 && !cursor.isNull(
+                                splitGrossTaxIdx
+                            )
+                        ) cursor.getDouble(splitGrossTaxIdx) else null,
+                        splitGrossFrictionAmount = if (splitGrossFrictionIdx >= 0 && !cursor.isNull(
+                                splitGrossFrictionIdx
+                            )
+                        ) cursor.getDouble(splitGrossFrictionIdx) else null,
                         createdAt = createdAt,
                         updatedAt = updatedAt
                     )
@@ -837,24 +1016,25 @@ internal object DatabaseMergeEngine {
                 if (areLegsBalanced(candidateLegs, backupLegsCount)) {
                     val rawReversalId = rawReversalOfIds[candidateJournalId]
                     val rawLinkedParentId = rawLinkedParentIds[candidateJournalId]
-                    val resolvedReversalId = resolveBackupJournalId(
-                        sdb = sdb,
-                        rawId = rawReversalId,
-                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                        isSameDevice = isSameDevice
-                    )
-                    val resolvedLinkedParentId = resolveBackupJournalId(
-                        sdb = sdb,
-                        rawId = rawLinkedParentId,
-                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                        isSameDevice = isSameDevice
-                    )
+                    val resolvedReversalId =
+                        if (rawReversalId != null && rawReversalId in exactBackupJournalIds) {
+                            backupToLiveJournalIdMap[rawReversalId]
+                        } else {
+                            resolveExactSameDeviceJournalId(sdb, rawReversalId, isSameDevice)
+                        }
+                    val resolvedLinkedParentId =
+                        if (rawLinkedParentId != null && rawLinkedParentId in exactBackupJournalIds) {
+                            backupToLiveJournalIdMap[rawLinkedParentId]
+                        } else {
+                            resolveExactSameDeviceJournalId(sdb, rawLinkedParentId, isSameDevice)
+                        }
                     val journal = baseJournal.copy(
                         reversalOfId = resolvedReversalId,
                         linkedParentJournalId = resolvedLinkedParentId
                     )
                     val newJournalId = database.ledgerDao().insertJournalEntry(journal)
                     backupToLiveJournalIdMap[candidateJournalId] = newJournalId
+                    exactBackupJournalIds.add(candidateJournalId)
                     if (resolvedReversalId == null && rawReversalId != null) {
                         pendingReversalBackfills.add(newJournalId to rawReversalId)
                     }
@@ -924,15 +1104,12 @@ internal object DatabaseMergeEngine {
         return transactionsImported to skippedLinkedCount
     }
 
-    private fun resolveBackupJournalId(
+    private fun resolveExactSameDeviceJournalId(
         sdb: SupportSQLiteDatabase,
         rawId: Long?,
-        backupToLiveJournalIdMap: Map<Long, Long>,
         isSameDevice: Boolean
     ): Long? {
-        if (rawId == null) return null
-        backupToLiveJournalIdMap[rawId]?.let { return it }
-        if (!isSameDevice) return null
+        if (rawId == null || !isSameDevice) return null
         val existsMatchingInMain = sdb.query(
             """
             SELECT COUNT(*) FROM main.journal_entries m
@@ -943,5 +1120,16 @@ internal object DatabaseMergeEngine {
             arrayOf(rawId.toString())
         ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
         return if (existsMatchingInMain) rawId else null
+    }
+
+    private fun resolveBackupJournalId(
+        sdb: SupportSQLiteDatabase,
+        rawId: Long?,
+        backupToLiveJournalIdMap: Map<Long, Long>,
+        isSameDevice: Boolean
+    ): Long? {
+        if (rawId == null) return null
+        backupToLiveJournalIdMap[rawId]?.let { return it }
+        return resolveExactSameDeviceJournalId(sdb, rawId, isSameDevice)
     }
 }

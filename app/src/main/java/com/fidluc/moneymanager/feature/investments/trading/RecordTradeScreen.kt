@@ -415,8 +415,7 @@ fun RecordTradeScreen(
                         listOf(
                             "EQUITY" to "Equity",
                             "MUTUAL_FUND" to "Mutual Fund",
-                            "ETF" to "ETF",
-                            "CRYPTO" to "Crypto"
+                            "ETF" to "ETF"
                         )
                     }
                     supportedTypes.forEach { (typeKey, typeLabel) ->

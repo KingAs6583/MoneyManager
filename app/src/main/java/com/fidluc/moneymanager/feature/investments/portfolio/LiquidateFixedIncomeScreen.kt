@@ -54,7 +54,7 @@ fun LiquidateFixedIncomeScreen(
     holding: AggregatedHolding,
     bankAccounts: List<AccountEntity>,
     onNavigateBack: () -> Unit,
-    onConfirm: (positionId: Long, destinationBankAccountId: Long, finalSettlementAmount: Double) -> Unit,
+    onConfirm: (positionId: Long, destinationBankAccountId: Long, finalSettlementAmount: Double, isEarlyBreak: Boolean, penaltyAmount: Double) -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState? = null
 ) {
@@ -62,6 +62,8 @@ fun LiquidateFixedIncomeScreen(
     val finColors = MaterialTheme.financialColors
     val initialSettlement =
         if (holding.currentMarketValue > 0.0) holding.currentMarketValue else holding.totalInvestedAmount
+    var isEarlyBreak by remember { mutableStateOf(false) }
+    var penaltyAmountText by remember { mutableStateOf("") }
     var settlementAmountText by remember {
         mutableStateOf(String.format(Locale.US, "%.2f", initialSettlement))
     }
@@ -70,15 +72,29 @@ fun LiquidateFixedIncomeScreen(
     }
 
     val parsedAmount = settlementAmountText.toDoubleOrNull() ?: 0.0
-    val realizedInterest = (parsedAmount - holding.totalInvestedAmount).coerceAtLeast(0.0)
-    val penaltyLoss = (holding.totalInvestedAmount - parsedAmount).coerceAtLeast(0.0)
+    val parsedPenalty = if (!isEarlyBreak || penaltyAmountText.isBlank()) {
+        0.0
+    } else {
+        penaltyAmountText.trim().toDoubleOrNull()
+    }
+    val penaltyError = isEarlyBreak && penaltyAmountText.isNotBlank() &&
+            (parsedPenalty == null || parsedPenalty < 0.0)
+    val explicitPenalty = if (isEarlyBreak && parsedPenalty != null && parsedPenalty >= 0.0) {
+        parsedPenalty
+    } else {
+        0.0
+    }
+    val grossBeforePenalty = parsedAmount + explicitPenalty
+    val realizedInterest = (grossBeforePenalty - holding.totalInvestedAmount).coerceAtLeast(0.0)
+    val capitalLoss = (holding.totalInvestedAmount - grossBeforePenalty).coerceAtLeast(0.0)
+    val totalPenaltyExpense = explicitPenalty + capitalLoss
     val selectedBankName =
         bankAccounts.find { it.id == selectedBankAccountId }?.name ?: "Selected Bank"
 
     AppScreenContainer(
         topBar = {
             DrilldownTopBar(
-                title = "Liquidate Position",
+                title = if (isEarlyBreak) "Early Break / Close" else "Liquidate Position",
                 subtitle = holding.name.ifBlank { holding.symbol },
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true
@@ -110,9 +126,15 @@ fun LiquidateFixedIncomeScreen(
                         Button(
                             onClick = {
                                 val bankId = selectedBankAccountId ?: return@Button
-                                onConfirm(holding.positionId, bankId, parsedAmount)
+                                onConfirm(
+                                    holding.positionId,
+                                    bankId,
+                                    parsedAmount,
+                                    isEarlyBreak,
+                                    explicitPenalty
+                                )
                             },
-                            enabled = parsedAmount > 0.0 && selectedBankAccountId != null && holding.positionId > 0L,
+                            enabled = parsedAmount > 0.0 && selectedBankAccountId != null && holding.positionId > 0L && !penaltyError,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.5f)
                         ) {
@@ -179,6 +201,28 @@ fun LiquidateFixedIncomeScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Earning Mode",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (holding.assetType.equals("BOND", ignoreCase = true)) {
+                                "Periodic Coupon"
+                            } else if (holding.isCumulative) {
+                                "Cumulative"
+                            } else {
+                                "Periodic Payout"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     if (holding.interestRate > 0.0) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -199,14 +243,58 @@ fun LiquidateFixedIncomeScreen(
                 }
             }
 
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Settlement Type",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !isEarlyBreak,
+                        onClick = { isEarlyBreak = false },
+                        label = { Text("Maturity / Refund") }
+                    )
+                    FilterChip(
+                        selected = isEarlyBreak,
+                        onClick = { isEarlyBreak = true },
+                        label = { Text("Early Break") }
+                    )
+                }
+            }
+
             MoneyManagerTextField(
                 value = settlementAmountText,
                 onValueChange = { settlementAmountText = it },
-                label = "Final Settlement Proceeds (${formatter.currencySymbol})",
+                label = if (isEarlyBreak) {
+                    "Net Bank Proceeds (${formatter.currencySymbol})"
+                } else {
+                    "Final Settlement Proceeds (${formatter.currencySymbol})"
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (isEarlyBreak) {
+                MoneyManagerTextField(
+                    value = penaltyAmountText,
+                    onValueChange = { penaltyAmountText = it },
+                    label = "Premature Break Penalty / Charges (${formatter.currencySymbol}, optional)",
+                    placeholder = "e.g. 500",
+                    isError = penaltyError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (penaltyError) {
+                    Text(
+                        text = "Enter a valid non-negative penalty amount or leave blank for 0.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -257,19 +345,30 @@ fun LiquidateFixedIncomeScreen(
                             fontWeight = FontWeight.Bold,
                             color = finColors.walletBlue
                         )
-                        val thirdLegLine = if (penaltyLoss > 0.0001) {
-                            "- Debit Early Withdrawal Penalty: +${formatter.formatExact(penaltyLoss)}"
-                        } else {
-                            "- Credit Interest Income: +${formatter.formatExact(realizedInterest)}"
+                        val lines = mutableListOf(
+                            "- Debit Bank: $selectedBankName (+${formatter.formatExact(parsedAmount)})",
+                            "- Credit Principal: -${formatter.formatExact(holding.totalInvestedAmount)}"
+                        )
+                        if (realizedInterest > 0.0001) {
+                            lines.add(
+                                "- Credit Interest Income: +${
+                                    formatter.formatExact(
+                                        realizedInterest
+                                    )
+                                }"
+                            )
+                        }
+                        if (totalPenaltyExpense > 0.0001) {
+                            lines.add(
+                                "- Debit Early Withdrawal Penalty: +${
+                                    formatter.formatExact(
+                                        totalPenaltyExpense
+                                    )
+                                }"
+                            )
                         }
                         Text(
-                            text = "- Debit Bank: $selectedBankName (+${
-                                formatter.formatExact(
-                                    parsedAmount
-                                )
-                            })\n" +
-                                    "- Credit Principal: -${formatter.formatExact(holding.totalInvestedAmount)}\n" +
-                                    thirdLegLine,
+                            text = lines.joinToString("\n"),
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

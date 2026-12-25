@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -100,6 +102,8 @@ fun CreateRecurringTransactionScreen(
     var showFromAccountSheet by remember { mutableStateOf(false) }
     var showToAccountSheet by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
+    var showLoanSheet by remember { mutableStateOf(false) }
+    var selectedLoan by remember { mutableStateOf<DebtLoanEntity?>(null) }
     var showDueDatePicker by remember { mutableStateOf(false) }
     var didPrefillExisting by remember { mutableStateOf(false) }
 
@@ -107,6 +111,7 @@ fun CreateRecurringTransactionScreen(
 
     LaunchedEffect(
         uiState.existingRule,
+        uiState.existingLinkedLoan,
         uiState.assetAccounts,
         uiState.expenseAccounts,
         uiState.incomeAccounts,
@@ -124,9 +129,14 @@ fun CreateRecurringTransactionScreen(
         val toExp = uiState.expenseAccounts.firstOrNull { it.id == rule.toAccountId }
         val toAsset = uiState.assetAccounts.firstOrNull { it.id == rule.toAccountId }
         selectedTypeIndex = when {
+            rule.debtLoanId != null -> 3
             fromInc != null -> 1
             toExp != null -> 0
             else -> 2
+        }
+        selectedLoan = rule.debtLoanId?.let { id ->
+            uiState.formalLoans.firstOrNull { it.id == id }
+                ?: uiState.existingLinkedLoan?.takeIf { it.id == id }
         }
         selectedFromAccount = fromInc ?: fromAsset
         selectedToAccount = toExp ?: toAsset
@@ -204,8 +214,16 @@ fun CreateRecurringTransactionScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Expense", "Income", "Transfer").forEachIndexed { idx, label ->
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val typeLabels = if (uiState.formalLoans.isNotEmpty()) {
+                    listOf("Expense", "Income", "Transfer", "Loan EMI")
+                } else {
+                    listOf("Expense", "Income", "Transfer")
+                }
+                typeLabels.forEachIndexed { idx, label ->
                     FilterChip(
                         selected = selectedTypeIndex == idx,
                         onClick = {
@@ -214,6 +232,7 @@ fun CreateRecurringTransactionScreen(
                                 selectedFromAccount = null
                                 selectedToAccount = null
                                 if (idx != 0) selectedEnvelope = null
+                                if (idx != 3) selectedLoan = null
                             }
                         },
                         label = { Text(label) }
@@ -243,12 +262,23 @@ fun CreateRecurringTransactionScreen(
             val fromLabel = when (selectedTypeIndex) {
                 1 -> "Income Category"
                 2 -> "Transfer From (Account)"
+                3 -> "Pay EMI From (Bank / Cash)"
                 else -> "Pay From (Bank / Cash)"
             }
             val toLabel = when (selectedTypeIndex) {
                 1 -> "Deposit To (Bank / Cash)"
                 2 -> "Transfer To (Account)"
+                3 -> "Target Loan"
                 else -> "Expense Category"
+            }
+
+            if (selectedTypeIndex == 3) {
+                RecurringPickerField(
+                    label = toLabel,
+                    value = selectedLoan?.counterpartyName ?: "Select Loan",
+                    isSelected = selectedLoan != null,
+                    onClick = { showLoanSheet = true }
+                )
             }
 
             // Source Account / Income Category Selector
@@ -259,13 +289,15 @@ fun CreateRecurringTransactionScreen(
                 onClick = { showFromAccountSheet = true }
             )
 
-            // Destination Account / Category Selector
-            RecurringPickerField(
-                label = toLabel,
-                value = selectedToAccount?.name ?: "Select $toLabel",
-                isSelected = selectedToAccount != null,
-                onClick = { showToAccountSheet = true }
-            )
+            // Destination Account / Category Selector (hidden for Loan EMI which uses Target Loan)
+            if (selectedTypeIndex != 3) {
+                RecurringPickerField(
+                    label = toLabel,
+                    value = selectedToAccount?.name ?: "Select $toLabel",
+                    isSelected = selectedToAccount != null,
+                    onClick = { showToAccountSheet = true }
+                )
+            }
 
             if (selectedTypeIndex == 0) {
                 // Optional Budget Envelope Selector (Expenses only)
@@ -376,8 +408,13 @@ fun CreateRecurringTransactionScreen(
                     val freq = frequencyOptions.getOrNull(selectedFrequencyIndex)?.first
                         ?: RecurrenceFrequency.MONTHLY
                     val fromId = selectedFromAccount?.id ?: 0L
-                    val toId = selectedToAccount?.id ?: 0L
-                    val envId = selectedEnvelope?.id
+                    val toId = if (selectedTypeIndex == 3) {
+                        selectedLoan?.accountId ?: 0L
+                    } else {
+                        selectedToAccount?.id ?: 0L
+                    }
+                    val envId = if (selectedTypeIndex == 0) selectedEnvelope?.id else null
+                    val loanId = if (selectedTypeIndex == 3) selectedLoan?.id else null
 
                     viewModel.saveRecurringRule(
                         title = title,
@@ -387,7 +424,8 @@ fun CreateRecurringTransactionScreen(
                         envelopeId = envId,
                         frequency = freq,
                         autoPost = autoPost,
-                        nextDueDate = nextDueDateMillis
+                        nextDueDate = nextDueDateMillis,
+                        debtLoanId = loanId
                     )
                 },
                 enabled = !uiState.isSaving && (selectedTypeIndex != 0 || missingStoredEnvelopeId == null),
@@ -450,6 +488,26 @@ fun CreateRecurringTransactionScreen(
             itemLabel = { it.name },
             itemKey = { it.id },
             searchPlaceholder = "Search category or account..."
+        )
+    }
+
+    if (showLoanSheet) {
+        SelectionSheet(
+            title = "Select Formal Loan",
+            items = uiState.formalLoans,
+            onItemSelected = { loan ->
+                selectedLoan = loan
+                if (title.isBlank()) title = "${loan.counterpartyName} EMI"
+                if (amountText.isBlank() && (loan.emiAmount ?: 0.0) > 0.0) {
+                    val emi = loan.emiAmount ?: 0.0
+                    amountText = if (emi % 1.0 == 0.0) emi.toLong().toString() else emi.toString()
+                }
+                showLoanSheet = false
+            },
+            onDismiss = { showLoanSheet = false },
+            itemLabel = { it.counterpartyName },
+            itemKey = { it.id },
+            searchPlaceholder = "Search loan..."
         )
     }
 

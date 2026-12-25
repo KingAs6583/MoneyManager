@@ -682,8 +682,8 @@ internal class StatementLedgerCommitDelegate(
                     else -> DebtType.FORMAL_LOAN
                 }
                 val cleanCounterparty = stdName
-                    .removePrefix("Receivable:")
-                    .removePrefix("Payable:")
+                    .removePrefix("Lent:")
+                    .removePrefix("Owe:")
                     .removePrefix("Loan:")
                     .trim()
                     .ifEmpty { stdName }

@@ -42,6 +42,9 @@ sealed interface AppRoutes {
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
 
     @Serializable
+    data class MultiLegJournalEntryRoute(val editJournalId: Long? = null) : AppRoutes
+
+    @Serializable
     data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes
 
     @Serializable
@@ -110,7 +113,10 @@ sealed interface AppRoutes {
     data class LoanDetailRoute(val debtLoanId: Long) : AppRoutes
 
     @Serializable
-    data class LoanTransactionRoute(val debtLoanId: Long? = null) : AppRoutes
+    data class LoanTransactionRoute(
+        val debtLoanId: Long? = null,
+        val editJournalId: Long? = null
+    ) : AppRoutes
 
     @Serializable
     data class PersonalDebtTransactionRoute(
@@ -161,11 +167,25 @@ sealed interface AppRoutes {
         val initialCost: Double? = null,
         val initialNotes: String = "",
         val initialIncludeInNetWorth: Boolean = true,
-        val assetId: Long? = null
+        val assetId: Long? = null,
+        val initialPaymentOption: String? = null,
+        val initialLoanCounterpartyName: String = "",
+        val initialFinancedAmount: Double? = null,
+        val initialInterestRate: Double? = null,
+        val initialInterestType: String? = null,
+        val initialTenureMonths: Int? = null,
+        val initialPaymentDueDay: Int? = null,
+        val initialEmiAmount: Double? = null,
+        val returnPastCreateDebtLoan: Boolean = false
     ) : AppRoutes
 
     @Serializable
-    data object AddSecurityPositionRoute : AppRoutes
+    data class AddSecurityPositionRoute(
+        val initialAssetType: String = "EQUITY",
+        val initialSymbol: String = "",
+        val initialCompanyName: String = "",
+        val initialPrice: Double? = null
+    ) : AppRoutes
 
     @Serializable
     data object ImportPortfolioRoute : AppRoutes
@@ -202,6 +222,9 @@ sealed interface AppRoutes {
 
     @Serializable
     data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
+
+    @Serializable
+    data class FixedIncomeDetailRoute(val holdingId: Long) : AppRoutes
 
     // Full-Screen Detail Routes: Physical Capital Assets
     @Serializable

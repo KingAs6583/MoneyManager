@@ -17,6 +17,7 @@ import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
@@ -204,9 +205,17 @@ class InvestmentsViewModel(
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) = tradeDelegate.liquidateFixedIncomePosition(
-        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate, onSuccess
+        positionId,
+        destinationBankAccountId,
+        finalSettlementAmount,
+        settlementDate,
+        isEarlyBreak,
+        penaltyAmount,
+        onSuccess
     )
 
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
@@ -230,6 +239,11 @@ class InvestmentsViewModel(
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
         loanCounterpartyName: String = "",
+        loanInterestRate: Double = 0.0,
+        loanInterestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        loanTenureMonths: Int? = null,
+        loanPaymentDueDay: Int? = null,
+        loanEmiAmount: Double? = null,
         depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
@@ -240,8 +254,9 @@ class InvestmentsViewModel(
         name, category, baseCost, frictionalCost, usefulLifeMonths, salvageValue,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance,
         downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
-        loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
-        notes, purchaseDate, onSuccess
+        loanCounterpartyName, loanInterestRate, loanInterestType, loanTenureMonths,
+        loanPaymentDueDay, loanEmiAmount, depreciationMethod, expectedReturnRate,
+        opportunityCostRate, notes, purchaseDate, onSuccess
     )
 
     suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)

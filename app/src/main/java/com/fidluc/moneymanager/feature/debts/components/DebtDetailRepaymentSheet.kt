@@ -118,20 +118,16 @@ internal fun DebtDetailRepaymentModalSheet(
             if (!isAdditionalPrincipal) {
                 Spacer(modifier = Modifier.height(6.dp))
 
+                val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(
-                        0.25 to "25%",
-                        0.50 to "50%",
-                        0.75 to "75%",
-                        1.0 to "Full Payoff"
-                    ).forEach { (pct, label) ->
+                    QUICK_REPAYMENT_PCTS.forEach { (pct, label) ->
                         val targetAmount = (summary.currentBalance * pct)
-                        val isSelected = (amountText.toDoubleOrNull() ?: 0.0) == targetAmount
+                        val isSelected = parsedAmount == targetAmount
 
                         FilterChip(
                             selected = isSelected,
@@ -223,3 +219,10 @@ internal fun DebtDetailRepaymentModalSheet(
         }
     }
 }
+
+private val QUICK_REPAYMENT_PCTS = listOf(
+    0.25 to "25%",
+    0.50 to "50%",
+    0.75 to "75%",
+    1.0 to "Full Payoff"
+)

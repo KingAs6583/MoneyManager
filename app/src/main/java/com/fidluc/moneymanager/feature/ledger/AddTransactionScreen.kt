@@ -16,11 +16,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +79,7 @@ fun AddTransactionScreen(
     onNavigateToAssetCreation: ((String) -> Unit)? = null,
     onNavigateToInvestments: (() -> Unit)? = null,
     onNavigateToSavedTemplates: () -> Unit = {},
+    onNavigateToMultiLegJournal: () -> Unit = {},
     calculatorResult: Double? = null,
     onClearCalculatorResult: () -> Unit = {}
 ) {
@@ -260,6 +260,9 @@ fun AddTransactionScreen(
                         selectedAssetAccountId = prefill.primaryAccountId
                         selectedExpenseCategoryId = prefill.secondaryAccountId
                         lastAutoAssetCategoryId = prefill.secondaryAccountId
+                        isSplitEnabled = prefill.isSplitEnabled
+                        splitMode = prefill.splitMode
+                        splitParticipants = prefill.splitParticipants
                     }
 
                     2 -> { // Transfer
@@ -316,23 +319,8 @@ fun AddTransactionScreen(
     var postAllocationSummary by remember { mutableStateOf<IncomeAllocationPostSaveSummary?>(null) }
 
     LaunchedEffect(Unit) {
-        viewModel.postIncomeAllocationEvent.collect { summary ->
-            val allocResult = summary.allocationResult
-            if (allocResult != null && allocResult.allocations.isNotEmpty()) {
-                val count = allocResult.allocations.size
-                val snackbarResult = snackbarHostState.showSnackbar(
-                    message = "Income allocated across $count envelope(s)",
-                    actionLabel = "Inspect Allocation",
-                    duration = SnackbarDuration.Short
-                )
-                if (snackbarResult == SnackbarResult.ActionPerformed) {
-                    postAllocationSummary = summary
-                } else {
-                    onNavigateBack()
-                }
-            } else {
-                onNavigateBack()
-            }
+        viewModel.postIncomeAllocationEvent.collect {
+            onNavigateBack()
         }
     }
 
@@ -372,7 +360,7 @@ fun AddTransactionScreen(
         viewModel = viewModel,
         coroutineScope = coroutineScope,
         snackbarHostState = snackbarHostState,
-        isSplitEnabled = isSplitEnabled && prefillJournalId == null,
+        isSplitEnabled = isSplitEnabled,
         splitMode = splitMode,
         splitParticipants = splitParticipants
     )
@@ -415,6 +403,16 @@ fun AddTransactionScreen(
                 title = if (prefillJournalId != null) "Edit ${tabs[selectedTabTypeIndex]}" else "New ${tabs[selectedTabTypeIndex]}",
                 onDismiss = handleDismissRequest,
                 actions = {
+                    if (prefillJournalId == null) {
+                        TextButton(onClick = onNavigateToMultiLegJournal) {
+                            Text(
+                                text = "Journal",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     InfoIconButton(
                         topic = HelpTopic.ADD_TRANSACTION_GUIDE,
                         tint = MaterialTheme.colorScheme.onSurface
@@ -607,7 +605,7 @@ fun AddTransactionScreen(
                     showInlineCategorySheet = true
                 },
                 formatter = formatter,
-                showSplitSection = prefillJournalId == null,
+                showSplitSection = true,
                 isSplitEnabled = isSplitEnabled,
                 onToggleSplit = { enabled ->
                     isSplitEnabled = enabled

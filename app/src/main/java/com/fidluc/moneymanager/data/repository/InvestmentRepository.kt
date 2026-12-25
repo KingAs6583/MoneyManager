@@ -158,7 +158,7 @@ class InvestmentRepository(
      */
     fun observeAggregatedHoldings(
         brokerAccountId: Long? = null,
-        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF")
     ): Flow<List<AggregatedHolding>> {
         val positionsFlow = if (brokerAccountId == null) {
             investmentDao.observePositionsByAssetTypes(assetTypes, IntentTag.LONG_TERM)
@@ -261,7 +261,11 @@ class InvestmentRepository(
                         interestRate = interestRate,
                         maturityDate = maturityDate,
                         accruedInterest = FinancialMathUtils.roundTo(accrued, 2),
-                        positionId = primaryPos?.id ?: 0L
+                        positionId = primaryPos?.id ?: 0L,
+                        isCumulative = primaryPos?.isCumulative ?: true,
+                        compoundingFrequency = primaryPos?.compoundingFrequency ?: "",
+                        payoutBankAccountId = primaryPos?.payoutBankAccountId,
+                        startDate = primaryPos?.startDate
                     )
                 }.sortedByDescending { it.currentMarketValue }
         }.distinctUntilChanged()
@@ -285,17 +289,17 @@ class InvestmentRepository(
             val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
                 .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
             val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
-            toUpdate.forEach { target ->
-                val updatedPnl =
-                    FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
-                investmentDao.updatePosition(
+            investmentDao.updatePositions(
+                toUpdate.map { target ->
+                    val updatedPnl =
+                        FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
                     target.copy(
                         currentPrice = newPrice,
                         unrealizedPnl = updatedPnl,
                         updatedAt = now
                     )
-                )
-            }
+                }
+            )
         }
     }
 
@@ -317,15 +321,17 @@ class InvestmentRepository(
                     }
                 }
             val now = System.currentTimeMillis()
-            positions.forEach { pos ->
-                val updatedPnl =
-                    FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
-                investmentDao.updatePosition(
-                    pos.copy(
-                        currentPrice = newPrice,
-                        unrealizedPnl = updatedPnl,
-                        updatedAt = now
-                    )
+            if (positions.isNotEmpty()) {
+                investmentDao.updatePositions(
+                    positions.map { pos ->
+                        val updatedPnl =
+                            FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
+                        pos.copy(
+                            currentPrice = newPrice,
+                            unrealizedPnl = updatedPnl,
+                            updatedAt = now
+                        )
+                    }
                 )
             }
         }
@@ -413,13 +419,17 @@ class InvestmentRepository(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0
     ): Long = runInTransaction {
         fixedIncomeEngine.liquidateFixedIncomePosition(
             positionId = positionId,
             destinationBankAccountId = destinationBankAccountId,
             finalSettlementAmount = finalSettlementAmount,
-            settlementDate = settlementDate
+            settlementDate = settlementDate,
+            isEarlyBreak = isEarlyBreak,
+            penaltyAmount = penaltyAmount
         )
     }
 

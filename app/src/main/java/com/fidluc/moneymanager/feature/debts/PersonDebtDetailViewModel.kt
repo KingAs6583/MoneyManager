@@ -110,6 +110,7 @@ class PersonDebtDetailViewModel(
         val label: String,
         val dateMillis: Long,
         val transactions: List<JournalWithLegs>,
+        val fullPeriodTransactions: List<JournalWithLegs>,
         val totalDebit: Double,
         val totalCredit: Double
     )
@@ -122,7 +123,7 @@ class PersonDebtDetailViewModel(
         DebtRangeQueryKey(cal, mode, resolvedAccId)
     }.flatMapLatest { (cal, mode, resolvedAccId) ->
         if (resolvedAccId == null || resolvedAccId <= 0L) {
-            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), 0.0, 0.0))
+            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), emptyList(), 0.0, 0.0))
         } else {
             val startTime: Long
             val endTime: Long
@@ -182,7 +183,7 @@ class PersonDebtDetailViewModel(
                     resolvedAccId,
                     startTime,
                     endTime,
-                    limit = 100
+                    limit = Int.MAX_VALUE
                 ),
                 transactionRepository.observeAccountLegTotalInRange(
                     resolvedAccId,
@@ -196,8 +197,16 @@ class PersonDebtDetailViewModel(
                     startTime,
                     endTime
                 )
-            ) { txList, totalDebit, totalCredit ->
-                DebtRangePeriodData(mode, label, startTime, txList, totalDebit, totalCredit)
+            ) { fullPeriodTxs, totalDebit, totalCredit ->
+                DebtRangePeriodData(
+                    mode = mode,
+                    label = label,
+                    dateMillis = startTime,
+                    transactions = fullPeriodTxs.take(100),
+                    fullPeriodTransactions = fullPeriodTxs,
+                    totalDebit = totalDebit,
+                    totalCredit = totalCredit
+                )
             }
         }
     }
@@ -214,7 +223,6 @@ class PersonDebtDetailViewModel(
         val label = rangeData.label
         val dateMillis = rangeData.dateMillis
         val txList = rangeData.transactions
-        val kpis = Pair(rangeData.totalDebit, rangeData.totalCredit)
         val principal = summary?.principalAmount ?: (account?.creditLimit ?: 0.0)
         val balance = summary?.currentBalance ?: 0.0
         val repaid = (principal - balance).coerceAtLeast(0.0)
@@ -225,13 +233,35 @@ class PersonDebtDetailViewModel(
             it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
         }
 
+        val accountById = allAccounts.associateBy { it.id }
+
+        // Exclude internal reinstatement debits strictly from identifiable bad debt recovery
+        // postings across the full selected period (not the 100-entry UI history slice).
+        val internalReinstatementDebit = rangeData.fullPeriodTransactions.sumOf { item ->
+            val accId = account?.id ?: return@sumOf 0.0
+            val recoveryCredit = item.legs
+                .filter { leg ->
+                    val acc = accountById[leg.accountId]
+                    leg.entryType == EntryType.CREDIT &&
+                            acc?.type == AccountType.INCOME &&
+                            acc.name.equals("Bad Debt Recovery", ignoreCase = true)
+                }
+                .sumOf { it.amount }
+            if (recoveryCredit <= 0.005) return@sumOf 0.0
+            val debitOnAcc = item.legs
+                .filter { it.accountId == accId && it.entryType == EntryType.DEBIT }
+                .sumOf { it.amount }
+            minOf(debitOnAcc, recoveryCredit)
+        }
+        val adjustedOutflow = (rangeData.totalDebit - internalReinstatementDebit).coerceAtLeast(0.0)
+
         PersonDebtDetailUiState(
             summary = summary,
             account = account,
             repaidAmount = repaid,
             settlementProgress = progress,
             transactions = txList,
-            accountMap = allAccounts.associateBy { it.id },
+            accountMap = accountById,
             bankAccounts = liquidAccounts.ifEmpty { activeAccounts.filter { it.type == AccountType.ASSET } },
             viewMode = mode,
             selectedDateLabel = label,
@@ -239,8 +269,8 @@ class PersonDebtDetailViewModel(
             // Cash-perspective Inflow/Outflow:
             // CREDIT on Receivable (repaid to you) or Payable (borrowed by you) = cash IN
             // DEBIT on Receivable (lent by you) or Payable (paid back by you) = cash OUT
-            periodInflow = kpis.second,
-            periodOutflow = kpis.first,
+            periodInflow = rangeData.totalCredit,
+            periodOutflow = adjustedOutflow,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

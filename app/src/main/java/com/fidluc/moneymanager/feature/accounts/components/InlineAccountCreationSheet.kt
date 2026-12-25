@@ -85,16 +85,28 @@ fun InlineAccountCreationSheet(
     initialName: String = "",
     initialSubType: AccountSubType? = null,
     initialBalance: String = "",
+    allowSpecializedTypes: Boolean = true,
     onDismiss: () -> Unit,
     onAccountCreated: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
-    var name by remember { mutableStateOf(initialName) }
+    val availableOptions = remember(allowSpecializedTypes) {
+        if (allowSpecializedTypes) {
+            INLINE_ACCOUNT_OPTIONS
+        } else {
+            INLINE_ACCOUNT_OPTIONS.filter {
+                it.subType == AccountSubType.BANK ||
+                        it.subType == AccountSubType.CASH ||
+                        it.subType == AccountSubType.CREDIT_CARD
+            }
+        }
+    }
+    var name by remember(initialName) { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var selectedOption by remember {
+    var selectedOption by remember(availableOptions) {
         mutableStateOf(
-            INLINE_ACCOUNT_OPTIONS.firstOrNull { it.subType == initialSubType }
-                ?: INLINE_ACCOUNT_OPTIONS[0]
+            availableOptions.firstOrNull { it.subType == initialSubType }
+                ?: availableOptions[0]
         )
     }
     var dropdownExpanded by remember { mutableStateOf(false) }
@@ -205,7 +217,7 @@ fun InlineAccountCreationSheet(
                     expanded = dropdownExpanded,
                     onDismissRequest = { dropdownExpanded = false }
                 ) {
-                    INLINE_ACCOUNT_OPTIONS.forEach { option ->
+                    availableOptions.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option.label) },
                             onClick = {
@@ -215,6 +227,14 @@ fun InlineAccountCreationSheet(
                         )
                     }
                 }
+            }
+
+            if (!allowSpecializedTypes) {
+                Text(
+                    text = "For Loans, P2P lending, Investments, or Physical Assets, use the Loans & Debts or Investments hubs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             // Opening Balance

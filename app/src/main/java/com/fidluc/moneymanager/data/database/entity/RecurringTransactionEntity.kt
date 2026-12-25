@@ -31,13 +31,20 @@ import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
             parentColumns = ["id"],
             childColumns = ["envelope_id"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = DebtLoanEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["debt_loan_id"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
         Index(value = ["is_active", "next_due_date"], name = "index_recurring_active_due"),
         Index(value = ["from_account_id"], name = "index_recurring_from_account"),
         Index(value = ["to_account_id"], name = "index_recurring_to_account"),
-        Index(value = ["envelope_id"], name = "index_recurring_envelope")
+        Index(value = ["envelope_id"], name = "index_recurring_envelope"),
+        Index(value = ["debt_loan_id"], name = "index_recurring_debt_loan")
     ]
 )
 data class RecurringTransactionEntity(
@@ -59,6 +66,9 @@ data class RecurringTransactionEntity(
 
     @ColumnInfo(name = "envelope_id")
     val envelopeId: Long? = null,
+
+    @ColumnInfo(name = "debt_loan_id")
+    val debtLoanId: Long? = null,
 
     @ColumnInfo(name = "frequency")
     val frequency: RecurrenceFrequency,

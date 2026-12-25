@@ -189,7 +189,14 @@ fun AggregatedHoldingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val detailsStr = if (holding.isFixedIncome) {
-                    "Principal ${formatter.formatOverview(holding.totalInvestedAmount)}"
+                    val modeTag = if (holding.assetType.equals("BOND", ignoreCase = true)) {
+                        "Coupon"
+                    } else if (holding.isCumulative) {
+                        "Cumulative"
+                    } else {
+                        "Payout"
+                    }
+                    "Principal ${formatter.formatOverview(holding.totalInvestedAmount)} • $modeTag"
                 } else {
                     "$qtyStr Qty • Avg ${formatter.formatOverview(holding.weightedAveragePrice)}"
                 }

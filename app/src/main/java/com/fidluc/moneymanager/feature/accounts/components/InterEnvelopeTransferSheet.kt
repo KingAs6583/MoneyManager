@@ -116,9 +116,22 @@ fun InterEnvelopeTransferSheet(
             if (target != null) {
                 // Envelope Selection & Search View
                 val isSource = target == EnvelopePickerTarget.SOURCE
-                val filteredEnvelopes = remember(envelopes, pickerSearchQuery) {
-                    if (pickerSearchQuery.isBlank()) envelopes
-                    else envelopes.filter {
+                val filteredEnvelopes = remember(
+                    envelopes,
+                    pickerSearchQuery,
+                    isSource,
+                    fromEnvelope.envelopeId,
+                    toEnvelope?.envelopeId
+                ) {
+                    val excludedId =
+                        if (isSource) toEnvelope?.envelopeId else fromEnvelope.envelopeId
+                    val candidates = if (excludedId != null) {
+                        envelopes.filter { it.envelopeId != excludedId }
+                    } else {
+                        envelopes
+                    }
+                    if (pickerSearchQuery.isBlank()) candidates
+                    else candidates.filter {
                         it.envelopeName.contains(pickerSearchQuery, ignoreCase = true) ||
                                 it.envelopeType.name.contains(pickerSearchQuery, ignoreCase = true)
                     }
@@ -371,6 +384,30 @@ fun InterEnvelopeTransferSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
+                    }
+
+                    // Quick Swap Direction Button (prevents getting trapped when reversing 2 envelopes)
+                    val currentTo = toEnvelope
+                    if (currentTo != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val prevFrom = fromEnvelope
+                                    fromEnvelope = currentTo
+                                    toEnvelope = prevFrom
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "⇅ Swap Direction",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
                     }
 
                     // Destination Envelope Card (Tap to pick)

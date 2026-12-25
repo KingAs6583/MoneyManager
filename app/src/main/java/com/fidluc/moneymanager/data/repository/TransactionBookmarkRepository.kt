@@ -1,14 +1,18 @@
 package com.fidluc.moneymanager.data.repository
 
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.TransactionBookmarkDao
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +28,9 @@ class TransactionBookmarkRepository(
     private val bookmarkDao: TransactionBookmarkDao,
     private val ledgerDao: LedgerDao,
     private val taxTemplateRepository: TaxTemplateRepository? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val debtLoanRepository: DebtLoanRepository? = null,
+    private val accountDao: AccountDao? = null
 ) {
 
     fun observeAllBookmarks(): Flow<List<TransactionBookmarkEntity>> =
@@ -60,6 +66,46 @@ class TransactionBookmarkRepository(
 
         val effectiveAmount = FinancialMathUtils.roundFiat(customAmount ?: template.amount)
         require(effectiveAmount > 0.0) { "Transaction amount must be strictly greater than 0" }
+
+        val linkedLoanId = template.debtLoanId
+        if (linkedLoanId != null && debtLoanRepository != null) {
+            if (template.hasTax || template.inheritTaxFromProfile) {
+                throw IllegalArgumentException(
+                    "Tax settings are not supported on loan-linked EMI templates. Disable tax before booking."
+                )
+            }
+            val loan = debtLoanRepository.getDebtLoanById(linkedLoanId)
+            if (loan != null) {
+                val liveBalance =
+                    debtLoanRepository.observeOutstandingBalance(loan.accountId).first()
+                val (principalPart, interestPart) = LoanAmortizationEngine.calculateSmartSplit(
+                    totalPayment = effectiveAmount,
+                    outstandingBalance = liveBalance,
+                    annualInterestRatePercent = loan.interestRate,
+                    interestType = loan.interestType,
+                    originalPrincipal = loan.principalAmount
+                )
+                val interestExpenseAccountId = if (interestPart > 0.0001 && accountDao != null) {
+                    SystemCategoryProvisioner.ensureSystemCategory(
+                        accountDao = accountDao,
+                        parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                        childName = "Interest Expense",
+                        type = AccountType.EXPENSE,
+                        subType = AccountSubType.EXPENSE_CATEGORY
+                    )
+                } else null
+                return@withContext debtLoanRepository.recordLoanEmiRepayment(
+                    debtId = loan.id,
+                    loanAccountId = loan.accountId,
+                    principalAmount = principalPart,
+                    interestAmount = interestPart,
+                    interestExpenseAccountId = interestExpenseAccountId,
+                    bankAccountId = template.fromAccountId,
+                    notes = template.notes.ifBlank { template.title },
+                    timestamp = timestamp
+                )
+            }
+        }
 
         val activeProfile = if (template.inheritTaxFromProfile && taxTemplateRepository != null) {
             taxTemplateRepository.activeProfileFlow.first()

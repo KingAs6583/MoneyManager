@@ -2,11 +2,13 @@ package com.fidluc.moneymanager.feature.ledger
 
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
@@ -19,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -122,5 +125,265 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
 
         val deleted = ledgerDao.observeJournalWithLegs(journalId).first()
         assertNull(deleted)
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_incomeWithTds_routesToStandardTransaction() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val salary = AccountEntity(
+            id = 2L,
+            name = "Salary",
+            type = AccountType.INCOME,
+            subType = AccountSubType.INCOME_CATEGORY
+        )
+        val tds = AccountEntity(
+            id = 9L,
+            name = "Tax Withholding / Receivable",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 10L,
+                description = "Monthly Salary",
+                timestamp = 1_000L
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 10L,
+                    accountId = 1L,
+                    amount = 900.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 10L,
+                    accountId = 9L,
+                    amount = 100.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 10L,
+                    accountId = 2L,
+                    amount = 1000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 2L to salary, 9L to tds))
+        assertEquals(TransactionEditTarget.StandardTransaction, target)
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_emiWithInterestExpense_routesToFormalLoan() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val loan = AccountEntity(
+            id = 3L,
+            name = "Loan: Car Loan",
+            type = AccountType.LIABILITY,
+            subType = AccountSubType.LOAN
+        )
+        val interest = AccountEntity(
+            id = 4L,
+            name = "Loan Interest",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 20L,
+                description = "Car Loan EMI",
+                timestamp = 2_000L
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 20L,
+                    accountId = 3L,
+                    amount = 8000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 20L,
+                    accountId = 4L,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 20L,
+                    accountId = 1L,
+                    amount = 10000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 3L to loan, 4L to interest))
+        assertEquals(
+            TransactionEditTarget.DebtOrLoan(accountId = 3L, isOpeningBalance = false),
+            target
+        )
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_openingBalance_routesToAccount() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val equity = AccountEntity(
+            id = 5L,
+            name = "Opening Balances Equity",
+            type = AccountType.EQUITY,
+            subType = AccountSubType.CAPITAL
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 30L,
+                description = "Opening Balance: HDFC Bank",
+                timestamp = 3_000L
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 30L,
+                    accountId = 1L,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 30L,
+                    accountId = 5L,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 5L to equity))
+        assertEquals(TransactionEditTarget.Account(accountId = 1L), target)
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_equityLegWithExpense_doesNotMisrouteToAccount() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val equity = AccountEntity(
+            id = 5L,
+            name = "Capital",
+            type = AccountType.EQUITY,
+            subType = AccountSubType.CAPITAL
+        )
+        val expense = AccountEntity(
+            id = 6L,
+            name = "Fees",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 40L,
+                description = "Adjustment with fee",
+                timestamp = 4_000L
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 40L,
+                    accountId = 5L,
+                    amount = 90.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 40L,
+                    accountId = 6L,
+                    amount = 10.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 40L,
+                    accountId = 1L,
+                    amount = 100.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target =
+            resolveTransactionEditTarget(tx, mapOf(1L to bank, 5L to equity, 6L to expense))
+        assertEquals(TransactionEditTarget.StandardTransaction, target)
+    }
+
+    @Test
+    fun isLoanOriginationDescription_matchesDisbursalAndOpeningOnly() {
+        assertTrue(isLoanOriginationDescription("Loan disbursed from HDFC Bank"))
+        assertTrue(isLoanOriginationDescription("Opening Balance: Loan: HDFC Bank"))
+        assertFalse(isLoanOriginationDescription("EMI Payment #3"))
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_multiLegJournalRef_routesToMultiLegJournal() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "HDFC Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val food = AccountEntity(
+            id = 2L,
+            name = "Food",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val gst = AccountEntity(
+            id = 3L,
+            name = "GST",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 50L,
+                description = "Dinner with GST",
+                referenceNo = TransactionRepository.MULTI_LEG_JOURNAL_REF,
+                timestamp = 5_000L
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 50L,
+                    accountId = 2L,
+                    amount = 100.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 50L,
+                    accountId = 3L,
+                    amount = 18.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 50L,
+                    accountId = 1L,
+                    amount = 118.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 2L to food, 3L to gst))
+        assertEquals(TransactionEditTarget.MultiLegJournal, target)
     }
 }

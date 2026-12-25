@@ -192,13 +192,13 @@ object DatabaseSeeder {
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, include_in_net_worth, created_at, updated_at) VALUES (52, 'Legacy Office Furniture Holding', 'ASSET', 'PHYSICAL_ASSET', NULL, 1, 'INR', 1, ${t.seventyFiveDaysAgo}, ${t.now})")
 
         // Liability & Credit Accounts (Normal vs High-Utilization vs Formal Bank Loan)
-        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (19, 'Receivable: Rahul Sharma', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.thirtyDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (20, 'Receivable: Priya Patel', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.fortyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (21, 'Receivable: Vikram Singh', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.seventyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (19, 'Lent: Rahul Sharma', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.thirtyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (20, 'Lent: Priya Patel', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.fortyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (21, 'Lent: Vikram Singh', 'ASSET', 'RECEIVABLE', NULL, 1, 'INR', ${t.seventyDaysAgo}, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, credit_limit, billing_cycle_day, payment_due_day, created_at, updated_at) VALUES (22, 'Global Trust Credit Card', 'LIABILITY', 'CREDIT_CARD', NULL, 1, 'INR', 100000.0, 15, 5, ${t.seventyFiveDaysAgo}, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, credit_limit, billing_cycle_day, payment_due_day, created_at, updated_at) VALUES (23, 'Metal Credit Card (High-Util)', 'LIABILITY', 'CREDIT_CARD', NULL, 1, 'INR', 50000.0, 20, 8, ${t.fortyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (24, 'Apex Auto Loan', 'LIABILITY', 'LOAN', NULL, 1, 'INR', ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (25, 'Payable: Amit Verma', 'LIABILITY', 'PAYABLE', NULL, 1, 'INR', ${t.thirtyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (24, 'Loan: Apex Bank Ltd - Executive Sedan', 'LIABILITY', 'LOAN', NULL, 1, 'INR', ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (25, 'Owe: Amit Verma', 'LIABILITY', 'PAYABLE', NULL, 1, 'INR', ${t.thirtyDaysAgo}, ${t.now})")
 
         // Additional Parent Expense Categories
         db.execSQL("INSERT OR REPLACE INTO accounts (id, name, type, sub_type, parent_id, is_active, currency, created_at, updated_at) VALUES (30, 'Gadgets & Technology', 'EXPENSE', 'EXPENSE_CATEGORY', NULL, 1, 'INR', ${t.seventyFiveDaysAgo}, ${t.now})")
@@ -585,6 +585,18 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, linked_asset_id, created_at, updated_at) VALUES (66, ${t.thirtyDaysAgo}, 'Accumulated Depreciation: Legacy Office Desk & Chairs', 'DEP-AST-09', 'DEPRECIATION', 0, 9, ${t.thirtyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (66, 42, 'DEBIT', 23000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (66, 52, 'CREDIT', 23000.0)")
+
+        // Multi-Leg Journal Entry: Dining + 18% GST -> Apex Bank (Journal 67)
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, created_at, updated_at) VALUES (67, ${t.fiveDaysAgo}, 'Team Dinner + GST', 'MULTI_LEG', 'MANUAL', 0, 180.0, 0.0, ${t.fiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount, notes) VALUES (67, 34, 4, 'DEBIT', 1000.0, 'Base dining bill')")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount, notes) VALUES (67, 43, 'DEBIT', 180.0, 'GST 18%')")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount, notes) VALUES (67, 10, 'CREDIT', 1180.0, 'Paid via Apex Bank')")
+
+        // Split Expense with Tax/Fee Metadata: Cafe Bill Split with Rahul (Journal 68)
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, tax_amount, frictional_cost, split_gross_tax_amount, split_gross_friction_amount, created_at, updated_at) VALUES (68, ${t.threeDaysAgo}, 'Split Cafe Bill with Rahul', 'SPLIT_EXPENSE', 'MANUAL', 0, 90.0, 15.0, 180.0, 30.0, ${t.threeDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount, notes) VALUES (68, 34, 4, 'DEBIT', 605.0, 'My split share')")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount, notes) VALUES (68, 19, 'DEBIT', 605.0, 'Rahul split share')")
+        db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount, notes) VALUES (68, 10, 'CREDIT', 1210.0, 'Total paid to cafe')")
     }
 
     // ==========================================
@@ -646,6 +658,8 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (64, 'Opening Balance: Commercial Warehouse Leasehold', 'OB-AST-08', 'Capitalized warehouse leasehold opening balance')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (65, 'Opening Balance: Legacy Office Desk & Chairs', 'OB-AST-09', 'Capitalized legacy office furniture opening balance')")
         db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (66, 'Accumulated Depreciation: Legacy Office Desk & Chairs', 'DEP-AST-09', 'Fully amortized office furniture accumulated depreciation')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (67, 'Team Dinner + GST', 'MULTI_LEG', 'Multi-leg entry: dining base 1000 + GST 180 paid via Apex Bank')")
+        db.execSQL("INSERT INTO transactions_fts (rowid, description, reference_no, notes) VALUES (68, 'Split Cafe Bill with Rahul', 'SPLIT_EXPENSE', 'Split expense with gross tax 180 and fee 30')")
     }
 
     // ==========================================

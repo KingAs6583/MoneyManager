@@ -226,8 +226,8 @@ internal object SeederSecondaryEntitiesHelper {
                     "VALUES (2, 'Apartment House Rent', 24500.0, 10, 36, 3, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly rent transfer to landlord', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
-                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo}, ${t.now})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, debt_loan_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 5, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
             "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +

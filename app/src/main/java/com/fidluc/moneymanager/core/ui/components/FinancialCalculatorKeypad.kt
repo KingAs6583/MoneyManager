@@ -47,7 +47,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
  * and provides clear tactile feedback without triggering keyboard popups.
  */
 private val LocalKeypadButtonHeight = compositionLocalOf { 50.dp }
-private val SEP_REGEX = Regex("[+×÷\\-%()]")
+private val SEP_REGEX = Regex("[+×*÷/\\-%()]")
 private val OPEN_OP_REGEX = Regex("[+×÷\\-(]")
 private val CLOSE_VALID_REGEX = Regex("[0-9%)]")
 private val PERCENT_VALID_REGEX = Regex("[0-9)]")

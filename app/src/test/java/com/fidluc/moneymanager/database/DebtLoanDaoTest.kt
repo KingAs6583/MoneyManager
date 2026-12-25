@@ -61,7 +61,7 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
         // 1. Dedicated Sub-Account for friend Rahul under ACCOUNTS_RECEIVABLE per grill-me decision
         val rahulAccountId = accountDao.insertAccount(
             AccountEntity(
-                name = "Receivable: Rahul",
+                name = "Lent: Rahul",
                 type = AccountType.ASSET,
                 subType = AccountSubType.RECEIVABLE
             )

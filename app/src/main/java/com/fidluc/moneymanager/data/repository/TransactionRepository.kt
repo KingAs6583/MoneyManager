@@ -21,6 +21,8 @@ import com.fidluc.moneymanager.data.database.model.CashDispositionTuple
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
@@ -66,6 +68,12 @@ class TransactionRepository(
         }
 
     private val updateHelper = LedgerTransactionUpdateHelper(ledgerDao, accountDao)
+
+    private val multiLegAndSplitDelegate = MultiLegAndSplitDelegate(
+        ledgerDao = ledgerDao,
+        updateHelper = updateHelper,
+        ioDispatcher = ioDispatcher
+    )
 
     fun observeRecentTransactions(limit: Int = 50, offset: Int = 0): Flow<List<JournalWithLegs>> =
         ledgerDao.observeRecentTransactions(limit, offset).distinctUntilChanged()
@@ -227,6 +235,12 @@ class TransactionRepository(
     ): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForDateRange(startTime, endTime).distinctUntilChanged()
 
+    fun observeVoidedTransactionsForDateRange(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<JournalWithLegs>> =
+        ledgerDao.observeVoidedTransactionsForDateRange(startTime, endTime).distinctUntilChanged()
+
     fun observeDailyCashFlowBetween(
         startTime: Long,
         endTime: Long
@@ -308,6 +322,85 @@ class TransactionRepository(
 
         ledgerDao.insertBalancedTransaction(journal, legs, envelopeAllocations)
     }
+
+    /**
+     * Builds balanced multi-leg expense + P2P split entries and inserts them as a single
+     * JournalEntryEntity so Edit, Void, and Delete operate atomically on one transaction.
+     */
+    suspend fun recordSplitExpense(
+        myShare: Double,
+        additionalDebitLegs: List<LedgerEntryEntity>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long? = null,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        sourceType: SourceType = SourceType.MANUAL,
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
+    ): Long = multiLegAndSplitDelegate.recordSplitExpense(
+        myShare = myShare,
+        additionalDebitLegs = additionalDebitLegs,
+        fromAccountId = fromAccountId,
+        categoryAccountId = categoryAccountId,
+        envelopeId = envelopeId,
+        description = description,
+        notes = notes,
+        referenceNo = referenceNo,
+        linkedAssetId = linkedAssetId,
+        taxAmount = taxAmount,
+        frictionalCost = frictionalCost,
+        taxAccountId = taxAccountId,
+        timestamp = timestamp,
+        sourceType = sourceType,
+        grossTaxAmount = grossTaxAmount,
+        grossFrictionalCost = grossFrictionalCost
+    )
+
+    /**
+     * Atomically updates an existing split expense transaction in place on the same journalId.
+     */
+    suspend fun updateSplitExpense(
+        journalId: Long,
+        myShare: Double,
+        additionalDebitLegs: List<LedgerEntryEntity>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long? = null,
+        description: String,
+        notes: String = "",
+        referenceNo: String = "",
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
+    ): Long = multiLegAndSplitDelegate.updateSplitExpense(
+        journalId = journalId,
+        myShare = myShare,
+        additionalDebitLegs = additionalDebitLegs,
+        fromAccountId = fromAccountId,
+        categoryAccountId = categoryAccountId,
+        envelopeId = envelopeId,
+        description = description,
+        notes = notes,
+        referenceNo = referenceNo,
+        linkedAssetId = linkedAssetId,
+        taxAmount = taxAmount,
+        frictionalCost = frictionalCost,
+        taxAccountId = taxAccountId,
+        timestamp = timestamp,
+        grossTaxAmount = grossTaxAmount,
+        grossFrictionalCost = grossFrictionalCost
+    )
 
     /**
      * Record income received:
@@ -756,7 +849,48 @@ class TransactionRepository(
                 }
                 investmentTradeDao.updateTrade(trade.copy(tradeStatus = TradeStatus.CANCELLED))
             }
-            ledgerDao.voidTransaction(journalId, reason)
+            val existingJournal = ledgerDao.getJournalEntryById(journalId)
+            val existingLegs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+            val affectedAccountIds = existingLegs.map { it.accountId }.toSet()
+            guardFinancedAssetVoidIfRepaymentsExist(existingJournal, existingLegs)
+            val shouldReverseSplitPrincipal = existingJournal != null &&
+                    !existingJournal.isVoided &&
+                    existingJournal.reversalOfId == null &&
+                    isSplitExpenseJournal(existingJournal) &&
+                    existingLegs.any { it.entryType == EntryType.DEBIT }
+            if (shouldReverseSplitPrincipal) {
+                reverseSplitReceivablePrincipalForLegs(existingLegs)
+            }
+            val reversalId = ledgerDao.voidTransaction(journalId, reason)
+            syncDebtStatusesForAccountIds(affectedAccountIds)
+            reversalId
+        }
+    }
+
+    private suspend fun guardFinancedAssetVoidIfRepaymentsExist(
+        journal: JournalEntryEntity?,
+        legs: List<LedgerEntryEntity>
+    ) {
+        if (journal == null || journal.isVoided || journal.reversalOfId != null) return
+        if (journal.linkedAssetId == null) return
+        val db = database ?: return
+        val accDao = db.accountDao()
+        val loanCreditAccountIds = legs
+            .filter { it.entryType == EntryType.CREDIT }
+            .mapNotNull { leg ->
+                val acc = accDao.getAccountById(leg.accountId)
+                if (acc?.subType == AccountSubType.LOAN) acc.id else null
+            }
+        for (loanAccountId in loanCreditAccountIds) {
+            val paidPrincipal = ledgerDao.getPaidPrincipalForLoanAccount(
+                loanAccountId = loanAccountId,
+                excludeJournalId = journal.id
+            )
+            if (paidPrincipal > 0.005) {
+                throw IllegalStateException(
+                    "Cannot void this asset purchase because EMI repayments already exist for the linked loan. Void the loan repayments first."
+                )
+            }
         }
     }
 
@@ -776,7 +910,63 @@ class TransactionRepository(
                 }
                 investmentTradeDao.deleteTrade(trade)
             }
+            val existingJournal = ledgerDao.getJournalEntryById(journalId)
+            val existingLegs = ledgerDao.getLedgerEntriesByJournalId(journalId)
+            val affectedAccountIds = existingLegs.map { it.accountId }.toSet()
+            // Avoid double-subtracting principal when deleting a split that was already voided.
+            val shouldReverseSplitPrincipal = existingJournal != null &&
+                    !existingJournal.isVoided &&
+                    existingJournal.reversalOfId == null &&
+                    isSplitExpenseJournal(existingJournal) &&
+                    existingLegs.any { it.entryType == EntryType.DEBIT }
+            if (shouldReverseSplitPrincipal) {
+                reverseSplitReceivablePrincipalForLegs(existingLegs)
+            }
             ledgerDao.deleteTransaction(journalId)
+            syncDebtStatusesForAccountIds(affectedAccountIds)
+        }
+    }
+
+    private fun isSplitExpenseJournal(journal: JournalEntryEntity): Boolean {
+        return journal.referenceNo == SPLIT_EXPENSE_REF ||
+                journal.splitGrossTaxAmount != null ||
+                journal.splitGrossFrictionAmount != null
+    }
+
+    private suspend fun reverseSplitReceivablePrincipalForLegs(legs: List<LedgerEntryEntity>) {
+        val db = database ?: return
+        val debtDao = db.debtLoanDao()
+        val debitLegs = legs.filter { it.entryType == EntryType.DEBIT }
+        for (leg in debitLegs) {
+            val debt = debtDao.getDebtLoanByAccountId(leg.accountId) ?: continue
+            if (debt.debtType == DebtType.LENT_TO_OTHER) {
+                val adjusted = FinancialMathUtils.roundFiat(
+                    (debt.principalAmount - leg.amount).coerceAtLeast(0.0)
+                )
+                debtDao.updateDebtLoan(
+                    debt.copy(
+                        principalAmount = adjusted,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun syncDebtStatusesForAccountIds(accountIds: Set<Long>) {
+        val debtDao = database?.debtLoanDao() ?: return
+        for (accountId in accountIds) {
+            val debt = debtDao.getDebtLoanByAccountId(accountId) ?: continue
+            if (debt.status == DebtStatus.DEFAULTED) continue
+            val liveBalance = FinancialMathUtils.roundFiat(debtDao.getOutstandingBalance(accountId))
+            val targetStatus = if (kotlin.math.abs(liveBalance) <= 0.005) {
+                DebtStatus.SETTLED
+            } else {
+                DebtStatus.ACTIVE
+            }
+            if (debt.status != targetStatus) {
+                debtDao.updateDebtStatus(debt.id, targetStatus)
+            }
         }
     }
 
@@ -923,4 +1113,53 @@ class TransactionRepository(
             beforeTimestamp,
             beforeJournalId
         ).distinctUntilChanged()
+    suspend fun getTransactionById(journalId: Long): JournalWithLegs? =
+        withContext(ioDispatcher) {
+            ledgerDao.getJournalWithLegsById(journalId)
+        }
+
+    /**
+     * Records a balanced manual multi-leg journal entry (e.g. Food Dr 100, GST Dr 18, Bank Cr 118).
+     * Delegates directly to [LedgerDao.insertBalancedTransaction] for atomic double-entry persistence.
+     */
+    suspend fun recordMultiLegJournal(
+        description: String,
+        timestamp: Long = System.currentTimeMillis(),
+        legs: List<MultiLegInput>,
+        referenceNo: String = MULTI_LEG_JOURNAL_REF
+    ): Long = multiLegAndSplitDelegate.recordMultiLegJournal(
+        description = description,
+        timestamp = timestamp,
+        legs = legs,
+        referenceNo = referenceNo
+    )
+
+    /**
+     * Atomically updates an existing manual multi-leg journal entry in place, preserving journalId.
+     */
+    suspend fun updateMultiLegJournal(
+        journalId: Long,
+        description: String,
+        timestamp: Long,
+        legs: List<MultiLegInput>,
+        referenceNo: String = MULTI_LEG_JOURNAL_REF
+    ) = multiLegAndSplitDelegate.updateMultiLegJournal(
+        journalId = journalId,
+        description = description,
+        timestamp = timestamp,
+        legs = legs,
+        referenceNo = referenceNo
+    )
+
+    companion object {
+        const val MULTI_LEG_JOURNAL_REF = "MULTI_LEG"
+        const val SPLIT_EXPENSE_REF = "SPLIT_EXPENSE"
+    }
 }
+
+data class MultiLegInput(
+    val accountId: Long,
+    val entryType: EntryType,
+    val amount: Double,
+    val notes: String = ""
+)

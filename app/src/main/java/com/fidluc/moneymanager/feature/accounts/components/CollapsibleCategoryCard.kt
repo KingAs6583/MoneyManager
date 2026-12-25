@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
@@ -57,12 +59,14 @@ fun CollapsibleCategoryCard(
     modifier: Modifier = Modifier,
     searchQuery: String = "",
     expandAllSignal: Boolean? = null,
-    onEditCategory: (accountId: Long) -> Unit = {}
+    onEditCategory: (accountId: Long) -> Unit = {},
+    onArchiveCategory: (accountId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     var isExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var showArchiveConfirm by remember { mutableStateOf(false) }
 
     val hasMatchingChild = remember(searchQuery, node.children) {
         searchQuery.isNotBlank() && node.children.any {
@@ -119,7 +123,8 @@ fun CollapsibleCategoryCard(
                 ) {
                     AccountAvatar(
                         name = node.name,
-                        size = 36.dp
+                        size = 36.dp,
+                        customColor = if (node.type == AccountType.EXPENSE) finColors.expense else finColors.income
                     )
 
                     Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -234,7 +239,7 @@ fun CollapsibleCategoryCard(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("+ Subcategory") },
+                                    text = { Text("Subcategory") },
                                     leadingIcon = {
                                         Icon(
                                             Icons.Default.Add,
@@ -247,8 +252,45 @@ fun CollapsibleCategoryCard(
                                         onAddChild()
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Archive",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showArchiveConfirm = true
+                                    }
+                                )
                             }
                         }
+                    }
+                    if (showArchiveConfirm) {
+                        ConfirmationDialog(
+                            title = "Archive Category",
+                            message = if (node.children.isNotEmpty()) {
+                                "Archiving hides this category and its subcategories from active selection while keeping past ledger history intact. Continue?"
+                            } else {
+                                "Archiving hides this category from active selection while keeping past ledger history intact. Continue?"
+                            },
+                            confirmButtonText = "Archive",
+                            isDestructive = true,
+                            onConfirm = {
+                                showArchiveConfirm = false
+                                onArchiveCategory(node.accountId)
+                            },
+                            onDismiss = { showArchiveConfirm = false }
+                        )
                     }
                 }
             }
@@ -263,7 +305,8 @@ fun CollapsibleCategoryCard(
                         CategoryChildRow(
                             child = child,
                             onNodeClick = onNodeClick,
-                            onEditCategory = onEditCategory
+                            onEditCategory = onEditCategory,
+                            onArchiveCategory = onArchiveCategory
                         )
                     }
                 }
@@ -276,11 +319,13 @@ fun CollapsibleCategoryCard(
 private fun CategoryChildRow(
     child: AccountTreeNode,
     onNodeClick: (Long) -> Unit,
-    onEditCategory: (Long) -> Unit
+    onEditCategory: (Long) -> Unit,
+    onArchiveCategory: (Long) -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     var childMenuExpanded by remember { mutableStateOf(false) }
+    var showChildArchiveConfirm by remember { mutableStateOf(false) }
 
     val isChildStealth = remember(formatter.isStealthModeEnabled, child.displayPercentage) {
         formatter.isStealthModeEnabled && child.displayPercentage < 100.0
@@ -310,7 +355,8 @@ private fun CategoryChildRow(
             ) {
                 AccountAvatar(
                     name = child.name,
-                    size = 24.dp
+                    size = 24.dp,
+                    customColor = if (child.type == AccountType.EXPENSE) finColors.expense else finColors.income
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -381,7 +427,40 @@ private fun CategoryChildRow(
                                     onNodeClick(child.accountId)
                                 }
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Archive",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    childMenuExpanded = false
+                                    showChildArchiveConfirm = true
+                                }
+                            )
                         }
+                    }
+                    if (showChildArchiveConfirm) {
+                        ConfirmationDialog(
+                            title = "Archive Category",
+                            message = "Archiving hides this category from active selection while keeping past ledger history intact. Continue?",
+                            confirmButtonText = "Archive",
+                            isDestructive = true,
+                            onConfirm = {
+                                showChildArchiveConfirm = false
+                                onArchiveCategory(child.accountId)
+                            },
+                            onDismiss = { showChildArchiveConfirm = false }
+                        )
                     }
                 }
             }

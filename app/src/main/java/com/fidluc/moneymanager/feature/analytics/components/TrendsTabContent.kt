@@ -118,7 +118,7 @@ fun TrendsTabContent(
             val incomes = state.trendPoints.map { it.income }
             val expenses = state.trendPoints.map { it.expenses }
             val netSurplus = state.trendPoints.map { it.netSurplus }
-            val labels = state.trendPoints.map { it.monthLabel.ifBlank { "—" } }
+            val labels = state.trendPoints.map { it.monthLabel.ifBlank { "-" } }
             modelProducer.runTransaction {
                 when (chartMode) {
                     TrendsChartMode.COMBO if canShowLineChart -> {
@@ -237,7 +237,7 @@ fun TrendsTabContent(
             context.model.extraStore.getOrNull(TrendLabelsKey)
                 ?.getOrNull(x.toInt())
                 ?.takeIf { it.isNotBlank() }
-                ?: "—"
+                ?: "-"
         }
     }
     val verticalAxisFormatter = remember(formatter) {

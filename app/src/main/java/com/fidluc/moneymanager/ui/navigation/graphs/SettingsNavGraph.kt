@@ -193,7 +193,11 @@ fun NavGraphBuilder.settingsNavGraph(
             currentStreakDays = streakDays,
             longestStreakDays = longestStreak,
             onNavigateBack = { navController.popBackStack() },
-            onNavigateToTestLab = { navController.navigate(AppRoutes.AchievementTestLabRoute) }
+            onNavigateToTestLab = {
+                if (BuildConfig.DEBUG) {
+                    navController.navigate(AppRoutes.AchievementTestLabRoute)
+                }
+            }
         )
     }
 

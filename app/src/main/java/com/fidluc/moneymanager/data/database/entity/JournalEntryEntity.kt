@@ -76,6 +76,12 @@ data class JournalEntryEntity(
     @ColumnInfo(name = "frictional_cost", defaultValue = "0.0")
     val frictionalCost: Double = 0.0,
 
+    @ColumnInfo(name = "split_gross_tax_amount", defaultValue = "NULL")
+    val splitGrossTaxAmount: Double? = null,
+
+    @ColumnInfo(name = "split_gross_friction_amount", defaultValue = "NULL")
+    val splitGrossFrictionAmount: Double? = null,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
 

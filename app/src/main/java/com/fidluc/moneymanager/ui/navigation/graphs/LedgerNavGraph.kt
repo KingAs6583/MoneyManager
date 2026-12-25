@@ -28,10 +28,13 @@ import com.fidluc.moneymanager.feature.ledger.CreateRecurringTransactionViewMode
 import com.fidluc.moneymanager.feature.ledger.LedgerScreen
 import com.fidluc.moneymanager.feature.ledger.LedgerViewModel
 import com.fidluc.moneymanager.feature.ledger.LoanDebtAssetHubScreen
+import com.fidluc.moneymanager.feature.ledger.MultiLegJournalEntryScreen
+import com.fidluc.moneymanager.feature.ledger.MultiLegJournalEntryViewModel
 import com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen
 import com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailScreen
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailViewModel
+import com.fidluc.moneymanager.feature.ledger.isLoanOriginationDescription
 import com.fidluc.moneymanager.feature.templates.CreateTemplateScreen
 import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
@@ -169,7 +172,26 @@ fun NavGraphBuilder.ledgerNavGraph(
             },
             onNavigateToSavedTemplates = {
                 navController.navigate(AppRoutes.SavedTemplatesRoute)
+            },
+            onNavigateToMultiLegJournal = {
+                navController.navigate(AppRoutes.MultiLegJournalEntryRoute())
             }
+        )
+    }
+
+    // 2b. Multi-Leg Journal Entry Screen
+    composable<AppRoutes.MultiLegJournalEntryRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.MultiLegJournalEntryRoute>()
+        val multiLegViewModel: MultiLegJournalEntryViewModel = viewModel(
+            factory = MultiLegJournalEntryViewModel.Factory(
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository,
+                editJournalId = route.editJournalId
+            )
+        )
+        MultiLegJournalEntryScreen(
+            viewModel = multiLegViewModel,
+            onNavigateBack = { navController.popBackStack() }
         )
     }
 
@@ -208,13 +230,23 @@ fun NavGraphBuilder.ledgerNavGraph(
                 scope.launch {
                     val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
                     if (debtLoan != null) {
+                        val isFormalLoanOrigination = debtLoan.debtType == DebtType.FORMAL_LOAN &&
+                                (isOpeningBalance || run {
+                                    val journal = app.debtLoanRepository
+                                        .getJournalWithLegsById(journalId)
+                                        ?.journal
+                                    journal != null && isLoanOriginationDescription(journal.description)
+                                })
                         when {
-                            isOpeningBalance -> navController.navigate(
+                            isOpeningBalance || isFormalLoanOrigination -> navController.navigate(
                                 AppRoutes.CreateDebtLoanRoute(debtLoanId = debtLoan.id)
                             )
 
                             debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
-                                AppRoutes.LoanTransactionRoute(debtLoanId = debtLoan.id)
+                                AppRoutes.LoanTransactionRoute(
+                                    debtLoanId = debtLoan.id,
+                                    editJournalId = journalId
+                                )
                             )
 
                             else -> navController.navigate(
@@ -225,8 +257,10 @@ fun NavGraphBuilder.ledgerNavGraph(
                                 )
                             )
                         }
-                    } else {
+                    } else if (isOpeningBalance) {
                         navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                    } else {
+                        navController.navigate(AppRoutes.AddTransactionRoute(prefillJournalId = journalId))
                     }
                 }
             },
@@ -246,6 +280,9 @@ fun NavGraphBuilder.ledgerNavGraph(
                     }
                 }
             },
+            onNavigateToEditMultiLegJournal = { journalId ->
+                navController.navigate(AppRoutes.MultiLegJournalEntryRoute(editJournalId = journalId))
+            },
             onSaveAsTemplate = { journalId ->
                 navController.navigate(AppRoutes.CreateTemplateRoute(prefillJournalId = journalId))
             }
@@ -260,7 +297,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 recurringRepo = app.recurringTransactionRepository,
                 accountRepo = app.accountRepository,
                 envelopeRepo = app.envelopeRepository,
-                initialRuleId = route.ruleId
+                initialRuleId = route.ruleId,
+                debtLoanRepo = app.debtLoanRepository
             )
         )
         CreateRecurringTransactionScreen(
@@ -344,7 +382,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 accountRepository = app.accountRepository,
                 envelopeRepository = app.envelopeRepository,
                 ledgerDao = app.database.ledgerDao(),
-                taxTemplateRepository = app.taxTemplateRepository
+                taxTemplateRepository = app.taxTemplateRepository,
+                debtLoanRepository = app.debtLoanRepository
             )
         )
         CreateTemplateScreen(

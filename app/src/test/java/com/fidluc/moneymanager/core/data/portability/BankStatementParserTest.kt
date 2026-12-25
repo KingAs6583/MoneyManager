@@ -483,4 +483,27 @@ class BankStatementParserTest {
         org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("-Infinity"))
         assertEquals(1234.5, PortfolioHoldingsCsvParser.sanitizeNumber("₹1,234.50")!!, 0.001)
     }
+
+    @Test
+    fun parseStatementSource_reusesCachedNonFirstFallbackDateFormatAcrossRows() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            2024-03-10,ROW ONE,100.00,
+            2024-03-11,ROW TWO,200.00,
+            2024-03-12,ROW THREE,300.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, preview.invalidDateCount)
+        assertEquals(3, preview.validRows.size)
+        assertEquals("10 Mar 2024", preview.validRows[0].formattedDate)
+        assertEquals("11 Mar 2024", preview.validRows[1].formattedDate)
+        assertEquals("12 Mar 2024", preview.validRows[2].formattedDate)
+    }
 }

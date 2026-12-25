@@ -188,6 +188,13 @@ internal fun CapitalizedAssetFinancingSection(
                                 )
                             }
                         }
+                        if (selectedLoanAccountId != null && newLoanName.isBlank()) {
+                            Text(
+                                text = "Heads up: if this loan was already disbursed into your bank account, funding this asset with Loan / Debt will double-count the loan liability. Use 100% Cash / Bank if the money is already in your bank.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                     MoneyManagerTextField(
                         value = newLoanName,

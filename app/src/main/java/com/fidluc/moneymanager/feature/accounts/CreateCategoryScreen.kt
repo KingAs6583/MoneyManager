@@ -81,7 +81,7 @@ fun CreateCategoryScreen(
 
     var nameError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
-    var isExpense by remember { mutableStateOf(true) }
+    var isExpense by remember { mutableStateOf<Boolean?>(null) }
     var isSubcategoryMode by remember { mutableStateOf(parentId != null) }
     var activeParentId by remember { mutableStateOf(parentId) }
 
@@ -90,11 +90,15 @@ fun CreateCategoryScreen(
     var selectedDefaultAssetId by remember { mutableStateOf<Long?>(null) }
     var parentDirectTxCount by remember { mutableIntStateOf(0) }
     var migrateParentTransactions by remember { mutableStateOf(false) }
+    var prefilledCategoryId by remember { mutableStateOf<Long?>(null) }
 
     val isEditMode = categoryId != null && categoryId > 0L
 
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
+    val hasExistingChildren = isEditMode && allCategoryNodes.any {
+        it.accountId == categoryId && it.children.isNotEmpty()
+    }
 
     LaunchedEffect(isEditMode, activeParentId, categoriesState) {
         if (!isEditMode && activeParentId != null) {
@@ -115,9 +119,9 @@ fun CreateCategoryScreen(
         migrateParentTransactions = false
     }
 
-    // Pre-fill existing category if editing
+    // Pre-fill existing category once per categoryId so tree/balance updates don't clobber edits.
     LaunchedEffect(categoryId, categoriesState) {
-        if (isEditMode) {
+        if (isEditMode && prefilledCategoryId != categoryId) {
             val found = allCategoryNodes.firstOrNull { it.accountId == categoryId }
                 ?: allCategoryNodes.flatMap { it.children }
                     .firstOrNull { it.accountId == categoryId }
@@ -133,7 +137,19 @@ fun CreateCategoryScreen(
             }
             val accountEntity = viewModel.getAccountById(categoryId)
             if (accountEntity != null) {
+                if (found == null) {
+                    name = accountEntity.name
+                    activeParentId = accountEntity.parentId
+                    isSubcategoryMode = accountEntity.parentId != null
+                    stealthPercentageText =
+                        if (accountEntity.displayPercentage < 100.0) accountEntity.displayPercentage.toInt()
+                            .toString() else "100"
+                }
+                isExpense = accountEntity.type == AccountType.EXPENSE
                 selectedDefaultAssetId = accountEntity.defaultAssetId
+                prefilledCategoryId = categoryId
+            } else if (found != null) {
+                prefilledCategoryId = categoryId
             }
         }
     }
@@ -150,8 +166,11 @@ fun CreateCategoryScreen(
 
     // Eligible parents matching the current category type (excluding self if editing)
     val eligibleParents = remember(isExpense, categoriesState, categoryId) {
-        val list =
-            if (isExpense) categoriesState.expenseCategoryNodes else categoriesState.incomeCategoryNodes
+        val list = when (isExpense) {
+            true -> categoriesState.expenseCategoryNodes
+            false -> categoriesState.incomeCategoryNodes
+            null -> emptyList()
+        }
         if (isEditMode) list.filter { it.accountId != categoryId } else list
     }
 
@@ -160,7 +179,12 @@ fun CreateCategoryScreen(
     }
 
     val suggestions = remember(isExpense, activeParentNode) {
-        getCategorySuggestions(isExpense = isExpense, parentName = activeParentNode?.name)
+        val selectedType = isExpense
+        if (selectedType != null) {
+            getCategorySuggestions(isExpense = selectedType, parentName = activeParentNode?.name)
+        } else {
+            emptyList()
+        }
     }
 
     AppScreenContainer(
@@ -255,36 +279,38 @@ fun CreateCategoryScreen(
             )
 
             // 3. Smart Suggestion Chips
-            Column {
-                Text(
-                    text = "SUGGESTIONS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                val suggestionScrollState = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(suggestionScrollState),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    suggestions.forEach { suggestion ->
-                        val isSelected = name.equals(suggestion, ignoreCase = true)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                name = suggestion
-                                nameError = null
-                            },
-                            label = { Text(suggestion, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+            if (suggestions.isNotEmpty()) {
+                Column {
+                    Text(
+                        text = "SUGGESTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val suggestionScrollState = rememberScrollState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(suggestionScrollState),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        suggestions.forEach { suggestion ->
+                            val isSelected = name.equals(suggestion, ignoreCase = true)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    name = suggestion
+                                    nameError = null
+                                },
+                                label = { Text(suggestion, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -304,15 +330,13 @@ fun CreateCategoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
-                        selected = isExpense,
+                        selected = isExpense == true,
+                        enabled = !isEditMode,
                         onClick = {
-                            isExpense = true
-                            activeParentId = if (isSubcategoryMode) {
-                                categoriesState.expenseCategoryNodes
-                                    .firstOrNull { it.accountId != categoryId }
-                                    ?.accountId
-                            } else {
-                                null
+                            if (isExpense != true) {
+                                isExpense = true
+                                nameError = null
+                                activeParentId = null
                             }
                         },
                         label = {
@@ -336,15 +360,13 @@ fun CreateCategoryScreen(
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
-                        selected = !isExpense,
+                        selected = isExpense == false,
+                        enabled = !isEditMode,
                         onClick = {
-                            isExpense = false
-                            activeParentId = if (isSubcategoryMode) {
-                                categoriesState.incomeCategoryNodes
-                                    .firstOrNull { it.accountId != categoryId }
-                                    ?.accountId
-                            } else {
-                                null
+                            if (isExpense != false) {
+                                isExpense = false
+                                nameError = null
+                                activeParentId = null
                             }
                         },
                         label = {
@@ -366,6 +388,14 @@ fun CreateCategoryScreen(
                             selectedLabelColor = finColors.income
                         ),
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (isEditMode) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Category type cannot be changed after creation to preserve double-entry history.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -412,11 +442,9 @@ fun CreateCategoryScreen(
                     )
                     FilterChip(
                         selected = isSubcategoryMode,
+                        enabled = !hasExistingChildren,
                         onClick = {
                             isSubcategoryMode = true
-                            if (activeParentId == null && eligibleParents.isNotEmpty()) {
-                                activeParentId = eligibleParents.first().accountId
-                            }
                         },
                         label = {
                             Box(
@@ -439,6 +467,14 @@ fun CreateCategoryScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                if (hasExistingChildren) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Categories with subcategories cannot become subcategories.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             // 6. Parent Category Selector (when in Subcategory Mode)
@@ -453,9 +489,15 @@ fun CreateCategoryScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    if (eligibleParents.isEmpty()) {
+                    if (isExpense == null) {
                         Text(
-                            text = if (isExpense) {
+                            text = "Select a category type (Expense or Income) above to choose a parent category.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (eligibleParents.isEmpty()) {
+                        Text(
+                            text = if (isExpense == true) {
                                 "No top-level expense categories available. Please create a top-level category first."
                             } else {
                                 "No top-level income categories available. Please create a top-level category first."
@@ -485,7 +527,7 @@ fun CreateCategoryScreen(
             }
 
             // 7. Collapsible Advanced Privacy (Stealth Scaling - Income only)
-            if (!isExpense) {
+            if (isExpense == false) {
                 Card(
                     onClick = { showAdvancedPrivacy = !showAdvancedPrivacy },
                     shape = RoundedCornerShape(12.dp),
@@ -556,7 +598,7 @@ fun CreateCategoryScreen(
                 }
             }
 
-            if (isExpense && (activeAssets.isNotEmpty() || selectedDefaultAssetId != null)) {
+            if (isExpense == true && (activeAssets.isNotEmpty() || selectedDefaultAssetId != null)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "DEFAULT LINKED ASSET (OPTIONAL)",
@@ -662,12 +704,17 @@ fun CreateCategoryScreen(
                         nameError = "Category name cannot be blank"
                         return@Button
                     }
+                    val selectedIsExpense = isExpense
+                    if (selectedIsExpense == null) {
+                        nameError = "Please select a category type (Expense or Income)"
+                        return@Button
+                    }
                     if (isSubcategoryMode && activeParentId == null) {
                         nameError = "Please select a parent category"
                         return@Button
                     }
 
-                    val stealthPct = if (isExpense) {
+                    val stealthPct = if (selectedIsExpense) {
                         100.0
                     } else {
                         stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
@@ -676,19 +723,19 @@ fun CreateCategoryScreen(
                         viewModel.updateCategory(
                             categoryId = categoryId,
                             name = name,
-                            type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
+                            type = if (selectedIsExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
                             displayPercentage = stealthPct,
-                            defaultAssetId = if (isExpense) selectedDefaultAssetId else null,
+                            defaultAssetId = if (selectedIsExpense) selectedDefaultAssetId else null,
                             onSuccess = onNavigateBack
                         )
                     } else {
                         viewModel.createCategory(
                             name = name,
-                            type = if (isExpense) AccountType.EXPENSE else AccountType.INCOME,
+                            type = if (selectedIsExpense) AccountType.EXPENSE else AccountType.INCOME,
                             parentId = if (isSubcategoryMode) activeParentId else null,
                             displayPercentage = stealthPct,
-                            defaultAssetId = if (isExpense) selectedDefaultAssetId else null,
+                            defaultAssetId = if (selectedIsExpense) selectedDefaultAssetId else null,
                             migrateParentTransactions = isSubcategoryMode && migrateParentTransactions,
                             onSuccess = onNavigateBack
                         )

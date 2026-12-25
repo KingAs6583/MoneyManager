@@ -547,14 +547,16 @@ instantiated in `MoneyManagerApplication` via the `AppContainer` DI contract:
       components (`StatementTargetFileStep`, `StatementColumnMappingStep`,
       `StatementPreviewCommitStep`). Navigable from Ledger (`LedgerScreen.kt`), Account Detail
       (`AccountDetailScreen.kt`), and Settings with prefilled `targetAccountId`.
-    - **Data Portability & Encrypted Cloud Backup (`feature/portability`)**: Streamlined to strictly
-      handle optional AES-256-GCM encrypted manual database backups, daily local SAF auto-backup
-      (`LocalAutoBackupScheduler` / `LocalAutoBackupWorker`), Google Drive auto-sync, SAF snapshot
-      export/restore, and SQLite vacuum/defrag. Cloud sync is cleanly delegated to
-      `GoogleDriveSyncCoordinator.kt`.
-      Modularized into standalone cards (`VaultOverviewCard`, `QuickBackupCard`,
-      `LocalBackupsListCard`, `ExternalFileBackupCard` inside Advanced accordion,
-      `GoogleDriveBackupCard` with collapsible list and live last-synced timestamp).
+      - **Data Portability & Encrypted Cloud Backup (`feature/portability`)**: Streamlined to
+        strictly
+        handle optional AES-256-GCM encrypted manual database backups, daily local SAF auto-backup
+        (`LocalAutoBackupScheduler` / `LocalAutoBackupWorker`), Google Drive auto-sync, SAF
+        snapshot
+        export/restore, and SQLite vacuum/defrag. Cloud sync is cleanly delegated to
+        `GoogleDriveSyncCoordinator.kt`.
+        Modularized into standalone cards (`VaultOverviewCard`, `QuickBackupCard`,
+        `LocalBackupsListCard`, `ExternalFileBackupCard` inside Advanced accordion,
+        `GoogleDriveBackupCard` with collapsible list and live last-synced timestamp).
 - **Anti-God Object & File Size Guardrail**: Target modular files under ~350 lines (see
   `issues.md` for the active >850-line watchlist); single-responsibility ViewModels exposing sliced,
   lifecycle-bound StateFlows (`WhileSubscribed(5000L)`).
