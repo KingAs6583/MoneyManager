@@ -9,7 +9,6 @@ import com.fidluc.moneymanager.data.database.dao.AccountFiscalSnapshotDao
 import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
-import com.fidluc.moneymanager.data.database.dao.GoalDao
 import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
@@ -42,7 +41,6 @@ abstract class BaseDatabaseTest {
     protected lateinit var investmentTradeDao: InvestmentTradeDao
     protected lateinit var debtLoanDao: DebtLoanDao
     protected lateinit var importBatchDao: ImportBatchDao
-    protected lateinit var goalDao: GoalDao
     protected lateinit var recurringTransactionDao: RecurringTransactionDao
     protected lateinit var transactionBookmarkDao: TransactionBookmarkDao
     protected lateinit var taxTemplateDao: TaxTemplateDao
@@ -63,7 +61,6 @@ abstract class BaseDatabaseTest {
         investmentTradeDao = db.investmentTradeDao()
         debtLoanDao = db.debtLoanDao()
         importBatchDao = db.importBatchDao()
-        goalDao = db.goalDao()
         recurringTransactionDao = db.recurringTransactionDao()
         transactionBookmarkDao = db.transactionBookmarkDao()
         taxTemplateDao = db.taxTemplateDao()

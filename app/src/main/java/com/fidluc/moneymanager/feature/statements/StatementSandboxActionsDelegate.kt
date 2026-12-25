@@ -103,7 +103,7 @@ internal class StatementSandboxActionsDelegate(
                     primaryCashAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                     allTransferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
                     overrideWithLearnedRules = true,
-                    accountIdFilter = wizardState.value.sandboxAccountFilterId
+                    accountIdFilter = accountScope
                 )
             }
             wizardState.update {
@@ -178,7 +178,12 @@ internal class StatementSandboxActionsDelegate(
 
     fun rerunAutoMatch(overrideWithLearnedRules: Boolean = false) {
         val state = auxStateProvider()
-        val batchId = effectiveSandboxBatchId()
+        val accountScope = wizardState.value.sandboxAccountFilterId
+        val batchId = if (wizardState.value.isAllSandboxMode || accountScope != null) {
+            null
+        } else {
+            wizardState.value.activeBatchId
+        }
         scope.launch {
             val matched = sandboxRepository.rerunAutoMatch(
                 batchId = batchId,
@@ -190,7 +195,7 @@ internal class StatementSandboxActionsDelegate(
                 primaryCashAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                 allTransferAccounts = state.assetAccounts + state.liabilityAccounts,
                 overrideWithLearnedRules = overrideWithLearnedRules,
-                accountIdFilter = wizardState.value.sandboxAccountFilterId
+                accountIdFilter = accountScope
             )
             userMessage.trySend(
                 if (matched > 0) "Auto-matched $matched item(s)"
@@ -217,7 +222,12 @@ internal class StatementSandboxActionsDelegate(
         applyToBothDirections: Boolean = false
     ) {
         val state = auxStateProvider()
-        val batchId = effectiveSandboxBatchId()
+        val accountScope = wizardState.value.sandboxAccountFilterId
+        val batchId = if (wizardState.value.isAllSandboxMode || accountScope != null) {
+            null
+        } else {
+            wizardState.value.activeBatchId
+        }
         scope.launch {
             sandboxRepository.saveCustomMerchantRule(
                 pattern = pattern,
@@ -235,7 +245,7 @@ internal class StatementSandboxActionsDelegate(
                 primaryCashAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                 allTransferAccounts = state.assetAccounts + state.liabilityAccounts,
                 overrideWithLearnedRules = true,
-                accountIdFilter = wizardState.value.sandboxAccountFilterId
+                accountIdFilter = accountScope
             )
             userMessage.trySend(
                 if (matched > 0) "Saved rule \"$pattern\" & applied to $matched row(s)."
@@ -412,7 +422,6 @@ internal class StatementSandboxActionsDelegate(
                 )
 
                 lastImportedCount.value = count
-                isLoading.value = false
                 if (!onlyCategorized) {
                     val remainingPending = sandboxRepository.getPendingCount()
                     if (remainingPending <= 0) {

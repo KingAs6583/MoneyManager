@@ -78,4 +78,34 @@ class SystemCategoryProvisionerTest : BaseDatabaseTest() {
             // Unused system categories (e.g., Bad Debt Recovery) should not be created eagerly
             assertNull(accountDao.getAccountByName("Bad Debt Recovery"))
         }
+
+    @Test
+    fun normalizeExistingSystemCategories_preservesArchivedState() = runBlocking {
+        val archivedParentId = accountDao.insertAccount(
+            AccountEntity(
+                name = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                parentId = null,
+                isActive = false
+            )
+        )
+        val archivedChildId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Interest Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                parentId = null,
+                isActive = false
+            )
+        )
+
+        SystemCategoryProvisioner.normalizeExistingSystemCategories(accountDao)
+
+        val parent = accountDao.getAccountById(archivedParentId)
+        val child = accountDao.getAccountById(archivedChildId)
+        assertEquals(false, parent?.isActive)
+        assertEquals(false, child?.isActive)
+        assertEquals(archivedParentId, child?.parentId)
+    }
 }

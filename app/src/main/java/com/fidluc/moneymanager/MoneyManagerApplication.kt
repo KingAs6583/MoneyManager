@@ -17,7 +17,6 @@ import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
@@ -43,7 +42,6 @@ interface AppContainer {
     val debtLoanRepository: DebtLoanRepository
     val investmentRepository: InvestmentRepository
     val recurringTransactionRepository: RecurringTransactionRepository
-    val goalRepository: GoalRepository
     val transactionBookmarkRepository: TransactionBookmarkRepository
     val taxTemplateRepository: TaxTemplateRepository
     val dataPortabilityRepository: DataPortabilityRepository
@@ -123,10 +121,6 @@ class MoneyManagerApplication : Application(), AppContainer {
 
     override val recurringTransactionRepository: RecurringTransactionRepository by lazy {
         RecurringTransactionRepository(database.recurringTransactionDao())
-    }
-
-    override val goalRepository: GoalRepository by lazy {
-        GoalRepository(database.goalDao())
     }
 
     override val taxTemplateRepository: TaxTemplateRepository by lazy {

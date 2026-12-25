@@ -1,7 +1,8 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -10,42 +11,105 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * Shared SQLite inspection, ledger leg reading, balance validation, and session cleanup
- * helpers for [DatabaseMergeEngine].
+ * Minimal read-only query adapter so merge diffing and import helpers can read from
+ * standalone `SQLiteDatabase.OPEN_READONLY` connections or Room's `SupportSQLiteDatabase`
+ * without ever executing `ATTACH DATABASE` / `DETACH DATABASE` on Room's connection pool.
+ */
+internal interface MergeDbReader {
+    fun query(sql: String, args: Array<String>? = null): Cursor
+}
+
+internal class SqliteMergeDbReader(private val db: SQLiteDatabase) : MergeDbReader {
+    override fun query(sql: String, args: Array<String>?): Cursor = db.rawQuery(sql, args)
+}
+
+internal class SupportMergeDbReader(private val db: SupportSQLiteDatabase) : MergeDbReader {
+    override fun query(sql: String, args: Array<String>?): Cursor =
+        if (args == null || args.isEmpty()) db.query(sql) else db.query(sql, args)
+}
+
+/**
+ * Shared SQLite inspection, journal fingerprinting, ledger leg reading, balance validation,
+ * and session cleanup helpers for [DatabaseMergeEngine].
  */
 internal object DatabaseMergeHelpers {
 
-    private const val TAG = "DatabaseMergeHelpers"
+    internal data class JournalMatchKey(
+        val timestamp: Long,
+        val description: String,
+        val sourceType: String,
+        val referenceNo: String
+    )
 
-    fun tableExists(
-        sdb: SupportSQLiteDatabase,
-        dbAlias: String,
-        tableName: String
-    ): Boolean {
-        sdb.query(
-            "SELECT 1 FROM $dbAlias.sqlite_master WHERE type='table' AND name=? LIMIT 1;",
+    internal data class JournalFingerprint(
+        val id: Long,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val timestamp: Long,
+        val description: String,
+        val sourceType: String,
+        val referenceNo: String,
+        val taxAmount: Double,
+        val frictionalCost: Double,
+        val linkedAssetId: Long?,
+        val reversalOfId: Long?,
+        val debitSum: Double,
+        val creditSum: Double,
+        val legCount: Int,
+        val hasInvalidLegAmount: Boolean,
+        val hasUnresolvedEnvelope: Boolean
+    ) {
+        val key: JournalMatchKey
+            get() = JournalMatchKey(timestamp, description, sourceType, referenceNo)
+
+        val isBalancedValid: Boolean
+            get() = legCount > 0 &&
+                    !hasInvalidLegAmount &&
+                    debitSum.isFinite() &&
+                    creditSum.isFinite() &&
+                    abs(debitSum - creditSum) < 0.0001
+
+        fun matchesContent(other: JournalFingerprint): Boolean =
+            timestamp == other.timestamp &&
+                    description == other.description &&
+                    sourceType == other.sourceType &&
+                    referenceNo == other.referenceNo &&
+                    abs(taxAmount - other.taxAmount) < 0.001 &&
+                    abs(frictionalCost - other.frictionalCost) < 0.001 &&
+                    abs(debitSum - other.debitSum) < 0.001
+    }
+
+    private data class LegAggregate(
+        val legCount: Int,
+        val debitSum: Double,
+        val creditSum: Double,
+        val hasInvalidAmount: Boolean
+    )
+
+    fun openReadOnlyDatabase(file: File): SQLiteDatabase =
+        SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+
+    fun tableExists(reader: MergeDbReader, tableName: String): Boolean {
+        reader.query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1;",
             arrayOf(tableName)
         ).use { c ->
             return c.moveToFirst()
         }
     }
 
-    fun querySingleInt(sdb: SupportSQLiteDatabase, sql: String): Int {
-        sdb.query(sql).use { c ->
+    fun querySingleInt(reader: MergeDbReader, sql: String): Int {
+        reader.query(sql).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
     }
 
-    fun detachQuietly(sdb: SupportSQLiteDatabase) {
-        try {
-            sdb.execSQL("DETACH DATABASE backup_db;")
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "Error detaching backup_db: ${e.message}")
-        }
-    }
-
-    fun hasBackupLedgerPostingTag(sdb: SupportSQLiteDatabase): Boolean {
-        sdb.query("PRAGMA backup_db.table_info(ledger_entries);").use { c ->
+    fun hasLedgerPostingTag(reader: MergeDbReader): Boolean {
+        reader.query("PRAGMA table_info(ledger_entries);").use { c ->
             val nameIdx = c.getColumnIndex("name")
             while (c.moveToNext()) {
                 if (nameIdx >= 0 && c.getString(nameIdx).equals("posting_tag", ignoreCase = true)) {
@@ -56,21 +120,34 @@ internal object DatabaseMergeHelpers {
         return false
     }
 
-    fun readBackupLedgerLegs(
-        sdb: SupportSQLiteDatabase,
+    fun readJournalColumns(reader: MergeDbReader): Set<String> {
+        val cols = mutableSetOf<String>()
+        reader.query("PRAGMA table_info(journal_entries);").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    cols.add(cursor.getString(nameIdx))
+                }
+            }
+        }
+        return cols
+    }
+
+    fun readLedgerLegs(
+        backupReader: MergeDbReader,
         journalIds: List<Long>,
         backupToLiveAccountIdMap: Map<Long, Long>,
         isSameDevice: Boolean = false,
         liveEnvelopeIds: Set<Long> = emptySet(),
-        hasPostingTag: Boolean = hasBackupLedgerPostingTag(sdb)
+        hasPostingTag: Boolean = hasLedgerPostingTag(backupReader)
     ): Pair<Map<Long, MutableList<LedgerEntryEntity>>, Map<Long, Int>> {
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
         val postingTagSelect = if (hasPostingTag) "posting_tag" else "NULL AS posting_tag"
         val chunkLegs = mutableMapOf<Long, MutableList<LedgerEntryEntity>>()
         val backupLegsCountMap = mutableMapOf<Long, Int>()
-        sdb.query(
-            "SELECT id, journal_id, account_id, envelope_id, amount, entry_type, currency, exchange_rate, $postingTagSelect, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
+        backupReader.query(
+            "SELECT id, journal_id, account_id, envelope_id, amount, entry_type, currency, exchange_rate, $postingTagSelect, notes FROM ledger_entries WHERE journal_id IN ($placeholders);",
             args
         ).use { cursor ->
             val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
@@ -124,10 +201,10 @@ internal object DatabaseMergeHelpers {
         return Pair(chunkLegs, backupLegsCountMap)
     }
 
-    fun readLiveEnvelopeIds(sdb: SupportSQLiteDatabase): Set<Long> {
-        if (!tableExists(sdb, "main", "envelopes")) return emptySet()
+    fun readLiveEnvelopeIds(liveReader: MergeDbReader): Set<Long> {
+        if (!tableExists(liveReader, "envelopes")) return emptySet()
         val ids = HashSet<Long>()
-        sdb.query("SELECT id FROM main.envelopes;").use { cursor ->
+        liveReader.query("SELECT id FROM envelopes;").use { cursor ->
             while (cursor.moveToNext()) {
                 ids.add(cursor.getLong(0))
             }
@@ -136,18 +213,18 @@ internal object DatabaseMergeHelpers {
     }
 
     fun readBackupEnvelopeTransactions(
-        sdb: SupportSQLiteDatabase,
+        backupReader: MergeDbReader,
         journalIds: List<Long>,
         liveEnvelopeIds: Set<Long>
     ): Map<Long, MutableList<EnvelopeTransactionEntity>> {
         if (journalIds.isEmpty() || liveEnvelopeIds.isEmpty()) return emptyMap()
-        if (!tableExists(sdb, "backup_db", "envelope_transactions")) return emptyMap()
+        if (!tableExists(backupReader, "envelope_transactions")) return emptyMap()
 
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
         val result = mutableMapOf<Long, MutableList<EnvelopeTransactionEntity>>()
-        sdb.query(
-            "SELECT envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes FROM backup_db.envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+        backupReader.query(
+            "SELECT envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
             args
         ).use { cursor ->
             val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
@@ -184,7 +261,7 @@ internal object DatabaseMergeHelpers {
     }
 
     fun findJournalsWithUnresolvedEnvelopes(
-        sdb: SupportSQLiteDatabase,
+        backupReader: MergeDbReader,
         journalIds: List<Long>,
         liveEnvelopeIds: Set<Long>
     ): Set<Long> {
@@ -193,8 +270,8 @@ internal object DatabaseMergeHelpers {
         val args = journalIds.map { it.toString() }.toTypedArray()
         val unresolved = HashSet<Long>()
 
-        sdb.query(
-            "SELECT journal_id, envelope_id FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders) AND envelope_id IS NOT NULL;",
+        backupReader.query(
+            "SELECT journal_id, envelope_id FROM ledger_entries WHERE journal_id IN ($placeholders) AND envelope_id IS NOT NULL;",
             args
         ).use { cursor ->
             val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
@@ -206,9 +283,9 @@ internal object DatabaseMergeHelpers {
             }
         }
 
-        if (tableExists(sdb, "backup_db", "envelope_transactions")) {
-            sdb.query(
-                "SELECT journal_entry_id, envelope_id, transfer_to_envelope_id FROM backup_db.envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+        if (tableExists(backupReader, "envelope_transactions")) {
+            backupReader.query(
+                "SELECT journal_entry_id, envelope_id, transfer_to_envelope_id FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val jIdIdx = cursor.getColumnIndexOrThrow("journal_entry_id")
@@ -227,6 +304,127 @@ internal object DatabaseMergeHelpers {
             }
         }
         return unresolved
+    }
+
+    private fun findAllJournalsWithUnresolvedEnvelopes(
+        backupReader: MergeDbReader,
+        liveEnvelopeIds: Set<Long>
+    ): Set<Long> {
+        val unresolved = HashSet<Long>()
+        backupReader.query(
+            "SELECT journal_id, envelope_id FROM ledger_entries WHERE envelope_id IS NOT NULL;"
+        ).use { cursor ->
+            val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
+            val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
+            while (cursor.moveToNext()) {
+                if (cursor.getLong(envIdx) !in liveEnvelopeIds) {
+                    unresolved.add(cursor.getLong(jIdIdx))
+                }
+            }
+        }
+        if (tableExists(backupReader, "envelope_transactions")) {
+            backupReader.query(
+                "SELECT journal_entry_id, envelope_id, transfer_to_envelope_id FROM envelope_transactions WHERE journal_entry_id IS NOT NULL;"
+            ).use { cursor ->
+                val jIdIdx = cursor.getColumnIndexOrThrow("journal_entry_id")
+                val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
+                val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
+                while (cursor.moveToNext()) {
+                    val jId = cursor.getLong(jIdIdx)
+                    val envelopeId = cursor.getLong(envIdx)
+                    val transferToId =
+                        if (!cursor.isNull(transferIdx)) cursor.getLong(transferIdx) else null
+                    if (envelopeId !in liveEnvelopeIds || (transferToId != null && transferToId !in liveEnvelopeIds)) {
+                        unresolved.add(jId)
+                    }
+                }
+            }
+        }
+        return unresolved
+    }
+
+    fun loadJournalFingerprints(
+        reader: MergeDbReader,
+        unresolvedEnvelopeJournalIds: Set<Long> = emptySet()
+    ): List<JournalFingerprint> {
+        val legAggregates = HashMap<Long, LegAggregate>()
+        reader.query(
+            """
+            SELECT journal_id,
+                   COUNT(*) AS leg_count,
+                   COALESCE(SUM(CASE WHEN entry_type = 'DEBIT' THEN amount ELSE 0.0 END), 0.0) AS debit_sum,
+                   COALESCE(SUM(CASE WHEN entry_type = 'CREDIT' THEN amount ELSE 0.0 END), 0.0) AS credit_sum,
+                   MAX(CASE WHEN amount <= 0.0 OR amount != amount THEN 1 ELSE 0 END) AS has_invalid_amt
+            FROM ledger_entries
+            GROUP BY journal_id;
+            """.trimIndent()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val jId = cursor.getLong(0)
+                val count = cursor.getInt(1)
+                val debitSum = if (cursor.isNull(2)) Double.NaN else cursor.getDouble(2)
+                val creditSum = if (cursor.isNull(3)) Double.NaN else cursor.getDouble(3)
+                val hasInvalid =
+                    cursor.getInt(4) == 1 || !debitSum.isFinite() || !creditSum.isFinite()
+                legAggregates[jId] = LegAggregate(
+                    legCount = count,
+                    debitSum = debitSum,
+                    creditSum = creditSum,
+                    hasInvalidAmount = hasInvalid
+                )
+            }
+        }
+
+        val fingerprints = mutableListOf<JournalFingerprint>()
+        reader.query(
+            """
+            SELECT id, created_at, updated_at, timestamp, description, source_type, reference_no,
+                   tax_amount, frictional_cost, linked_asset_id, reversal_of_id
+            FROM journal_entries;
+            """.trimIndent()
+        ).use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow("id")
+            val crIdx = cursor.getColumnIndexOrThrow("created_at")
+            val updIdx = cursor.getColumnIndexOrThrow("updated_at")
+            val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
+            val descIdx = cursor.getColumnIndexOrThrow("description")
+            val srcIdx = cursor.getColumnIndexOrThrow("source_type")
+            val refIdx = cursor.getColumnIndexOrThrow("reference_no")
+            val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
+            val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
+            val linkedIdx = cursor.getColumnIndexOrThrow("linked_asset_id")
+            val revIdx = cursor.getColumnIndexOrThrow("reversal_of_id")
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIdx)
+                val agg = legAggregates[id]
+                fingerprints.add(
+                    JournalFingerprint(
+                        id = id,
+                        createdAt = cursor.getLong(crIdx),
+                        updatedAt = if (cursor.isNull(updIdx)) 0L else cursor.getLong(updIdx),
+                        timestamp = cursor.getLong(tsIdx),
+                        description = if (cursor.isNull(descIdx)) "" else cursor.getString(descIdx),
+                        sourceType = if (cursor.isNull(srcIdx)) "" else cursor.getString(srcIdx),
+                        referenceNo = if (cursor.isNull(refIdx)) "" else cursor.getString(refIdx),
+                        taxAmount = if (cursor.isNull(taxIdx)) 0.0 else cursor.getDouble(taxIdx),
+                        frictionalCost = if (cursor.isNull(costIdx)) 0.0 else cursor.getDouble(
+                            costIdx
+                        ),
+                        linkedAssetId = if (cursor.isNull(linkedIdx)) null else cursor.getLong(
+                            linkedIdx
+                        ),
+                        reversalOfId = if (cursor.isNull(revIdx)) null else cursor.getLong(revIdx),
+                        debitSum = agg?.debitSum ?: 0.0,
+                        creditSum = agg?.creditSum ?: 0.0,
+                        legCount = agg?.legCount ?: 0,
+                        hasInvalidLegAmount = agg?.hasInvalidAmount ?: false,
+                        hasUnresolvedEnvelope = id in unresolvedEnvelopeJournalIds
+                    )
+                )
+            }
+        }
+        return fingerprints
     }
 
     fun areLegsBalanced(
@@ -254,15 +452,45 @@ internal object DatabaseMergeHelpers {
         }
     }
 
+    private data class AccountKeyRow(
+        val id: Long,
+        val normalizedName: String,
+        val type: String,
+        val updatedAt: Long
+    )
+
+    private fun loadAccountRows(reader: MergeDbReader): List<AccountKeyRow> {
+        val rows = mutableListOf<AccountKeyRow>()
+        reader.query("SELECT id, name, type, updated_at FROM accounts;").use { c ->
+            val idIdx = c.getColumnIndexOrThrow("id")
+            val nameIdx = c.getColumnIndexOrThrow("name")
+            val typeIdx = c.getColumnIndexOrThrow("type")
+            val updIdx = c.getColumnIndexOrThrow("updated_at")
+            while (c.moveToNext()) {
+                rows.add(
+                    AccountKeyRow(
+                        id = c.getLong(idIdx),
+                        normalizedName = (if (c.isNull(nameIdx)) "" else c.getString(nameIdx)).trim()
+                            .lowercase(),
+                        type = if (c.isNull(typeIdx)) "" else c.getString(typeIdx),
+                        updatedAt = if (c.isNull(updIdx)) 0L else c.getLong(updIdx)
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
     fun computeMergePreview(
-        sdb: SupportSQLiteDatabase,
+        liveReader: MergeDbReader,
+        backupReader: MergeDbReader,
         fallbackTimestamp: Long,
         sessionFilePath: String
     ): DatabaseMergePreview {
         var liveVersion = 0L
         var liveDeviceId: String? = null
-        if (tableExists(sdb, "main", "export_metadata")) {
-            sdb.query("SELECT device_id, export_version FROM main.export_metadata WHERE id = 1 LIMIT 1")
+        if (tableExists(liveReader, "export_metadata")) {
+            liveReader.query("SELECT device_id, export_version FROM export_metadata WHERE id = 1 LIMIT 1")
                 .use { c ->
                     if (c.moveToFirst()) {
                         liveDeviceId = if (!c.isNull(0)) c.getString(0) else null
@@ -271,12 +499,12 @@ internal object DatabaseMergeHelpers {
                 }
         }
 
-        val hasBackupMeta = tableExists(sdb, "backup_db", "export_metadata")
+        val hasBackupMeta = tableExists(backupReader, "export_metadata")
         var backupVersion = 0L
         var backupDeviceId: String? = null
         var backupExportedAt = fallbackTimestamp
         if (hasBackupMeta) {
-            sdb.query("SELECT device_id, export_version, exported_at FROM backup_db.export_metadata WHERE id = 1 LIMIT 1")
+            backupReader.query("SELECT device_id, export_version, exported_at FROM export_metadata WHERE id = 1 LIMIT 1")
                 .use { c ->
                     if (c.moveToFirst()) {
                         backupDeviceId = if (!c.isNull(0)) c.getString(0) else null
@@ -295,207 +523,98 @@ internal object DatabaseMergeHelpers {
             else -> BackupVersionRelation.NEWER_BACKUP
         }
 
-        val (newAccountsCount, updatedAccountsCount) = if (isSameDevice) {
-            val newAcc = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.accounts b
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM main.accounts m
-                    WHERE m.id = b.id
-                       OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
-                );
-                """.trimIndent()
-            )
-            val updAcc = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.accounts b
-                INNER JOIN main.accounts m ON (
-                    m.id = b.id
-                    OR (LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type)
-                )
-                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
-                """.trimIndent()
-            )
-            newAcc to updAcc
-        } else {
-            val newAcc = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.accounts b
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM main.accounts m
-                    WHERE LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
-                );
-                """.trimIndent()
-            )
-            val updAcc = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.accounts b
-                INNER JOIN main.accounts m
-                  ON LOWER(TRIM(m.name)) = LOWER(TRIM(b.name)) AND m.type = b.type
-                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0);
-                """.trimIndent()
-            )
-            newAcc to updAcc
+        val liveAccounts = loadAccountRows(liveReader)
+        val backupAccounts = loadAccountRows(backupReader)
+        val liveAccById = liveAccounts.associateBy { it.id }
+        val liveAccByNameType = liveAccounts.groupBy { it.normalizedName to it.type }
+
+        var newAccountsCount = 0
+        var updatedAccountsCount = 0
+        for (b in backupAccounts) {
+            val key = b.normalizedName to b.type
+            val matches = if (isSameDevice) {
+                buildList {
+                    liveAccById[b.id]?.let { add(it) }
+                    liveAccByNameType[key]?.forEach { candidate ->
+                        if (candidate.id != b.id) add(candidate)
+                    }
+                }
+            } else {
+                liveAccByNameType[key].orEmpty()
+            }
+            if (matches.isEmpty()) {
+                newAccountsCount++
+            } else {
+                // Match legacy SQL INNER JOIN semantics: count every matched pair where backup is newer.
+                updatedAccountsCount += matches.count { b.updatedAt > it.updatedAt }
+            }
         }
 
-        val totalBackupTx = querySingleInt(sdb, "SELECT COUNT(*) FROM backup_db.journal_entries;")
-        var blockingLinkedAssetCount = 0
-        val (updatedTxCount, newTxCount) = if (isSameDevice) {
-            blockingLinkedAssetCount = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.journal_entries b
-                INNER JOIN main.journal_entries m
-                  ON m.id = b.id AND m.created_at = b.created_at
-                WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
-                  AND (b.linked_asset_id IS NOT NULL OR m.linked_asset_id IS NOT NULL);
-                """.trimIndent()
-            )
-            val hasEnvelopeTxTable = tableExists(sdb, "backup_db", "envelope_transactions")
-            val unresolvedEnvelopeTxCheck = if (hasEnvelopeTxTable) {
-                """
-                  AND NOT EXISTS (
-                      SELECT 1 FROM backup_db.envelope_transactions bet
-                      WHERE bet.journal_entry_id = b.id
-                        AND (
-                            bet.envelope_id NOT IN (SELECT id FROM main.envelopes)
-                            OR (bet.transfer_to_envelope_id IS NOT NULL AND bet.transfer_to_envelope_id NOT IN (SELECT id FROM main.envelopes))
-                        )
-                  )
-                """.trimIndent()
-            } else {
-                ""
-            }
-            val plannedUpdatesCte = """
-                planned_updates AS (
-                    SELECT b.id, b.timestamp, b.description, b.source_type, b.reference_no, b.tax_amount, b.frictional_cost,
-                           COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) AS debit_sum
-                    FROM backup_db.journal_entries b
-                    INNER JOIN main.journal_entries m
-                      ON m.id = b.id AND m.created_at = b.created_at
-                    WHERE COALESCE(b.updated_at, 0) > COALESCE(m.updated_at, 0)
-                      AND b.linked_asset_id IS NULL
-                      AND m.linked_asset_id IS NULL
-                      AND NOT EXISTS (
-                          SELECT 1 FROM backup_db.ledger_entries bl
-                          WHERE bl.journal_id = b.id
-                            AND bl.envelope_id IS NOT NULL
-                            AND bl.envelope_id NOT IN (SELECT id FROM main.envelopes)
-                      )
-                      $unresolvedEnvelopeTxCheck
-                      AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
-                      AND NOT EXISTS (
-                          SELECT 1 FROM backup_db.ledger_entries bl
-                          WHERE bl.journal_id = b.id
-                            AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
-                      )
-                      AND ABS(
-                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
-                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
-                      ) < 0.0001
-                )
-            """.trimIndent()
-            val upd = querySingleInt(
-                sdb,
-                """
-                WITH $plannedUpdatesCte
-                SELECT COUNT(*) FROM planned_updates;
-                """.trimIndent()
-            )
-            val newTx = querySingleInt(
-                sdb,
-                """
-                WITH $plannedUpdatesCte,
-                effective_main AS (
-                    SELECT m.id, m.created_at,
-                           COALESCE(u.timestamp, m.timestamp) AS timestamp,
-                           COALESCE(u.description, m.description) AS description,
-                           COALESCE(u.source_type, m.source_type) AS source_type,
-                           COALESCE(u.reference_no, m.reference_no) AS reference_no,
-                           COALESCE(u.tax_amount, m.tax_amount) AS tax_amount,
-                           COALESCE(u.frictional_cost, m.frictional_cost) AS frictional_cost,
-                           COALESCE(
-                               u.debit_sum,
-                               (SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'),
-                               0.0
-                           ) AS debit_sum
-                    FROM main.journal_entries m
-                    LEFT JOIN planned_updates u ON u.id = m.id
-                )
-                SELECT COUNT(*) FROM backup_db.journal_entries b
-                WHERE b.linked_asset_id IS NULL
-                  AND NOT EXISTS (
-                      SELECT 1 FROM backup_db.ledger_entries bl
-                      WHERE bl.journal_id = b.id
-                        AND bl.envelope_id IS NOT NULL
-                        AND bl.envelope_id NOT IN (SELECT id FROM main.envelopes)
-                  )
-                  $unresolvedEnvelopeTxCheck
-                  AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
-                  AND NOT EXISTS (
-                      SELECT 1 FROM backup_db.ledger_entries bl
-                      WHERE bl.journal_id = b.id
-                        AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
-                  )
-                  AND ABS(
-                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
-                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
-                  ) < 0.0001
-                  AND NOT EXISTS (
-                    SELECT 1 FROM effective_main m
-                    WHERE (m.id = b.id AND m.created_at = b.created_at)
-                       OR (
-                           m.timestamp = b.timestamp
-                           AND m.description = b.description
-                           AND m.source_type = b.source_type
-                           AND m.reference_no = b.reference_no
-                           AND ABS(m.tax_amount - b.tax_amount) < 0.001
-                           AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
-                           AND ABS(
-                               m.debit_sum -
-                               COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
-                           ) < 0.001
-                       )
-                );
-                """.trimIndent()
-            )
-            upd to newTx
+        val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(liveReader) else emptySet()
+        val unresolvedBackupEnvelopeIds = if (isSameDevice) {
+            findAllJournalsWithUnresolvedEnvelopes(backupReader, liveEnvelopeIds)
         } else {
-            val newTx = querySingleInt(
-                sdb,
-                """
-                SELECT COUNT(*) FROM backup_db.journal_entries b
-                WHERE b.linked_asset_id IS NULL
-                  AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
-                  AND NOT EXISTS (
-                      SELECT 1 FROM backup_db.ledger_entries bl
-                      WHERE bl.journal_id = b.id
-                        AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
-                  )
-                  AND ABS(
-                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
-                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
-                  ) < 0.0001
-                  AND NOT EXISTS (
-                    SELECT 1 FROM main.journal_entries m
-                    WHERE m.timestamp = b.timestamp
-                      AND m.description = b.description
-                      AND m.source_type = b.source_type
-                      AND m.reference_no = b.reference_no
-                      AND ABS(m.tax_amount - b.tax_amount) < 0.001
-                      AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
-                      AND ABS(
-                          COALESCE((SELECT SUM(ml.amount) FROM main.ledger_entries ml WHERE ml.journal_id = m.id AND ml.entry_type = 'DEBIT'), 0.0) -
-                          COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0)
-                      ) < 0.001
-                );
-                """.trimIndent()
-            )
-            0 to newTx
+            emptySet()
+        }
+
+        val liveFingerprints = loadJournalFingerprints(liveReader)
+        val backupFingerprints = loadJournalFingerprints(backupReader, unresolvedBackupEnvelopeIds)
+        val totalBackupTx = backupFingerprints.size
+
+        var blockingLinkedAssetCount = 0
+        val updatedTxCount: Int
+        val newTxCount: Int
+
+        if (isSameDevice) {
+            val liveById = liveFingerprints.associateBy { it.id }
+            val plannedUpdatesById = HashMap<Long, JournalFingerprint>()
+            for (b in backupFingerprints) {
+                val m = liveById[b.id] ?: continue
+                if (m.createdAt != b.createdAt || b.updatedAt <= m.updatedAt) continue
+                if (b.linkedAssetId != null || m.linkedAssetId != null) {
+                    blockingLinkedAssetCount++
+                    continue
+                }
+                if (!b.hasUnresolvedEnvelope && b.isBalancedValid) {
+                    plannedUpdatesById[b.id] = b
+                }
+            }
+            updatedTxCount = plannedUpdatesById.size
+
+            val effectiveMain = liveFingerprints.map { m ->
+                val upd = plannedUpdatesById[m.id]
+                if (upd != null) {
+                    m.copy(
+                        timestamp = upd.timestamp,
+                        description = upd.description,
+                        sourceType = upd.sourceType,
+                        referenceNo = upd.referenceNo,
+                        taxAmount = upd.taxAmount,
+                        frictionalCost = upd.frictionalCost,
+                        debitSum = upd.debitSum
+                    )
+                } else {
+                    m
+                }
+            }
+            val effectiveMainById = effectiveMain.associateBy { it.id }
+            val effectiveMainByKey = effectiveMain.groupBy { it.key }
+
+            newTxCount = backupFingerprints.count { b ->
+                b.linkedAssetId == null &&
+                        !b.hasUnresolvedEnvelope &&
+                        b.isBalancedValid &&
+                        effectiveMainById[b.id]?.createdAt != b.createdAt &&
+                        effectiveMainByKey[b.key]?.any { it.matchesContent(b) } != true
+            }
+        } else {
+            val liveByKey = liveFingerprints.groupBy { it.key }
+            updatedTxCount = 0
+            newTxCount = backupFingerprints.count { b ->
+                b.linkedAssetId == null &&
+                        b.isBalancedValid &&
+                        liveByKey[b.key]?.any { it.matchesContent(b) } != true
+            }
         }
 
         val duplicateTxCount = (totalBackupTx - newTxCount - updatedTxCount).coerceAtLeast(0)
@@ -513,11 +632,6 @@ internal object DatabaseMergeHelpers {
             duplicateTransactionsCount = duplicateTxCount,
             blockingLinkedAssetCount = blockingLinkedAssetCount
         )
-    }
-
-    fun cleanupMergeSession(sdb: SupportSQLiteDatabase, workingSqliteFile: File) {
-        detachQuietly(sdb)
-        secureDeleteSessionFile(workingSqliteFile)
     }
 
     fun secureDeleteSessionFile(workingSqliteFile: File) {

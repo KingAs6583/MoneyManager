@@ -533,32 +533,37 @@ fun NavGraphBuilder.investmentsNavGraph(
         val isFixedIncomeRoute = route.assetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
                 route.assetType.equals("BOND", ignoreCase = true) ||
                 route.assetType.equals("SGB", ignoreCase = true)
-        if (isFixedIncomeRoute) {
-            val allPositions by app.investmentRepository.observeAllPositions()
-                .collectAsStateWithLifecycle(initialValue = emptyList())
+        val allPositions by app.investmentRepository.observeAllPositions()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        var pinnedPositionId by rememberSaveable(route.symbol, route.assetType) {
+            mutableStateOf<Long?>(null)
+        }
+        val matchingPositions =
+            remember(allPositions, route.symbol, route.assetType, pinnedPositionId) {
+                val pinnedId = pinnedPositionId
+                if (pinnedId != null) {
+                    allPositions.filter { it.id == pinnedId }
+                } else {
+                    allPositions.filter { pos ->
+                        pos.symbol.equals(route.symbol, ignoreCase = true) &&
+                                pos.assetType.equals(route.assetType, ignoreCase = true)
+                    }
+                }
+            }
+        val matchedPos = matchingPositions.singleOrNull()
+        LaunchedEffect(matchedPos?.id) {
+            if (pinnedPositionId == null && matchedPos != null) {
+                pinnedPositionId = matchedPos.id
+            }
+        }
+        val effectiveAssetType = matchedPos?.assetType ?: route.assetType
+        val isEffectiveFixedIncome =
+            effectiveAssetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
+                    effectiveAssetType.equals("BOND", ignoreCase = true) ||
+                    effectiveAssetType.equals("SGB", ignoreCase = true)
+        if (isFixedIncomeRoute && (isEffectiveFixedIncome || matchedPos == null)) {
             val allAccounts by app.accountRepository.observeAllActiveAccounts()
                 .collectAsStateWithLifecycle(initialValue = emptyList())
-            var pinnedPositionId by rememberSaveable(route.symbol, route.assetType) {
-                mutableStateOf<Long?>(null)
-            }
-            val matchingPositions =
-                remember(allPositions, route.symbol, route.assetType, pinnedPositionId) {
-                    val pinnedId = pinnedPositionId
-                    if (pinnedId != null) {
-                        allPositions.filter { it.id == pinnedId }
-                    } else {
-                        allPositions.filter { pos ->
-                            pos.symbol.equals(route.symbol, ignoreCase = true) &&
-                                    pos.assetType.equals(route.assetType, ignoreCase = true)
-                        }
-                }
-            }
-            val matchedPos = matchingPositions.singleOrNull()
-            LaunchedEffect(matchedPos?.id) {
-                if (pinnedPositionId == null && matchedPos != null) {
-                    pinnedPositionId = matchedPos.id
-                }
-            }
             if (matchedPos != null) {
                 val coroutineScope = rememberCoroutineScope()
                 var showEditHoldingSheet by remember(matchedPos.id) { mutableStateOf(false) }
@@ -608,12 +613,14 @@ fun NavGraphBuilder.investmentsNavGraph(
             }
             return@composable
         }
+        val effectiveSymbol = matchedPos?.symbol ?: route.symbol
         val stockDetailViewModel: StockDetailViewModel = viewModel(
+            key = "stock_detail_${effectiveSymbol}_${effectiveAssetType}",
             factory = StockDetailViewModel.Factory(
-                symbol = route.symbol,
+                symbol = effectiveSymbol,
                 investmentRepository = app.investmentRepository,
                 accountRepository = app.accountRepository,
-                assetType = route.assetType
+                assetType = effectiveAssetType
             )
         )
         StockDetailScreen(

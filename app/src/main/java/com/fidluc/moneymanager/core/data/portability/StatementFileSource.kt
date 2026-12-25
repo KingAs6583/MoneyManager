@@ -236,17 +236,33 @@ object StatementFileSource {
                     }
 
                     buffered.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                        var inQuotes = false
                         for (rawLine in seq) {
                             val cleaned = rawLine.removePrefix("\uFEFF")
                             if (recordLineCount == 0 && cleaned.isBlank()) continue
                             if (recordLineCount > 0) recordBuilder.append('\n')
                             recordBuilder.append(cleaned)
                             recordLineCount++
-                            if (!hasOddQuoteCount(recordBuilder) || recordLineCount >= MAX_MULTILINE_CSV_LINES) {
+                            inQuotes = advanceCsvQuoteState(
+                                line = cleaned,
+                                startInQuotes = inQuotes,
+                                delimiter = detectedDelimiter
+                            )
+                            if (inQuotes && recordLineCount >= MAX_MULTILINE_CSV_LINES) {
+                                throw IllegalArgumentException(
+                                    "CSV contains an unclosed or overly long quoted field (exceeds $MAX_MULTILINE_CSV_LINES lines)."
+                                )
+                            }
+                            if (!inQuotes) {
                                 flushRecord(recordBuilder.toString())
                                 recordBuilder.clear()
                                 recordLineCount = 0
                             }
+                        }
+                        if (inQuotes) {
+                            throw IllegalArgumentException(
+                                "CSV contains an unclosed quoted field at end of file."
+                            )
                         }
                     }
                     if (recordLineCount > 0) {
@@ -364,10 +380,30 @@ object StatementFileSource {
                 if (physicalLine.isBlank()) continue
                 var logicalLine = physicalLine
                 var joinedLines = 1
-                while (hasOddQuoteCount(logicalLine) && iterator.hasNext() && joinedLines < MAX_MULTILINE_CSV_LINES) {
+                var inQuotes = advanceCsvQuoteState(
+                    line = physicalLine,
+                    startInQuotes = false,
+                    delimiter = null
+                )
+                while (inQuotes) {
+                    if (joinedLines >= MAX_MULTILINE_CSV_LINES) {
+                        throw IllegalArgumentException(
+                            "CSV contains an unclosed or overly long quoted field (exceeds $MAX_MULTILINE_CSV_LINES lines)."
+                        )
+                    }
+                    if (!iterator.hasNext()) {
+                        throw IllegalArgumentException(
+                            "CSV contains an unclosed quoted field at end of file."
+                        )
+                    }
                     val nextLine = iterator.next()
                     logicalLine = "$logicalLine\n$nextLine"
                     joinedLines++
+                    inQuotes = advanceCsvQuoteState(
+                        line = nextLine,
+                        startInQuotes = true,
+                        delimiter = null
+                    )
                 }
                 if (logicalLine.isNotBlank()) {
                     rawLines.add(logicalLine)
@@ -395,6 +431,49 @@ object StatementFileSource {
     private fun looksEncryptedError(e: Throwable): Boolean {
         val msg = e.message?.lowercase(Locale.ROOT).orEmpty()
         return msg.contains("encrypt") || msg.contains("password") || msg.contains("protected")
+    }
+
+    internal fun advanceCsvQuoteState(
+        line: CharSequence,
+        startInQuotes: Boolean,
+        delimiter: Char?
+    ): Boolean {
+        var inQuotes = startInQuotes
+        var atFieldStart = !startInQuotes
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            val isDelimiter = if (delimiter != null) {
+                ch == delimiter
+            } else {
+                ch == ',' || ch == ';' || ch == '\t'
+            }
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < line.length && line[i + 1] == '"') {
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                }
+            } else {
+                when {
+                    isDelimiter -> atFieldStart = true
+                    ch == '"' && atFieldStart -> {
+                        inQuotes = true
+                        atFieldStart = false
+                    }
+
+                    ch == ' ' && atFieldStart -> {
+                        // Stay at field start for leading whitespace before an opening quote.
+                    }
+
+                    else -> atFieldStart = false
+                }
+            }
+            i++
+        }
+        return inQuotes
     }
 
     internal fun hasOddQuoteCount(text: CharSequence): Boolean {

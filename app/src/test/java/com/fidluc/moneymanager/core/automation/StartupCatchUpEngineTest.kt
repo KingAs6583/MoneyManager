@@ -204,4 +204,44 @@ class StartupCatchUpEngineTest : BaseDatabaseTest() {
         val executedValidRule = recurringTransactionDao.getRecurringById(validRuleId)
         assertTrue((executedValidRule?.nextDueDate ?: 0L) > twoDaysAgo)
     }
+
+    @Test
+    fun catchUp_creditCardExpenseRule_postsExpenseWithEnvelopeAllocation() =
+        runTest(testDispatcher) {
+            val ccAccountId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Test Credit Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD
+                )
+            )
+            val envelopeId = envelopeDao.insertEnvelope(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeEntity(name = "Subscriptions")
+            )
+            val now = System.currentTimeMillis()
+            val twoDaysAgo = now - TimeUnit.DAYS.toMillis(2)
+            appConfigDataStore.setLastCatchUpTimestamp(now - TimeUnit.DAYS.toMillis(3))
+
+            recurringTransactionDao.insertRecurring(
+                RecurringTransactionEntity(
+                    title = "Card Streaming Bill",
+                    amount = 499.0,
+                    fromAccountId = ccAccountId,
+                    toAccountId = expenseCategoryId,
+                    envelopeId = envelopeId,
+                    frequency = RecurrenceFrequency.MONTHLY,
+                    nextDueDate = twoDaysAgo,
+                    autoPost = true,
+                    isActive = true
+                )
+            )
+
+            engine.catchUpIfNecessary()
+
+            val posted = ledgerDao.observeRecentTransactions(10).first()
+                .firstOrNull { it.journal.description == "Card Streaming Bill" }
+            assertTrue("Expected credit-card expense journal to be posted", posted != null)
+            val expenseLeg = posted!!.legs.firstOrNull { it.accountId == expenseCategoryId }
+            assertEquals(envelopeId, expenseLeg?.envelopeId)
+        }
 }

@@ -9,6 +9,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
@@ -31,7 +33,8 @@ import kotlinx.coroutines.launch
 data class LinkedSplitItem(
     val journalId: Long,
     val description: String,
-    val amount: Double
+    val amount: Double,
+    val isNavigable: Boolean = true
 )
 
 @Immutable
@@ -64,19 +67,47 @@ class TransactionDetailViewModel(
         ) { active, archived -> active + archived },
         transactionRepository.observeLinkedChildTransactions(journalId)
     ) { tx, accounts, envTxs, envelopes, childTxs ->
-        val linkedSplits = childTxs.map { child ->
-            val debitAmount = child.legs
-                .filter { it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT }
-                .sumOf { it.amount }
-            LinkedSplitItem(
-                journalId = child.journal.id,
-                description = child.journal.description.ifBlank { "Split Receivable" },
-                amount = debitAmount
-            )
+        val accountMap = accounts.associateBy { it.id }
+        val linkedSplits = if (childTxs.isNotEmpty()) {
+            childTxs.map { child ->
+                val debitAmount = child.legs
+                    .filter { it.entryType == EntryType.DEBIT }
+                    .sumOf { it.amount }
+                LinkedSplitItem(
+                    journalId = child.journal.id,
+                    description = child.journal.description.ifBlank { "Split Receivable" },
+                    amount = debitAmount,
+                    isNavigable = true
+                )
+            }
+        } else if (tx != null && (
+                    tx.journal.referenceNo == TransactionRepository.SPLIT_EXPENSE_REF ||
+                            tx.journal.splitGrossTaxAmount != null ||
+                            tx.journal.splitGrossFrictionAmount != null
+                    )
+        ) {
+            tx.legs.mapNotNull { leg ->
+                if (leg.entryType != EntryType.DEBIT) return@mapNotNull null
+                val acc = accountMap[leg.accountId] ?: return@mapNotNull null
+                if (acc.subType != AccountSubType.RECEIVABLE && acc.subType != AccountSubType.PAYABLE) {
+                    return@mapNotNull null
+                }
+                val cleanName = acc.name
+                    .stripCounterpartyPrefix()
+                    .ifBlank { "Split Receivable" }
+                LinkedSplitItem(
+                    journalId = tx.journal.id,
+                    description = cleanName,
+                    amount = leg.amount,
+                    isNavigable = false
+                )
+            }
+        } else {
+            emptyList()
         }
         TransactionDetailUiState(
             transaction = tx,
-            accountMap = accounts.associateBy { it.id },
+            accountMap = accountMap,
             envelopeTransactions = envTxs,
             envelopeMap = envelopes.associateBy { it.id },
             linkedSplits = linkedSplits,
@@ -130,6 +161,18 @@ class TransactionDetailViewModel(
     }
 
     companion object {
+        private val COUNTERPARTY_PREFIXES = listOf("Lent: ", "Receivable: ", "Owe: ", "Payable: ")
+
+        private fun String.stripCounterpartyPrefix(): String {
+            val trimmed = trim()
+            for (prefix in COUNTERPARTY_PREFIXES) {
+                if (trimmed.startsWith(prefix, ignoreCase = true)) {
+                    return trimmed.substring(prefix.length).trim()
+                }
+            }
+            return trimmed
+        }
+
         fun Factory(
             journalId: Long,
             transactionRepository: TransactionRepository,

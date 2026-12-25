@@ -488,13 +488,6 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         val debtCount = debtCursor.getInt(0)
         debtCursor.close()
         assertTrue("Expected at least 4 debt/loan records", debtCount >= 4)
-
-        // 4. Verify Financial Goals
-        val goalsCursor = sqliteDb.query("SELECT COUNT(*) FROM financial_goals")
-        goalsCursor.moveToFirst()
-        val goalsCount = goalsCursor.getInt(0)
-        goalsCursor.close()
-        assertTrue("Expected at least 2 financial goals", goalsCount >= 2)
     }
 
     @Test

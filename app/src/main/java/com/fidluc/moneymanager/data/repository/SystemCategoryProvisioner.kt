@@ -211,21 +211,30 @@ object SystemCategoryProvisioner {
         childName: String,
         type: AccountType,
         subType: AccountSubType,
-        existingAccounts: List<AccountEntity>? = null
+        existingAccounts: List<AccountEntity>? = null,
+        reactivateIfArchived: Boolean = true
     ): Long {
         val accounts = existingAccounts ?: accountDao.getAllAccounts()
-        val parentId = resolveOrCreateParent(accountDao, accounts, parentName, type, subType)
+        val parentId = resolveOrCreateParent(
+            accountDao = accountDao,
+            accounts = accounts,
+            parentName = parentName,
+            type = type,
+            subType = subType,
+            reactivateIfArchived = reactivateIfArchived
+        )
 
         val existingChild = accounts.firstOrNull {
             it.type == type && it.name.equals(childName, ignoreCase = true)
         }
         return if (existingChild != null) {
             val needsReparent = existingChild.parentId == null && existingChild.id != parentId
-            if (needsReparent || !existingChild.isActive) {
+            val needsReactivate = reactivateIfArchived && !existingChild.isActive
+            if (needsReparent || needsReactivate) {
                 accountDao.updateAccount(
                     existingChild.copy(
                         parentId = if (needsReparent) parentId else existingChild.parentId,
-                        isActive = true,
+                        isActive = if (needsReactivate) true else existingChild.isActive,
                         updatedAt = System.currentTimeMillis()
                     )
                 )
@@ -264,7 +273,8 @@ object SystemCategoryProvisioner {
                 parentName = spec.parentName,
                 childName = spec.childName,
                 type = spec.type,
-                subType = spec.subType
+                subType = spec.subType,
+                reactivateIfArchived = false
             )
         }
     }
@@ -274,13 +284,14 @@ object SystemCategoryProvisioner {
         accounts: List<AccountEntity>,
         parentName: String,
         type: AccountType,
-        subType: AccountSubType
+        subType: AccountSubType,
+        reactivateIfArchived: Boolean = true
     ): Long {
         val existingParent = accounts.firstOrNull {
             it.type == type && it.name.equals(parentName, ignoreCase = true)
         }
         if (existingParent != null) {
-            if (!existingParent.isActive) {
+            if (reactivateIfArchived && !existingParent.isActive) {
                 accountDao.updateAccount(
                     existingParent.copy(
                         isActive = true,

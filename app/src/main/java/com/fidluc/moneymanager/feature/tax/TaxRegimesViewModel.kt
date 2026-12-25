@@ -130,6 +130,8 @@ class TaxRegimesViewModel(
     private val _taxpayerType = MutableStateFlow(TaxpayerType.SALARIED)
     private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
     private val isExporting = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val _isExporting = MutableStateFlow(false)
+    val isExportingFlow: StateFlow<Boolean> = _isExporting.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -157,7 +159,11 @@ class TaxRegimesViewModel(
         uri: android.net.Uri,
         exportTaxpayerType: TaxpayerType = _taxpayerType.value
     ) {
-        if (!isExporting.compareAndSet(false, true)) return
+        if (!isExporting.compareAndSet(false, true)) {
+            _userMessage.trySend("An export is already in progress. Please wait.")
+            return
+        }
+        _isExporting.value = true
         viewModelScope.launch {
             try {
                 val appContext = application?.applicationContext
@@ -231,6 +237,7 @@ class TaxRegimesViewModel(
                 _userMessage.send("Excel export failed: ${e.message ?: "Unknown error"}")
             } finally {
                 isExporting.set(false)
+                _isExporting.value = false
             }
         }
     }
@@ -680,7 +687,13 @@ class TaxRegimesViewModel(
     fun setTaxpayerType(type: TaxpayerType) {
         _taxpayerType.value = type
         viewModelScope.launch {
-            appSettingsDataStore.setTaxpayerType(type.name)
+            try {
+                appSettingsDataStore.setTaxpayerType(type.name)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend("Failed to save taxpayer type: ${e.message ?: "Unknown error"}")
+            }
         }
     }
 

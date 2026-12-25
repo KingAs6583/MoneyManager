@@ -566,6 +566,7 @@ class AssetRepository(
                     require(loanEmiAmount == null || (loanEmiAmount.isFinite() && loanEmiAmount >= 0.0)) {
                         "Loan EMI amount must be a finite non-negative number."
                     }
+                    val financedExistingLoan = loanAccountId != null
                     val targetLoanAccountId: Long = loanAccountId
                         ?.also { existingLoanAccId ->
                             if (debtLoanDao != null) {
@@ -637,6 +638,11 @@ class AssetRepository(
                             accountId = targetLoanAccountId,
                             amount = roundedFinanced,
                             entryType = EntryType.CREDIT,
+                            postingTag = if (financedExistingLoan) {
+                                com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                            } else {
+                                null
+                            },
                             notes = "Financed principal"
                         )
                     )

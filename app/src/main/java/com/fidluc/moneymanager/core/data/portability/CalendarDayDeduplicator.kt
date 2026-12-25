@@ -104,10 +104,15 @@ object CalendarDayDeduplicator {
             }
 
             val fpExactEntry = byFingerprint[fingerprint]?.firstOrNull { entry ->
-                !entry.consumed && (excludeStagedId == null || entry.candidate.stagedId != excludeStagedId)
+                val isSameExcludedRow =
+                    excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
+                val available = entry.candidate.journalId == null || !entry.consumed
+                available && !isSameExcludedRow
             }
             if (fpExactEntry != null) {
-                fpExactEntry.consumed = true
+                if (fpExactEntry.candidate.journalId != null) {
+                    fpExactEntry.consumed = true
+                }
                 val fpExact = fpExactEntry.candidate
                 return DuplicateMatchResult(
                     status = StagedDuplicateStatus.EXACT_DUPLICATE,
@@ -133,8 +138,9 @@ object CalendarDayDeduplicator {
                     for (entry in queue) {
                         val isSameExcludedRow =
                             excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
-                        if (entry.consumed || isSameExcludedRow) continue
+                        if (isSameExcludedRow) continue
                         if (entry.candidate.journalId != null) {
+                            if (entry.consumed) continue
                             ledgerSameDayMatch = entry
                             break
                         }
@@ -156,7 +162,9 @@ object CalendarDayDeduplicator {
 
                     val exactMatch = ledgerSameDayMatch ?: strongMatch
                     if (exactMatch != null) {
-                        exactMatch.consumed = true
+                        if (exactMatch.candidate.journalId != null) {
+                            exactMatch.consumed = true
+                        }
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.EXACT_DUPLICATE,
                             matchedJournalId = exactMatch.candidate.journalId,
@@ -165,7 +173,6 @@ object CalendarDayDeduplicator {
                     }
 
                     if (fuzzySandboxMatch != null) {
-                        fuzzySandboxMatch.consumed = true
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
                             matchedJournalId = fuzzySandboxMatch.candidate.journalId,
@@ -206,6 +213,7 @@ object CalendarDayDeduplicator {
         }
 
         private fun markConsumed(candidate: CalendarCandidate, timeZone: TimeZone) {
+            if (candidate.journalId == null) return
             val signedCents = toSignedCents(candidate.amount, candidate.isDebit)
             val key = DaySignedKey(toEpochDay(candidate.timestamp, timeZone), signedCents)
             val queue = byDaySignedKey[key] ?: return

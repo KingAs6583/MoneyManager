@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.uitest
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -264,7 +265,11 @@ class Section05LoansCardsAndP2pUiTest {
         composeRule.onNodeWithText("HDFC Bank").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Loan Setup").performClick()
 
-        composeRule.waitForText("Car Loan")
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Bank / Institution Name")
+                .fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForText("Car Loan", substring = true, timeoutMillis = 10_000L)
         runBlocking {
             val loans = TestStateResetter.app.database.debtLoanDao().getAllDebts()
             val carLoan = loans.firstOrNull { it.counterpartyName == "Car Loan" }
@@ -518,6 +523,44 @@ class Section05LoansCardsAndP2pUiTest {
         composeRule.onNodeWithText("Pay Bill").performClick()
         composeRule.waitForText("Transfer")
         composeRule.onNodeWithText("15000", substring = true).assertIsDisplayed()
+        LedgerInvariantAsserter.assertLedgerBalanced()
+    }
+
+    /**
+     * TC-05-07: Asset-Financed Formal Loan Handoff ("Continue to Asset Screen").
+     * Verifies toggling "Buying an Asset (Direct to Seller)" routes directly to
+     * AddCapitalizedAssetScreen with zero circular loan-asset deadlock.
+     */
+    @Test
+    fun tc05_07_formalLoanContinueToAssetScreenHandoff() {
+        openWealthDebtsTab()
+        composeRule.onNodeWithContentDescription("Add Debt / Loan", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForText("+ Bank Loan")
+        composeRule.onNodeWithText("+ Bank Loan").performClick()
+        composeRule.waitForText("Record Bank Loan")
+
+        composeRule.waitForText(
+            "BUYING AN ASSET (DIRECT TO SELLER)",
+            substring = true,
+            ignoreCase = true
+        )
+        composeRule.onNodeWithText(
+            "BUYING AN ASSET (DIRECT TO SELLER)",
+            substring = true,
+            ignoreCase = true
+        )
+            .performScrollTo()
+        composeRule.onAllNodes(androidx.compose.ui.test.isToggleable())
+            .onLast()
+            .performClick()
+
+        composeRule.waitForText("Continue to Asset Screen", substring = true, ignoreCase = true)
+        composeRule.onNodeWithText("Continue to Asset Screen", substring = true, ignoreCase = true)
+            .performScrollTo()
+            .performClick()
+
+        composeRule.waitForText("Asset Category", timeoutMillis = 10_000L)
         LedgerInvariantAsserter.assertLedgerBalanced()
     }
 }

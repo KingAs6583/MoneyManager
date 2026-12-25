@@ -1054,4 +1054,149 @@ class DatabaseMergeEngineTest {
             liveDb.close()
         }
     }
+
+    @Test
+    fun prepareMergePreview_and_commit_walMode_preservesRoomModificationLog() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile = tempFolder.newFile("live_wal.db")
+        val backupFile = tempFolder.newFile("backup_wal.db")
+        val liveDb = Room.databaseBuilder(
+            context,
+            MoneyManagerDatabase::class.java,
+            liveDbFile.absolutePath
+        )
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .allowMainThreadQueries()
+            .build()
+        val backupDb = buildFileDb(backupFile)
+        try {
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-W",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+            val liveBank = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Cash",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.CASH,
+                    updatedAt = 1000L
+                )
+            )
+            val liveExp = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Snacks",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-W",
+                    exportVersion = 2L,
+                    exportedAt = 2000L
+                )
+            )
+            val bBank = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveBank,
+                    name = "Cash",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.CASH,
+                    updatedAt = 1000L
+                )
+            )
+            val bExp = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveExp,
+                    name = "Snacks",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+            val jId = backupDb.ledgerDao().insertJournalEntry(
+                JournalEntryEntity(
+                    timestamp = 5000L,
+                    description = "Tea",
+                    createdAt = 2000L,
+                    updatedAt = 2000L
+                )
+            )
+            backupDb.ledgerDao().insertLedgerEntries(
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bExp,
+                        amount = 30.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bBank,
+                        amount = 30.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            // Trigger Room InvalidationTracker setup on the live connection.
+            liveDb.invalidationTracker.refreshVersionsAsync()
+            val modLogExistsBefore = liveDb.openHelper.writableDatabase
+                .query("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='room_table_modification_log';")
+                .use { it.moveToFirst() }
+            if (modLogExistsBefore) {
+                val modLogBefore = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue("Expected room_table_modification_log before merge", modLogBefore >= 0)
+            }
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            assertEquals(1, preview.newTransactionsCount)
+
+            // Verify temp invalidation table is still readable after preview
+            if (modLogExistsBefore) {
+                val modLogAfterPreview = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue(
+                    "Expected room_table_modification_log after preview",
+                    modLogAfterPreview >= 0
+                )
+            }
+
+            val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            assertTrue(result.isSuccess)
+            assertEquals(1, result.importedTransactionsCount)
+
+            // Verify temp invalidation table is still readable after commit
+            if (modLogExistsBefore) {
+                val modLogAfterCommit = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue(
+                    "Expected room_table_modification_log after commit",
+                    modLogAfterCommit >= 0
+                )
+            }
+
+            // Verify Room queries still succeed after WAL-mode merge
+            val mergedDescriptions =
+                liveDb.ledgerDao().getAllJournalEntries().map { it.description }
+            assertTrue("Expected merged transaction 'Tea' in live DB", "Tea" in mergedDescriptions)
+        } finally {
+            liveDb.close()
+        }
+    }
 }

@@ -36,8 +36,7 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
-                goalRepository = app.goalRepository
+                envelopeRepository = app.envelopeRepository
             )
         )
         AccountCategoryHubScreen(
@@ -191,12 +190,6 @@ fun NavGraphBuilder.accountsNavGraph(
             },
             onNavigateToEnvelopeRules = {
                 navController.navigate(AppRoutes.EnvelopeRulesRoute())
-            },
-            onNavigateToCreateGoal = {
-                navController.navigate(AppRoutes.CreateGoalRoute())
-            },
-            onNavigateToEditGoal = { goalId ->
-                navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
             },
             onNavigateToDebtLoans = {
                 navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2)) {

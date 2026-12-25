@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
@@ -22,7 +21,6 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -85,13 +83,11 @@ data class CategoriesTabUiState(
 
 /**
  * Highly focused UI state for the Virtual Envelopes tab.
- * Listens strictly to Envelope balances, Financial Goals, and aggregate liquid pool reconciliation.
+ * Listens strictly to Envelope balances and aggregate liquid pool reconciliation.
  */
 @Immutable
 data class EnvelopesTabUiState(
     val envelopes: List<EnvelopeBalanceTuple> = emptyList(),
-    val goals: List<GoalEntity> = emptyList(),
-    val completedGoals: List<GoalEntity> = emptyList(),
     val totalLiquidCash: Double = 0.0,
     val totalAllocatedEnvelopes: Double = 0.0,
     val unallocatedCash: Double = 0.0,
@@ -103,7 +99,6 @@ class AccountCategoryHubViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val envelopeRepository: EnvelopeRepository,
-    private val goalRepository: GoalRepository? = null,
     private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
@@ -729,43 +724,6 @@ class AccountCategoryHubViewModel(
         return envelopeRepository.getEnvelopeById(envelopeId)
     }
 
-    fun deleteGoal(goal: GoalEntity) {
-        viewModelScope.launch {
-            goalRepository?.deleteGoal(goal)
-            _userMessage.trySend("Goal \"${goal.name}\" deleted")
-        }
-    }
-
-    fun toggleGoalCompleted(goal: GoalEntity) {
-        viewModelScope.launch {
-            goalRepository?.setGoalCompleted(goal.id, !goal.isCompleted)
-        }
-    }
-
-    fun contributeToGoal(goal: GoalEntity, addedAmount: Double) {
-        if (!addedAmount.isFinite() || addedAmount <= 0.0) return
-        val roundedAdded =
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(addedAmount)
-        if (roundedAdded <= 0.0) return
-        viewModelScope.launch {
-            val repo = goalRepository ?: return@launch
-            transactionRepository.runInTransaction {
-                val freshGoal = repo.getGoalById(goal.id) ?: return@runInTransaction
-                val newSaved = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                    (freshGoal.savedAmount + roundedAdded).coerceAtLeast(0.0)
-                )
-                repo.updateGoal(
-                    freshGoal.copy(
-                        savedAmount = newSaved,
-                        isCompleted = freshGoal.isCompleted ||
-                                (freshGoal.targetAmount > 0.0 && newSaved >= freshGoal.targetAmount)
-                    )
-                )
-            }
-            _userMessage.trySend("Updated progress for \"${goal.name}\"")
-        }
-    }
-
     private data class AccountsLiquiditySnapshot(
         val netWorth: Double,
         val totalLiquidCash: Double,
@@ -777,7 +735,6 @@ class AccountCategoryHubViewModel(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
             envelopeRepository: EnvelopeRepository,
-            goalRepository: GoalRepository? = null,
             assetRepository: AssetRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -785,7 +742,6 @@ class AccountCategoryHubViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
                     envelopeRepository = envelopeRepository,
-                    goalRepository = goalRepository,
                     assetRepository = assetRepository
                 )
             }

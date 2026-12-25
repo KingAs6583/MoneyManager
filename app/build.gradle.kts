@@ -20,6 +20,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["notAnnotation"] =
+            "com.fidluc.moneymanager.uitest.PerfBenchmark"
 
         vectorDrawables {
             useSupportLibrary = true

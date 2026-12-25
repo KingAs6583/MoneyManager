@@ -169,11 +169,14 @@ class TestSettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
             try {
-                val db = database.openHelper.writableDatabase
-                com.fidluc.moneymanager.data.database.stresstest.StressDataSeeder.seedStressData(
-                    db,
-                    journalCount = count
-                )
+                com.fidluc.moneymanager.data.database.MoneyManagerDatabase.withMaintenanceMutex {
+                    val db = database.openHelper.writableDatabase
+                    com.fidluc.moneymanager.data.database.stresstest.StressDataSeeder.seedStressData(
+                        db,
+                        journalCount = count
+                    )
+                    database.invalidationTracker.refreshVersionsAsync()
+                }
                 _stats.value = database.getDatabaseStats()
                 _statusMessage.value =
                     "Stress test dataset seeded ($count transactions, 2x ledger legs)"

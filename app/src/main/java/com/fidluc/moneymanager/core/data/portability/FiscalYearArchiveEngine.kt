@@ -157,8 +157,10 @@ object FiscalYearArchiveEngine {
                     val gapStart = prevSnapshot.fyEndTimestamp + 1L
                     if (prevSnapshot.fyEndTimestamp < fyStartMillis - 1L) {
                         val gapFlows = intermediateFlowsCache.getOrPut(gapStart) {
-                            ledgerDao.getAccountPeriodFlowsBetween(gapStart, fyStartMillis - 1L)
-                                .associateBy { it.accountId }
+                            ledgerDao.getAccountPeriodFlowsExcludingCarryForwardBetween(
+                                gapStart,
+                                fyStartMillis - 1L
+                            ).associateBy { it.accountId }
                         }
                         val gap = gapFlows[account.id]
                         val gapDelta = computeSignedNet(
@@ -288,11 +290,12 @@ object FiscalYearArchiveEngine {
         exportOutputStream: OutputStream,
         password: String?
     ) {
-        DatabaseBackupEngine.checkpointWal(database)
         val liveDb = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         val tempArchive = File.createTempFile("fy_archive_export_", ".db", context.cacheDir)
         try {
-            liveDb.copyTo(tempArchive, overwrite = true)
+            DatabaseBackupEngine.withConsistentSnapshotLock(database, liveDb) {
+                liveDb.copyTo(tempArchive, overwrite = true)
+            }
             SQLiteDatabase.openDatabase(
                 tempArchive.absolutePath,
                 null,

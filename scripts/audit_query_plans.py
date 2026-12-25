@@ -111,7 +111,7 @@ QUERIES = [
             WITH buckets AS (
                 SELECT
                     (j.timestamp / 900000) AS ts_bucket,
-                    MIN(j.timestamp) AS sample_ts,
+                    strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
                     SUM(l.amount) AS total
                 FROM journal_entries j
                 INNER JOIN ledger_entries l ON j.id = l.journal_id
@@ -120,10 +120,10 @@ QUERIES = [
                   AND l.entry_type = 'DEBIT'
                   AND j.is_voided = 0 AND j.reversal_of_id IS NULL
                   AND j.timestamp >= ? AND j.timestamp <= ?
-                GROUP BY ts_bucket
+                GROUP BY ts_bucket, monthKey
             )
             SELECT
-                strftime('%Y-%m', sample_ts / 1000, 'unixepoch', 'localtime') AS monthKey,
+                monthKey,
                 COALESCE(SUM(total), 0.0) AS total
             FROM buckets
             GROUP BY monthKey
@@ -139,7 +139,7 @@ QUERIES = [
             WITH buckets AS (
                 SELECT
                     (j.timestamp / 900000) AS ts_bucket,
-                    MIN(j.timestamp) AS sample_ts,
+                    date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
                     SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END) AS inc,
                     SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END) AS exp
                 FROM journal_entries j
@@ -148,10 +148,10 @@ QUERIES = [
                 WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
                   AND j.timestamp >= ? AND j.timestamp <= ?
                   AND a.type IN ('INCOME', 'EXPENSE')
-                GROUP BY ts_bucket
+                GROUP BY ts_bucket, date_key
             )
             SELECT
-                date(sample_ts / 1000, 'unixepoch', 'localtime') AS date_key,
+                date_key,
                 COALESCE(SUM(inc), 0.0) AS income_amount,
                 COALESCE(SUM(exp), 0.0) AS expense_amount
             FROM buckets

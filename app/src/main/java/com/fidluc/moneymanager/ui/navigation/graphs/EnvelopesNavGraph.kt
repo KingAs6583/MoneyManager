@@ -1,11 +1,6 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -13,12 +8,10 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleScreen
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleViewModel
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeScreen
-import com.fidluc.moneymanager.feature.envelopes.CreateGoalScreen
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailScreen
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailViewModel
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesScreen
@@ -26,7 +19,7 @@ import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 
 /**
- * Navigation graph extension for Virtual Envelopes, Rules, Goals, and Envelopes drilldown.
+ * Navigation graph extension for Virtual Envelopes, Rules, and Envelopes drilldown.
  */
 fun NavGraphBuilder.envelopesNavGraph(
     navController: NavController,
@@ -124,41 +117,6 @@ fun NavGraphBuilder.envelopesNavGraph(
             viewModel = createRuleViewModel,
             onNavigateBack = { navController.popBackStack() }
         )
-    }
-
-    // 6. Create / Edit Financial Goal
-    composable<AppRoutes.CreateGoalRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.CreateGoalRoute>()
-        val envelopes by app.envelopeRepository.observeActiveEnvelopes()
-            .collectAsStateWithLifecycle(emptyList())
-        var initialGoal by remember(route.goalId) {
-            mutableStateOf<GoalEntity?>(null)
-        }
-        var isGoalLoaded by remember(route.goalId) {
-            mutableStateOf(route.goalId == null)
-        }
-        LaunchedEffect(route.goalId) {
-            if (route.goalId != null) {
-                initialGoal = app.goalRepository.getGoalById(route.goalId)
-                isGoalLoaded = true
-            }
-        }
-        if (!isGoalLoaded) {
-            com.fidluc.moneymanager.core.ui.components.FullScreenLoadingIndicator()
-        } else {
-            CreateGoalScreen(
-                initialGoal = initialGoal,
-                envelopes = envelopes,
-                onConfirmGoal = { goal ->
-                    if (goal.id > 0L) {
-                        app.goalRepository.updateGoal(goal)
-                    } else {
-                        app.goalRepository.createGoal(goal)
-                    }
-                },
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
     }
 }
 

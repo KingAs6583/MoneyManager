@@ -14,7 +14,6 @@ import com.fidluc.moneymanager.data.database.dao.AssetDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
 import com.fidluc.moneymanager.data.database.dao.ExportMetadataDao
-import com.fidluc.moneymanager.data.database.dao.GoalDao
 import com.fidluc.moneymanager.data.database.dao.ImportBatchDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
@@ -34,7 +33,6 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity
-import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -47,8 +45,10 @@ import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
 import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
-import com.fidluc.moneymanager.data.database.migration.GoalToEnvelopeMigration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -63,7 +63,6 @@ data class DatabaseStats(
     val investmentTradesCount: Int = 0,
     val envelopesCount: Int = 0,
     val debtLoansCount: Int = 0,
-    val goalsCount: Int = 0,
     val recurringCount: Int = 0,
     val stagedTransactionsCount: Int = 0,
     val merchantRulesCount: Int = 0,
@@ -72,7 +71,7 @@ data class DatabaseStats(
 
 /**
  * MoneyManager Room Database holding all 21 double-entry financial, envelope budgeting,
- * recurring schedule, goal, portfolio tracking, and statement staging entities.
+ * recurring schedule, portfolio tracking, and statement staging entities.
  */
 @Database(
     entities = [
@@ -90,7 +89,6 @@ data class DatabaseStats(
         ImportBatchEntity::class,
         TransactionFtsEntity::class,
         RecurringTransactionEntity::class,
-        GoalEntity::class,
         TransactionBookmarkEntity::class,
         AccountFiscalSnapshotEntity::class,
         InvestmentTradeEntity::class,
@@ -116,7 +114,6 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
     abstract fun debtLoanDao(): DebtLoanDao
     abstract fun importBatchDao(): ImportBatchDao
     abstract fun recurringTransactionDao(): RecurringTransactionDao
-    abstract fun goalDao(): GoalDao
     abstract fun transactionBookmarkDao(): TransactionBookmarkDao
     abstract fun taxTemplateDao(): TaxTemplateDao
     abstract fun stagedImportDao(): StagedImportDao
@@ -131,28 +128,53 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             throw SecurityException("Demo seeding is disabled in release builds")
         }
         withContext(Dispatchers.IO) {
-            val db = openHelper.writableDatabase
-            db.execSQL("PRAGMA foreign_keys = OFF;")
-            try {
-                clearAllTables()
-            } finally {
-                db.execSQL("PRAGMA foreign_keys = ON;")
+            withMaintenanceMutex {
+                val db = openHelper.writableDatabase
+                runInTransaction {
+                    clearAllTablesInTransaction(db)
+                    seedMinimalistAccounts(db)
+                }
+                invalidationTracker.refreshVersionsAsync()
             }
-            seedMinimalistAccounts(db)
         }
     }
 
     suspend fun resetToProductionDefaults() {
         withContext(Dispatchers.IO) {
-            val db = openHelper.writableDatabase
-            db.execSQL("PRAGMA foreign_keys = OFF;")
-            try {
-                clearAllTables()
-            } finally {
-                db.execSQL("PRAGMA foreign_keys = ON;")
+            withMaintenanceMutex {
+                val db = openHelper.writableDatabase
+                runInTransaction {
+                    clearAllTablesInTransaction(db)
+                    DefaultDataSeeder.injectProductionDefaults(db)
+                }
+                invalidationTracker.refreshVersionsAsync()
             }
-            DefaultDataSeeder.injectProductionDefaults(db)
         }
+    }
+
+    private fun clearAllTablesInTransaction(db: SupportSQLiteDatabase) {
+        db.execSQL("DELETE FROM transactions_fts")
+        db.execSQL("DELETE FROM ledger_entries")
+        db.execSQL("DELETE FROM envelope_transactions")
+        db.execSQL("DELETE FROM envelope_rules")
+        db.execSQL("DELETE FROM depreciation_schedules")
+        db.execSQL("DELETE FROM corporate_actions")
+        db.execSQL("DELETE FROM investment_trades")
+        db.execSQL("DELETE FROM investment_positions")
+        db.execSQL("DELETE FROM recurring_transactions")
+        db.execSQL("DELETE FROM transaction_bookmarks")
+        db.execSQL("DELETE FROM account_fiscal_snapshots")
+        db.execSQL("DELETE FROM debt_loans")
+        db.execSQL("DELETE FROM journal_entries")
+        db.execSQL("DELETE FROM import_batches")
+        db.execSQL("DELETE FROM staged_transactions")
+        db.execSQL("DELETE FROM merchant_rules")
+        db.execSQL("DELETE FROM tax_templates")
+        db.execSQL("DELETE FROM export_metadata")
+        db.execSQL("UPDATE accounts SET parent_id = NULL, default_envelope_id = NULL, default_asset_id = NULL")
+        db.execSQL("DELETE FROM asset_holdings")
+        db.execSQL("DELETE FROM envelopes")
+        db.execSQL("DELETE FROM accounts")
     }
 
     suspend fun getDatabaseStats(): DatabaseStats = withContext(Dispatchers.IO) {
@@ -172,7 +194,6 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
             investmentTradesCount = count("investment_trades"),
             envelopesCount = count("envelopes"),
             debtLoansCount = count("debt_loans"),
-            goalsCount = count("financial_goals"),
             recurringCount = count("recurring_transactions"),
             stagedTransactionsCount = count("staged_transactions"),
             merchantRulesCount = count("merchant_rules"),
@@ -194,15 +215,27 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
      */
     suspend fun optimizeDatabase(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val db = openHelper.writableDatabase
-            db.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
-            db.query("PRAGMA optimize").close()
-            db.execSQL("VACUUM")
+            withMaintenanceMutex {
+                val db = openHelper.writableDatabase
+                db.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+                db.query("PRAGMA optimize").close()
+                db.execSQL("VACUUM")
+            }
         }
     }
 
     companion object {
         const val DATABASE_NAME = "money_manager.db"
+
+        val dbMaintenanceMutex = Mutex()
+
+        suspend inline fun <T> withMaintenanceMutex(block: () -> T): T =
+            dbMaintenanceMutex.withLock { block() }
+
+        inline fun <T> withMaintenanceLockBlocking(crossinline block: () -> T): T =
+            runBlocking {
+                dbMaintenanceMutex.withLock { block() }
+            }
 
         @Volatile
         private var INSTANCE: MoneyManagerDatabase? = null
@@ -247,11 +280,6 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         DefaultDataSeeder.injectProductionDefaults(db)
-                    }
-
-                    override fun onOpen(db: SupportSQLiteDatabase) {
-                        super.onOpen(db)
-                        GoalToEnvelopeMigration.migrateUnlinkedGoalsIfNeeded(db)
                     }
                 })
             if (BuildConfig.DEBUG) {

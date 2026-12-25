@@ -849,7 +849,7 @@ class TransactionRepository(
                 !existingJournal.isVoided &&
                 existingJournal.reversalOfId == null
             ) {
-                reverseLoanTopUpPrincipalForLegs(existingLegs)
+                reverseTaggedLoanPrincipalForLegs(existingLegs)
             }
             val reversalId = ledgerDao.voidTransaction(journalId, reason)
             syncDebtStatusesForAccountIds(affectedAccountIds)
@@ -917,7 +917,7 @@ class TransactionRepository(
                 !existingJournal.isVoided &&
                 existingJournal.reversalOfId == null
             ) {
-                reverseLoanTopUpPrincipalForLegs(existingLegs)
+                reverseTaggedLoanPrincipalForLegs(existingLegs)
             }
             ledgerDao.deleteTransaction(journalId)
             syncDebtStatusesForAccountIds(affectedAccountIds)
@@ -930,13 +930,14 @@ class TransactionRepository(
                 journal.splitGrossFrictionAmount != null
     }
 
-    private suspend fun reverseLoanTopUpPrincipalForLegs(legs: List<LedgerEntryEntity>) {
+    private suspend fun reverseTaggedLoanPrincipalForLegs(legs: List<LedgerEntryEntity>) {
         val db = database ?: return
         val debtDao = db.debtLoanDao()
         val accDao = db.accountDao()
         for (leg in legs) {
             if (leg.entryType != EntryType.CREDIT ||
-                leg.postingTag != com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                (leg.postingTag != com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP &&
+                        leg.postingTag != com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL)
             ) continue
             val acc = accDao.getAccountById(leg.accountId) ?: continue
             if (acc.type != AccountType.LIABILITY) continue
@@ -1094,26 +1095,24 @@ class TransactionRepository(
             if (journalIds.isEmpty()) return@withContext BulkActionResult(0, 0)
             var affected = 0
             var skipped = 0
-            runInTransaction {
-                for (chunk in journalIds.distinct().chunked(250)) {
-                    val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
-                    val protectedIds = (
-                            ledgerDao.findTradeLinkedJournalIds(chunk) +
-                                    ledgerDao.findDepreciationLinkedJournalIds(chunk)
-                            ).toSet()
-                    for (id in chunk) {
-                        val entry = entriesById[id]
-                        if (entry == null || entry.isVoided || entry.reversalOfId != null || id in protectedIds) {
+            for (chunk in journalIds.distinct().chunked(250)) {
+                val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
+                val protectedIds = (
+                        ledgerDao.findTradeLinkedJournalIds(chunk) +
+                                ledgerDao.findDepreciationLinkedJournalIds(chunk)
+                        ).toSet()
+                for (id in chunk) {
+                    val entry = entriesById[id]
+                    if (entry == null || entry.isVoided || entry.reversalOfId != null || id in protectedIds) {
+                        skipped++
+                    } else {
+                        try {
+                            voidTransaction(id, "Bulk Void")
+                            affected++
+                        } catch (_: IllegalStateException) {
                             skipped++
-                        } else {
-                            try {
-                                voidTransaction(id, "Bulk Void")
-                                affected++
-                            } catch (_: IllegalStateException) {
-                                skipped++
-                            } catch (_: IllegalArgumentException) {
-                                skipped++
-                            }
+                        } catch (_: IllegalArgumentException) {
+                            skipped++
                         }
                     }
                 }
@@ -1126,26 +1125,24 @@ class TransactionRepository(
             if (journalIds.isEmpty()) return@withContext BulkActionResult(0, 0)
             var affected = 0
             var skipped = 0
-            runInTransaction {
-                for (chunk in journalIds.distinct().chunked(250)) {
-                    val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
-                    val protectedIds = (
-                            ledgerDao.findTradeLinkedJournalIds(chunk) +
-                                    ledgerDao.findDepreciationLinkedJournalIds(chunk)
-                            ).toSet()
-                    for (id in chunk) {
-                        val entry = entriesById[id]
-                        if (entry == null || id in protectedIds) {
+            for (chunk in journalIds.distinct().chunked(250)) {
+                val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
+                val protectedIds = (
+                        ledgerDao.findTradeLinkedJournalIds(chunk) +
+                                ledgerDao.findDepreciationLinkedJournalIds(chunk)
+                        ).toSet()
+                for (id in chunk) {
+                    val entry = entriesById[id]
+                    if (entry == null || id in protectedIds) {
+                        skipped++
+                    } else {
+                        try {
+                            deleteTransaction(id)
+                            affected++
+                        } catch (_: IllegalStateException) {
                             skipped++
-                        } else {
-                            try {
-                                deleteTransaction(id)
-                                affected++
-                            } catch (_: IllegalStateException) {
-                                skipped++
-                            } catch (_: IllegalArgumentException) {
-                                skipped++
-                            }
+                        } catch (_: IllegalArgumentException) {
+                            skipped++
                         }
                     }
                 }

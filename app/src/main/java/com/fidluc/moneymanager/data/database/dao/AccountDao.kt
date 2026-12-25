@@ -29,6 +29,9 @@ interface AccountDao {
     @Update
     suspend fun updateAccount(account: AccountEntity)
 
+    @Query("UPDATE accounts SET currency = :currencyCode")
+    suspend fun updateAllAccountsCurrency(currencyCode: String)
+
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 

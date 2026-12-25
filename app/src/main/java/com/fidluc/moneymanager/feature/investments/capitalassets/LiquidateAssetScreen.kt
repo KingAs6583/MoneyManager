@@ -151,7 +151,13 @@ fun LiquidateAssetScreen(
                     ).forEach { (type, label) ->
                         FilterChip(
                             selected = selectedType == type,
-                            onClick = { selectedType = type },
+                            onClick = {
+                                selectedType = type
+                                if (type != "SOLD") {
+                                    grossPriceText = ""
+                                    sellingFeeText = ""
+                                }
+                            },
                             label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -286,9 +292,11 @@ fun LiquidateAssetScreen(
 
                 var showDisposeConfirmDialog by remember { mutableStateOf(false) }
                 val isFeeWithinGross = sellingFee <= grossPrice
+                val saleFieldsValid = selectedType != "SOLD" ||
+                        (grossValid && feeValid && grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))
                 Button(
                     onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && grossValid && feeValid && (selectedType != "SOLD" || (grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))),
+                    enabled = asset != null && saleFieldsValid,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense
@@ -320,12 +328,12 @@ fun LiquidateAssetScreen(
                             viewModel.disposeAsset(
                                 assetId = asset.assetId,
                                 disposalType = selectedType,
-                                grossSalePrice = grossPrice,
-                                sellingFees = sellingFee,
+                                grossSalePrice = if (selectedType == "SOLD") grossPrice else 0.0,
+                                sellingFees = if (selectedType == "SOLD") sellingFee else 0.0,
                                 destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
-                                notes = notesText
+                                notes = notesText,
+                                onSuccess = onNavigateBack
                             )
-                            onNavigateBack()
                         },
                         onDismiss = { showDisposeConfirmDialog = false }
                     )

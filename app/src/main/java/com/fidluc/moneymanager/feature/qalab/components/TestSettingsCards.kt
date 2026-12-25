@@ -166,8 +166,8 @@ internal fun DatabaseMetricsCard(
                     MetricChip("Debts/Loans", stats.debtLoansCount.toString(), Modifier.weight(1f))
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
-                        "Goals / Sched",
-                        "${stats.goalsCount}/${stats.recurringCount}",
+                        "Scheduled",
+                        stats.recurringCount.toString(),
                         Modifier.weight(1f)
                     )
                 }

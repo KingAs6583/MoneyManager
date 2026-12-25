@@ -82,7 +82,7 @@ fun CreateCategoryScreen(
     var nameError by remember { mutableStateOf<String?>(null) }
     var typeError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
-    var isExpense by remember { mutableStateOf<Boolean?>(true) }
+    var isExpense by remember { mutableStateOf<Boolean?>(if (parentId != null) null else true) }
     var isSubcategoryMode by remember { mutableStateOf(parentId != null) }
     var activeParentId by remember { mutableStateOf(parentId) }
 
@@ -101,12 +101,19 @@ fun CreateCategoryScreen(
         it.accountId == categoryId && it.children.isNotEmpty()
     }
 
-    LaunchedEffect(isEditMode, activeParentId, categoriesState) {
+    val resolvedActiveParent = remember(allCategoryNodes, activeParentId) {
+        val pid = activeParentId ?: return@remember null
+        allCategoryNodes.firstOrNull { it.accountId == pid }
+            ?: allCategoryNodes.flatMap { it.children }.firstOrNull { it.accountId == pid }
+    }
+
+    LaunchedEffect(isEditMode, activeParentId, resolvedActiveParent) {
         if (!isEditMode && activeParentId != null) {
-            val parent = allCategoryNodes.firstOrNull { it.accountId == activeParentId }
-            if (parent != null) {
-                isExpense = parent.type == AccountType.EXPENSE
+            if (resolvedActiveParent != null) {
+                isExpense = resolvedActiveParent.type == AccountType.EXPENSE
                 typeError = null
+            } else {
+                isExpense = null
             }
         }
     }
@@ -137,7 +144,6 @@ fun CreateCategoryScreen(
                         .toString() else "100"
                 activeParentId = found.parentId
                 isSubcategoryMode = found.parentId != null
-                prefilledCategoryId = categoryId
             }
             val accountEntity = viewModel.getAccountById(categoryId)
             if (accountEntity != null) {
@@ -711,7 +717,10 @@ fun CreateCategoryScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 8. Save / Submit Button
+            val isParentTypeReady =
+                isEditMode || activeParentId == null || (resolvedActiveParent != null && isExpense == (resolvedActiveParent.type == AccountType.EXPENSE))
             Button(
+                enabled = isParentTypeReady && (isEditMode || isExpense != null),
                 onClick = {
                     if (name.isBlank()) {
                         nameError = "Category name cannot be blank"
@@ -719,8 +728,15 @@ fun CreateCategoryScreen(
                     }
                     val selectedIsExpense = isExpense
                     if (selectedIsExpense == null) {
-                        typeError = "Please select a category type (Expense or Income)"
+                        typeError = "Please wait for the parent category to load or select a type"
                         return@Button
+                    }
+                    if (!isEditMode && activeParentId != null) {
+                        val parent = resolvedActiveParent
+                        if (parent == null || selectedIsExpense != (parent.type == AccountType.EXPENSE)) {
+                            typeError = "Subcategory type must match its parent category"
+                            return@Button
+                        }
                     }
                     if (isSubcategoryMode && activeParentId == null) {
                         nameError = "Please select a parent category"

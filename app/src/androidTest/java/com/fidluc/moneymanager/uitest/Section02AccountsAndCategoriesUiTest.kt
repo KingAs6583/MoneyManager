@@ -186,6 +186,9 @@ class Section02AccountsAndCategoriesUiTest {
         composeRule.onNodeWithText("Archive Account").performScrollTo().performClick()
         composeRule.waitForText("Archiving hides this account", substring = true)
         composeRule.onNodeWithText("Archive").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Update Account").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.waitForIdle()
         // Pop back to AccountsHubScreen if Edit returned to AccountDetailScreen
         if (composeRule.onAllNodes(hasContentDescription("Add Account or Asset"))
@@ -195,9 +198,9 @@ class Section02AccountsAndCategoriesUiTest {
             composeRule.onNodeWithContentDescription("Back").performClick()
         }
         composeRule.waitForContentDescription("Add Account or Asset")
-        assertTrue(
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithText("ICICI Savings").fetchSemanticsNodes().isEmpty()
-        )
+        }
 
         // Open Archived Items via top-bar 3-dot menu
         composeRule.onNodeWithContentDescription("More Options").performClick()
@@ -237,6 +240,9 @@ class Section02AccountsAndCategoriesUiTest {
         composeRule.waitForText("Category Name *")
         composeRule.onNodeWithText("Category Name *").performScrollTo().performTextInput("Cafes")
         composeRule.onNodeWithText("Subcategory").performScrollTo().performClick()
+        composeRule.onNodeWithText("Select Parent Category").performScrollTo().performClick()
+        composeRule.waitForText("Dining")
+        composeRule.onNodeWithText("Dining").performClick()
         closeSoftKeyboard()
         composeRule.onNodeWithText("Create Subcategory").performScrollTo().performClick()
         composeRule.waitForContentDescription("Add Category")

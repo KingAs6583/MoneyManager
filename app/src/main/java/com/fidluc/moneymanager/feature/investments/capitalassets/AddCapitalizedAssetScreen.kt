@@ -317,9 +317,12 @@ fun AddCapitalizedAssetScreen(
             val e = emiTrimmed.toDoubleOrNull()
             e != null && e.isFinite() && e > 0.0
         }
+        val isCreatingNewLoan = selectedLoanAccountId == null
+        val newLoanTermsValid =
+            !isCreatingNewLoan || (rateValid && tenureValid && dueDayValid && emiValid)
         if (paymentOption == "LOAN") {
             return@remember (selectedLoanAccountId != null || newLoanName.isNotBlank()) &&
-                    rateValid && tenureValid && dueDayValid && emiValid
+                    newLoanTermsValid
         }
         if (paymentOption != "SPLIT") return@remember true
         val total = cost + frictionalAmt
@@ -345,7 +348,7 @@ fun AddCapitalizedAssetScreen(
         val hasLoanSource =
             financedAmt <= 0.0 || selectedLoanAccountId != null || newLoanName.isNotBlank()
         abs(total - splitSum) < 0.01 && hasBankSource && hasLoanSource &&
-                (financedAmt <= 0.0 || (rateValid && tenureValid && dueDayValid && emiValid))
+                (financedAmt <= 0.0 || newLoanTermsValid)
     }
 
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }

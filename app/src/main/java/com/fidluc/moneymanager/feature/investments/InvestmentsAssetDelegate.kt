@@ -206,7 +206,8 @@ internal class InvestmentsAssetDelegate(
         grossSalePrice: Double = 0.0,
         sellingFees: Double = 0.0,
         destinationAccountId: Long? = null,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
         if (!disposalInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
@@ -220,6 +221,7 @@ internal class InvestmentsAssetDelegate(
                     notes = notes
                 )
                 onMessage("Asset disposal recorded ($disposalType).")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record disposal")
             } finally {

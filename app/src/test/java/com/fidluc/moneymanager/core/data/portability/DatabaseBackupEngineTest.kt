@@ -199,6 +199,17 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     "Validator must reject backup missing $dropTable.$dropCol (got: $reason)",
                     isValid
                 )
+                if (dropTable == "ledger_entries" && dropCol == "posting_tag") {
+                    val (isMergeValid, mergeReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                        testFile,
+                        requireExportMetadata = false,
+                        allowLegacyMissingPostingTag = true
+                    )
+                    assertTrue(
+                        "Merge validator must allow legacy backup missing ledger_entries.posting_tag (got: $mergeReason)",
+                        isMergeValid
+                    )
+                }
             }
         } finally {
             templateFile.delete()
@@ -231,4 +242,77 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             item.file.delete()
         }
     }
+
+    @Test
+    fun resetToProductionDefaults_clearsAndReseedsCleanlyUnderMaintenanceLock() =
+        kotlinx.coroutines.runBlocking {
+            db.resetToProductionDefaults()
+            val stats = db.getDatabaseStats()
+            assertTrue("Production defaults should seed accounts", stats.accountsCount > 0)
+            assertEquals("Production defaults should have 0 journals", 0, stats.journalEntriesCount)
+        }
+
+    @Test
+    fun optimizeDatabase_completesUnderMaintenanceLock() = kotlinx.coroutines.runBlocking {
+        val result = db.optimizeDatabase()
+        assertTrue("optimizeDatabase should succeed: ${result.exceptionOrNull()}", result.isSuccess)
+    }
+
+    @Test
+    fun updateAllAccountsCurrency_updatesEveryAccount() = kotlinx.coroutines.runBlocking {
+        db.resetToProductionDefaults()
+        db.accountDao().updateAllAccountsCurrency("USD")
+        val accounts = db.accountDao().getAllAccounts()
+        assertTrue("Expected seeded accounts", accounts.isNotEmpty())
+        assertTrue(
+            "Expected every account currency to be USD",
+            accounts.all { it.currency == "USD" }
+        )
+    }
+
+    @Test
+    fun withConsistentSnapshotLock_holdsTransactionBarrierAndReleasesIt() =
+        kotlinx.coroutines.runBlocking {
+            db.resetToProductionDefaults()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val liveDbFile =
+                context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+            var inTxInsideLock = false
+            val value = DatabaseBackupEngine.withConsistentSnapshotLock(db, liveDbFile) {
+                inTxInsideLock = db.openHelper.writableDatabase.inTransaction()
+                42
+            }
+            assertEquals(42, value)
+            assertTrue("Expected active SQLite transaction barrier inside lock", inTxInsideLock)
+            assertTrue(
+                "Expected transaction barrier to be released after lock",
+                !db.openHelper.writableDatabase.inTransaction()
+            )
+        }
+
+    @Test
+    fun seedDemoData_and_resetToProductionDefaults_preserveForeignKeys() =
+        kotlinx.coroutines.runBlocking {
+            db.seedDemoData()
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { cursor ->
+                assertEquals("Expected zero FK violations after seedDemoData", 0, cursor.count)
+            }
+            assertTrue("Expected demo accounts seeded", db.getDatabaseStats().accountsCount > 0)
+
+            db.resetToProductionDefaults()
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { cursor ->
+                assertEquals(
+                    "Expected zero FK violations after resetToProductionDefaults",
+                    0,
+                    cursor.count
+                )
+            }
+            val stats = db.getDatabaseStats()
+            assertTrue("Expected production default accounts seeded", stats.accountsCount > 0)
+            assertEquals(
+                "Expected zero journals after resetToProductionDefaults",
+                0,
+                stats.journalEntriesCount
+            )
+        }
 }

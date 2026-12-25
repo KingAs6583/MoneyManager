@@ -28,7 +28,9 @@ object BankStatementParser {
         "MM/dd/yyyy",
         "dd/MM/yy",
         "dd.MM.yy",
+        "dd-MM-yy",
         "dd-MMM-yyyy",
+        "dd-MMM-yy",
         "dd MMM yyyy",
         "yyyy/MM/dd"
     )

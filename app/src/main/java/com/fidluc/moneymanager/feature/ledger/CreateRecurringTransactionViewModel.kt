@@ -138,7 +138,7 @@ class CreateRecurringTransactionViewModel(
             return
         }
         val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
-        if (!amount.isFinite() || roundedAmount <= 0.0) {
+        if (!amount.isFinite() || !roundedAmount.isFinite() || roundedAmount <= 0.0) {
             _errorChannel.trySend("Amount must be greater than zero")
             return
         }

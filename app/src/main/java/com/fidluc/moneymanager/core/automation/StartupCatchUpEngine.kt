@@ -258,8 +258,9 @@ class StartupCatchUpEngine(
                 }
             }
 
-            // Expense Transaction: fromAccount is ASSET, toAccount is EXPENSE category
-            fromAccount.type == AccountType.ASSET && toAccount.type == AccountType.EXPENSE -> {
+            // Expense Transaction: fromAccount is ASSET or CREDIT_CARD, toAccount is EXPENSE category
+            (fromAccount.type == AccountType.ASSET || fromAccount.subType == AccountSubType.CREDIT_CARD) &&
+                    toAccount.type == AccountType.EXPENSE -> {
                 val targetEnvelopeId = recurring.envelopeId ?: toAccount.defaultEnvelopeId
                 transactionRepository.recordExpense(
                     amount = recurring.amount,

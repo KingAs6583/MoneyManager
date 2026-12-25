@@ -288,6 +288,8 @@ fun StatementImportScreen(
                         }
                         val scopedTotalCount =
                             remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+                        val scopedSelectedForMoveCount =
+                            remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
 
                         StatementPreviewCommitStep(
                             accountSummaries = previewState.sandboxAccountSummaries,
@@ -362,9 +364,9 @@ fun StatementImportScreen(
                         )
                         if (showCommitUncatDialog) {
                             ConfirmationDialog(
-                                title = "Move Remaining as Uncategorized",
-                                message = "Move $scopedTotalCount selected transactions into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
-                                confirmButtonText = "Move All ($scopedTotalCount)",
+                                title = "Move Queued Rows to Ledger",
+                                message = "Move $scopedSelectedForMoveCount row(s) queued for import into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
+                                confirmButtonText = "Move Queued ($scopedSelectedForMoveCount)",
                                 onConfirm = {
                                     showCommitUncatDialog = false
                                     viewModel.commitAllSelected()

@@ -315,18 +315,22 @@ fun CreateDebtLoanScreen(
                             val parsedDueDay =
                                 if (debtType == DebtType.FORMAL_LOAN) paymentDueDayText.toIntOrNull()
                                     ?.coerceIn(1, 31) else null
-                            val emiTrimmed = emiText.trim()
-                            val parsedEmi = if (emiTrimmed.isEmpty()) {
-                                null
-                            } else {
-                                val e = emiTrimmed.toDoubleOrNull()
-                                if (e == null || !e.isFinite() || e <= 0.0) {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
+                            val parsedEmi = if (debtType == DebtType.FORMAL_LOAN) {
+                                val emiTrimmed = emiText.trim()
+                                if (emiTrimmed.isEmpty()) {
+                                    null
+                                } else {
+                                    val e = emiTrimmed.toDoubleOrNull()
+                                    if (e == null || !e.isFinite() || e <= 0.0) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
+                                        }
+                                        return@Button
                                     }
-                                    return@Button
+                                    e
                                 }
-                                e
+                            } else {
+                                null
                             }
                             val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
                                 parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }

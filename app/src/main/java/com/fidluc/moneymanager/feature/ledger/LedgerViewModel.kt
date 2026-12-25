@@ -363,6 +363,7 @@ class LedgerViewModel(
         val hasMore = selectedAccountId != null &&
                 searchQuery.isBlank() &&
                 typeFilter != "VOIDED" &&
+                accountFilterLimit < 5000 &&
                 rawTransactions.size >= accountFilterLimit
 
         LedgerTransactionsUiState(
