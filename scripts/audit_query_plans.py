@@ -56,9 +56,12 @@ QUERIES = [
         "dao": "LedgerDao",
         "budget_ms": 50.0,
         "sql": """
-            SELECT DISTINCT j.* FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            WHERE l.account_id = 10 AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+            SELECT j.* FROM journal_entries j
+            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM ledger_entries l
+                  WHERE l.journal_id = j.id AND l.account_id = 10
+              )
             ORDER BY j.timestamp DESC, j.id DESC
             LIMIT 50 OFFSET 0
         """,
@@ -105,14 +108,24 @@ QUERIES = [
         "dao": "LedgerAnalyticsDao",
         "budget_ms": 250.0,
         "sql": """
-            SELECT strftime('%Y-%m', datetime(j.timestamp / 1000, 'unixepoch', 'localtime')) AS monthKey,
-                   COALESCE(SUM(l.amount), 0.0) AS total
-            FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            INNER JOIN accounts a ON l.account_id = a.id
-            WHERE a.type = 'EXPENSE' AND l.entry_type = 'DEBIT'
-              AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= ? AND j.timestamp <= ?
+            WITH buckets AS (
+                SELECT
+                    (j.timestamp / 900000) AS ts_bucket,
+                    MIN(j.timestamp) AS sample_ts,
+                    SUM(l.amount) AS total
+                FROM journal_entries j
+                INNER JOIN ledger_entries l ON j.id = l.journal_id
+                INNER JOIN accounts a ON l.account_id = a.id
+                WHERE a.type = 'EXPENSE'
+                  AND l.entry_type = 'DEBIT'
+                  AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND j.timestamp >= ? AND j.timestamp <= ?
+                GROUP BY ts_bucket
+            )
+            SELECT
+                strftime('%Y-%m', sample_ts / 1000, 'unixepoch', 'localtime') AS monthKey,
+                COALESCE(SUM(total), 0.0) AS total
+            FROM buckets
             GROUP BY monthKey
             ORDER BY monthKey ASC
         """,
@@ -123,14 +136,25 @@ QUERIES = [
         "dao": "LedgerAnalyticsDao",
         "budget_ms": 250.0,
         "sql": """
-            SELECT date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
-                   COALESCE(SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS income_amount,
-                   COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS expense_amount
-            FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            INNER JOIN accounts a ON l.account_id = a.id
-            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= ? AND j.timestamp <= ?
+            WITH buckets AS (
+                SELECT
+                    (j.timestamp / 900000) AS ts_bucket,
+                    MIN(j.timestamp) AS sample_ts,
+                    SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END) AS inc,
+                    SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END) AS exp
+                FROM journal_entries j
+                INNER JOIN ledger_entries l ON j.id = l.journal_id
+                INNER JOIN accounts a ON l.account_id = a.id
+                WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND j.timestamp >= ? AND j.timestamp <= ?
+                  AND a.type IN ('INCOME', 'EXPENSE')
+                GROUP BY ts_bucket
+            )
+            SELECT
+                date(sample_ts / 1000, 'unixepoch', 'localtime') AS date_key,
+                COALESCE(SUM(inc), 0.0) AS income_amount,
+                COALESCE(SUM(exp), 0.0) AS expense_amount
+            FROM buckets
             GROUP BY date_key
             ORDER BY date_key ASC
         """,

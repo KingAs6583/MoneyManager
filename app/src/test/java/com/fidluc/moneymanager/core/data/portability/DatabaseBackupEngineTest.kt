@@ -145,4 +145,90 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
 
         assertTrue(plaintext.contentEquals(decryptedOut.toByteArray()))
     }
+
+    @Test
+    fun backupSqliteValidator_rejectsBackupMissingNewV1Columns() {
+        val missingTargets = listOf(
+            "journal_entries" to "split_gross_tax_amount",
+            "journal_entries" to "split_gross_friction_amount",
+            "ledger_entries" to "posting_tag",
+            "recurring_transactions" to "debt_loan_id",
+            "transaction_bookmarks" to "debt_loan_id"
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val templateFile = File(context.cacheDir, "v1_template.db")
+        val testFile = File(context.cacheDir, "missing_cols_test.db")
+        try {
+            if (templateFile.exists()) templateFile.delete()
+            val roomDb = androidx.room.Room.databaseBuilder(
+                context,
+                com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
+                templateFile.absolutePath
+            ).build()
+            roomDb.openHelper.writableDatabase
+            DatabaseBackupEngine.checkpointWal(roomDb)
+            roomDb.close()
+
+            for ((dropTable, dropCol) in missingTargets) {
+                if (testFile.exists()) testFile.delete()
+                templateFile.copyTo(testFile, overwrite = true)
+                val sdb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    testFile.absolutePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                )
+                try {
+                    val cols = mutableListOf<String>()
+                    sdb.rawQuery("PRAGMA table_info(\"$dropTable\");", null).use { c ->
+                        while (c.moveToNext()) {
+                            val colName = c.getString(c.getColumnIndexOrThrow("name"))
+                            if (colName != dropCol) cols.add("\"$colName\"")
+                        }
+                    }
+                    sdb.execSQL("ALTER TABLE \"$dropTable\" RENAME TO \"${dropTable}_old\";")
+                    sdb.execSQL("CREATE TABLE \"$dropTable\" AS SELECT ${cols.joinToString(", ")} FROM \"${dropTable}_old\";")
+                    sdb.execSQL("DROP TABLE \"${dropTable}_old\";")
+                } finally {
+                    sdb.close()
+                }
+                val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                    testFile,
+                    requireExportMetadata = false
+                )
+                assertFalse(
+                    "Validator must reject backup missing $dropTable.$dropCol (got: $reason)",
+                    isValid
+                )
+            }
+        } finally {
+            templateFile.delete()
+            testFile.delete()
+        }
+    }
+
+    @Test
+    fun createQuickBackup_succeedsWithConsistentSnapshotLock() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile =
+            context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+        liveDbFile.parentFile?.mkdirs()
+        liveDbFile.writeBytes(ByteArray(120).apply {
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(this)
+        })
+        val walFile = File("${liveDbFile.absolutePath}-wal")
+        if (walFile.exists()) walFile.delete()
+
+        val item = DatabaseBackupEngine.createQuickBackup(
+            context = context,
+            database = db,
+            password = null
+        )
+        try {
+            assertTrue(item.file.exists())
+            assertTrue(item.sizeBytes >= 16L)
+            assertFalse(item.isEncrypted)
+        } finally {
+            item.file.delete()
+        }
+    }
 }

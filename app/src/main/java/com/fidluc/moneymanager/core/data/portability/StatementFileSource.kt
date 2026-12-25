@@ -45,6 +45,7 @@ object StatementFileSource {
 
     private const val HEADER_SNIFF_BYTES = 64
     private const val MAX_SAMPLE_ROWS = 40
+    private const val MAX_MULTILINE_CSV_LINES = 32
     private val candidateDelimiters = charArrayOf(',', ';', '\t')
 
     fun detectFormat(buffered: BufferedInputStream): StatementFileFormat {
@@ -211,26 +212,45 @@ object StatementFileSource {
                 StatementFileFormat.CSV -> {
                     val lines = mutableListOf<String>()
                     var detectedDelimiter = delimiterHint
+                    val recordBuilder = StringBuilder()
+                    var recordLineCount = 0
+
+                    fun flushRecord(logicalLine: String) {
+                        if (logicalLine.isBlank()) return
+                        if (detectedDelimiter == null) {
+                            lines.add(logicalLine)
+                            if (lines.size >= 15) {
+                                val delim = detectDelimiter(lines)
+                                detectedDelimiter = delim
+                                for (l in lines) {
+                                    val cells = parseCsvLine(l, delim)
+                                    if (cells.isNotEmpty()) onRow(cells)
+                                }
+                                lines.clear()
+                            }
+                        } else {
+                            val delim = detectedDelimiter ?: return
+                            val cells = parseCsvLine(logicalLine, delim)
+                            if (cells.isNotEmpty()) onRow(cells)
+                        }
+                    }
+
                     buffered.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         for (rawLine in seq) {
                             val cleaned = rawLine.removePrefix("\uFEFF")
-                            if (cleaned.isBlank()) continue
-                            if (detectedDelimiter == null) {
-                                lines.add(cleaned)
-                                if (lines.size >= 15) {
-                                    val delim = detectDelimiter(lines)
-                                    detectedDelimiter = delim
-                                    for (l in lines) {
-                                        val cells = parseCsvLine(l, delim)
-                                        if (cells.isNotEmpty()) onRow(cells)
-                                    }
-                                    lines.clear()
-                                }
-                            } else {
-                                val cells = parseCsvLine(cleaned, detectedDelimiter)
-                                if (cells.isNotEmpty()) onRow(cells)
+                            if (recordLineCount == 0 && cleaned.isBlank()) continue
+                            if (recordLineCount > 0) recordBuilder.append('\n')
+                            recordBuilder.append(cleaned)
+                            recordLineCount++
+                            if (!hasOddQuoteCount(recordBuilder) || recordLineCount >= MAX_MULTILINE_CSV_LINES) {
+                                flushRecord(recordBuilder.toString())
+                                recordBuilder.clear()
+                                recordLineCount = 0
                             }
                         }
+                    }
+                    if (recordLineCount > 0) {
+                        flushRecord(recordBuilder.toString())
                     }
                     if (lines.isNotEmpty()) {
                         val delim = detectedDelimiter ?: detectDelimiter(lines)
@@ -333,11 +353,24 @@ object StatementFileSource {
     private fun inspectCsv(buffered: BufferedInputStream): FileInspectionResult {
         val rawLines = ArrayList<String>(MAX_SAMPLE_ROWS)
         buffered.bufferedReader(Charsets.UTF_8).useLines { seq ->
-            for (rawLine in seq) {
-                val cleaned = rawLine.removePrefix("\uFEFF")
-                if (cleaned.isNotBlank()) {
-                    rawLines.add(cleaned)
-                    if (rawLines.size >= MAX_SAMPLE_ROWS) break
+            val iterator = seq.iterator()
+            var isFirstLine = true
+            while (iterator.hasNext() && rawLines.size < MAX_SAMPLE_ROWS) {
+                var physicalLine = iterator.next()
+                if (isFirstLine) {
+                    physicalLine = physicalLine.removePrefix("\uFEFF")
+                    isFirstLine = false
+                }
+                if (physicalLine.isBlank()) continue
+                var logicalLine = physicalLine
+                var joinedLines = 1
+                while (hasOddQuoteCount(logicalLine) && iterator.hasNext() && joinedLines < MAX_MULTILINE_CSV_LINES) {
+                    val nextLine = iterator.next()
+                    logicalLine = "$logicalLine\n$nextLine"
+                    joinedLines++
+                }
+                if (logicalLine.isNotBlank()) {
+                    rawLines.add(logicalLine)
                 }
             }
         }
@@ -362,6 +395,14 @@ object StatementFileSource {
     private fun looksEncryptedError(e: Throwable): Boolean {
         val msg = e.message?.lowercase(Locale.ROOT).orEmpty()
         return msg.contains("encrypt") || msg.contains("password") || msg.contains("protected")
+    }
+
+    internal fun hasOddQuoteCount(text: CharSequence): Boolean {
+        var quotes = 0
+        for (i in text.indices) {
+            if (text[i] == '"') quotes++
+        }
+        return (quotes and 1) == 1
     }
 
     internal fun detectDelimiter(sampleLines: List<String>): Char {

@@ -144,6 +144,8 @@ object FiscalYearArchiveEngine {
         val latestClosedSnapshots = snapshotDao
             .getLatestClosedSnapshotsBefore(fyStartMillis)
             .associateBy { it.accountId }
+        val intermediateFlowsCache =
+            mutableMapOf<Long, Map<Long, com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple>>()
 
         val snapshots = ArrayList<AccountFiscalSnapshotEntity>(allAccounts.size)
         val carryForwardBalances = ArrayList<Pair<AccountEntity, Double>>()
@@ -151,7 +153,24 @@ object FiscalYearArchiveEngine {
         for (account in allAccounts) {
             val prevSnapshot = latestClosedSnapshots[account.id]
             val opening = when {
-                prevSnapshot != null -> prevSnapshot.closingBalance
+                prevSnapshot != null -> {
+                    val gapStart = prevSnapshot.fyEndTimestamp + 1L
+                    if (prevSnapshot.fyEndTimestamp < fyStartMillis - 1L) {
+                        val gapFlows = intermediateFlowsCache.getOrPut(gapStart) {
+                            ledgerDao.getAccountPeriodFlowsBetween(gapStart, fyStartMillis - 1L)
+                                .associateBy { it.accountId }
+                        }
+                        val gap = gapFlows[account.id]
+                        val gapDelta = computeSignedNet(
+                            account.type,
+                            gap?.totalDebit ?: 0.0,
+                            gap?.totalCredit ?: 0.0
+                        )
+                        prevSnapshot.closingBalance + gapDelta
+                    } else {
+                        prevSnapshot.closingBalance
+                    }
+                }
                 else -> {
                     val prior = priorFlows[account.id]
                     computeSignedNet(
@@ -181,10 +200,8 @@ object FiscalYearArchiveEngine {
                     lastRecalculatedAt = System.currentTimeMillis()
                 )
             )
-            if ((account.type == AccountType.ASSET || account.type == AccountType.LIABILITY) &&
-                kotlin.math.abs(closing) >= 0.01
-            ) {
-                carryForwardBalances.add(account to closing)
+            if (account.type == AccountType.ASSET || account.type == AccountType.LIABILITY) {
+                carryForwardBalances.add(account to if (kotlin.math.abs(closing) >= 0.01) closing else 0.0)
             }
         }
         // Step 3: Export standalone marked FY Archive .db / .enc via SAF
@@ -218,8 +235,9 @@ object FiscalYearArchiveEngine {
                 prunedCount = toDelete.size
 
                 // Compute exact remaining balance from preserved journals up to fyEndMillis
-                // and post only the net delta needed so Closing Balance carries forward 100% accurately.
-                if (carryForwardBalances.isNotEmpty() && toDelete.isNotEmpty()) {
+                // and post only the net delta needed so Closing Balance carries forward 100% accurately
+                // (including accounts whose true closing balance is 0.00 but hold preserved journals).
+                if (toDelete.isNotEmpty() && carryForwardBalances.isNotEmpty()) {
                     val remainingFlows = ledgerDao.getAccountPeriodFlowsBetween(0L, fyEndMillis)
                         .associateBy { it.accountId }
                     val adjustments = carryForwardBalances.mapNotNull { (acc, targetClosing) ->
@@ -516,6 +534,22 @@ object FiscalYearArchiveEngine {
             ArchiveMetadataInfo(ARCHIVE_TYPE_FULL, "Full Backup", 0L, 0L, 0L)
         }
 
+        val hasSnapshotsTable = metadata.archiveType == ARCHIVE_TYPE_FY && db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='account_fiscal_snapshots';",
+            null
+        ).use { it.moveToFirst() }
+        val snapshotClosingByAccount = HashMap<Long, Double>()
+        if (hasSnapshotsTable) {
+            db.rawQuery(
+                "SELECT account_id, closing_balance FROM account_fiscal_snapshots WHERE fiscal_year = ?;",
+                arrayOf(metadata.fiscalYear)
+            ).use { sc ->
+                while (sc.moveToNext()) {
+                    snapshotClosingByAccount[sc.getLong(0)] = sc.getDouble(1)
+                }
+            }
+        }
+
         val balances = mutableListOf<ArchiveAccountBalanceRow>()
         db.rawQuery(
             """
@@ -543,12 +577,14 @@ object FiscalYearArchiveEngine {
             null
         ).use { c ->
             while (c.moveToNext()) {
+                val accountId = c.getLong(0)
+                val closingBalance = snapshotClosingByAccount[accountId] ?: c.getDouble(3)
                 balances.add(
                     ArchiveAccountBalanceRow(
-                        accountId = c.getLong(0),
+                        accountId = accountId,
                         name = c.getString(1),
                         type = c.getString(2),
-                        closingBalance = c.getDouble(3)
+                        closingBalance = closingBalance
                     )
                 )
             }

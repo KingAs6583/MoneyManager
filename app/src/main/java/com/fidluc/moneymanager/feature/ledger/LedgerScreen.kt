@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -799,6 +800,21 @@ fun LedgerScreen(
                                     onVoid = onVoid,
                                     onDelete = onDelete
                                 )
+                            }
+                        }
+
+                        if (txState.hasMore) {
+                            item(key = "load_more_account_filtered") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    TextButton(onClick = { viewModel.loadMoreAccountFiltered() }) {
+                                        Text("Load more transactions")
+                                    }
+                                }
                             }
                         }
                     }

@@ -91,28 +91,40 @@ class TransactionDetailViewModel(
     private val _actionSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val actionSuccessEvent: SharedFlow<Unit> = _actionSuccessEvent.asSharedFlow()
 
+    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun voidTransaction(reason: String = "Voided by user") {
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
-            runCatching {
-                transactionRepository.voidTransaction(journalId, reason)
-            }.onSuccess {
-                _userMessage.trySend("Transaction successfully voided")
-                _actionSuccessEvent.emit(Unit)
-            }.onFailure { err ->
-                _userMessage.trySend(err.message ?: "Failed to void transaction")
+            try {
+                runCatching {
+                    transactionRepository.voidTransaction(journalId, reason)
+                }.onSuccess {
+                    _userMessage.trySend("Transaction successfully voided")
+                    _actionSuccessEvent.emit(Unit)
+                }.onFailure { err ->
+                    _userMessage.trySend(err.message ?: "Failed to void transaction")
+                }
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }
 
     fun deleteTransaction() {
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
-            runCatching {
-                transactionRepository.deleteTransaction(journalId)
-            }.onSuccess {
-                _userMessage.trySend("Transaction deleted")
-                _actionSuccessEvent.emit(Unit)
-            }.onFailure { err ->
-                _userMessage.trySend(err.message ?: "Failed to delete transaction")
+            try {
+                runCatching {
+                    transactionRepository.deleteTransaction(journalId)
+                }.onSuccess {
+                    _userMessage.trySend("Transaction deleted")
+                    _actionSuccessEvent.emit(Unit)
+                }.onFailure { err ->
+                    _userMessage.trySend(err.message ?: "Failed to delete transaction")
+                }
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }

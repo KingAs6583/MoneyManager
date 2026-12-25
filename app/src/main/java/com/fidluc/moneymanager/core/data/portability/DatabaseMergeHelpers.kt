@@ -44,19 +44,33 @@ internal object DatabaseMergeHelpers {
         }
     }
 
+    fun hasBackupLedgerPostingTag(sdb: SupportSQLiteDatabase): Boolean {
+        sdb.query("PRAGMA backup_db.table_info(ledger_entries);").use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) {
+                if (nameIdx >= 0 && c.getString(nameIdx).equals("posting_tag", ignoreCase = true)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     fun readBackupLedgerLegs(
         sdb: SupportSQLiteDatabase,
         journalIds: List<Long>,
         backupToLiveAccountIdMap: Map<Long, Long>,
         isSameDevice: Boolean = false,
-        liveEnvelopeIds: Set<Long> = emptySet()
+        liveEnvelopeIds: Set<Long> = emptySet(),
+        hasPostingTag: Boolean = hasBackupLedgerPostingTag(sdb)
     ): Pair<Map<Long, MutableList<LedgerEntryEntity>>, Map<Long, Int>> {
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
+        val postingTagSelect = if (hasPostingTag) "posting_tag" else "NULL AS posting_tag"
         val chunkLegs = mutableMapOf<Long, MutableList<LedgerEntryEntity>>()
         val backupLegsCountMap = mutableMapOf<Long, Int>()
         sdb.query(
-            "SELECT id, journal_id, account_id, envelope_id, amount, entry_type, currency, exchange_rate, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
+            "SELECT id, journal_id, account_id, envelope_id, amount, entry_type, currency, exchange_rate, $postingTagSelect, notes FROM backup_db.ledger_entries WHERE journal_id IN ($placeholders);",
             args
         ).use { cursor ->
             val jIdIdx = cursor.getColumnIndexOrThrow("journal_id")
@@ -66,6 +80,7 @@ internal object DatabaseMergeHelpers {
             val typeIdx = cursor.getColumnIndexOrThrow("entry_type")
             val currIdx = cursor.getColumnIndexOrThrow("currency")
             val rateIdx = cursor.getColumnIndexOrThrow("exchange_rate")
+            val postingTagIdx = cursor.getColumnIndex("posting_tag")
             val notesIdx = cursor.getColumnIndexOrThrow("notes")
 
             while (cursor.moveToNext()) {
@@ -83,6 +98,12 @@ internal object DatabaseMergeHelpers {
                     } else {
                         null
                     }
+                    val postingTag =
+                        if (postingTagIdx >= 0 && !cursor.isNull(postingTagIdx)) {
+                            cursor.getString(postingTagIdx)
+                        } else {
+                            null
+                        }
                     chunkLegs.getOrPut(jId) { mutableListOf() }.add(
                         LedgerEntryEntity(
                             id = 0,
@@ -93,6 +114,7 @@ internal object DatabaseMergeHelpers {
                             entryType = eType,
                             currency = if (!cursor.isNull(currIdx)) cursor.getString(currIdx) else "INR",
                             exchangeRate = if (!cursor.isNull(rateIdx)) cursor.getDouble(rateIdx) else 1.0,
+                            postingTag = postingTag,
                             notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
                         )
                     )
@@ -350,7 +372,7 @@ internal object DatabaseMergeHelpers {
             }
             val plannedUpdatesCte = """
                 planned_updates AS (
-                    SELECT b.id, b.timestamp, b.description, b.tax_amount, b.frictional_cost,
+                    SELECT b.id, b.timestamp, b.description, b.source_type, b.reference_no, b.tax_amount, b.frictional_cost,
                            COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) AS debit_sum
                     FROM backup_db.journal_entries b
                     INNER JOIN main.journal_entries m
@@ -392,6 +414,8 @@ internal object DatabaseMergeHelpers {
                     SELECT m.id, m.created_at,
                            COALESCE(u.timestamp, m.timestamp) AS timestamp,
                            COALESCE(u.description, m.description) AS description,
+                           COALESCE(u.source_type, m.source_type) AS source_type,
+                           COALESCE(u.reference_no, m.reference_no) AS reference_no,
                            COALESCE(u.tax_amount, m.tax_amount) AS tax_amount,
                            COALESCE(u.frictional_cost, m.frictional_cost) AS frictional_cost,
                            COALESCE(
@@ -403,12 +427,32 @@ internal object DatabaseMergeHelpers {
                     LEFT JOIN planned_updates u ON u.id = m.id
                 )
                 SELECT COUNT(*) FROM backup_db.journal_entries b
-                WHERE NOT EXISTS (
+                WHERE b.linked_asset_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backup_db.ledger_entries bl
+                      WHERE bl.journal_id = b.id
+                        AND bl.envelope_id IS NOT NULL
+                        AND bl.envelope_id NOT IN (SELECT id FROM main.envelopes)
+                  )
+                  $unresolvedEnvelopeTxCheck
+                  AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backup_db.ledger_entries bl
+                      WHERE bl.journal_id = b.id
+                        AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
+                  )
+                  AND ABS(
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
+                  ) < 0.0001
+                  AND NOT EXISTS (
                     SELECT 1 FROM effective_main m
                     WHERE (m.id = b.id AND m.created_at = b.created_at)
                        OR (
                            m.timestamp = b.timestamp
                            AND m.description = b.description
+                           AND m.source_type = b.source_type
+                           AND m.reference_no = b.reference_no
                            AND ABS(m.tax_amount - b.tax_amount) < 0.001
                            AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
                            AND ABS(
@@ -425,10 +469,23 @@ internal object DatabaseMergeHelpers {
                 sdb,
                 """
                 SELECT COUNT(*) FROM backup_db.journal_entries b
-                WHERE NOT EXISTS (
+                WHERE b.linked_asset_id IS NULL
+                  AND (SELECT COUNT(*) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id) > 0
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backup_db.ledger_entries bl
+                      WHERE bl.journal_id = b.id
+                        AND (bl.amount <= 0.0 OR bl.amount != bl.amount)
+                  )
+                  AND ABS(
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'DEBIT'), 0.0) -
+                      COALESCE((SELECT SUM(bl.amount) FROM backup_db.ledger_entries bl WHERE bl.journal_id = b.id AND bl.entry_type = 'CREDIT'), 0.0)
+                  ) < 0.0001
+                  AND NOT EXISTS (
                     SELECT 1 FROM main.journal_entries m
                     WHERE m.timestamp = b.timestamp
                       AND m.description = b.description
+                      AND m.source_type = b.source_type
+                      AND m.reference_no = b.reference_no
                       AND ABS(m.tax_amount - b.tax_amount) < 0.001
                       AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
                       AND ABS(

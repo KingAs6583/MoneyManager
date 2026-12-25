@@ -139,9 +139,12 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -222,9 +225,12 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id IN (:accountIds) AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id IN (:accountIds)
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -238,13 +244,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id IN (:accountIds)
-          AND j.timestamp >= :startTime
+        SELECT j.* FROM journal_entries j
+        WHERE j.timestamp >= :startTime
           AND j.timestamp <= :endTime
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id IN (:accountIds)
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -260,13 +268,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId 
-          AND j.timestamp >= :startTime 
+        SELECT j.* FROM journal_entries j
+        WHERE j.timestamp >= :startTime 
           AND j.timestamp <= :endTime 
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -401,6 +411,11 @@ interface LedgerDao {
         legs: List<LedgerEntryEntity>,
         envelopeAllocations: List<EnvelopeTransactionEntity> = emptyList()
     ) {
+        val existing = getJournalEntryById(journalId)
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existing.isVoided && existing.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
         require(legs.isNotEmpty()) { "Transaction must have at least one debit and one credit leg." }
 
         var totalDebits = 0.0
@@ -772,6 +787,8 @@ interface LedgerDao {
           AND id NOT IN (SELECT to_account_id FROM recurring_transactions)
           AND id NOT IN (SELECT from_account_id FROM transaction_bookmarks)
           AND id NOT IN (SELECT to_account_id FROM transaction_bookmarks)
+          AND id NOT IN (SELECT tax_account_id FROM transaction_bookmarks WHERE tax_account_id IS NOT NULL)
+          AND id NOT IN (SELECT parent_id FROM accounts WHERE parent_id IS NOT NULL)
     """
     )
     suspend fun deleteOrphanedLinkedAccounts()

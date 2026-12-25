@@ -102,7 +102,8 @@ internal class StatementSandboxActionsDelegate(
                     primaryBankAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
                     primaryCashAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                     allTransferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
-                    overrideWithLearnedRules = true
+                    overrideWithLearnedRules = true,
+                    accountIdFilter = wizardState.value.sandboxAccountFilterId
                 )
             }
             wizardState.update {
@@ -188,7 +189,8 @@ internal class StatementSandboxActionsDelegate(
                 primaryBankAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
                 primaryCashAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                 allTransferAccounts = state.assetAccounts + state.liabilityAccounts,
-                overrideWithLearnedRules = overrideWithLearnedRules
+                overrideWithLearnedRules = overrideWithLearnedRules,
+                accountIdFilter = wizardState.value.sandboxAccountFilterId
             )
             userMessage.trySend(
                 if (matched > 0) "Auto-matched $matched item(s)"
@@ -232,7 +234,8 @@ internal class StatementSandboxActionsDelegate(
                 primaryBankAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
                 primaryCashAccount = state.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
                 allTransferAccounts = state.assetAccounts + state.liabilityAccounts,
-                overrideWithLearnedRules = true
+                overrideWithLearnedRules = true,
+                accountIdFilter = wizardState.value.sandboxAccountFilterId
             )
             userMessage.trySend(
                 if (matched > 0) "Saved rule \"$pattern\" & applied to $matched row(s)."
@@ -337,10 +340,14 @@ internal class StatementSandboxActionsDelegate(
     }
 
     fun removeAllDuplicatesFromSandbox() {
-        val batchId = wizardState.value.activeBatchId
-        if (batchId == null && !wizardState.value.isAllSandboxMode) return
+        val accountFilter = wizardState.value.sandboxAccountFilterId
+        val batchId = effectiveSandboxBatchId()
+        if (batchId == null && !wizardState.value.isAllSandboxMode && accountFilter == null) return
         scope.launch {
-            val removed = sandboxRepository.deleteDuplicatesInStagedBatch(batchId)
+            val removed = sandboxRepository.deleteDuplicatesInStagedBatch(
+                batchId = batchId,
+                accountIdFilter = accountFilter
+            )
             if (removed > 0) {
                 userMessage.trySend("Removed $removed duplicate rows from Sandbox.")
             }
@@ -429,11 +436,14 @@ internal class StatementSandboxActionsDelegate(
                     }
                     userMessage.trySend("Confirmed & moved $count ready transaction(s) to ledger.")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                isLoading.value = false
                 wizardState.update {
                     it.copy(errorMessage = "Bulk move failed: ${e.localizedMessage ?: "Database error"}")
                 }
+            } finally {
+                isLoading.value = false
             }
         }
     }
@@ -447,8 +457,7 @@ internal class StatementSandboxActionsDelegate(
                 wizardState.value.activeBatchId
             }
             val removed = sandboxRepository.resetSandboxForAccount(batchId, accountFilter)
-            val remainingAny = previewStateProvider().sandboxAccountSummaries
-                .any { accountFilter != null && it.accountId != accountFilter && it.totalCount > 0 }
+            val remainingAny = sandboxRepository.getPendingCount() > 0
             if (!remainingAny) {
                 rawDescriptionMap.clear()
             }

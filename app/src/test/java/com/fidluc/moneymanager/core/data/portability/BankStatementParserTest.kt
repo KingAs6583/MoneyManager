@@ -506,4 +506,24 @@ class BankStatementParserTest {
         assertEquals("11 Mar 2024", preview.validRows[1].formattedDate)
         assertEquals("12 Mar 2024", preview.validRows[2].formattedDate)
     }
+
+    @Test
+    fun parseStatementSource_twoDigitYear_parsesAs2026Not0026() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            15/03/26,METRO TICKET,50.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        assertEquals("dd/MM/yy", mapping.dateFormat)
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, preview.invalidDateCount)
+        assertEquals(1, preview.validRows.size)
+        assertEquals("15 Mar 2026", preview.validRows[0].formattedDate)
+    }
 }

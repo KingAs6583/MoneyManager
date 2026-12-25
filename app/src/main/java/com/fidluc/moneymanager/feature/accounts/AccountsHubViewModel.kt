@@ -327,6 +327,14 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Initial balance must be a valid non-negative number")
                     return@launch
                 }
+                if (!creditLimit.isFinite() || creditLimit < 0.0) {
+                    _userMessage.trySend("Credit limit must be a valid non-negative number")
+                    return@launch
+                }
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 transactionRepository.runInTransaction {
                     val newAccountId = accountRepository.createAccount(
                         name = name,
@@ -417,6 +425,14 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Opening balance must be a valid non-negative number")
                     return@launch
                 }
+                if (!creditLimit.isFinite() || creditLimit < 0.0) {
+                    _userMessage.trySend("Credit limit must be a valid non-negative number")
+                    return@launch
+                }
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val updatedName = transactionRepository.runInTransaction {
                     val existing = accountRepository.getAccountById(accountId)
                         ?: return@runInTransaction null
@@ -502,24 +518,30 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val standardizedName = name.toStandardizedName()
                 val subType =
                     if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
-                val newCategoryId = accountRepository.createAccount(
-                    name = standardizedName,
-                    type = type,
-                    subType = subType,
-                    parentId = parentId,
-                    displayPercentage = displayPercentage,
-                    defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
-                )
-                val movedCount = if (parentId != null && migrateParentTransactions) {
-                    transactionRepository.reassignCategoryTransactions(
-                        fromCategoryId = parentId,
-                        toCategoryId = newCategoryId
+                val movedCount = transactionRepository.runInTransaction {
+                    val newCategoryId = accountRepository.createAccount(
+                        name = standardizedName,
+                        type = type,
+                        subType = subType,
+                        parentId = parentId,
+                        displayPercentage = displayPercentage,
+                        defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
                     )
-                } else {
-                    0
+                    if (parentId != null && migrateParentTransactions) {
+                        transactionRepository.reassignCategoryTransactions(
+                            fromCategoryId = parentId,
+                            toCategoryId = newCategoryId
+                        )
+                    } else {
+                        0
+                    }
                 }
                 _userMessage.trySend(
                     if (movedCount > 0) {
@@ -546,6 +568,10 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val existing = accountRepository.getAccountById(categoryId)
                 if (existing != null) {
                     if (existing.type != type) {
@@ -613,6 +639,14 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!targetAmount.isFinite() || targetAmount < 0.0) {
+                    _userMessage.trySend("Target budget must be a valid non-negative number")
+                    return@launch
+                }
+                if (!capAmount.isFinite() || capAmount < 0.0) {
+                    _userMessage.trySend("Cap limit must be a valid non-negative number")
+                    return@launch
+                }
                 if (!initialBalance.isFinite() || initialBalance < 0.0) {
                     _userMessage.trySend("Initial allocation must be a valid non-negative number")
                     return@launch
@@ -661,6 +695,14 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!targetAmount.isFinite() || targetAmount < 0.0) {
+                    _userMessage.trySend("Target budget must be a valid non-negative number")
+                    return@launch
+                }
+                if (!capAmount.isFinite() || capAmount < 0.0) {
+                    _userMessage.trySend("Cap limit must be a valid non-negative number")
+                    return@launch
+                }
                 val existing = envelopeRepository.getEnvelopeById(envelopeId)
                 if (existing != null) {
                     val standardizedName = name.toStandardizedName()
@@ -706,15 +748,20 @@ class AccountCategoryHubViewModel(
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(addedAmount)
         if (roundedAdded <= 0.0) return
         viewModelScope.launch {
-            val newSaved = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                (goal.savedAmount + roundedAdded).coerceAtLeast(0.0)
-            )
-            goalRepository?.updateGoal(
-                goal.copy(
-                    savedAmount = newSaved,
-                    isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && newSaved >= goal.targetAmount)
+            val repo = goalRepository ?: return@launch
+            transactionRepository.runInTransaction {
+                val freshGoal = repo.getGoalById(goal.id) ?: return@runInTransaction
+                val newSaved = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                    (freshGoal.savedAmount + roundedAdded).coerceAtLeast(0.0)
                 )
-            )
+                repo.updateGoal(
+                    freshGoal.copy(
+                        savedAmount = newSaved,
+                        isCompleted = freshGoal.isCompleted ||
+                                (freshGoal.targetAmount > 0.0 && newSaved >= freshGoal.targetAmount)
+                    )
+                )
+            }
             _userMessage.trySend("Updated progress for \"${goal.name}\"")
         }
     }

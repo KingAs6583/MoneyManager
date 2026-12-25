@@ -101,4 +101,41 @@ class CalendarDayDeduplicatorTest {
         )
         assertEquals(StagedDuplicateStatus.NONE, oppositeDir.status)
     }
+
+    @Test
+    fun matchRow_fingerprintConsumedOneToOne() {
+        val t1 = ts(2026, 8, 10, 12, 0)
+        val ledgerEntry = CalendarCandidate(
+            journalId = 99L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(ledgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val first = index.matchRow(
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        val second = index.matchRow(
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, first.status)
+        assertEquals(99L, first.matchedJournalId)
+        assertEquals(StagedDuplicateStatus.NONE, second.status)
+    }
 }

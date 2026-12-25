@@ -93,10 +93,16 @@ fun LiquidateAssetScreen(
     var notesText by remember { mutableStateOf("") }
 
     val netBookValue = asset?.netBookValue ?: 0.0
-    val grossPrice = remember(grossPriceText) { grossPriceText.toDoubleOrNull() ?: 0.0 }
-    val sellingFee = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() ?: 0.0 }
+    val grossPriceRaw = remember(grossPriceText) { grossPriceText.toDoubleOrNull() }
+    val sellingFeeRaw = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() }
+    val grossValid =
+        grossPriceText.isBlank() || (grossPriceRaw != null && grossPriceRaw.isFinite() && grossPriceRaw >= 0.0)
+    val feeValid =
+        sellingFeeText.isBlank() || (sellingFeeRaw != null && sellingFeeRaw.isFinite() && sellingFeeRaw >= 0.0)
+    val grossPrice = if (grossValid) grossPriceRaw ?: 0.0 else 0.0
+    val sellingFee = if (feeValid) sellingFeeRaw ?: 0.0 else 0.0
     val netProceeds =
-        if (selectedType == "SOLD") (grossPrice - sellingFee).coerceAtLeast(0.0) else 0.0
+        if (selectedType == "SOLD") grossPrice - sellingFee else -sellingFee
     val diff = netProceeds - netBookValue
 
     AppScreenContainer(
@@ -282,7 +288,7 @@ fun LiquidateAssetScreen(
                 val isFeeWithinGross = sellingFee <= grossPrice
                 Button(
                     onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))),
+                    enabled = asset != null && grossValid && feeValid && (selectedType != "SOLD" || (grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense

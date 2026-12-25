@@ -173,6 +173,7 @@ internal class StatementLedgerCommitDelegate(
 
         // Paged commit (200 rows/page) keeps peak RAM flat on low-budget devices
         for (page in stagedRows.chunked(200)) {
+            var existingAssetNamesCache: MutableSet<String>? = null
             val minTs = page.minOf { it.timestamp }
             val maxTs = page.maxOf { it.timestamp }
             val distinctAccountIds = page
@@ -294,14 +295,19 @@ internal class StatementLedgerCommitDelegate(
                                 row.capitalizeAssetName?.trim()?.takeIf { it.isNotEmpty() }
                             if (capAssetName != null) {
                                 val stdAssetName = capAssetName.toStandardizedName()
+                                val existingAssetNames =
+                                    existingAssetNamesCache ?: database.accountDao()
+                                        .getAllAccounts()
+                                        .filter { it.type == AccountType.ASSET }
+                                        .mapTo(mutableSetOf()) { it.name.lowercase() }
+                                        .also { existingAssetNamesCache = it }
                                 var uniqueAssetAccountName = stdAssetName
                                 var suffix = 2
-                                while (database.accountDao()
-                                        .getAccountByName(uniqueAssetAccountName) != null
-                                ) {
+                                while (existingAssetNames.contains(uniqueAssetAccountName.lowercase())) {
                                     uniqueAssetAccountName = "$stdAssetName ($suffix)"
                                     suffix++
                                 }
+                                existingAssetNames.add(uniqueAssetAccountName.lowercase())
                                 val assetAccountId = database.accountDao().insertAccount(
                                     AccountEntity(
                                         name = uniqueAssetAccountName,
@@ -417,7 +423,8 @@ internal class StatementLedgerCommitDelegate(
                                                     accountId = catId,
                                                     amount = principalPart,
                                                     entryType = EntryType.DEBIT,
-                                                    notes = "Imported EMI Principal$extraNote"
+                                                    notes = "Imported EMI Principal$extraNote",
+                                                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
                                                 )
                                             )
                                         }
@@ -427,7 +434,8 @@ internal class StatementLedgerCommitDelegate(
                                                 accountId = interestExpId,
                                                 amount = interestPart,
                                                 entryType = EntryType.DEBIT,
-                                                notes = "Imported EMI Interest$extraNote"
+                                                notes = "Imported EMI Interest$extraNote",
+                                                postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
                                             )
                                         )
                                         add(
@@ -447,7 +455,12 @@ internal class StatementLedgerCommitDelegate(
                                             accountId = catId,
                                             amount = roundedDebit,
                                             entryType = EntryType.DEBIT,
-                                            notes = debitNote
+                                            notes = debitNote,
+                                            postingTag = if (row.splitLoanPrincipal) {
+                                                com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
+                                            } else {
+                                                null
+                                            }
                                         ),
                                         LedgerEntryEntity(
                                             journalId = 0,
@@ -477,6 +490,7 @@ internal class StatementLedgerCommitDelegate(
                                 )
                             }
                             database.ledgerDao().insertBalancedTransaction(journal, legs)
+                            syncDebtStatusIfLinked(catId)
                             chunkHandledIds.add(row.id)
                             movedCount++
                         } else if (roundedCredit > 0.0) {
@@ -509,6 +523,7 @@ internal class StatementLedgerCommitDelegate(
                                 )
                             )
                             database.ledgerDao().insertBalancedTransaction(journal, legs)
+                            syncDebtStatusIfLinked(catId)
                             chunkHandledIds.add(row.id)
                             movedCount++
                         }
@@ -634,7 +649,10 @@ internal class StatementLedgerCommitDelegate(
     ): Long = withContext(ioDispatcher) {
         val stdName = name.toStandardizedName()
         require(stdName.isNotEmpty()) { "Account name must not be blank" }
-        val roundedBalance = FinancialMathUtils.roundFiat(initialBalance.coerceAtLeast(0.0))
+        require(initialBalance.isFinite() && initialBalance >= 0.0) {
+            "Initial balance must be finite and non-negative: $initialBalance"
+        }
+        val roundedBalance = FinancialMathUtils.roundFiat(initialBalance)
         val now = System.currentTimeMillis()
 
         database.withTransaction {
@@ -684,6 +702,8 @@ internal class StatementLedgerCommitDelegate(
                 val cleanCounterparty = stdName
                     .removePrefix("Lent:")
                     .removePrefix("Owe:")
+                    .removePrefix("Receivable:")
+                    .removePrefix("Payable:")
                     .removePrefix("Loan:")
                     .trim()
                     .ifEmpty { stdName }
@@ -762,6 +782,20 @@ internal class StatementLedgerCommitDelegate(
             }
 
             accountId
+        }
+    }
+
+    private suspend fun syncDebtStatusIfLinked(accountId: Long) {
+        val debtRecord = database.debtLoanDao().getDebtLoanByAccountId(accountId) ?: return
+        if (debtRecord.status == com.fidluc.moneymanager.data.database.model.DebtStatus.DEFAULTED) {
+            return
+        }
+        val bal = database.debtLoanDao().getOutstandingBalance(accountId)
+        val nextStatus =
+            if (abs(bal) <= 0.005) com.fidluc.moneymanager.data.database.model.DebtStatus.SETTLED
+            else com.fidluc.moneymanager.data.database.model.DebtStatus.ACTIVE
+        if (nextStatus != debtRecord.status) {
+            database.debtLoanDao().updateDebtStatus(debtRecord.id, nextStatus)
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.documentfile.provider.DocumentFile
+import com.fidluc.moneymanager.core.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -143,7 +144,13 @@ object UserFolderBackupHelper {
                 }
             }
 
-            pruneRollingBackups(backupDir)
+            runCatching { pruneRollingBackups(backupDir) }
+                .onFailure {
+                    AppLogger.w(
+                        "UserFolderBackupHelper",
+                        "Failed to prune older rolling backups: ${it.message}"
+                    )
+                }
             Result.success(targetDoc.uri)
         } catch (e: Exception) {
             runCatching { targetDoc?.delete() }

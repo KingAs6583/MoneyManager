@@ -378,6 +378,7 @@ class StatsSplitViewModel(
                 _splitPeriodState.value.customCompRange
             }
         )
+        _selectedCategory.value = null
     }
 
     fun setBreakdownDomain(domain: BreakdownDomain) {

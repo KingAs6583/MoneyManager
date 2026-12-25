@@ -228,8 +228,8 @@ class DatabaseSeederTest : BaseDatabaseTest() {
             return bal
         }
 
-        // Rahul Sharma (Account 19): Disbursed 15k - Repaid 5k = 10,000 debit balance
-        assertEquals(10000.0, getNetBalance(19L), 0.01)
+        // Rahul Sharma (Account 19): Disbursed 15k - Repaid 5k + Split share 605 = 10,605 debit balance
+        assertEquals(10605.0, getNetBalance(19L), 0.01)
 
         // Priya Patel (Account 20): Disbursed 8k = 8,000 debit balance
         assertEquals(8000.0, getNetBalance(20L), 0.01)

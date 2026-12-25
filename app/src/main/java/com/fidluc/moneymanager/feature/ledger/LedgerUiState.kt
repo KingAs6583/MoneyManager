@@ -72,6 +72,7 @@ data class LedgerTransactionsUiState(
     val transactions: ImmutableList<JournalWithLegs> = persistentListOf(),
     val dayGroups: ImmutableList<LedgerDayGroup> = persistentListOf(),
     val accountMap: Map<Long, AccountEntity> = emptyMap(),
+    val hasMore: Boolean = false,
     val isLoading: Boolean = true
 )
 

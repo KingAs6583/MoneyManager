@@ -176,6 +176,27 @@ interface StagedImportDao {
 
     @Query(
         """
+        DELETE FROM staged_transactions
+        WHERE batch_id = :batchId
+          AND target_account_id = :accountId
+          AND status IN ('PENDING', 'UNCATEGORIZED')
+          AND duplicate_status IN ('EXACT_DUPLICATE', 'POSSIBLE_DUPLICATE')
+        """
+    )
+    suspend fun deleteDuplicatesInBatchForAccount(batchId: Long, accountId: Long): Int
+
+    @Query(
+        """
+        DELETE FROM staged_transactions
+        WHERE target_account_id = :accountId
+          AND status IN ('PENDING', 'UNCATEGORIZED')
+          AND duplicate_status IN ('EXACT_DUPLICATE', 'POSSIBLE_DUPLICATE')
+        """
+    )
+    suspend fun deleteAllPendingDuplicatesForAccount(accountId: Long): Int
+
+    @Query(
+        """
         UPDATE staged_transactions
         SET suggested_category_id = :categoryId,
             suggested_category_name = :categoryName,

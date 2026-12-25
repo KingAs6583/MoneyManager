@@ -42,7 +42,8 @@ private data class DataQueryState(
     val accountId: Long?,
     val type: String?,
     val calendar: Calendar,
-    val viewMode: LedgerViewMode
+    val viewMode: LedgerViewMode,
+    val accountFilterLimit: Int
 )
 
 /**
@@ -77,6 +78,7 @@ class LedgerViewModel(
     val searchQuery: StateFlow<String> = _searchQuery
 
     private val _selectedAccountId = MutableStateFlow<Long?>(null)
+    private val _accountFilterLimit = MutableStateFlow(100)
 
     private val _selectedTransactionType = MutableStateFlow<String?>(null)
 
@@ -92,13 +94,16 @@ class LedgerViewModel(
         .distinctUntilChanged()
 
     private val transactionsFlow = combine(
-        debouncedSearchQuery,
-        _selectedAccountId,
-        _selectedTransactionType,
-        _calendar,
-        _viewMode
-    ) { query, accountId, type, cal, mode ->
-        DataQueryState(query.trim(), accountId, type, cal, mode)
+        combine(
+            debouncedSearchQuery,
+            _selectedAccountId,
+            _selectedTransactionType
+        ) { query, accountId, type -> Triple(query.trim(), accountId, type) },
+        combine(_calendar, _viewMode, _accountFilterLimit) { cal, mode, limit ->
+            Triple(cal, mode, limit)
+        }
+    ) { (query, accountId, type), (cal, mode, limit) ->
+        DataQueryState(query, accountId, type, cal, mode, limit)
     }.distinctUntilChanged().flatMapLatest { state ->
         when {
             state.type == "VOIDED" -> {
@@ -151,7 +156,7 @@ class LedgerViewModel(
                     accountId = state.accountId,
                     startTime = startTime,
                     endTime = endTime,
-                    limit = 100
+                    limit = state.accountFilterLimit
                 )
             }
 
@@ -270,9 +275,10 @@ class LedgerViewModel(
         transactionsFlow,
         allAccountsFlow,
         activeFilterFlow,
-        dailyCashFlowFlow,
-        dateFormatFlow
-    ) { rawTransactions, accounts, (typeFilter, selectedAccountId, searchQuery), dailyCashFlows, dateFormatPattern ->
+        combine(dailyCashFlowFlow, dateFormatFlow, _accountFilterLimit) { daily, fmt, limit ->
+            Triple(daily, fmt, limit)
+        }
+    ) { rawTransactions, accounts, (typeFilter, selectedAccountId, searchQuery), (dailyCashFlows, dateFormatPattern, accountFilterLimit) ->
         val isUnfiltered = selectedAccountId == null && typeFilter == null && searchQuery.isBlank()
         val accMap = accounts.associateBy { it.id }
         val typeFilteredTransactions = if (typeFilter != null && typeFilter != "VOIDED") {
@@ -354,10 +360,16 @@ class LedgerViewModel(
             }
             .toImmutableList()
 
+        val hasMore = selectedAccountId != null &&
+                searchQuery.isBlank() &&
+                typeFilter != "VOIDED" &&
+                rawTransactions.size >= accountFilterLimit
+
         LedgerTransactionsUiState(
             transactions = typeFilteredTransactions.toImmutableList(),
             dayGroups = dayGroups,
             accountMap = accMap,
+            hasMore = hasMore,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -368,10 +380,12 @@ class LedgerViewModel(
 
 
     fun setViewMode(mode: LedgerViewMode) {
+        _accountFilterLimit.value = 100
         _viewMode.value = mode
     }
 
     fun onPreviousPeriod() {
+        _accountFilterLimit.value = 100
         val cal = _calendar.value.clone() as Calendar
         if (_viewMode.value == LedgerViewMode.MONTH) {
             cal.add(Calendar.MONTH, -1)
@@ -382,6 +396,7 @@ class LedgerViewModel(
     }
 
     fun onNextPeriod() {
+        _accountFilterLimit.value = 100
         val cal = _calendar.value.clone() as Calendar
         if (_viewMode.value == LedgerViewMode.MONTH) {
             cal.add(Calendar.MONTH, 1)
@@ -392,12 +407,17 @@ class LedgerViewModel(
     }
 
     fun onSelectDateMillis(timestampMillis: Long) {
+        _accountFilterLimit.value = 100
         val cal = Calendar.getInstance().apply {
             timeInMillis = timestampMillis
         }
         _calendar.value = cal
         _selectedDateKey.value =
             DateUtils.formatDate(cal.timeInMillis, DATE_KEY_PATTERN, Locale.US)
+    }
+
+    fun loadMoreAccountFiltered() {
+        _accountFilterLimit.value = (_accountFilterLimit.value + 100).coerceAtMost(5000)
     }
 
     fun toggleSearch() {
@@ -450,10 +470,12 @@ class LedgerViewModel(
     }
 
     fun onAccountFilterSelect(accountId: Long?) {
+        _accountFilterLimit.value = 100
         _selectedAccountId.value = accountId
     }
 
     fun onTypeFilterSelect(type: String?) {
+        _accountFilterLimit.value = 100
         _selectedTransactionType.value = type
     }
 
@@ -495,7 +517,7 @@ class LedgerViewModel(
     fun selectAllVisible() {
         val visibleIds = transactionsUiState.value.transactions
             .asSequence()
-            .filter { !it.journal.isVoided && it.journal.reversalOfId == null }
+            .filter { it.journal.reversalOfId == null }
             .map { it.journal.id }
             .toSet()
         _selectedJournalIds.value = visibleIds

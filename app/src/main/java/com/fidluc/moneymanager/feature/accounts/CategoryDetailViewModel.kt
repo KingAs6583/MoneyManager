@@ -322,8 +322,9 @@ class CategoryDetailViewModel(
 
     val categoryAccountMap: StateFlow<Map<Long, AccountEntity>> = combine(
         accountRepository.observeAccount(categoryId),
-        accountRepository.observeSubAccounts(categoryId)
-    ) { cat, subs ->
+        accountRepository.observeAllAccountsIncludingArchived()
+    ) { cat, allAccounts ->
+        val subs = allAccounts.filter { it.parentId == categoryId }
         (listOfNotNull(cat) + subs).associateBy { it.id }
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -403,6 +404,10 @@ class CategoryDetailViewModel(
     )
 
     fun saveAllocationRule(envelopeId: Long, percentage: Double) {
+        if (!percentage.isFinite() || percentage !in 0.0..100.0) {
+            _userMessage.trySend("Allocation percentage must be between 0 and 100.")
+            return
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.saveRule(

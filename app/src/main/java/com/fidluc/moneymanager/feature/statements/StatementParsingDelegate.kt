@@ -283,7 +283,7 @@ internal class StatementParsingDelegate(
             maxTimestamp = maxTs
         )
 
-        val fileName = uri.lastPathSegment ?: "statement"
+        val fileName = resolveDisplayName(uri)
         val batchId = sandboxRepository.stageStatementRows(
             targetAccountId = targetAccId,
             fileName = fileName,

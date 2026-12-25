@@ -407,7 +407,9 @@ class AddTransactionViewModel(
                         ?: emptyList()
                     val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
 
-                    debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                    if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
+                        debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                    }
 
                     val excludedPayableOffsets = oldDebitLegs
                         .groupBy { it.accountId }
@@ -621,7 +623,9 @@ class AddTransactionViewModel(
                             existing?.legs?.filter { it.entryType == EntryType.DEBIT }
                                 ?: emptyList()
                         val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
-                        debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                        if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
+                            debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                        }
                         transactionRepository.updateExpense(
                             journalId = journalId,
                             amount = amount,

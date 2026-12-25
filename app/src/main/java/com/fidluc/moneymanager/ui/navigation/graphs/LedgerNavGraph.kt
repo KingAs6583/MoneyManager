@@ -230,13 +230,19 @@ fun NavGraphBuilder.ledgerNavGraph(
                 scope.launch {
                     val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
                     if (debtLoan != null) {
+                        val journalWithLegs = if (debtLoan.debtType == DebtType.FORMAL_LOAN) {
+                            app.debtLoanRepository.getJournalWithLegsById(journalId)
+                        } else null
                         val isFormalLoanOrigination = debtLoan.debtType == DebtType.FORMAL_LOAN &&
-                                (isOpeningBalance || run {
-                                    val journal = app.debtLoanRepository
-                                        .getJournalWithLegsById(journalId)
-                                        ?.journal
-                                    journal != null && isLoanOriginationDescription(journal.description)
-                                })
+                                (isOpeningBalance || (journalWithLegs != null && isLoanOriginationDescription(
+                                    journalWithLegs.journal.description
+                                )))
+                        val isFormalLoanTopUp = debtLoan.debtType == DebtType.FORMAL_LOAN &&
+                                journalWithLegs != null &&
+                                com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                                    journalWithLegs,
+                                    debtLoan.accountId
+                                )
                         when {
                             isOpeningBalance || isFormalLoanOrigination -> navController.navigate(
                                 AppRoutes.CreateDebtLoanRoute(debtLoanId = debtLoan.id)
@@ -245,7 +251,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                             debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
                                 AppRoutes.LoanTransactionRoute(
                                     debtLoanId = debtLoan.id,
-                                    editJournalId = journalId
+                                    editJournalId = journalId,
+                                    initialTab = if (isFormalLoanTopUp) 2 else 0
                                 )
                             )
 

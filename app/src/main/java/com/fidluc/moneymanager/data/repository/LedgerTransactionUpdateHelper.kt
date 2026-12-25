@@ -6,12 +6,10 @@ import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.data.database.model.SourceType
 
 /**
  * Helper encapsulating atomic in-place double-entry transaction updates (expense, income, transfer).
@@ -125,22 +123,14 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            linkedAssetId = linkedAssetId,
-            taxAmount = roundedTax,
-            frictionalCost = roundedFriction,
-            splitGrossTaxAmount = null,
-            splitGrossFrictionAmount = null
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
-            isVoided = false,
             linkedAssetId = linkedAssetId,
             taxAmount = roundedTax,
             frictionalCost = roundedFriction,
@@ -206,19 +196,14 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            taxAmount = roundedTax,
-            frictionalCost = roundedFriction
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
-            isVoided = false,
             taxAmount = roundedTax,
             frictionalCost = roundedFriction
         )
@@ -251,7 +236,7 @@ internal class LedgerTransactionUpdateHelper(
                             break
                         }
                     }
-                    if (matchedWithholdingAccountId == null && existingJournal != null && existingJournal.taxAmount > 0.0) {
+                    if (matchedWithholdingAccountId == null && existingJournal.taxAmount > 0.0) {
                         val nonDepositNonFee = candidateLegs.firstOrNull { leg ->
                             val acc = accDao.getAccountById(leg.accountId)
                             acc != null && acc.type == AccountType.ASSET &&
@@ -323,15 +308,13 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedNotes = notes.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            sourceType = SourceType.MANUAL,
-            isVoided = false
         )
 
         val legs = listOf(

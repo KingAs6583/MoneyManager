@@ -42,7 +42,7 @@ object CalendarDayDeduplicator {
         private val timeZone: TimeZone = TimeZone.getDefault()
     ) {
         private val byFingerprint =
-            HashMap<String, CalendarCandidate>(ledgerCandidates.size + pendingSandboxCandidates.size)
+            HashMap<String, ArrayDeque<MutableCandidateEntry>>(ledgerCandidates.size + pendingSandboxCandidates.size)
         private val byReference = HashMap<String, CalendarCandidate>(ledgerCandidates.size)
         private val byDaySignedKey = HashMap<DaySignedKey, ArrayDeque<MutableCandidateEntry>>()
         private val ledgerFuzzyWindow =
@@ -55,13 +55,14 @@ object CalendarDayDeduplicator {
             combined.addAll(pendingSandboxCandidates)
 
             for (cand in combined) {
+                val entry = MutableCandidateEntry(cand)
                 if (cand.fingerprint.isNotBlank()) {
-                    byFingerprint.putIfAbsent(cand.fingerprint, cand)
+                    byFingerprint.getOrPut(cand.fingerprint) { ArrayDeque(2) }
+                        .addLast(entry)
                 }
                 if (cand.referenceNo.startsWith("REF-")) {
                     byReference.putIfAbsent(cand.referenceNo, cand)
                 }
-                val entry = MutableCandidateEntry(cand)
                 val cents = toSignedCents(cand.amount, cand.isDebit)
                 if (cents != 0L) {
                     val key = DaySignedKey(toEpochDay(cand.timestamp, timeZone), cents)
@@ -102,9 +103,12 @@ object CalendarDayDeduplicator {
                 )
             }
 
-            val fpExact = byFingerprint[fingerprint]
-            if (fpExact != null && (excludeStagedId == null || fpExact.stagedId != excludeStagedId)) {
-                markConsumed(fpExact, timeZone)
+            val fpExactEntry = byFingerprint[fingerprint]?.firstOrNull { entry ->
+                !entry.consumed && (excludeStagedId == null || entry.candidate.stagedId != excludeStagedId)
+            }
+            if (fpExactEntry != null) {
+                fpExactEntry.consumed = true
+                val fpExact = fpExactEntry.candidate
                 return DuplicateMatchResult(
                     status = StagedDuplicateStatus.EXACT_DUPLICATE,
                     matchedJournalId = fpExact.journalId,

@@ -159,6 +159,8 @@ fun NavGraphBuilder.accountsNavGraph(
                                 val cleanName = account.name
                                     .removePrefix("Lent: ")
                                     .removePrefix("Owe: ")
+                                    .removePrefix("Receivable: ")
+                                    .removePrefix("Payable: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
@@ -327,6 +329,8 @@ fun NavGraphBuilder.accountsNavGraph(
                                 val cleanName = account.name
                                     .removePrefix("Lent: ")
                                     .removePrefix("Owe: ")
+                                    .removePrefix("Receivable: ")
+                                    .removePrefix("Payable: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",

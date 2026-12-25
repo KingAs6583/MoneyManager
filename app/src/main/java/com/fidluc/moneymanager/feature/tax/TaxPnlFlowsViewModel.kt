@@ -56,20 +56,21 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observeDepreciationTotalBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime)
+    }
+
+    private val activeFyPrepaidTaxFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observePrepaidTaxTotalsBetween(boundary.startTime, boundary.endTime)
+    }
+
     private val activeFyTaxProvisionFlow = combine(
-        fyBoundaryFlow.flatMapLatest { boundary ->
-            combine(
-                investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime),
-                transactionRepository.observePrepaidTaxTotalsBetween(
-                    boundary.startTime,
-                    boundary.endTime
-                )
-            ) { trades, prepaid -> trades to prepaid }
-        },
+        activeFyTradesFlow,
+        activeFyPrepaidTaxFlow,
         activeFyIncomeCategoriesFlow,
         activeFySpendingCategoriesFlow,
         taxTemplateRepository.activeProfileFlow
-    ) { (trades, prepaid), incomeCats, spendingCats, profile ->
+    ) { trades, prepaid, incomeCats, spendingCats, profile ->
         val grossIncome = incomeCats.sumOf { it.totalAmount }
         val allowableDeductions = if (profile.allowItemizedDeductions) {
             extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable

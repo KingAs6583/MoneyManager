@@ -40,7 +40,9 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
             accountDao = accountDao,
             investmentTradeDao = investmentTradeDao,
             investmentDao = investmentDao,
-            ioDispatcher = testDispatcher
+            ioDispatcher = testDispatcher,
+            ledgerAnalyticsDao = ledgerAnalyticsDao,
+            database = db
         )
     }
 

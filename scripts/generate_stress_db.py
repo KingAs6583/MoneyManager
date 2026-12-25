@@ -604,7 +604,7 @@ def verify_database(conn: sqlite3.Connection) -> None:
         raise AssertionError(f"Non-MONTHLY loan-linked recurring rules found: {bad_recurring}")
 
 
-def generate_stress_database(out_path: str, target_count: int, staged_count: int, seed: int, verify: bool):
+def generate_stress_database(out_path: str, target_count: int, staged_count: int = 0, seed: int = 42, verify: bool = True):
     if os.path.exists(out_path):
         os.remove(out_path)
 

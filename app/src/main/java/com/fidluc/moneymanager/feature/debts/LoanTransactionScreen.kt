@@ -73,6 +73,7 @@ fun LoanTransactionScreen(
     initialNotes: String? = null,
     initialTimestamp: Long? = null,
     initialTab: Int = 0,
+    isEditDataReady: Boolean = true,
     activeLoans: List<DebtLoanEntity>,
     loanRemainingBalances: Map<Long, Double> = emptyMap(),
     bankAccounts: List<AccountEntity>,
@@ -105,8 +106,21 @@ fun LoanTransactionScreen(
     val scope = rememberCoroutineScope()
 
     val isEditMode = editJournalId != null && editJournalId > 0L
-    val tabs = LOAN_TX_TABS
-    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    val isEditingTopUp = isEditMode && initialTab == 2
+    val tabs = when {
+        isEditingTopUp -> listOf("Top-Up")
+        isEditMode -> listOf("Pay EMI", "Prepay")
+        else -> LOAN_TX_TABS
+    }
+    var selectedTab by rememberSaveable {
+        mutableIntStateOf(
+            when {
+                isEditingTopUp -> 2
+                isEditMode -> initialTab.coerceIn(0, 1)
+                else -> initialTab
+            }
+        )
+    }
 
     var selectedLoanId by rememberSaveable { mutableStateOf(initialLoanId) }
     val selectedLoan = remember(activeLoans, selectedLoanId) {
@@ -133,6 +147,7 @@ fun LoanTransactionScreen(
 
     LaunchedEffect(
         isEditMode,
+        isEditDataReady,
         editJournalId,
         initialPrincipal,
         initialInterest,
@@ -143,12 +158,12 @@ fun LoanTransactionScreen(
         initialTimestamp,
         initialTab
     ) {
-        if (isEditMode && !didPrefillEdit && initialPrincipal != null) {
+        if (isEditMode && isEditDataReady && !didPrefillEdit) {
             selectedTab = initialTab
             selectedBankId = initialBankAccountId
             selectedInterestExpenseAccountId = initialInterestExpenseAccountId
             initialTimestamp?.let { selectedTimestamp = it }
-            principalText = initialPrincipal.let {
+            principalText = initialPrincipal?.let {
                 if (it % 1.0 == 0.0) it.toLong().toString()
                 else String.format(java.util.Locale.US, "%.2f", it)
             } ?: ""
@@ -173,18 +188,13 @@ fun LoanTransactionScreen(
             val emi = selectedLoan.emiAmount ?: 0.0
             val remaining = loanRemainingBalances[selectedLoan.id] ?: selectedLoan.principalAmount
             if (emi > 0.0) {
-                val monthlyRate = if (selectedLoan.interestRate > 0.0) {
-                    (selectedLoan.interestRate / 100.0) / 12.0
-                } else {
-                    0.0
-                }
-                val estimatedInterest = if (monthlyRate > 0.0 && remaining > 0.0) {
-                    kotlin.math.round((remaining * monthlyRate) * 100.0) / 100.0
-                } else {
-                    0.0
-                }
-                val cappedInterest = estimatedInterest.coerceIn(0.0, emi)
-                val rawPrincipal = (emi - cappedInterest).coerceAtLeast(0.0)
+                val (rawPrincipal, cappedInterest) = com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine.calculateSmartSplit(
+                    totalPayment = emi,
+                    outstandingBalance = remaining,
+                    annualInterestRatePercent = selectedLoan.interestRate,
+                    interestType = selectedLoan.interestType,
+                    originalPrincipal = selectedLoan.principalAmount
+                )
                 val cappedPrincipal = if (remaining > 0.0) {
                     rawPrincipal.coerceAtMost(remaining)
                 } else {
@@ -201,7 +211,7 @@ fun LoanTransactionScreen(
                     } else {
                         String.format(java.util.Locale.US, "%.2f", cappedInterest)
                     }
-                } else if (monthlyRate == 0.0 && (interestText.isBlank() || isNewLoan)) {
+                } else if (selectedLoan.interestRate <= 0.0 && (interestText.isBlank() || isNewLoan)) {
                     interestText = "0"
                 }
                 lastPrefilledLoanId = currentLoanId
@@ -254,23 +264,40 @@ fun LoanTransactionScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Please select a bank account") }
                                 return@Button
                             }
-                            val principal = principalText.toDoubleOrNull() ?: 0.0
+                            val trimmedPrincipal = principalText.trim()
+                            val principal = if (trimmedPrincipal.isEmpty()) 0.0 else {
+                                trimmedPrincipal.toDoubleOrNull()
+                                    ?.takeIf { it.isFinite() && it >= 0.0 }
+                                    ?: run {
+                                        scope.launch { snackbarHostState.showSnackbar("Principal must be a valid non-negative number") }
+                                        return@Button
+                                    }
+                            }
                             val interest = if (selectedTab == 0 || selectedTab == 1) {
-                                interestText.toDoubleOrNull() ?: 0.0
+                                val trimmedInterest = interestText.trim()
+                                if (trimmedInterest.isEmpty()) 0.0 else {
+                                    trimmedInterest.toDoubleOrNull()
+                                        ?.takeIf { it.isFinite() && it >= 0.0 }
+                                        ?: run {
+                                            scope.launch { snackbarHostState.showSnackbar("Interest must be a valid non-negative number") }
+                                            return@Button
+                                        }
+                                }
                             } else {
                                 0.0
                             }
                             val foreclosureCharges = if (selectedTab == 1) {
-                                foreclosureChargesText.toDoubleOrNull() ?: 0.0
+                                val trimmedCharges = foreclosureChargesText.trim()
+                                if (trimmedCharges.isEmpty()) 0.0 else {
+                                    trimmedCharges.toDoubleOrNull()
+                                        ?.takeIf { it.isFinite() && it >= 0.0 }
+                                        ?: run {
+                                            scope.launch { snackbarHostState.showSnackbar("Foreclosure charges must be a valid non-negative number") }
+                                            return@Button
+                                        }
+                                }
                             } else {
                                 0.0
-                            }
-                            if (!principal.isFinite() || principal < 0.0 ||
-                                !interest.isFinite() || interest < 0.0 ||
-                                !foreclosureCharges.isFinite() || foreclosureCharges < 0.0
-                            ) {
-                                scope.launch { snackbarHostState.showSnackbar("Amounts must be valid non-negative numbers") }
-                                return@Button
                             }
                             if (principal + interest + foreclosureCharges <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
@@ -278,12 +305,18 @@ fun LoanTransactionScreen(
                             }
                             if (selectedTab != 2) {
                                 val remainingBalance = loanRemainingBalances[selectedLoan.id]
-                                if (remainingBalance != null && remainingBalance > 0.0 && principal > remainingBalance + 0.01) {
+                                val effectiveRemaining =
+                                    if (isEditMode && remainingBalance != null) {
+                                        remainingBalance + (initialPrincipal ?: 0.0)
+                                    } else {
+                                        remainingBalance
+                                    }
+                                if (effectiveRemaining != null && effectiveRemaining > 0.0 && principal > effectiveRemaining + 0.01) {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
                                             "Principal cannot exceed remaining balance (${
                                                 formatter.formatExact(
-                                                    remainingBalance
+                                                    effectiveRemaining
                                                 )
                                             })"
                                         )
@@ -332,7 +365,11 @@ fun LoanTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
+                            text = when {
+                                isSubmitting -> "Saving..."
+                                isEditMode -> "Save Changes"
+                                else -> "Save ${tabs.getOrElse(selectedTab) { "Payment" }}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary
@@ -354,8 +391,17 @@ fun LoanTransactionScreen(
         ) {
             TransactionFormHeader(
                 tabs = tabs,
-                selectedTabIndex = selectedTab,
-                onTabSelected = { selectedTab = it },
+                selectedTabIndex = if (isEditingTopUp) 0 else selectedTab.coerceIn(
+                    0,
+                    tabs.lastIndex
+                ),
+                onTabSelected = { idx ->
+                    when {
+                        isEditingTopUp -> selectedTab = 2
+                        isEditMode -> if (idx in 0..1) selectedTab = idx
+                        else -> selectedTab = idx
+                    }
+                },
                 selectedTimestamp = selectedTimestamp,
                 onDatePickerClick = { showDatePicker = true },
                 amountText = principalText,
@@ -365,28 +411,61 @@ fun LoanTransactionScreen(
                 themeTabColor = accentColor
             )
 
-            TransactionBottomSheetSelector(
-                label = "Loan Account",
-                items = activeLoans,
-                selectedItem = selectedLoan,
-                onSelect = { selectedLoanId = it.id },
-                itemLabel = { it.counterpartyName },
-                itemKey = { it.id },
-                itemSecondaryLabel = { loan ->
-                    val remaining = loanRemainingBalances[loan.id]
-                    val emi = loan.emiAmount ?: 0.0
-                    when {
-                        remaining != null && remaining > 0.0 ->
-                            "Bal ${formatter.formatOverview(remaining)}"
-
-                        emi > 0.0 -> "EMI ${formatter.formatOverview(emi)}"
-                        else -> "Principal ${formatter.formatOverview(loan.principalAmount)}"
+            if (isEditMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Loan Account (Locked)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = selectedLoan?.counterpartyName ?: "Linked Loan",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val remaining = selectedLoan?.let { loanRemainingBalances[it.id] }
+                        if (remaining != null && remaining > 0.0) {
+                            Text(
+                                text = "Current Bal ${formatter.formatOverview(remaining)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                },
-                searchPlaceholder = "Search loan...",
-                onAddNewClick = onCreateNewLoan,
-                addNewLabel = "+ Add New Bank Loan"
-            )
+                }
+            } else {
+                TransactionBottomSheetSelector(
+                    label = "Loan Account",
+                    items = activeLoans,
+                    selectedItem = selectedLoan,
+                    onSelect = { selectedLoanId = it.id },
+                    itemLabel = { it.counterpartyName },
+                    itemKey = { it.id },
+                    itemSecondaryLabel = { loan ->
+                        val remaining = loanRemainingBalances[loan.id]
+                        val emi = loan.emiAmount ?: 0.0
+                        when {
+                            remaining != null && remaining > 0.0 ->
+                                "Bal ${formatter.formatOverview(remaining)}"
+
+                            emi > 0.0 -> "EMI ${formatter.formatOverview(emi)}"
+                            else -> "Principal ${formatter.formatOverview(loan.principalAmount)}"
+                        }
+                    },
+                    searchPlaceholder = "Search loan...",
+                    onAddNewClick = onCreateNewLoan,
+                    addNewLabel = "+ Add New Bank Loan"
+                )
+            }
 
             TransactionBottomSheetSelector(
                 label = if (selectedTab == 2) "Deposit To Bank" else "Pay From Bank",
@@ -430,11 +509,16 @@ fun LoanTransactionScreen(
 
             if (selectedTab == 1) {
                 val remainingBalance = selectedLoan?.let { loanRemainingBalances[it.id] } ?: 0.0
-                if (remainingBalance > 0.0) {
-                    val formattedRemaining = if (remainingBalance % 1.0 == 0.0) {
-                        remainingBalance.toLong().toString()
+                val targetForeclosure = if (isEditMode && selectedLoan?.id == initialLoanId) {
+                    remainingBalance + (initialPrincipal ?: 0.0)
+                } else {
+                    remainingBalance
+                }
+                if (targetForeclosure > 0.0) {
+                    val formattedRemaining = if (targetForeclosure % 1.0 == 0.0) {
+                        targetForeclosure.toLong().toString()
                     } else {
-                        remainingBalance.toString()
+                        String.format(java.util.Locale.US, "%.2f", targetForeclosure)
                     }
                     val isFullForeclosureSelected = principalText == formattedRemaining
                     Row(
@@ -443,7 +527,7 @@ fun LoanTransactionScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Remaining: ${formatter.formatExact(remainingBalance)}",
+                            text = "Remaining: ${formatter.formatExact(targetForeclosure)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

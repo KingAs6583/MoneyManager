@@ -40,6 +40,7 @@ object DatabaseBackupEngine {
     private const val MAX_RESTORE_BYTES = 100L * 1024L * 1024L
     private const val META_PREFS = "mm_export_meta"
     private const val KEY_DEVICE_ID = "device_id"
+    private val backupSnapshotLock = Any()
 
     /**
      * Atomically increments `export_version` and stamps `device_id` + `exported_at`
@@ -142,6 +143,38 @@ object DatabaseBackupEngine {
         }
     }
 
+    private inline fun <T> withConsistentSnapshotLock(
+        database: MoneyManagerDatabase,
+        liveDbFile: File,
+        block: () -> T
+    ): T {
+        val walFile = File("${liveDbFile.absolutePath}-wal")
+        val maxAttempts = 3
+        synchronized(backupSnapshotLock) {
+            val sdb = database.openHelper.writableDatabase
+            for (attempt in 1..maxAttempts) {
+                checkpointWal(database)
+                sdb.beginTransaction()
+                if (walFile.exists() && walFile.length() > 0L) {
+                    sdb.endTransaction()
+                    if (attempt == maxAttempts) {
+                        throw IllegalStateException(
+                            "Database WAL was modified concurrently during backup snapshot after $maxAttempts attempts."
+                        )
+                    }
+                    Thread.sleep(25L * attempt)
+                    continue
+                }
+                return try {
+                    block()
+                } finally {
+                    sdb.endTransaction()
+                }
+            }
+            error("Unreachable snapshot retry state")
+        }
+    }
+
     /**
      * Creates a 1-tap local quick backup inside the sandboxed app files directory.
      * Automatically prunes older backups to enforce rolling retention.
@@ -154,7 +187,6 @@ object DatabaseBackupEngine {
     ): LocalBackupItem {
         onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
         bumpExportMetadata(context, database)
-        checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         if (!liveDbFile.exists()) {
@@ -173,33 +205,35 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        FileInputStream(liveDbFile).use { input ->
-            FileOutputStream(backupFile).use { output ->
-                if (isEncrypted) {
-                    BackupCryptoHelper.encryptStream(
-                        sourceStream = input,
-                        destStream = output,
-                        password = password,
-                        totalBytes = liveDbFile.length(),
-                        onProgress = { p ->
-                            onProgress?.invoke(
-                                "Encrypting database...",
-                                0.40f + (p * 0.45f)
-                            )
-                        }
-                    )
-                } else {
-                    BackupCryptoHelper.copyStream(
-                        sourceStream = input,
-                        destStream = output,
-                        totalBytes = liveDbFile.length(),
-                        onProgress = { p ->
-                            onProgress?.invoke(
-                                "Copying database...",
-                                0.40f + (p * 0.45f)
-                            )
-                        }
-                    )
+        withConsistentSnapshotLock(database, liveDbFile) {
+            FileInputStream(liveDbFile).use { input ->
+                FileOutputStream(backupFile).use { output ->
+                    if (isEncrypted) {
+                        BackupCryptoHelper.encryptStream(
+                            sourceStream = input,
+                            destStream = output,
+                            password = password,
+                            totalBytes = liveDbFile.length(),
+                            onProgress = { p ->
+                                onProgress?.invoke(
+                                    "Encrypting database...",
+                                    0.40f + (p * 0.45f)
+                                )
+                            }
+                        )
+                    } else {
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = liveDbFile.length(),
+                            onProgress = { p ->
+                                onProgress?.invoke(
+                                    "Copying database...",
+                                    0.40f + (p * 0.45f)
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -229,7 +263,6 @@ object DatabaseBackupEngine {
     ) {
         onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
         bumpExportMetadata(context, database)
-        checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         if (!liveDbFile.exists()) {
@@ -242,22 +275,34 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        FileInputStream(liveDbFile).use { input ->
-            if (isEncrypted) {
-                BackupCryptoHelper.encryptStream(
-                    sourceStream = input,
-                    destStream = outputStream,
-                    password = password,
-                    totalBytes = liveDbFile.length(),
-                    onProgress = { p -> onProgress?.invoke("Encrypting...", 0.40f + (p * 0.50f)) }
-                )
-            } else {
-                BackupCryptoHelper.copyStream(
-                    sourceStream = input,
-                    destStream = outputStream,
-                    totalBytes = liveDbFile.length(),
-                    onProgress = { p -> onProgress?.invoke("Streaming...", 0.40f + (p * 0.50f)) }
-                )
+        withConsistentSnapshotLock(database, liveDbFile) {
+            FileInputStream(liveDbFile).use { input ->
+                if (isEncrypted) {
+                    BackupCryptoHelper.encryptStream(
+                        sourceStream = input,
+                        destStream = outputStream,
+                        password = password,
+                        totalBytes = liveDbFile.length(),
+                        onProgress = { p ->
+                            onProgress?.invoke(
+                                "Encrypting...",
+                                0.40f + (p * 0.50f)
+                            )
+                        }
+                    )
+                } else {
+                    BackupCryptoHelper.copyStream(
+                        sourceStream = input,
+                        destStream = outputStream,
+                        totalBytes = liveDbFile.length(),
+                        onProgress = { p ->
+                            onProgress?.invoke(
+                                "Streaming...",
+                                0.40f + (p * 0.50f)
+                            )
+                        }
+                    )
+                }
             }
         }
 

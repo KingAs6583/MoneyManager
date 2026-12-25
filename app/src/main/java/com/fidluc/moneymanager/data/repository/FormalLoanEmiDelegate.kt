@@ -91,8 +91,12 @@ internal class FormalLoanEmiDelegate(
                 validateAndRoundAmounts(principalAmount, interestAmount, foreclosureCharges)
 
             val debt = debtLoanDao.getDebtLoanById(debtId) ?: return@run 0L
-            val existing = ledgerDao.getJournalEntryById(journalId) ?: return@run 0L
-            val updatedJournal = existing.copy(
+            val existingWithLegs = ledgerDao.getJournalWithLegsById(journalId) ?: return@run 0L
+            require(!existingWithLegs.journal.isVoided && existingWithLegs.journal.reversalOfId == null) {
+                "Voided or reversal transactions cannot be edited."
+            }
+            val originalAccountIds = existingWithLegs.legs.map { it.accountId }.toSet()
+            val updatedJournal = existingWithLegs.journal.copy(
                 timestamp = timestamp,
                 description = buildDescription(roundedCharges, debt.counterpartyName),
                 updatedAt = System.currentTimeMillis()
@@ -112,7 +116,7 @@ internal class FormalLoanEmiDelegate(
             )
 
             ledgerDao.updateBalancedTransaction(journalId, updatedJournal, legs)
-            syncDebtStatusesForAccounts(setOf(loanAccountId))
+            syncDebtStatusesForAccounts(originalAccountIds + loanAccountId)
             journalId
         }
     }
@@ -199,7 +203,8 @@ internal class FormalLoanEmiDelegate(
                     accountId = loanAccountId,
                     amount = roundedPrincipal,
                     entryType = EntryType.DEBIT,
-                    notes = if (notes.isNotBlank()) "$notes (Principal)" else "EMI Principal"
+                    notes = if (notes.isNotBlank()) "$notes (Principal)" else "EMI Principal",
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
                 )
             )
         }
@@ -211,19 +216,33 @@ internal class FormalLoanEmiDelegate(
                     interestExpenseAccountId
                 } else {
                     val allAccounts = accounts()
-                    allAccounts.firstOrNull {
+                    val matched = allAccounts.firstOrNull {
                         it.type == AccountType.EXPENSE && (it.name.contains(
                             "Interest",
                             ignoreCase = true
                         ) || it.name.contains("Finance", ignoreCase = true))
-                    }?.id ?: SystemCategoryProvisioner.ensureSystemCategory(
-                        accountDao = accountDao,
-                        parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
-                        childName = "Interest Expense",
-                        type = AccountType.EXPENSE,
-                        subType = AccountSubType.EXPENSE_CATEGORY,
-                        existingAccounts = allAccounts
-                    )
+                    }
+                    if (matched != null) {
+                        if (!matched.isActive) {
+                            accountDao.updateAccount(
+                                matched.copy(
+                                    isActive = true,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                            cachedAccounts = null
+                        }
+                        matched.id
+                    } else {
+                        SystemCategoryProvisioner.ensureSystemCategory(
+                            accountDao = accountDao,
+                            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                            childName = "Interest Expense",
+                            type = AccountType.EXPENSE,
+                            subType = AccountSubType.EXPENSE_CATEGORY,
+                            existingAccounts = allAccounts
+                        ).also { cachedAccounts = null }
+                    }
                 }
             legs.add(
                 LedgerEntryEntity(
@@ -231,7 +250,8 @@ internal class FormalLoanEmiDelegate(
                     accountId = resolvedExpenseId,
                     amount = roundedInterest,
                     entryType = EntryType.DEBIT,
-                    notes = if (notes.isNotBlank()) "$notes (Interest)" else "Loan Interest Expense"
+                    notes = if (notes.isNotBlank()) "$notes (Interest)" else "Loan Interest Expense",
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
                 )
             )
         }
@@ -243,21 +263,35 @@ internal class FormalLoanEmiDelegate(
                     foreclosureExpenseAccountId
                 } else {
                     val allAccounts = accounts()
-                    allAccounts.firstOrNull {
+                    val matched = allAccounts.firstOrNull {
                         it.type == AccountType.EXPENSE && (
                                 it.name.contains("Foreclosure", ignoreCase = true) ||
                                         it.name.contains("Prepayment", ignoreCase = true) ||
                                         it.name.contains("Bank Charges", ignoreCase = true) ||
                                         it.name.contains("Finance", ignoreCase = true)
                                 )
-                    }?.id ?: SystemCategoryProvisioner.ensureSystemCategory(
-                        accountDao = accountDao,
-                        parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
-                        childName = "Loan Foreclosure Charges",
-                        type = AccountType.EXPENSE,
-                        subType = AccountSubType.EXPENSE_CATEGORY,
-                        existingAccounts = allAccounts
-                    )
+                    }
+                    if (matched != null) {
+                        if (!matched.isActive) {
+                            accountDao.updateAccount(
+                                matched.copy(
+                                    isActive = true,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                            cachedAccounts = null
+                        }
+                        matched.id
+                    } else {
+                        SystemCategoryProvisioner.ensureSystemCategory(
+                            accountDao = accountDao,
+                            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_EXPENSE,
+                            childName = "Loan Foreclosure Charges",
+                            type = AccountType.EXPENSE,
+                            subType = AccountSubType.EXPENSE_CATEGORY,
+                            existingAccounts = allAccounts
+                        ).also { cachedAccounts = null }
+                    }
                 }
             legs.add(
                 LedgerEntryEntity(
@@ -265,7 +299,8 @@ internal class FormalLoanEmiDelegate(
                     accountId = resolvedChargeExpenseId,
                     amount = roundedCharges,
                     entryType = EntryType.DEBIT,
-                    notes = if (notes.isNotBlank()) "$notes (Foreclosure Charges)" else "Loan Foreclosure / Prepayment Charges"
+                    notes = if (notes.isNotBlank()) "$notes (Foreclosure Charges)" else "Loan Foreclosure / Prepayment Charges",
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
                 )
             )
         }

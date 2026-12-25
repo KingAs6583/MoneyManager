@@ -71,11 +71,11 @@ fun LiquidateFixedIncomeScreen(
         mutableStateOf(bankAccounts.firstOrNull()?.id)
     }
 
-    val parsedAmount = settlementAmountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = settlementAmountText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
     val parsedPenalty = if (!isEarlyBreak || penaltyAmountText.isBlank()) {
         0.0
     } else {
-        penaltyAmountText.trim().toDoubleOrNull()
+        penaltyAmountText.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
     }
     val penaltyError = isEarlyBreak && penaltyAmountText.isNotBlank() &&
             (parsedPenalty == null || parsedPenalty < 0.0)

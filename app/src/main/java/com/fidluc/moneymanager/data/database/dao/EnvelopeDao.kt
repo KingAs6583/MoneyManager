@@ -407,7 +407,8 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis(),
         notes: String = "Inter-envelope transfer"
     ) {
-        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        require(amount.isFinite() && roundedAmount > 0.0) { "Transfer amount must be strictly positive: $amount" }
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
         val sourceEnvelope = getEnvelopeById(fromEnvelopeId)
@@ -418,7 +419,7 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = fromEnvelopeId,
-                amount = -amount,
+                amount = -roundedAmount,
                 transferToEnvelopeId = toEnvelopeId,
                 timestamp = timestamp,
                 notes = notes
@@ -428,7 +429,7 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = toEnvelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 transferToEnvelopeId = fromEnvelopeId,
                 timestamp = timestamp,
                 notes = notes

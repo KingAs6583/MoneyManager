@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.BrokerLotBadge
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -169,7 +170,7 @@ class InvestmentRepository(
                 IntentTag.LONG_TERM
             )
         }
-        val accountsFlow = accountDao?.observeAllActiveAccounts() ?: flowOf(emptyList())
+        val accountsFlow = accountDao?.observeAllAccountsIncludingArchived() ?: flowOf(emptyList())
 
         return combine(positionsFlow, accountsFlow) { positions, accounts ->
             val accountNameMap = accounts.associate { it.id to it.name }
@@ -205,8 +206,8 @@ class InvestmentRepository(
                     val maturityDate = primaryPos?.maturityDate
                     val now = System.currentTimeMillis()
                     val accrued = if (isFixedIncome && primaryPos != null) {
-                        if (scripAssetType == "BOND" || !primaryPos.isCumulative) {
-                            scripPositions.sumOf { pos ->
+                        scripPositions.sumOf { pos ->
+                            if (scripAssetType == "BOND" || !pos.isCumulative) {
                                 val posPrincipal = if (pos.faceValue > 0.0) {
                                     pos.faceValue * pos.quantity
                                 } else {
@@ -218,9 +219,7 @@ class InvestmentRepository(
                                     startDate = pos.startDate,
                                     currentDate = now
                                 )
-                            }
-                        } else {
-                            scripPositions.sumOf { pos ->
+                            } else {
                                 val posPrincipal = pos.quantity * pos.averageBuyPrice
                                 val compoundingPerYear =
                                     FixedIncomeCalculator.parseCompoundingPerYear(pos.compoundingFrequency)
@@ -351,6 +350,14 @@ class InvestmentRepository(
                 val cleanOld = oldSymbol.trim().uppercase()
                 val cleanNew = newSymbol.trim().uppercase()
                 require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+                require(newCurrentPrice.isFinite() && newCurrentPrice >= 0.0) {
+                    "Current price must be finite and non-negative."
+                }
+                if (newAverageBuyPrice != null) {
+                    require(newAverageBuyPrice.isFinite() && newAverageBuyPrice >= 0.0) {
+                        "Average buy price must be finite and non-negative."
+                    }
+                }
                 val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
                 val now = System.currentTimeMillis()
 
@@ -364,24 +371,27 @@ class InvestmentRepository(
                             list
                         }
                     }
-                positions.forEach { pos ->
-                    val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
-                        newAverageBuyPrice
-                    } else {
-                        pos.averageBuyPrice
-                    }
-                    val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
-                    val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
-                    investmentDao.updatePosition(
-                        pos.copy(
-                            symbol = cleanNew,
-                            name = stdName,
-                            assetType = newAssetType,
-                            averageBuyPrice = avg,
-                            currentPrice = curr,
-                            unrealizedPnl = pnl,
-                            updatedAt = now
-                        )
+                if (positions.isNotEmpty()) {
+                    investmentDao.updatePositions(
+                        positions.map { pos ->
+                            val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
+                                newAverageBuyPrice
+                            } else {
+                                pos.averageBuyPrice
+                            }
+                            val curr =
+                                if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
+                            val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
+                            pos.copy(
+                                symbol = cleanNew,
+                                name = stdName,
+                                assetType = newAssetType,
+                                averageBuyPrice = avg,
+                                currentPrice = curr,
+                                unrealizedPnl = pnl,
+                                updatedAt = now
+                            )
+                        }
                     )
                 }
 
@@ -395,10 +405,16 @@ class InvestmentRepository(
 
                 if (cleanNew != cleanOld && accountDao != null) {
                     val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
-                    val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
+                    val oldAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
                     // Only rename the shared Portfolio account when no holdings remain under cleanOld.
                     if (remainingOldPositions.isEmpty() && oldAcc != null &&
-                        accountDao.getAccountByName("Portfolio: $cleanNew") == null
+                        accountDao.getAccountByNameAndTypeIncludingArchived(
+                            "Portfolio: $cleanNew",
+                            AccountType.ASSET
+                        ) == null
                     ) {
                         accountDao.updateAccount(
                             oldAcc.copy(

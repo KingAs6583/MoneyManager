@@ -90,13 +90,14 @@ fun CreateGoalScreen(
         )
     }
     var targetDate by remember(initialGoal) { mutableStateOf(initialGoal?.targetDate) }
-    var selectedEnvelope by remember(initialGoal, envelopes) {
+    var selectedEnvelope by remember(initialGoal) {
         mutableStateOf(envelopes.firstOrNull { it.id == initialGoal?.envelopeId })
     }
     var notes by remember(initialGoal) { mutableStateOf(initialGoal?.notes ?: "") }
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     AppScreenContainer(
         topBar = {
@@ -259,12 +260,18 @@ fun CreateGoalScreen(
                         return@Button
                     }
 
-                    val initialSaved = savedText.toDoubleOrNull() ?: 0.0
-                    if (!initialSaved.isFinite() || initialSaved < 0.0) {
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Initial saved amount must be a valid non-negative number")
+                    val trimmedSaved = savedText.trim()
+                    val initialSaved = if (trimmedSaved.isEmpty()) {
+                        0.0
+                    } else {
+                        val parsed = trimmedSaved.toDoubleOrNull()
+                        if (parsed == null || !parsed.isFinite() || parsed < 0.0) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Initial saved amount must be a valid non-negative number")
+                            }
+                            return@Button
                         }
-                        return@Button
+                        parsed
                     }
                     val goal =
                         (initialGoal ?: GoalEntity(name = trimmedName, targetAmount = target)).copy(
@@ -276,7 +283,9 @@ fun CreateGoalScreen(
                             notes = notes.trim()
                         )
 
+                    if (isSubmitting) return@Button
                     if (onConfirmGoal != null) {
+                        isSubmitting = true
                         coroutineScope.launch {
                             try {
                                 onConfirmGoal(goal)
@@ -285,15 +294,19 @@ fun CreateGoalScreen(
                                 snackbarHostState.showSnackbar(
                                     e.message ?: "Failed to save goal"
                                 )
+                            } finally {
+                                isSubmitting = false
                             }
                         }
                     } else if (onConfirm != null) {
+                        isSubmitting = true
                         onConfirm(trimmedName, target)
                         onNavigateBack()
                     } else {
                         onNavigateBack()
                     }
                 },
+                enabled = !isSubmitting,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier

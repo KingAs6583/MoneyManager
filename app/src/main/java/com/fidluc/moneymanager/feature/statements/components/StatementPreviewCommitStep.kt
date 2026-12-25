@@ -517,6 +517,7 @@ fun StatementPreviewCommitStep(
                     if (advancedOptionsEnabled && selectedAccountFilterId != null) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
                             statementClosingBalanceInput.trim().toDoubleOrNull()
+                                ?.takeIf { it.isFinite() }
                         }
                         val projectedBalance =
                             targetAccountBalance + scopedReadyInflow - scopedReadyOutflow
@@ -730,7 +731,7 @@ fun StatementPreviewCommitStep(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Move Uncategorized ($scopedTotalCount)",
+                            text = "Move All Selected ($scopedTotalCount)",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

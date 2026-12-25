@@ -288,8 +288,19 @@ internal object DatabaseMergeEngine {
         sdb: SupportSQLiteDatabase,
         isSameDevice: Boolean
     ): AccountReconcileResult {
+        val liveEnvelopeIds = readLiveEnvelopeIds(sdb)
+        val liveAssetHoldingIds =
+            if (DatabaseMergeHelpers.tableExists(sdb, "main", "asset_holdings")) {
+                val ids = HashSet<Long>()
+                sdb.query("SELECT id FROM main.asset_holdings;").use { c ->
+                    while (c.moveToNext()) ids.add(c.getLong(0))
+                }
+                ids
+            } else {
+                emptySet()
+            }
         val liveAccountMap = mutableMapOf<Pair<String, AccountType>, Pair<Long, Long>>()
-        val liveAccountById = mutableMapOf<Long, Pair<AccountType, Long>>()
+        val liveAccountById = mutableMapOf<Long, Triple<String, AccountType, Long>>()
         sdb.query("SELECT id, name, type, updated_at FROM accounts;").use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
             val nameIdx = cursor.getColumnIndexOrThrow("name")
@@ -302,7 +313,7 @@ internal object DatabaseMergeEngine {
                 val updatedAt = if (!cursor.isNull(updatedIdx)) cursor.getLong(updatedIdx) else 0L
                 liveAccountMap[Pair(name, type)] = id to updatedAt
                 if (isSameDevice) {
-                    liveAccountById[id] = type to updatedAt
+                    liveAccountById[id] = Triple(name, type, updatedAt)
                 }
             }
         }
@@ -311,13 +322,16 @@ internal object DatabaseMergeEngine {
         val backupParentIdByBackupId = mutableMapOf<Long, Long>()
         val missingAccountsToInsert = mutableListOf<AccountEntity>()
         val newlyInsertedBackupIds = mutableListOf<Long>()
+        val updatedBackupIds = mutableListOf<Long>()
         var updatedAccountsCount = 0
 
         sdb.query(
-            "SELECT id, parent_id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, payment_due_day, include_in_net_worth, display_percentage, updated_at FROM backup_db.accounts;"
+            "SELECT id, parent_id, default_envelope_id, default_asset_id, name, type, sub_type, currency, is_active, notes, credit_limit, billing_cycle_day, payment_due_day, include_in_net_worth, display_percentage, updated_at FROM backup_db.accounts;"
         ).use { cursor ->
             val idIdx = cursor.getColumnIndexOrThrow("id")
             val parentIdx = cursor.getColumnIndex("parent_id")
+            val defaultEnvIdx = cursor.getColumnIndex("default_envelope_id")
+            val defaultAssetIdx = cursor.getColumnIndex("default_asset_id")
             val nameIdx = cursor.getColumnIndexOrThrow("name")
             val typeIdx = cursor.getColumnIndexOrThrow("type")
             val subTypeIdx = cursor.getColumnIndexOrThrow("sub_type")
@@ -336,6 +350,14 @@ internal object DatabaseMergeEngine {
                 if (parentIdx >= 0 && !cursor.isNull(parentIdx)) {
                     backupParentIdByBackupId[backupId] = cursor.getLong(parentIdx)
                 }
+                val defaultEnvelopeId =
+                    if (isSameDevice && defaultEnvIdx >= 0 && !cursor.isNull(defaultEnvIdx)) {
+                        cursor.getLong(defaultEnvIdx).takeIf { it in liveEnvelopeIds }
+                    } else null
+                val defaultAssetId =
+                    if (isSameDevice && defaultAssetIdx >= 0 && !cursor.isNull(defaultAssetIdx)) {
+                        cursor.getLong(defaultAssetIdx).takeIf { it in liveAssetHoldingIds }
+                    } else null
                 val name = cursor.getString(nameIdx)
                 val type = parseAccountType(cursor.getString(typeIdx))
                 val key = Pair(name.trim().lowercase(), type)
@@ -343,9 +365,9 @@ internal object DatabaseMergeEngine {
                     if (!cursor.isNull(updatedIdx)) cursor.getLong(updatedIdx) else 0L
 
                 val matchedById =
-                    if (isSameDevice) liveAccountById[backupId]?.takeIf { it.first == type } else null
+                    if (isSameDevice) liveAccountById[backupId]?.takeIf { it.second == type } else null
                 val existingLive = if (matchedById != null) {
-                    backupId to matchedById.second
+                    backupId to matchedById.third
                 } else {
                     liveAccountMap[key]
                 }
@@ -354,6 +376,12 @@ internal object DatabaseMergeEngine {
                     val (existingLiveId, liveUpdatedAt) = existingLive
                     backupToLiveAccountIdMap[backupId] = existingLiveId
                     if (backupUpdatedAt > liveUpdatedAt) {
+                        val collision = liveAccountMap[key]
+                        if (matchedById != null && collision != null && collision.first != existingLiveId) {
+                            throw IllegalStateException(
+                                "Account rename collision during merge: cannot rename account '$name' (ID $existingLiveId) because live account ID ${collision.first} already uses that name and type."
+                            )
+                        }
                         val isActive =
                             if (cursor.isNull(activeIdx) || cursor.getInt(activeIdx) == 1) 1 else 0
                         val notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
@@ -367,23 +395,50 @@ internal object DatabaseMergeEngine {
                             if (cursor.isNull(netWorthIdx) || cursor.getInt(netWorthIdx) == 1) 1 else 0
                         val displayPercentage =
                             if (!cursor.isNull(dispPercIdx)) cursor.getDouble(dispPercIdx) else 100.0
-                        sdb.execSQL(
-                            "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, payment_due_day = ?, include_in_net_worth = ?, display_percentage = ?, updated_at = ? WHERE id = ?",
-                            arrayOf<Any>(
-                                name,
-                                isActive,
-                                notes,
-                                creditLimit,
-                                billingCycleDay,
-                                paymentDueDay,
-                                includeInNetWorth,
-                                displayPercentage,
-                                backupUpdatedAt,
-                                existingLiveId
+                        if (isSameDevice) {
+                            sdb.execSQL(
+                                "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, payment_due_day = ?, include_in_net_worth = ?, display_percentage = ?, default_envelope_id = ?, default_asset_id = ?, updated_at = ? WHERE id = ?",
+                                arrayOf<Any?>(
+                                    name,
+                                    isActive,
+                                    notes,
+                                    creditLimit,
+                                    billingCycleDay,
+                                    paymentDueDay,
+                                    includeInNetWorth,
+                                    displayPercentage,
+                                    defaultEnvelopeId,
+                                    defaultAssetId,
+                                    backupUpdatedAt,
+                                    existingLiveId
+                                )
                             )
-                        )
+                        } else {
+                            sdb.execSQL(
+                                "UPDATE accounts SET name = ?, is_active = ?, notes = ?, credit_limit = ?, billing_cycle_day = ?, payment_due_day = ?, include_in_net_worth = ?, display_percentage = ?, updated_at = ? WHERE id = ?",
+                                arrayOf<Any?>(
+                                    name,
+                                    isActive,
+                                    notes,
+                                    creditLimit,
+                                    billingCycleDay,
+                                    paymentDueDay,
+                                    includeInNetWorth,
+                                    displayPercentage,
+                                    backupUpdatedAt,
+                                    existingLiveId
+                                )
+                            )
+                        }
+                        if (matchedById != null && matchedById.first != key.first) {
+                            liveAccountMap.remove(Pair(matchedById.first, type))
+                        }
                         liveAccountMap[key] = existingLiveId to backupUpdatedAt
-                        if (isSameDevice) liveAccountById[existingLiveId] = type to backupUpdatedAt
+                        if (isSameDevice) {
+                            liveAccountById[existingLiveId] =
+                                Triple(key.first, type, backupUpdatedAt)
+                        }
+                        updatedBackupIds.add(backupId)
                         updatedAccountsCount++
                     }
                 } else {
@@ -402,6 +457,8 @@ internal object DatabaseMergeEngine {
                         AccountEntity(
                             id = 0,
                             parentId = null,
+                            defaultEnvelopeId = defaultEnvelopeId,
+                            defaultAssetId = defaultAssetId,
                             name = name,
                             type = type,
                             subType = subType,
@@ -457,10 +514,23 @@ internal object DatabaseMergeEngine {
             }
         }
 
-        // Second-pass hierarchy fixup for newly inserted accounts whose parent exists in the map
-        for (insertedBackupId in newlyInsertedBackupIds) {
-            val liveChildId = backupToLiveAccountIdMap[insertedBackupId] ?: continue
-            val backupParentId = backupParentIdByBackupId[insertedBackupId] ?: continue
+        // Second-pass hierarchy fixup for both newly inserted and updated existing accounts
+        val hierarchyFixupIds =
+            LinkedHashSet<Long>(newlyInsertedBackupIds.size + updatedBackupIds.size)
+        hierarchyFixupIds.addAll(newlyInsertedBackupIds)
+        hierarchyFixupIds.addAll(updatedBackupIds)
+        for (backupId in hierarchyFixupIds) {
+            val liveChildId = backupToLiveAccountIdMap[backupId] ?: continue
+            val backupParentId = backupParentIdByBackupId[backupId]
+            if (backupParentId == null) {
+                if (backupId in updatedBackupIds) {
+                    sdb.execSQL(
+                        "UPDATE accounts SET parent_id = NULL WHERE id = ?;",
+                        arrayOf<Any>(liveChildId)
+                    )
+                }
+                continue
+            }
             val liveParentId = backupToLiveAccountIdMap[backupParentId] ?: continue
             if (liveParentId != liveChildId) {
                 sdb.execSQL(
@@ -590,6 +660,7 @@ internal object DatabaseMergeEngine {
         var updatedCount = 0
         var skippedUnresolvedCount = 0
         val liveEnvelopeIds = readLiveEnvelopeIds(sdb)
+        val hasPostingTag = DatabaseMergeHelpers.hasBackupLedgerPostingTag(sdb)
         for (chunk in modifiedRows.chunked(MERGE_BATCH_SIZE)) {
             val chunkIds = chunk.map { it.id }
             val (chunkLegs, backupLegsCountMap) = readBackupLedgerLegs(
@@ -597,7 +668,8 @@ internal object DatabaseMergeEngine {
                 journalIds = chunkIds,
                 backupToLiveAccountIdMap = backupToLiveAccountIdMap,
                 isSameDevice = true,
-                liveEnvelopeIds = liveEnvelopeIds
+                liveEnvelopeIds = liveEnvelopeIds,
+                hasPostingTag = hasPostingTag
             )
             val chunkEnvelopes = readBackupEnvelopeTransactions(
                 sdb = sdb,
@@ -838,6 +910,8 @@ internal object DatabaseMergeEngine {
                    OR (
                        m.timestamp = b.timestamp
                        AND m.description = b.description
+                       AND m.source_type = b.source_type
+                       AND m.reference_no = b.reference_no
                        AND ABS(m.tax_amount - b.tax_amount) < 0.001
                        AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
                        AND ABS(
@@ -855,6 +929,8 @@ internal object DatabaseMergeEngine {
                 SELECT 1 FROM main.journal_entries m
                 WHERE m.timestamp = b.timestamp 
                   AND m.description = b.description
+                  AND m.source_type = b.source_type
+                  AND m.reference_no = b.reference_no
                   AND ABS(m.tax_amount - b.tax_amount) < 0.001
                   AND ABS(m.frictional_cost - b.frictional_cost) < 0.001
                   AND ABS(
@@ -890,22 +966,23 @@ internal object DatabaseMergeEngine {
         var transactionsImported = 0
         var skippedLinkedCount = 0
         val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(sdb) else emptySet()
+        val hasPostingTag = DatabaseMergeHelpers.hasBackupLedgerPostingTag(sdb)
+        val backupJournalColumns = readBackupJournalColumns(sdb)
+        val splitGrossTaxExpr = if ("split_gross_tax_amount" in backupJournalColumns) {
+            "split_gross_tax_amount"
+        } else {
+            "NULL AS split_gross_tax_amount"
+        }
+        val splitGrossFrictionExpr =
+            if ("split_gross_friction_amount" in backupJournalColumns) {
+                "split_gross_friction_amount"
+            } else {
+                "NULL AS split_gross_friction_amount"
+            }
         for (chunk in missingJournalIds.chunked(MERGE_BATCH_SIZE)) {
             val placeholders = chunk.joinToString(",") { "?" }
             val args = chunk.map { it.toString() }.toTypedArray()
 
-            val backupJournalColumns = readBackupJournalColumns(sdb)
-            val splitGrossTaxExpr = if ("split_gross_tax_amount" in backupJournalColumns) {
-                "split_gross_tax_amount"
-            } else {
-                "NULL AS split_gross_tax_amount"
-            }
-            val splitGrossFrictionExpr =
-                if ("split_gross_friction_amount" in backupJournalColumns) {
-                    "split_gross_friction_amount"
-                } else {
-                    "NULL AS split_gross_friction_amount"
-                }
             val chunkJournals = mutableMapOf<Long, JournalEntryEntity>()
             val rawReversalOfIds = mutableMapOf<Long, Long>()
             val rawLinkedParentIds = mutableMapOf<Long, Long>()
@@ -982,7 +1059,8 @@ internal object DatabaseMergeEngine {
                 journalIds = chunk,
                 backupToLiveAccountIdMap = backupToLiveAccountIdMap,
                 isSameDevice = isSameDevice,
-                liveEnvelopeIds = liveEnvelopeIds
+                liveEnvelopeIds = liveEnvelopeIds,
+                hasPostingTag = hasPostingTag
             )
             val chunkEnvelopes = if (isSameDevice) {
                 readBackupEnvelopeTransactions(

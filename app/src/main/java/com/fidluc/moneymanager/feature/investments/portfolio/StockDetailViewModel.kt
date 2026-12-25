@@ -251,7 +251,7 @@ class StockDetailViewModel(
                     bonusRatioDenominator = bonusRatioDenominator,
                     bonusDate = System.currentTimeMillis(),
                     notes = notes,
-                    assetType = assetType
+                    assetType = _activeAssetType.value
                 )
                 _userMessage.trySend(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."

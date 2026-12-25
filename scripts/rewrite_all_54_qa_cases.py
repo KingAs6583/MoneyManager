@@ -4,7 +4,7 @@ Asset-Loan / Multi-Leg / Review Remediation coverage (62 TCs).
 
 - Keeps code-unaffected Pass rows as Pass (preserving Actual Result, Tested By, Test Date, Bug ID / Notes).
 - Resets Pass rows affected by code changes back to Not Run.
-- Adds new TC rows for uncovered flows: TC-02-08, TC-04-11, TC-04-12, TC-05-07, TC-06-05, TC-08-06, TC-08-07, TC-08-08.
+- Adds new TC rows for uncovered flows: TC-02-08, TC-04-11, TC-04-12, TC-04-13, TC-05-07, TC-05-08, TC-06-05, TC-08-06, TC-08-07, TC-08-08, TC-09-09 (65 TCs total).
 - Preserves existing template styles, borders, colors, and column widths.
 - Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas, Status DataValidation, and FreezePanes (A2).
 - Leaves the 'issue not in sequene' tab and MoneyManager_Manual_QA_Test_Suite.pdf untouched.
@@ -26,6 +26,7 @@ RESET_TO_NOT_RUN = {
     "TC-06-01",
     "TC-07-01", "TC-07-02", "TC-07-03",
     "TC-08-05",
+    "TC-09-04",
 }
 
 # Tuple: (test_id, section_label, feature_screen, nav_path, preconditions, example_data, test_steps, expected_result, priority)
@@ -499,6 +500,20 @@ SECTIONS = [
                 "Top-bar search filters accurately with debounced updates. Voided transactions are inspectable directly from Ledger. New Rule FAB opens without pre-selecting any default category.",
                 "Medium",
             ),
+            (
+                "TC-04-13", "Section 4", "Recurring Credit-Card Transfer Edit & Bulk Select-All Voided Handling",
+                "Trans -> Recurring -> Edit | Trans -> Multi-Select -> Select All",
+                "A recurring transfer rule sourced from a Credit Card exists; active and voided transactions exist.",
+                "Recurring Rule: Source = SBI Card, Type = Transfer, Destination = Bank/Wallet\n"
+                "Bulk Selection: Select All includes visible voided rows (bulk void skips already-voided safely)",
+                "1. Open 'Recurring Transactions' and edit a Transfer rule whose source account is a Credit Card.\n"
+                "2. Tap the 'Source Account' selector and confirm the Credit Card appears in the list alongside asset accounts.\n"
+                "3. Save the rule unchanged and verify it preserves the Credit Card source.\n"
+                "4. On 'Trans', switch to the Voided filter, enable multi-select, and tap 'Select All'. Confirm visible voided rows are selected.\n"
+                "5. Trigger bulk Void (skips already-voided safely) or bulk Delete (runs debt-aware deletion without double-reversing split principal).",
+                "Credit Card appears and remains selectable in Transfer mode on recurring edits. Select All includes visible voided rows, and bulk Void/Delete preserve protected-journal and debt-reversal invariants.",
+                "High",
+            ),
         ],
     ),
     (
@@ -621,6 +636,19 @@ SECTIONS = [
                 "5. Switch to 'Pre-Owned / Opening Balance' after typing values in another mode -> confirm stale values do not carry over.\n"
                 "6. Tap Edit on the asset/loan and confirm routing goes cleanly to the single source of truth without creating duplicate legs.",
                 "Asset + loan creation has zero cyclic deadlock. Lender validation works in both Full Loan and Split modes. Multiple loans per lender stay independent. Direct-to-seller financing avoids fake bank cashflow inflation. Pre-owned clears stale mode inputs.",
+                "High",
+            ),
+            (
+                "TC-05-08", "Section 5", "Formal Loan Top-Up Edit vs Multi-Leg Manual Journal Routing",
+                "Wealth -> Debts -> Formal Loan -> Transaction Detail -> Edit",
+                "A formal bank loan exists with: (a) a recorded Loan Top-Up, and (b) a 3-leg manual journal that credits the loan account (e.g., Bank DEBIT + Fee DEBIT = Loan CREDIT).",
+                "Tagged Top-Up: Bank DEBIT 20000 / Loan CREDIT 20000 (posting_tag = LOAN_TOP_UP)\n"
+                "Manual 3-Leg Journal: Bank DEBIT 9500 + Fee DEBIT 500 / Loan CREDIT 10000 (untagged)",
+                "1. Open the recorded 'Loan Top-Up' journal and tap 'Edit'. Confirm it opens directly on the 'Top-Up' tab with prefilled amount and bank account.\n"
+                "2. Update the top-up amount (e.g., 20000 -> 25000) and save. Confirm loan principal increases by +5000 and legs keep DEBIT Bank / CREDIT Loan direction.\n"
+                "3. Open the 3-leg manual journal that credits the loan account (no LOAN_TOP_UP tag) and tap 'Edit'.\n"
+                "4. Confirm it does NOT open the Top-Up editor or overwrite the 3 legs into a 2-leg Bank -> Loan journal.",
+                "Tagged and legacy 2-leg 'Loan Top-Up' journals edit safely on the Top-Up tab and adjust principal by the delta. Multi-leg untagged journals touching a loan account are never misrouted into Top-Up edit or overwritten.",
                 "High",
             ),
         ],
@@ -1047,6 +1075,19 @@ SECTIONS = [
                 "4. Inspect 'FISCAL YEAR CATEGORY FLOWS' ('Operating Revenue Streams' and 'Operating Expenses').",
                 "Snapshot exports as .db (unencrypted) or .enc (encrypted) matching active Password Protection toggle. 'P&L & Flows' displays balanced operating revenue and expense flows without corrupting active ledger.",
                 "Medium",
+            ),
+            (
+                "TC-09-09", "Section 9", "Statement Credit Repayment Debt-Status Sync & Active-Write Backup Snapshot",
+                "Import Statement -> Step 4 (Sandbox Commit) | Settings -> 'Backup & Cloud Sync'",
+                "An active 'Lent: Rohan' receivable of 2000 and a DEFAULTED 'Lent: Vikram' receivable of 1500 exist.",
+                "CSV credit rows: +2000 mapped to 'Lent: Rohan' | +1500 mapped to 'Lent: Vikram'\n"
+                "Quick Backup immediately after recording/committing transactions",
+                "1. Stage and commit a credit statement row of 2000 mapped to 'Lent: Rohan' (bringing balance to 0.00).\n"
+                "2. Stage and commit a credit statement row of 1500 mapped to DEFAULTED 'Lent: Vikram'.\n"
+                "3. Open 'Wealth' -> 'Debts' and verify 'Lent: Rohan' flipped to SETTLED while 'Lent: Vikram' remains DEFAULTED.\n"
+                "4. Immediately trigger 'Create Quick Backup' (.db) and restore/verify it includes the newly committed transactions cleanly.",
+                "Credit statement imports synchronize linked debt/receivable statuses (ACTIVE -> SETTLED at 0.00 balance, DEFAULTED preserved). Quick Backup captures a WAL-consistent snapshot with all committed rows.",
+                "High",
             ),
         ],
     ),

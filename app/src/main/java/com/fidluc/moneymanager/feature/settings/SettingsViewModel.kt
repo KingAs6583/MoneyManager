@@ -315,9 +315,8 @@ class SettingsViewModel(
     }
 
     fun optimizeDatabase() {
-        if (_isOptimizingDatabase.value) return
+        if (!_isOptimizingDatabase.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
-            _isOptimizingDatabase.value = true
             try {
                 val result = database.optimizeDatabase()
                 if (result.isSuccess) {
@@ -338,6 +337,8 @@ class SettingsViewModel(
             try {
                 accountRepository?.restoreAccount(account)
                 _userMessage.trySend("Restored account \"${account.name}\"")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to restore account")
             }
@@ -349,6 +350,8 @@ class SettingsViewModel(
             try {
                 envelopeRepository?.restoreEnvelope(envelope)
                 _userMessage.trySend("Restored envelope \"${envelope.name}\"")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to restore envelope")
             }
@@ -356,12 +359,13 @@ class SettingsViewModel(
     }
 
     fun resetAllDataToDefaults() {
-        if (_isResettingData.value) return
+        if (!_isResettingData.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
-            _isResettingData.value = true
             try {
                 database.resetToProductionDefaults()
                 _userMessage.trySend("All data cleared and reset to clean defaults.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reset data")
             } finally {
@@ -370,8 +374,10 @@ class SettingsViewModel(
         }
     }
 
+    private val fyCloseInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun resetTransactionsKeepingAccounts(context: Context) {
-        if (_fyCloseProgress.value.isRunning) return
+        if (!fyCloseInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             _fyCloseProgress.value = FyCloseProgressUiState(
                 isRunning = true,
@@ -386,10 +392,13 @@ class SettingsViewModel(
                 _userMessage.trySend(
                     "Transactions cleared & balances reset to 0. Safety backup saved: ${backup.fileName}"
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Reset aborted: failed to create safety backup.")
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
+                fyCloseInFlight.set(false)
             }
         }
     }

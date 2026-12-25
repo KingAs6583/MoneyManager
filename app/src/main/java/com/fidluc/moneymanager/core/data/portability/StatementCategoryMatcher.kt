@@ -149,10 +149,11 @@ object StatementCategoryMatcher {
     }
 
     internal class TokenPoolIndex(accounts: List<AccountEntity>) {
-        private val fullNameMap = HashMap<String, AccountEntity>(accounts.size * 2)
+        private val fullNameEntries: List<Pair<String, AccountEntity>>
         private val uniqueTokenMap = HashMap<String, AccountEntity?>(accounts.size * 4)
 
         init {
+            val fullNameMap = HashMap<String, AccountEntity>(accounts.size * 2)
             for (acc in accounts) {
                 if (acc.isInternalSecurityAccount() || isExcludedName(acc.name)) continue
                 val normFull = normalizeSpaces(acc.name)
@@ -172,11 +173,14 @@ object StatementCategoryMatcher {
                     false
                 }
             }
+            fullNameEntries = fullNameMap.entries
+                .map { it.key to it.value }
+                .sortedWith(compareByDescending<Pair<String, AccountEntity>> { it.first.length }.thenBy { it.first })
         }
 
         fun findMatch(normalizedDesc: String, rawDescription: String): AccountEntity? {
-            if (fullNameMap.isNotEmpty()) {
-                for ((fullName, acc) in fullNameMap) {
+            if (fullNameEntries.isNotEmpty()) {
+                for ((fullName, acc) in fullNameEntries) {
                     if (fullName.length >= 4 && normalizedDesc.contains(fullName)) {
                         return acc
                     }

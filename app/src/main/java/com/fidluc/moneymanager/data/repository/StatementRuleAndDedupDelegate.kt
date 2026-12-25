@@ -201,12 +201,18 @@ internal class StatementRuleAndDedupDelegate(
         primaryBankAccount: AccountEntity? = null,
         primaryCashAccount: AccountEntity? = null,
         allTransferAccounts: List<AccountEntity> = emptyList(),
-        overrideWithLearnedRules: Boolean = false
+        overrideWithLearnedRules: Boolean = false,
+        accountIdFilter: Long? = null
     ): Int = withContext(ioDispatcher) {
-        val allPending = if (batchId != null) {
+        val rawPending = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
         } else {
             database.stagedImportDao().getAllPending()
+        }
+        val allPending = if (accountIdFilter != null) {
+            rawPending.filter { it.targetAccountId == accountIdFilter }
+        } else {
+            rawPending
         }
         val pending = if (overrideWithLearnedRules) {
             allPending

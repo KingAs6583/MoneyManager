@@ -209,6 +209,9 @@ class FinancialReportsViewModel(
                 if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
                     var exportedCount = 0
                     val taxPolicyConfig = appSettingsDataStore.taxPolicyConfigFlow.first()
+                    val savedTaxpayerType = appSettingsDataStore.taxpayerTypeFlow.first()
+                        ?.let { name -> runCatching { TaxpayerType.valueOf(name) }.getOrNull() }
+                        ?: TaxpayerType.SALARIED
                     (appContext.contentResolver.openOutputStream(uri, "wt")
                         ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
                         exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
@@ -216,7 +219,7 @@ class FinancialReportsViewModel(
                             endTime = endTime,
                             outputStream = out,
                             taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
-                                taxpayerType = TaxpayerType.SALARIED,
+                                taxpayerType = savedTaxpayerType,
                                 taxPolicyConfig = taxPolicyConfig
                             )
                         )
@@ -289,6 +292,8 @@ class FinancialReportsViewModel(
                         "${state.selectedReportType.displayName} exported successfully."
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend("Export failed: ${e.localizedMessage ?: "Unknown error"}")
             } finally {

@@ -52,6 +52,9 @@ class CreateEnvelopeRuleViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
     init {
         if (initialRuleId != null && initialRuleId > 0) {
             viewModelScope.launch {
@@ -69,6 +72,7 @@ class CreateEnvelopeRuleViewModel(
         spilloverEnvelopeId: Long?,
         onSuccess: () -> Unit
     ) {
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
                 if (!allocationValue.isFinite() || allocationValue <= 0.0) {
@@ -115,6 +119,8 @@ class CreateEnvelopeRuleViewModel(
                 onSuccess()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to save rule")
+            } finally {
+                _isSaving.value = false
             }
         }
     }

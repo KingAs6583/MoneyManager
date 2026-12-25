@@ -267,13 +267,31 @@ class AccountRepository(
                 it.type == AccountType.ASSET && it.subType == AccountSubType.RECEIVABLE
             }
             val existing =
-                accountDao.getAccountByName("Advance Tax")?.takeIf(isTaxReceivable)
-                    ?: accountDao.getAccountByName("Advance / Estimated Tax")
-                        ?.takeIf(isTaxReceivable)
-                    ?: accountDao.getAccountByName("Advance Tax Paid")
-                        ?.takeIf(isTaxReceivable)
+                accountDao.getAccountByNameAndTypeIncludingArchived(
+                    "Advance Tax",
+                    AccountType.ASSET
+                )
+                    ?.takeIf(isTaxReceivable)
+                    ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Advance / Estimated Tax",
+                        AccountType.ASSET
+                    )?.takeIf(isTaxReceivable)
+                    ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Advance Tax Paid",
+                        AccountType.ASSET
+                    )?.takeIf(isTaxReceivable)
                     ?: accountDao.getAccountById(8L)?.takeIf(isTaxReceivable)
-            if (existing != null) return@withContext existing
+            if (existing != null) {
+                if (!existing.isActive) {
+                    val reactivated = existing.copy(
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    accountDao.updateAccount(reactivated)
+                    return@withContext reactivated
+                }
+                return@withContext existing
+            }
             val newId = createAccount(
                 name = "Advance / Estimated Tax",
                 type = AccountType.ASSET,

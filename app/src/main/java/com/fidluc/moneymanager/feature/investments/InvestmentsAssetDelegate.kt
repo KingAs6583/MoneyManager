@@ -16,6 +16,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -145,6 +146,18 @@ internal class InvestmentsAssetDelegate(
     ) {
         coroutineScope.launch {
             try {
+                if (purchaseCost != null && (!purchaseCost.isFinite() || purchaseCost <= 0.0)) {
+                    onMessage("Purchase cost must be a finite positive number.")
+                    return@launch
+                }
+                if (!salvageValue.isFinite() || salvageValue < 0.0) {
+                    onMessage("Salvage value must be a finite non-negative number.")
+                    return@launch
+                }
+                if (!quantity.isFinite() || quantity <= 0.0) {
+                    onMessage("Quantity must be a finite positive number.")
+                    return@launch
+                }
                 val existing = assetRepository.getAssetById(assetId) ?: return@launch
                 val updated = existing.copy(
                     assetName = name.trim(),
@@ -185,6 +198,8 @@ internal class InvestmentsAssetDelegate(
         }
     }
 
+    private val disposalInFlight = AtomicBoolean(false)
+
     fun disposeAsset(
         assetId: Long,
         disposalType: String = "SOLD",
@@ -193,6 +208,7 @@ internal class InvestmentsAssetDelegate(
         destinationAccountId: Long? = null,
         notes: String = ""
     ) {
+        if (!disposalInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 assetRepository.disposeAsset(
@@ -206,6 +222,8 @@ internal class InvestmentsAssetDelegate(
                 onMessage("Asset disposal recorded ($disposalType).")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record disposal")
+            } finally {
+                disposalInFlight.set(false)
             }
         }
     }
@@ -261,8 +279,19 @@ internal class InvestmentsAssetDelegate(
     }
 
     private suspend fun resolveDepreciationExpenseAccountId(): Long {
-        val existingExpense = accountRepository.getAccountByName("Depreciation Expense")
-        return existingExpense?.id ?: accountRepository.createAccount(
+        val existingExpense = accountRepository.observeAllAccountsIncludingArchived()
+            .first()
+            .firstOrNull {
+                it.type == AccountType.EXPENSE &&
+                        it.name.equals("Depreciation Expense", ignoreCase = true)
+            }
+        if (existingExpense != null) {
+            if (!existingExpense.isActive) {
+                accountRepository.restoreAccount(existingExpense)
+            }
+            return existingExpense.id
+        }
+        return accountRepository.createAccount(
             name = "Depreciation Expense",
             type = AccountType.EXPENSE,
             subType = AccountSubType.EXPENSE_CATEGORY

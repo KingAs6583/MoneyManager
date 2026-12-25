@@ -47,7 +47,7 @@ fun CategoriesTabContent(
     onArchiveCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    var categoryFilterIndex by remember { mutableIntStateOf(-1) } // -1: All (none selected), 0: Expenses, 1: Income
+    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
     val activeNodes = when (categoryFilterIndex) {
@@ -137,7 +137,7 @@ fun CategoriesTabContent(
                             1 -> "Income Categories"
                             else -> "All Categories"
                         },
-                        badgeText = "${activeNodes.size}",
+                        badgeText = if (categoryFilterIndex == -1) null else "${activeNodes.size}",
                         badgeColor = when (categoryFilterIndex) {
                             0 -> finColors.expense
                             1 -> finColors.income

@@ -47,6 +47,9 @@ class DebtLoanViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
+    private val _isSaving = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving
+
     val counterpartyOptions: StateFlow<List<CounterpartyOption>> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
         accountRepository.observeAllActiveAccounts()
@@ -70,7 +73,10 @@ class DebtLoanViewModel(
             if (a.id !in seenAccountIds) {
                 when (a.subType) {
                     AccountSubType.RECEIVABLE -> {
-                        val cleanName = a.name.removePrefix("Lent: ").trim()
+                        val cleanName = a.name
+                            .removePrefix("Lent: ")
+                            .removePrefix("Receivable: ")
+                            .trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -82,7 +88,10 @@ class DebtLoanViewModel(
                     }
 
                     AccountSubType.PAYABLE -> {
-                        val cleanName = a.name.removePrefix("Owe: ").trim()
+                        val cleanName = a.name
+                            .removePrefix("Owe: ")
+                            .removePrefix("Payable: ")
+                            .trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -162,6 +171,7 @@ class DebtLoanViewModel(
         directAssetAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.createLoanWithLedgerEntry(
@@ -194,6 +204,8 @@ class DebtLoanViewModel(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record loan")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -217,6 +229,7 @@ class DebtLoanViewModel(
         clearAssetLink: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.updateDebtLoanDetails(
@@ -236,6 +249,8 @@ class DebtLoanViewModel(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update loan")
+            } finally {
+                _isSaving.value = false
             }
         }
     }

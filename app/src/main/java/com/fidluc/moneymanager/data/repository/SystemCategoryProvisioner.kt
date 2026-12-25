@@ -220,10 +220,12 @@ object SystemCategoryProvisioner {
             it.type == type && it.name.equals(childName, ignoreCase = true)
         }
         return if (existingChild != null) {
-            if (existingChild.parentId == null && existingChild.id != parentId) {
+            val needsReparent = existingChild.parentId == null && existingChild.id != parentId
+            if (needsReparent || !existingChild.isActive) {
                 accountDao.updateAccount(
                     existingChild.copy(
-                        parentId = parentId,
+                        parentId = if (needsReparent) parentId else existingChild.parentId,
+                        isActive = true,
                         updatedAt = System.currentTimeMillis()
                     )
                 )
@@ -277,7 +279,17 @@ object SystemCategoryProvisioner {
         val existingParent = accounts.firstOrNull {
             it.type == type && it.name.equals(parentName, ignoreCase = true)
         }
-        if (existingParent != null) return existingParent.id
+        if (existingParent != null) {
+            if (!existingParent.isActive) {
+                accountDao.updateAccount(
+                    existingParent.copy(
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            return existingParent.id
+        }
         return accountDao.insertAccount(
             AccountEntity(
                 name = parentName,
