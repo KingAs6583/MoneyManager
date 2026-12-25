@@ -178,11 +178,22 @@ class CategoryDetailViewModel(
         }
     }
 
+    private data class CategoryPeriodKey(
+        val period: CategoryPeriodScope,
+        val offset: Int,
+        val fyStart: FiscalYearStartMonth
+    )
+
+    private data class CategoryAccountsPeriodKey(
+        val accountMap: Map<Long, AccountEntity>,
+        val periodKey: CategoryPeriodKey
+    )
+
     val summaryUiState: StateFlow<CategorySummaryUiState> = combine(
         accountRepository.observeAccount(categoryId),
         accountRepository.observeHierarchicalTree(),
         combine(_selectedPeriod, _monthOffset, fyStartMonthDistinct) { period, offset, fyStart ->
-            Triple(period, offset, fyStart)
+            CategoryPeriodKey(period, offset, fyStart)
         }.flatMapLatest { (period, offset, fyStart) ->
             val (start, end) = getPeriodRange(period, offset, fyStart)
             val label = formatMonthLabel(offset)
@@ -323,17 +334,13 @@ class CategoryDetailViewModel(
     private val allRelevantTransactions: Flow<List<JournalWithLegs>> =
         combine(
             categoryAccountMap,
-            combine(
-                _selectedPeriod,
-                _monthOffset,
-                fyStartMonthDistinct
-            ) { period, offset, fyStart ->
-                Triple(period, offset, fyStart)
-            }
-        ) { accMap, (period, offset, fyStart) ->
-            accMap to Triple(period, offset, fyStart)
-        }.flatMapLatest { (accMap, periodTriple) ->
-            val (period, offset, fyStart) = periodTriple
+            _selectedPeriod,
+            _monthOffset,
+            fyStartMonthDistinct
+        ) { accMap, period, offset, fyStart ->
+            CategoryAccountsPeriodKey(accMap, CategoryPeriodKey(period, offset, fyStart))
+        }.flatMapLatest { (accMap, periodKey) ->
+            val (period, offset, fyStart) = periodKey
             val ids = accMap.keys.toList()
             if (ids.isEmpty()) flowOf(emptyList())
             else {

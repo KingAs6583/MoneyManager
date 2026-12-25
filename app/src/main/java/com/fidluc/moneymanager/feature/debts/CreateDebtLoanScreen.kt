@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,37 +61,48 @@ fun CreateDebtLoanScreen(
     initialType: String = "LENT_TO_OTHER",
     prefilledCounterpartyName: String? = null,
     debtLoanId: Long? = null,
-    onNavigateToCreateAsset: () -> Unit = {}
+    onNavigateToCreateAsset: (
+        lenderName: String,
+        amount: Double?,
+        interestRate: Double?,
+        interestType: String,
+        tenureMonths: Int?,
+        paymentDueDay: Int?,
+        emiAmount: Double?
+    ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
 
     val isEditMode = debtLoanId != null && debtLoanId > 0L
+    var isPrefillLoaded by rememberSaveable(debtLoanId) { mutableStateOf(!isEditMode) }
+    val isPrefillLoading = isEditMode && !isPrefillLoaded
 
-    var debtType by remember {
+    var debtTypeName by rememberSaveable {
         mutableStateOf(
             when {
-                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN
+                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN.name
                 initialType.equals(
                     "BORROWED_FROM_OTHER",
                     ignoreCase = true
-                ) -> DebtType.BORROWED_FROM_OTHER
+                ) -> DebtType.BORROWED_FROM_OTHER.name
 
-                else -> DebtType.LENT_TO_OTHER
+                else -> DebtType.LENT_TO_OTHER.name
             }
         )
     }
+    val debtType = DebtType.valueOf(debtTypeName)
 
-    var counterpartyName by remember { mutableStateOf(prefilledCounterpartyName ?: "") }
+    var counterpartyName by rememberSaveable { mutableStateOf(prefilledCounterpartyName ?: "") }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var amountText by remember { mutableStateOf("") }
+    var amountText by rememberSaveable { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var bankError by remember { mutableStateOf<String?>(null) }
 
     val counterpartyOptions by viewModel.counterpartyOptions.collectAsStateWithLifecycle()
-    var selectedContactAccountId by remember { mutableStateOf<Long?>(null) }
-    var isNewContactMode by remember { mutableStateOf(true) }
+    var selectedContactAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isNewContactMode by rememberSaveable { mutableStateOf(true) }
 
     val availableContacts = remember(counterpartyOptions, debtType) {
         counterpartyOptions.filter { it.debtType == debtType }
@@ -113,7 +125,7 @@ fun CreateDebtLoanScreen(
     }
 
     val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
-    var selectedBankId by remember { mutableLongStateOf(0L) }
+    var selectedBankId by rememberSaveable { mutableLongStateOf(0L) }
 
     LaunchedEffect(bankAccountsState.bankAccounts) {
         if (selectedBankId == 0L && bankAccountsState.bankAccounts.isNotEmpty()) {
@@ -121,27 +133,28 @@ fun CreateDebtLoanScreen(
         }
     }
 
-    var startTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var dueTimestamp by remember { mutableStateOf<Long?>(null) }
+    var startTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
 
-    var interestRateText by remember { mutableStateOf("") }
-    var interestType by remember { mutableStateOf(InterestCalculationType.REDUCING) }
-    var tenureMonthsText by remember { mutableStateOf("36") }
-    var paymentDueDayText by remember { mutableStateOf("5") }
-    var selectedAssetId by remember { mutableStateOf<Long?>(null) }
-    var isOpeningBalance by remember { mutableStateOf(false) }
-    var isDirectToSeller by remember { mutableStateOf(false) }
+    var interestRateText by rememberSaveable { mutableStateOf("") }
+    var interestTypeName by rememberSaveable { mutableStateOf(InterestCalculationType.REDUCING.name) }
+    val interestType = InterestCalculationType.valueOf(interestTypeName)
+    var tenureMonthsText by rememberSaveable { mutableStateOf("36") }
+    var paymentDueDayText by rememberSaveable { mutableStateOf("5") }
+    var selectedAssetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isOpeningBalance by rememberSaveable { mutableStateOf(false) }
+    var isDirectToSeller by rememberSaveable { mutableStateOf(false) }
     val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
 
-    var notes by remember { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
-    var remainingAmountText by remember { mutableStateOf("") }
+    var remainingAmountText by rememberSaveable { mutableStateOf("") }
     var remainingAmountError by remember { mutableStateOf<String?>(null) }
-    var emiText by remember { mutableStateOf("") }
-    var isEmiManuallyEdited by remember { mutableStateOf(false) }
+    var emiText by rememberSaveable { mutableStateOf("") }
+    var isEmiManuallyEdited by rememberSaveable { mutableStateOf(false) }
 
     val liveCalculatedEmi = remember(
         amountText,
@@ -190,12 +203,12 @@ fun CreateDebtLoanScreen(
     }
 
     LaunchedEffect(debtLoanId) {
-        if (debtLoanId != null && debtLoanId > 0L) {
+        if (debtLoanId != null && debtLoanId > 0L && !isPrefillLoaded) {
             val existing = viewModel.getDebtLoanById(debtLoanId)
                 ?: viewModel.getDebtLoanByAccountId(debtLoanId)
             if (existing != null) {
                 counterpartyName = existing.counterpartyName
-                debtType = existing.debtType
+                debtTypeName = existing.debtType.name
                 amountText = if (existing.principalAmount % 1.0 == 0.0) {
                     existing.principalAmount.toLong().toString()
                 } else {
@@ -205,7 +218,7 @@ fun CreateDebtLoanScreen(
                 dueTimestamp = existing.dueDate
                 interestRateText =
                     if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
-                interestType = existing.interestType
+                interestTypeName = existing.interestType.name
                 tenureMonthsText = existing.tenureMonths?.toString() ?: "36"
                 paymentDueDayText = existing.paymentDueDay?.toString() ?: "5"
                 val savedEmi = existing.emiAmount
@@ -219,6 +232,7 @@ fun CreateDebtLoanScreen(
                 }
                 selectedAssetId = existing.assetId
                 notes = existing.notes
+                isPrefillLoaded = true
             }
         }
     }
@@ -250,8 +264,11 @@ fun CreateDebtLoanScreen(
             )
         },
         bottomBar = {
-            Surface(
-                tonalElevation = 3.dp,
+            val isAssetPurchaseHandoff =
+                !isEditMode && !isOpeningBalance && debtType == DebtType.FORMAL_LOAN && isDirectToSeller
+            if (!isAssetPurchaseHandoff) {
+                Surface(
+                    tonalElevation = 3.dp,
                 shadowElevation = 8.dp,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -326,18 +343,7 @@ fun CreateDebtLoanScreen(
                                 } else {
                                     null
                                 }
-                            val directSellerMode =
-                                !isOpeningBalance && isDirectToSeller && debtType == DebtType.FORMAL_LOAN
-                            val selectedFinancedAsset = if (directSellerMode) {
-                                activeAssets.firstOrNull { it.id == selectedAssetId }
-                            } else {
-                                null
-                            }
-                            if (directSellerMode && selectedFinancedAsset == null) {
-                                bankError = "Please select or create a Financed Asset above"
-                                return@Button
-                            }
-                            if (!isOpeningBalance && !directSellerMode && selectedBankId == 0L) {
+                            if (!isOpeningBalance && selectedBankId == 0L) {
                                 bankError = "Please select a funding account (Bank or Cash)"
                                 return@Button
                             }
@@ -360,12 +366,12 @@ fun CreateDebtLoanScreen(
                                 isOpeningBalance = isOpeningBalance,
                                 openingRemainingAmount = parsedRemaining,
                                 interestType = interestType,
-                                isDirectToSeller = directSellerMode,
-                                directAssetAccountId = selectedFinancedAsset?.accountId,
+                                isDirectToSeller = false,
+                                directAssetAccountId = null,
                                 onSuccess = onNavigateBack
                             )
                         },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !isPrefillLoading,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when (debtType) {
                                 DebtType.LENT_TO_OTHER -> finColors.income
@@ -390,6 +396,7 @@ fun CreateDebtLoanScreen(
                         )
                     }
                 }
+            }
             }
         },
         snackbarHostState = snackbarHostState,
@@ -426,7 +433,7 @@ fun CreateDebtLoanScreen(
             DebtLoanTypeSelectionCard(
                 debtType = debtType,
                 onDebtTypeChange = {
-                    debtType = it
+                    debtTypeName = it.name
                     selectedContactAccountId = null
                     isOpeningBalance = false
                     if (it != DebtType.FORMAL_LOAN) {
@@ -456,7 +463,8 @@ fun CreateDebtLoanScreen(
                 },
                 isNewContactMode = isNewContactMode,
                 onNewContactModeChange = { isNewContactMode = it },
-                formatter = formatter
+                formatter = formatter,
+                isNameReadOnly = isPrefillLoading
             )
 
             DebtLoanPrincipalInterestCard(
@@ -482,7 +490,7 @@ fun CreateDebtLoanScreen(
                 interestRateText = interestRateText,
                 onInterestRateChange = { interestRateText = it },
                 interestType = interestType,
-                onInterestTypeChange = { interestType = it },
+                onInterestTypeChange = { interestTypeName = it.name },
                 effectiveReducingApr = effectiveReducingApr,
                 tenureMonthsText = tenureMonthsText,
                 onTenureMonthsChange = { tenureMonthsText = it },
@@ -511,8 +519,8 @@ fun CreateDebtLoanScreen(
                     if (it != null) bankError = null
                 },
                 formatter = formatter,
-                isDirectToSeller = isDirectToSeller && debtType == DebtType.FORMAL_LOAN && !isOpeningBalance && !isEditMode,
-                onCreateFinancedAsset = onNavigateToCreateAsset
+                isDirectToSeller = false,
+                onCreateFinancedAsset = {}
             )
 
             // Auto-calculate maturity date for Formal Loans from Start Date + Tenure Months
@@ -555,6 +563,17 @@ fun CreateDebtLoanScreen(
                 onDirectToSellerChange = {
                     isDirectToSeller = it
                     bankError = null
+                },
+                onContinueToAssetScreen = {
+                    onNavigateToCreateAsset(
+                        counterpartyName.trim(),
+                        amountText.toDoubleOrNull()?.takeIf { it > 0.0 },
+                        interestRateText.toDoubleOrNull()?.takeIf { it > 0.0 },
+                        interestTypeName,
+                        tenureMonthsText.toIntOrNull()?.takeIf { it > 0 },
+                        paymentDueDayText.toIntOrNull()?.takeIf { it in 1..31 },
+                        emiText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    )
                 }
             )
 

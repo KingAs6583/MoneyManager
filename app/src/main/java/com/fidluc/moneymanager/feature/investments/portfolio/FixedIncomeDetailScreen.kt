@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,7 +51,8 @@ fun FixedIncomeDetailScreen(
     payoutBankName: String?,
     onNavigateBack: () -> Unit,
     onLiquidateClick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEditClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -113,7 +115,14 @@ fun FixedIncomeDetailScreen(
                 title = position.name.ifBlank { position.symbol },
                 subtitle = "$typeLabel • ${position.symbol}",
                 onNavigateBack = onNavigateBack,
-                showPrivacyToggle = true
+                showPrivacyToggle = true,
+                actions = {
+                    if (onEditClick != null) {
+                        TextButton(onClick = onEditClick) {
+                            Text("Edit", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             )
         },
         bottomBar = {

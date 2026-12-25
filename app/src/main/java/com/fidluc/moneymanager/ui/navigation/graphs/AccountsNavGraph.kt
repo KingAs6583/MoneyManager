@@ -157,8 +157,8 @@ fun NavGraphBuilder.accountsNavGraph(
                             } else {
                                 val isReceivable = account.subType == AccountSubType.RECEIVABLE
                                 val cleanName = account.name
-                                    .removePrefix("Receivable: ")
-                                    .removePrefix("Payable: ")
+                                    .removePrefix("Lent: ")
+                                    .removePrefix("Owe: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
@@ -325,8 +325,8 @@ fun NavGraphBuilder.accountsNavGraph(
                             } else {
                                 val isReceivable = account.subType == AccountSubType.RECEIVABLE
                                 val cleanName = account.name
-                                    .removePrefix("Receivable: ")
-                                    .removePrefix("Payable: ")
+                                    .removePrefix("Lent: ")
+                                    .removePrefix("Owe: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",

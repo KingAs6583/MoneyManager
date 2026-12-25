@@ -153,13 +153,15 @@ internal object DatabaseMergeEngine {
                 val accountReconcile = reconcileAccounts(database, sdb, preview.isSameDevice)
                 val pendingReversalBackfills = mutableListOf<Pair<Long, Long>>()
                 val pendingLinkedParentBackfills = mutableListOf<Pair<Long, Long>>()
-                val backupToLiveJournalIdMap = buildDuplicateJournalIdMap(sdb, preview.isSameDevice)
+                val (backupToLiveJournalIdMap, exactBackupJournalIds) =
+                    buildDuplicateJournalIdMapWithExact(sdb, preview.isSameDevice)
                 val updateResult = updateModifiedJournals(
                     database = database,
                     sdb = sdb,
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
                     backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                    exactBackupJournalIds = exactBackupJournalIds,
                     pendingReversalBackfills = pendingReversalBackfills,
                     pendingLinkedParentBackfills = pendingLinkedParentBackfills
                 )
@@ -182,6 +184,7 @@ internal object DatabaseMergeEngine {
                     isSameDevice = preview.isSameDevice,
                     backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
                     backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                    exactBackupJournalIds = exactBackupJournalIds,
                     pendingReversalBackfills = pendingReversalBackfills,
                     pendingLinkedParentBackfills = pendingLinkedParentBackfills
                 )
@@ -480,6 +483,7 @@ internal object DatabaseMergeEngine {
         isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>,
         backupToLiveJournalIdMap: Map<Long, Long>,
+        exactBackupJournalIds: Set<Long>,
         pendingReversalBackfills: MutableList<Pair<Long, Long>>,
         pendingLinkedParentBackfills: MutableList<Pair<Long, Long>>
     ): Pair<Int, Int> {
@@ -615,18 +619,26 @@ internal object DatabaseMergeEngine {
                 val backupLegsCount = backupLegsCountMap[row.id] ?: 0
                 if (!areLegsBalanced(candidateLegs, backupLegsCount)) continue
 
-                val resolvedReversalId = resolveBackupJournalId(
-                    sdb = sdb,
-                    rawId = row.rawReversalOfId,
-                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                    isSameDevice = true
-                )
-                val resolvedLinkedParentId = resolveBackupJournalId(
-                    sdb = sdb,
-                    rawId = row.rawLinkedParentJournalId,
-                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                    isSameDevice = true
-                )
+                val resolvedReversalId =
+                    if (row.rawReversalOfId != null && row.rawReversalOfId in exactBackupJournalIds) {
+                        backupToLiveJournalIdMap[row.rawReversalOfId]
+                    } else {
+                        resolveExactSameDeviceJournalId(
+                            sdb,
+                            row.rawReversalOfId,
+                            isSameDevice = true
+                        )
+                    }
+                val resolvedLinkedParentId =
+                    if (row.rawLinkedParentJournalId != null && row.rawLinkedParentJournalId in exactBackupJournalIds) {
+                        backupToLiveJournalIdMap[row.rawLinkedParentJournalId]
+                    } else {
+                        resolveExactSameDeviceJournalId(
+                            sdb,
+                            row.rawLinkedParentJournalId,
+                            isSameDevice = true
+                        )
+                    }
                 if (resolvedReversalId == null && row.rawReversalOfId != null) {
                     pendingReversalBackfills.add(row.id to row.rawReversalOfId)
                 }
@@ -736,7 +748,12 @@ internal object DatabaseMergeEngine {
     private fun buildDuplicateJournalIdMap(
         sdb: SupportSQLiteDatabase,
         isSameDevice: Boolean
-    ): MutableMap<Long, Long> {
+    ): MutableMap<Long, Long> = buildDuplicateJournalIdMapWithExact(sdb, isSameDevice).first
+
+    private fun buildDuplicateJournalIdMapWithExact(
+        sdb: SupportSQLiteDatabase,
+        isSameDevice: Boolean
+    ): Pair<MutableMap<Long, Long>, MutableSet<Long>> {
         val map = HashMap<Long, Long>()
         val exactMatchBackupIds = mutableSetOf<Long>()
         val contentCandidatesByBackupId = mutableMapOf<Long, MutableSet<Long>>()
@@ -799,7 +816,7 @@ internal object DatabaseMergeEngine {
                 map[backupId] = liveIds.first()
             }
         }
-        return map
+        return map to exactMatchBackupIds
     }
 
     private fun diffMissingJournalIds(
@@ -866,6 +883,7 @@ internal object DatabaseMergeEngine {
         isSameDevice: Boolean,
         backupToLiveAccountIdMap: Map<Long, Long>,
         backupToLiveJournalIdMap: MutableMap<Long, Long>,
+        exactBackupJournalIds: MutableSet<Long>,
         pendingReversalBackfills: MutableList<Pair<Long, Long>>,
         pendingLinkedParentBackfills: MutableList<Pair<Long, Long>>
     ): Pair<Int, Int> {
@@ -998,24 +1016,25 @@ internal object DatabaseMergeEngine {
                 if (areLegsBalanced(candidateLegs, backupLegsCount)) {
                     val rawReversalId = rawReversalOfIds[candidateJournalId]
                     val rawLinkedParentId = rawLinkedParentIds[candidateJournalId]
-                    val resolvedReversalId = resolveBackupJournalId(
-                        sdb = sdb,
-                        rawId = rawReversalId,
-                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                        isSameDevice = isSameDevice
-                    )
-                    val resolvedLinkedParentId = resolveBackupJournalId(
-                        sdb = sdb,
-                        rawId = rawLinkedParentId,
-                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                        isSameDevice = isSameDevice
-                    )
+                    val resolvedReversalId =
+                        if (rawReversalId != null && rawReversalId in exactBackupJournalIds) {
+                            backupToLiveJournalIdMap[rawReversalId]
+                        } else {
+                            resolveExactSameDeviceJournalId(sdb, rawReversalId, isSameDevice)
+                        }
+                    val resolvedLinkedParentId =
+                        if (rawLinkedParentId != null && rawLinkedParentId in exactBackupJournalIds) {
+                            backupToLiveJournalIdMap[rawLinkedParentId]
+                        } else {
+                            resolveExactSameDeviceJournalId(sdb, rawLinkedParentId, isSameDevice)
+                        }
                     val journal = baseJournal.copy(
                         reversalOfId = resolvedReversalId,
                         linkedParentJournalId = resolvedLinkedParentId
                     )
                     val newJournalId = database.ledgerDao().insertJournalEntry(journal)
                     backupToLiveJournalIdMap[candidateJournalId] = newJournalId
+                    exactBackupJournalIds.add(candidateJournalId)
                     if (resolvedReversalId == null && rawReversalId != null) {
                         pendingReversalBackfills.add(newJournalId to rawReversalId)
                     }
@@ -1085,15 +1104,12 @@ internal object DatabaseMergeEngine {
         return transactionsImported to skippedLinkedCount
     }
 
-    private fun resolveBackupJournalId(
+    private fun resolveExactSameDeviceJournalId(
         sdb: SupportSQLiteDatabase,
         rawId: Long?,
-        backupToLiveJournalIdMap: Map<Long, Long>,
         isSameDevice: Boolean
     ): Long? {
-        if (rawId == null) return null
-        backupToLiveJournalIdMap[rawId]?.let { return it }
-        if (!isSameDevice) return null
+        if (rawId == null || !isSameDevice) return null
         val existsMatchingInMain = sdb.query(
             """
             SELECT COUNT(*) FROM main.journal_entries m
@@ -1104,5 +1120,16 @@ internal object DatabaseMergeEngine {
             arrayOf(rawId.toString())
         ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
         return if (existsMatchingInMain) rawId else null
+    }
+
+    private fun resolveBackupJournalId(
+        sdb: SupportSQLiteDatabase,
+        rawId: Long?,
+        backupToLiveJournalIdMap: Map<Long, Long>,
+        isSameDevice: Boolean
+    ): Long? {
+        if (rawId == null) return null
+        backupToLiveJournalIdMap[rawId]?.let { return it }
+        return resolveExactSameDeviceJournalId(sdb, rawId, isSameDevice)
     }
 }

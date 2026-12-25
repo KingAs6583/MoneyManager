@@ -67,13 +67,23 @@ class StatsSplitViewModel(
     val selectedCategoryState: StateFlow<CategoryBreakdownItem?> = _selectedCategory.asStateFlow()
     val breakdownDomainState: StateFlow<BreakdownDomain> = _breakdownDomain.asStateFlow()
 
+    private data class SplitPeriodKey(
+        val periodState: SplitPeriodState,
+        val fyCalMonth: Int
+    )
+
+    private data class FyMonthKey(
+        val fyCalMonth: Int,
+        val monthKey: Int
+    )
+
     private val periodBoundaryFlow: Flow<PeriodBoundary> = combine(
         _splitPeriodState,
         fyStartMonthDistinct,
         _currentMonthKey
     ) { sp, fyStart, _ ->
-        Triple(sp, fyStart.calendarMonth, 0)
-    }.map { (sp, fyCalMonth, _) ->
+        SplitPeriodKey(sp, fyStart.calendarMonth)
+    }.map { (sp, fyCalMonth) ->
         StatsDateHelper.computePeriodBoundary(
             preset = sp.preset,
             offset = sp.offset,
@@ -86,11 +96,11 @@ class StatsSplitViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    private val fyAndMonthKeyFlow: Flow<Pair<Int, Int>> = combine(
+    private val fyAndMonthKeyFlow: Flow<FyMonthKey> = combine(
         fyStartMonthDistinct,
         _currentMonthKey
     ) { fyStart, monthKey ->
-        fyStart.calendarMonth to monthKey
+        FyMonthKey(fyStart.calendarMonth, monthKey)
     }.distinctUntilChanged()
 
     private data class BreakdownTrigger(

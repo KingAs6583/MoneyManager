@@ -79,13 +79,18 @@ class CreateTemplateViewModel(
         loadInitialData()
     }
 
+    private data class InitialTemplateData(
+        val accounts: List<AccountEntity>,
+        val envelopes: List<EnvelopeEntity>
+    )
+
     private fun loadInitialData() {
         viewModelScope.launch {
             val (accounts, envelopes) = combine(
                 accountRepository.observeAllActiveAccounts(),
                 envelopeRepository.observeActiveEnvelopes()
             ) { accounts, envelopes ->
-                Pair(accounts, envelopes)
+                InitialTemplateData(accounts, envelopes)
             }.first()
 
             _uiState.update { current ->
@@ -279,6 +284,7 @@ class CreateTemplateViewModel(
             current.formalLoans.firstOrNull { it.id == loanId }
         }
         val shouldClearLoan = current.debtLoanId != null &&
+                id != current.toAccountId &&
                 (linkedLoan == null || linkedLoan.accountId != id)
         current.copy(
             toAccountId = id,

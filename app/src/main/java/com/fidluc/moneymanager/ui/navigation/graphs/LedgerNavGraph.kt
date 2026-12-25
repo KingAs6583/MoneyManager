@@ -243,7 +243,10 @@ fun NavGraphBuilder.ledgerNavGraph(
                             )
 
                             debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
-                                AppRoutes.LoanTransactionRoute(debtLoanId = debtLoan.id)
+                                AppRoutes.LoanTransactionRoute(
+                                    debtLoanId = debtLoan.id,
+                                    editJournalId = journalId
+                                )
                             )
 
                             else -> navController.navigate(

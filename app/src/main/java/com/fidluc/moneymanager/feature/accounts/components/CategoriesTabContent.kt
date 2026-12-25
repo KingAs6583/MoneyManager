@@ -47,13 +47,13 @@ fun CategoriesTabContent(
     onArchiveCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income
+    var categoryFilterIndex by remember { mutableIntStateOf(-1) } // -1: All (none selected), 0: Expenses, 1: Income
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
-    val activeNodes = if (categoryFilterIndex == 0) {
-        uiState.expenseCategoryNodes
-    } else {
-        uiState.incomeCategoryNodes
+    val activeNodes = when (categoryFilterIndex) {
+        0 -> uiState.expenseCategoryNodes
+        1 -> uiState.incomeCategoryNodes
+        else -> uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
     }
     val hasAnySubcategories = remember(activeNodes) {
         activeNodes.any { it.children.isNotEmpty() }
@@ -72,7 +72,7 @@ fun CategoriesTabContent(
                 FilterChip(
                     selected = categoryFilterIndex == 0,
                     onClick = {
-                        categoryFilterIndex = 0
+                        categoryFilterIndex = if (categoryFilterIndex == 0) -1 else 0
                         expandAllSignal = null
                     },
                     label = {
@@ -97,7 +97,7 @@ fun CategoriesTabContent(
                 FilterChip(
                     selected = categoryFilterIndex == 1,
                     onClick = {
-                        categoryFilterIndex = 1
+                        categoryFilterIndex = if (categoryFilterIndex == 1) -1 else 1
                         expandAllSignal = null
                     },
                     label = {
@@ -132,9 +132,17 @@ fun CategoriesTabContent(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     SectionHeader(
-                        title = if (categoryFilterIndex == 0) "Expense Categories" else "Income Categories",
+                        title = when (categoryFilterIndex) {
+                            0 -> "Expense Categories"
+                            1 -> "Income Categories"
+                            else -> "All Categories"
+                        },
                         badgeText = "${activeNodes.size}",
-                        badgeColor = if (categoryFilterIndex == 0) finColors.expense else finColors.income,
+                        badgeColor = when (categoryFilterIndex) {
+                            0 -> finColors.expense
+                            1 -> finColors.income
+                            else -> MaterialTheme.colorScheme.primary
+                        },
                         actionText = if (hasAnySubcategories) {
                             if (expandAllSignal == true) "Collapse" else "Expand"
                         } else null,
@@ -184,6 +192,55 @@ fun CategoriesTabContent(
                         text = "No categories matching \"$searchQuery\"",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
+                    )
+                }
+            }
+        } else if (categoryFilterIndex == -1) {
+            if (uiState.expenseCategoryNodes.isNotEmpty()) {
+                item(key = "section_exp_header") {
+                    SectionHeader(
+                        title = "Expenses",
+                        badgeText = "${uiState.expenseCategoryNodes.size}",
+                        badgeColor = finColors.expense
+                    )
+                }
+                items(
+                    items = uiState.expenseCategoryNodes,
+                    key = { "exp_cat_${it.accountId}" },
+                    contentType = { "category_node" }
+                ) { node ->
+                    CollapsibleCategoryCard(
+                        node = node,
+                        searchQuery = searchQuery,
+                        expandAllSignal = expandAllSignal,
+                        onAddChild = { onNavigateToCreateCategory(node.accountId) },
+                        onNodeClick = { onNavigateToCategoryDetail(it) },
+                        onEditCategory = { onNavigateToEditCategory(it) },
+                        onArchiveCategory = { onArchiveCategory(it) }
+                    )
+                }
+            }
+            if (uiState.incomeCategoryNodes.isNotEmpty()) {
+                item(key = "section_inc_header") {
+                    SectionHeader(
+                        title = "Income",
+                        badgeText = "${uiState.incomeCategoryNodes.size}",
+                        badgeColor = finColors.income
+                    )
+                }
+                items(
+                    items = uiState.incomeCategoryNodes,
+                    key = { "inc_cat_${it.accountId}" },
+                    contentType = { "category_node" }
+                ) { node ->
+                    CollapsibleCategoryCard(
+                        node = node,
+                        searchQuery = searchQuery,
+                        expandAllSignal = expandAllSignal,
+                        onAddChild = { onNavigateToCreateCategory(node.accountId) },
+                        onNodeClick = { onNavigateToCategoryDetail(it) },
+                        onEditCategory = { onNavigateToEditCategory(it) },
+                        onArchiveCategory = { onArchiveCategory(it) }
                     )
                 }
             }

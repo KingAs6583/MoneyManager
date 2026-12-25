@@ -278,7 +278,9 @@ fun VisoHorizontalBarChart(
             }
 
             // Legend Row for Segments
-            val allSegmentLabels = rows.flatMap { it.segments }.distinctBy { it.label }
+            val allSegmentLabels = remember(rows) {
+                rows.flatMap { it.segments }.distinctBy { it.label }
+            }
             if (allSegmentLabels.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(

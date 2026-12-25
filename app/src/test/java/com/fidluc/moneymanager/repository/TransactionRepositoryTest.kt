@@ -421,7 +421,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         )
         val rahulAccId = accountDao.insertAccount(
             AccountEntity(
-                name = "Receivable: Rahul",
+                name = "Lent: Rahul",
                 type = AccountType.ASSET,
                 subType = AccountSubType.RECEIVABLE
             )
@@ -461,6 +461,63 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun voidTaxFreeSplitWithCustomReference_stillReversesReceivablePrincipal() = runTest {
+        val repoWithDb = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            database = db
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val rahulAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Lent: Rahul",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val debtId = db.debtLoanDao().insertDebtLoan(
+            com.fidluc.moneymanager.data.database.entity.DebtLoanEntity(
+                accountId = rahulAccId,
+                counterpartyName = "Rahul",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.LENT_TO_OTHER,
+                principalAmount = 500.0,
+                startDate = 1_700_000_000_000L,
+                status = com.fidluc.moneymanager.data.database.model.DebtStatus.ACTIVE
+            )
+        )
+
+        val splitJournalId = repoWithDb.recordSplitExpense(
+            myShare = 300.0,
+            additionalDebitLegs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = rahulAccId,
+                    amount = 200.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                )
+            ),
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Dinner split custom ref",
+            referenceNo = "INV-9988"
+        )
+
+        repoWithDb.voidTransaction(splitJournalId, "Cancel")
+        assertEquals(300.0, db.debtLoanDao().getDebtLoanById(debtId)!!.principalAmount, 0.001)
+    }
+
+    @Test
     fun recordAndUpdateSplitExpense_persistsAndClearsGrossTaxMetadata() = runTest {
         val bankId = accountDao.insertAccount(
             AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
@@ -481,7 +538,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         )
         val friendAccId = accountDao.insertAccount(
             AccountEntity(
-                name = "Receivable: Alex",
+                name = "Lent: Alex",
                 type = AccountType.ASSET,
                 subType = AccountSubType.RECEIVABLE
             )
@@ -512,7 +569,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         assertEquals(18.0, saved.splitGrossTaxAmount!!, 0.001)
         assertEquals(2.0, saved.splitGrossFrictionAmount!!, 0.001)
 
-        // Updating without extra costs must clear gross metadata to null (no stale values)
+        // Updating without extra costs resets gross metadata to 0.0 (preserving split provenance)
         transactionRepository.updateSplitExpense(
             journalId = journalId,
             myShare = 50.0,
@@ -530,8 +587,8 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         val updated = ledgerDao.getJournalEntryById(journalId)!!
         assertEquals(0.0, updated.taxAmount, 0.001)
         assertEquals(0.0, updated.frictionalCost, 0.001)
-        org.junit.Assert.assertNull(updated.splitGrossTaxAmount)
-        org.junit.Assert.assertNull(updated.splitGrossFrictionAmount)
+        assertEquals(0.0, updated.splitGrossTaxAmount!!, 0.001)
+        assertEquals(0.0, updated.splitGrossFrictionAmount!!, 0.001)
     }
 
     @Test
@@ -555,7 +612,7 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         )
         val friendAccId = accountDao.insertAccount(
             AccountEntity(
-                name = "Receivable: Sam",
+                name = "Lent: Sam",
                 type = AccountType.ASSET,
                 subType = AccountSubType.RECEIVABLE
             )
@@ -597,6 +654,143 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         assertEquals(2.0, unsplit.frictionalCost, 0.001)
         org.junit.Assert.assertNull(unsplit.splitGrossTaxAmount)
         org.junit.Assert.assertNull(unsplit.splitGrossFrictionAmount)
+    }
+
+    @Test
+    fun observeVoidedTransactionsForDateRange_returnsOnlyVoidedInRange() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val ts = 1_700_000_000_000L
+        val activeId = transactionRepository.recordExpense(
+            amount = 100.0,
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Active Coffee",
+            timestamp = ts
+        )
+        val voidedId = transactionRepository.recordExpense(
+            amount = 250.0,
+            fromAccountId = bankId,
+            categoryAccountId = foodId,
+            description = "Voided Lunch",
+            timestamp = ts + 1000L
+        )
+        transactionRepository.voidTransaction(voidedId, "Mistake")
+
+        val voided = transactionRepository.observeVoidedTransactionsForDateRange(
+            startTime = ts - 10_000L,
+            endTime = ts + 10_000L
+        ).first()
+        assertEquals(1, voided.size)
+        assertEquals(voidedId, voided.first().journal.id)
+        org.junit.Assert.assertTrue(voided.first().journal.isVoided)
+
+        val live = transactionRepository.observeTransactionsForDateRange(
+            startTime = ts - 10_000L,
+            endTime = ts + 10_000L
+        ).first()
+        assertEquals(1, live.size)
+        assertEquals(activeId, live.first().journal.id)
+    }
+
+    @Test
+    fun voidTransaction_financedAssetWithPaidEmi_throwsIllegalStateException() = runTest {
+        val repoWithDb = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            database = db
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Civic",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val loanAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Loan: HDFC - Civic",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            )
+        )
+        val assetId = db.assetDao().insertAsset(
+            com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity(
+                accountId = assetAccId,
+                assetName = "Civic",
+                category = com.fidluc.moneymanager.data.database.model.AssetCategory.VEHICLE,
+                purchaseDate = 1_700_000_000_000L,
+                purchaseCost = 500000.0,
+                usefulLifeMonths = 60,
+                depreciationMethod = com.fidluc.moneymanager.data.database.model.DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+        val purchaseJournalId = ledgerDao.insertBalancedTransaction(
+            journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_000_000_000L,
+                description = "Asset Purchase: Civic",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.MANUAL,
+                linkedAssetId = assetId
+            ),
+            legs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetAccId,
+                    amount = 500000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 500000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+        // Record an EMI repayment debiting the loan account
+        ledgerDao.insertBalancedTransaction(
+            journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_086_400_000L,
+                description = "EMI Repayment",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.MANUAL
+            ),
+            legs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 10000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 10000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+
+        var thrown: IllegalStateException? = null
+        try {
+            repoWithDb.voidTransaction(purchaseJournalId, "Trying to void financed purchase")
+        } catch (e: IllegalStateException) {
+            thrown = e
+        }
+        org.junit.Assert.assertNotNull(thrown)
+        assertTrue(thrown!!.message!!.contains("EMI repayments already exist"))
     }
 }
 

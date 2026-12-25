@@ -69,7 +69,7 @@ internal class DebtLoanAmendmentDelegate(
                     val isLent = targetDebtType == DebtType.LENT_TO_OTHER
                     val newAccId = accountDao.insertAccount(
                         AccountEntity(
-                            name = if (isLent) "Receivable: $normalizedName" else "Payable: $normalizedName",
+                            name = if (isLent) "Lent: $normalizedName" else "Owe: $normalizedName",
                             type = if (isLent) AccountType.ASSET else AccountType.LIABILITY,
                             subType = if (isLent) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
                         )
@@ -179,10 +179,10 @@ internal class DebtLoanAmendmentDelegate(
             val account = accountDao.getAccountById(existing.accountId)
             if (account != null) {
                 val prefix = when (existing.debtType) {
-                    DebtType.LENT_TO_OTHER -> "Receivable: "
+                    DebtType.LENT_TO_OTHER -> "Lent: "
                     DebtType.FORMAL_LOAN -> "Loan: "
                     DebtType.CREDIT_CARD -> "Card: "
-                    DebtType.BORROWED_FROM_OTHER -> "Payable: "
+                    DebtType.BORROWED_FROM_OTHER -> "Owe: "
                 }
                 try {
                     accountDao.updateAccount(

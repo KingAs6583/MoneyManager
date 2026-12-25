@@ -76,9 +76,9 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
         balance = debtLoanRepository.observeOutstandingBalance(initialAccountId).first()
         assertEquals(700.0, balance, 0.001)
 
-        // Ensure accounts table only has 1 "Receivable: Rahul"
+        // Ensure accounts table only has 1 "Lent: Rahul"
         val accounts = accountDao.getAllAccounts()
-        val rahulAccounts = accounts.filter { it.name == "Receivable: Rahul" }
+        val rahulAccounts = accounts.filter { it.name == "Lent: Rahul" }
         assertEquals(1, rahulAccounts.size)
 
         // 3. Partial repayment of 300
@@ -280,5 +280,100 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
             clearAssetLink = true
         )
         assertNull(debtLoanRepository.getDebtLoanById(loanId)?.assetId)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun createLoanWithLedgerEntry_directToSellerInsufficientCapCredit_throwsWithoutOrphanLoan() =
+        runTest {
+            val assetAccId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Car Asset",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET
+                )
+            )
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val assetId = db.assetDao().insertAsset(
+                com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity(
+                    accountId = assetAccId,
+                    assetName = "Car",
+                    category = com.fidluc.moneymanager.data.database.model.AssetCategory.VEHICLE,
+                    purchaseCost = 500_000.0,
+                    frictionalCost = 0.0,
+                    salvageValue = 50_000.0,
+                    usefulLifeMonths = 60,
+                    depreciationMethod = com.fidluc.moneymanager.data.database.model.DepreciationMethod.STRAIGHT_LINE,
+                    purchaseDate = 1_700_000_000_000L
+                )
+            )
+            // Capitalization journal only covers 100,000, not the 400,000 loan amount.
+            ledgerDao.insertBalancedTransaction(
+                com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                    timestamp = 1_700_000_000_000L,
+                    description = "Partial cap",
+                    linkedAssetId = assetId
+                ),
+                listOf(
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = assetAccId,
+                        amount = 100_000.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 100_000.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                    )
+                )
+            )
+
+            debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = "Axis Auto",
+                debtType = DebtType.FORMAL_LOAN,
+                amount = 400_000.0,
+                bankAccountId = bankId,
+                assetId = assetId,
+                isDirectToSeller = true,
+                directAssetAccountId = assetAccId
+            )
+        }
+
+    @Test
+    fun recordLoanEmiRepayment_preservesDefaultedStatusWhenBalanceReachesZero() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "HDFC Personal Loan",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 10_000.0,
+            bankAccountId = bankId
+        )
+        val loan = debtLoanRepository.getDebtLoanById(loanId)!!
+        debtLoanDao.updateDebtStatus(loanId, DebtStatus.DEFAULTED)
+
+        debtLoanRepository.recordLoanEmiRepayment(
+            debtId = loanId,
+            loanAccountId = loan.accountId,
+            principalAmount = 10_000.0,
+            interestAmount = 0.0,
+            interestExpenseAccountId = null,
+            bankAccountId = bankId
+        )
+
+        assertEquals(0.0, debtLoanDao.getOutstandingBalance(loan.accountId), 0.001)
+        assertEquals(DebtStatus.DEFAULTED, debtLoanRepository.getDebtLoanById(loanId)?.status)
     }
 }

@@ -62,25 +62,117 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val expenseCategories by app.accountRepository
             .observeAccountsByType(AccountType.EXPENSE)
             .collectAsStateWithLifecycle(initialValue = emptyList())
+        val editJournalId = route.editJournalId
+        var loadedJournal by remember(editJournalId) {
+            mutableStateOf<com.fidluc.moneymanager.data.database.model.JournalWithLegs?>(null)
+        }
+        var editLoanEntity by remember(route.debtLoanId, editJournalId) {
+            mutableStateOf<com.fidluc.moneymanager.data.database.entity.DebtLoanEntity?>(null)
+        }
+        LaunchedEffect(editJournalId, route.debtLoanId) {
+            if (editJournalId != null && editJournalId > 0L) {
+                loadedJournal = app.debtLoanRepository.getJournalWithLegsById(editJournalId)
+                if (route.debtLoanId != null && route.debtLoanId > 0L) {
+                    editLoanEntity = app.debtLoanRepository.getDebtLoanById(route.debtLoanId)
+                }
+            }
+        }
+        val loanOptions = remember(activeLoans, editLoanEntity) {
+            val extra = editLoanEntity
+            if (extra != null && activeLoans.none { it.id == extra.id }) {
+                activeLoans + extra
+            } else {
+                activeLoans
+            }
+        }
+        val selectedLoan = remember(loanOptions, editLoanEntity, route.debtLoanId) {
+            editLoanEntity ?: loanOptions.firstOrNull { it.id == route.debtLoanId }
+        }
+        val editPrincipal = remember(loadedJournal, selectedLoan) {
+            val jwl = loadedJournal ?: return@remember null
+            val loanAccId = selectedLoan?.accountId ?: return@remember null
+            jwl.legs.filter { it.accountId == loanAccId && it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT }
+                .sumOf { it.amount }
+        }
+        val editInterest = remember(loadedJournal, selectedLoan, expenseCategories) {
+            val jwl = loadedJournal ?: return@remember null
+            if (selectedLoan == null) return@remember null
+            val expIds = expenseCategories.map { it.id }.toSet()
+            jwl.legs.filter {
+                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in expIds &&
+                        !it.notes.contains("Foreclosure", ignoreCase = true)
+            }.sumOf { it.amount }
+        }
+        val editForeclosure = remember(loadedJournal, selectedLoan, expenseCategories) {
+            val jwl = loadedJournal ?: return@remember null
+            if (selectedLoan == null) return@remember null
+            val expIds = expenseCategories.map { it.id }.toSet()
+            jwl.legs.filter {
+                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in expIds &&
+                        it.notes.contains("Foreclosure", ignoreCase = true)
+            }.sumOf { it.amount }
+        }
+        val editBankId = remember(loadedJournal) {
+            loadedJournal?.legs?.firstOrNull {
+                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+            }?.accountId
+        }
+        val editInterestExpenseAccId = remember(loadedJournal, expenseCategories) {
+            val expIds = expenseCategories.map { it.id }.toSet()
+            loadedJournal?.legs?.firstOrNull {
+                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in expIds &&
+                        !it.notes.contains("Foreclosure", ignoreCase = true)
+            }?.accountId
+        }
+        val editTab = if ((editForeclosure ?: 0.0) > 0.0) 1 else 0
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
-            activeLoans = activeLoans,
+            editJournalId = editJournalId,
+            initialPrincipal = editPrincipal,
+            initialInterest = editInterest,
+            initialForeclosureCharges = editForeclosure,
+            initialBankAccountId = editBankId,
+            initialInterestExpenseAccountId = editInterestExpenseAccId,
+            initialNotes = loadedJournal?.legs?.firstOrNull {
+                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+            }?.notes,
+            initialTimestamp = loadedJournal?.journal?.timestamp,
+            initialTab = editTab,
+            activeLoans = loanOptions,
             loanRemainingBalances = loanRemainingBalances,
             bankAccounts = bankAccounts,
             bankAccountBalances = bankBalanceMap,
             expenseCategories = expenseCategories,
             onSaveEmiOrPrepay = { debtId, loanAccId, principal, interest, foreclosureCharges, bankId, interestExpenseAccountId, notes, timestamp ->
-                app.debtLoanRepository.recordLoanEmiRepayment(
-                    debtId = debtId,
-                    loanAccountId = loanAccId,
-                    principalAmount = principal,
-                    interestAmount = interest,
-                    interestExpenseAccountId = interestExpenseAccountId,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp,
-                    foreclosureCharges = foreclosureCharges
-                )
+                if (editJournalId != null && editJournalId > 0L) {
+                    app.debtLoanRepository.updateLoanEmiRepayment(
+                        journalId = editJournalId,
+                        debtId = debtId,
+                        loanAccountId = loanAccId,
+                        principalAmount = principal,
+                        interestAmount = interest,
+                        interestExpenseAccountId = interestExpenseAccountId,
+                        bankAccountId = bankId,
+                        notes = notes,
+                        timestamp = timestamp,
+                        foreclosureCharges = foreclosureCharges
+                    )
+                } else {
+                    app.debtLoanRepository.recordLoanEmiRepayment(
+                        debtId = debtId,
+                        loanAccountId = loanAccId,
+                        principalAmount = principal,
+                        interestAmount = interest,
+                        interestExpenseAccountId = interestExpenseAccountId,
+                        bankAccountId = bankId,
+                        notes = notes,
+                        timestamp = timestamp,
+                        foreclosureCharges = foreclosureCharges
+                    )
+                }
             },
             onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
                 app.debtLoanRepository.recordLoanTopUp(
@@ -239,8 +331,20 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             initialType = route.initialType,
             prefilledCounterpartyName = route.prefilledCounterpartyName,
             debtLoanId = route.debtLoanId,
-            onNavigateToCreateAsset = {
-                navController.navigate(AppRoutes.AddCapitalizedAssetRoute())
+            onNavigateToCreateAsset = { lenderName, amount, interestRate, interestType, tenureMonths, paymentDueDay, emiAmount ->
+                navController.navigate(
+                    AppRoutes.AddCapitalizedAssetRoute(
+                        initialPaymentOption = "LOAN",
+                        initialLoanCounterpartyName = lenderName,
+                        initialFinancedAmount = amount,
+                        initialInterestRate = interestRate,
+                        initialInterestType = interestType,
+                        initialTenureMonths = tenureMonths,
+                        initialPaymentDueDay = paymentDueDay,
+                        initialEmiAmount = emiAmount,
+                        returnPastCreateDebtLoan = true
+                    )
+                )
             },
             onNavigateBack = { navController.popBackStack() }
         )

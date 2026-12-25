@@ -178,19 +178,30 @@ class StartupCatchUpEngineTest : BaseDatabaseTest() {
                 isActive = true
             )
         )
+        val validRuleId = recurringTransactionDao.insertRecurring(
+            RecurringTransactionEntity(
+                title = "Valid Monthly Subscription",
+                amount = 999.0,
+                fromAccountId = bankAccountId,
+                toAccountId = expenseCategoryId,
+                frequency = RecurrenceFrequency.MONTHLY,
+                nextDueDate = twoDaysAgo,
+                autoPost = true,
+                isActive = true
+            )
+        )
 
         val journalsBefore = ledgerDao.observeRecentTransactions(10).first().size
-        var threw = false
-        try {
-            engineWithLoans.catchUpIfNecessary()
-        } catch (e: IllegalStateException) {
-            threw = e.message?.contains("MONTHLY", ignoreCase = true) == true
-        }
-        val journalsAfter = ledgerDao.observeRecentTransactions(10).first().size
+        engineWithLoans.catchUpIfNecessary()
+        val journalsAfter = ledgerDao.observeRecentTransactions(10).first()
 
-        assertTrue("Expected IllegalStateException requiring MONTHLY frequency", threw)
-        assertEquals(journalsBefore, journalsAfter)
+        // Only the valid rule should post; the invalid weekly loan rule is deactivated safely.
+        assertEquals(journalsBefore + 1, journalsAfter.size)
+        assertTrue(journalsAfter.any { it.journal.description == "Valid Monthly Subscription" })
         val unchangedRule = recurringTransactionDao.getRecurringById(recurringId)
         assertEquals(twoDaysAgo, unchangedRule?.nextDueDate)
+        assertEquals(false, unchangedRule?.isActive)
+        val executedValidRule = recurringTransactionDao.getRecurringById(validRuleId)
+        assertTrue((executedValidRule?.nextDueDate ?: 0L) > twoDaysAgo)
     }
 }

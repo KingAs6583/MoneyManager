@@ -289,17 +289,17 @@ class InvestmentRepository(
             val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
                 .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
             val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
-            toUpdate.forEach { target ->
-                val updatedPnl =
-                    FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
-                investmentDao.updatePosition(
+            investmentDao.updatePositions(
+                toUpdate.map { target ->
+                    val updatedPnl =
+                        FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
                     target.copy(
                         currentPrice = newPrice,
                         unrealizedPnl = updatedPnl,
                         updatedAt = now
                     )
-                )
-            }
+                }
+            )
         }
     }
 
@@ -321,15 +321,17 @@ class InvestmentRepository(
                     }
                 }
             val now = System.currentTimeMillis()
-            positions.forEach { pos ->
-                val updatedPnl =
-                    FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
-                investmentDao.updatePosition(
-                    pos.copy(
-                        currentPrice = newPrice,
-                        unrealizedPnl = updatedPnl,
-                        updatedAt = now
-                    )
+            if (positions.isNotEmpty()) {
+                investmentDao.updatePositions(
+                    positions.map { pos ->
+                        val updatedPnl =
+                            FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
+                        pos.copy(
+                            currentPrice = newPrice,
+                            unrealizedPnl = updatedPnl,
+                            updatedAt = now
+                        )
+                    }
                 )
             }
         }

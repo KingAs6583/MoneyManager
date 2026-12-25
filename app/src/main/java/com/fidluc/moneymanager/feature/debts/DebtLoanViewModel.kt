@@ -70,7 +70,7 @@ class DebtLoanViewModel(
             if (a.id !in seenAccountIds) {
                 when (a.subType) {
                     AccountSubType.RECEIVABLE -> {
-                        val cleanName = a.name.removePrefix("Receivable: ").trim()
+                        val cleanName = a.name.removePrefix("Lent: ").trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -82,7 +82,7 @@ class DebtLoanViewModel(
                     }
 
                     AccountSubType.PAYABLE -> {
-                        val cleanName = a.name.removePrefix("Payable: ").trim()
+                        val cleanName = a.name.removePrefix("Owe: ").trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,

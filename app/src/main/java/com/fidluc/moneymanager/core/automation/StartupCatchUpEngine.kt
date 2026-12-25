@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.automation
 
+import android.util.Log
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
@@ -114,12 +115,28 @@ class StartupCatchUpEngine(
         val allEnvelopes = envelopeDao.getActiveEnvelopesSync().associateBy { it.id }
 
         for (recurring in dueTransactions) {
-            var nextDue = recurring.nextDueDate
-            while (nextDue <= currentTimestamp) {
-                executeSingleRecurringTransaction(recurring, nextDue, allEnvelopes)
-                nextDue = calculateNextDueDate(nextDue, recurring.frequency, recurring.interval)
+            try {
+                var nextDue = recurring.nextDueDate
+                while (nextDue <= currentTimestamp) {
+                    executeSingleRecurringTransaction(recurring, nextDue, allEnvelopes)
+                    nextDue = calculateNextDueDate(nextDue, recurring.frequency, recurring.interval)
+                }
+                recurringTransactionDao.markExecuted(recurring.id, nextDue, currentTimestamp)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                Log.w(
+                    "StartupCatchUpEngine",
+                    "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
+                )
+                recurringTransactionDao.setRecurringActive(recurring.id, isActive = false)
+            } catch (e: IllegalStateException) {
+                Log.w(
+                    "StartupCatchUpEngine",
+                    "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
+                )
+                recurringTransactionDao.setRecurringActive(recurring.id, isActive = false)
             }
-            recurringTransactionDao.markExecuted(recurring.id, nextDue, currentTimestamp)
         }
     }
 

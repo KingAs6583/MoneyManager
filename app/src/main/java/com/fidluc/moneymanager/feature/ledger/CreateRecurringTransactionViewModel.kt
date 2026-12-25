@@ -59,13 +59,19 @@ class CreateRecurringTransactionViewModel(
     private val _isSaving = MutableStateFlow(false)
     private val _isSaved = MutableStateFlow(false)
 
+    private data class RecurringEditFlags(
+        val rule: RecurringTransactionEntity?,
+        val isSaving: Boolean,
+        val isSaved: Boolean
+    )
+
     val uiState: StateFlow<CreateRecurringUiState> = combine(
         accountRepo.observeAllActiveAccounts(),
         envelopeRepo.observeActiveEnvelopes(),
         debtLoanRepo?.observeDebtsByType(DebtType.FORMAL_LOAN) ?: flowOf(emptyList()),
         _existingLinkedLoan,
         combine(_existingRule, _isSaving, _isSaved) { rule, saving, saved ->
-            Triple(rule, saving, saved)
+            RecurringEditFlags(rule, saving, saved)
         }
     ) { accounts, envelopes, formalLoans, existingLinkedLoan, (existingRule, isSaving, isSaved) ->
         val assetAccounts =
@@ -136,6 +142,10 @@ class CreateRecurringTransactionViewModel(
         }
         if (fromAccountId == toAccountId) {
             _errorChannel.trySend("Source and destination accounts must be different")
+            return
+        }
+        if (debtLoanId != null && frequency != RecurrenceFrequency.MONTHLY) {
+            _errorChannel.trySend("Loan-linked recurring rules require Monthly frequency for accurate amortization.")
             return
         }
 

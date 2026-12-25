@@ -92,6 +92,22 @@ interface LedgerDao {
         assetId: Long
     ): JournalWithLegs?
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(le.amount), 0.0) FROM ledger_entries le
+        INNER JOIN journal_entries j ON j.id = le.journal_id
+        WHERE le.account_id = :loanAccountId
+          AND le.entry_type = 'DEBIT'
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND j.id != :excludeJournalId
+    """
+    )
+    suspend fun getPaidPrincipalForLoanAccount(
+        loanAccountId: Long,
+        excludeJournalId: Long = 0L
+    ): Double
+
     @Query("SELECT * FROM ledger_entries WHERE journal_id = :journalId")
     suspend fun getLedgerEntriesByJournalId(journalId: Long): List<LedgerEntryEntity>
 
@@ -172,6 +188,21 @@ interface LedgerDao {
         limit: Int,
         offset: Int
     ): List<JournalWithLegs>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM journal_entries
+        WHERE is_voided = 1
+          AND timestamp >= :startTime
+          AND timestamp <= :endTime
+        ORDER BY timestamp DESC, id DESC
+    """
+    )
+    fun observeVoidedTransactionsForDateRange(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<JournalWithLegs>>
 
     @Transaction
     @Query(

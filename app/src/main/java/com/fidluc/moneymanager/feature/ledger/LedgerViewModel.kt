@@ -101,6 +101,33 @@ class LedgerViewModel(
         DataQueryState(query.trim(), accountId, type, cal, mode)
     }.distinctUntilChanged().flatMapLatest { state ->
         when {
+            state.type == "VOIDED" -> {
+                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
+                transactionRepository.observeVoidedTransactionsForDateRange(startTime, endTime)
+                    .map { list ->
+                        list.filter { jwl ->
+                            val matchesAccount = state.accountId == null ||
+                                    jwl.legs.any { it.accountId == state.accountId }
+                            val matchesQuery = state.query.isBlank() ||
+                                    jwl.journal.description.contains(
+                                        state.query,
+                                        ignoreCase = true
+                                    ) ||
+                                    jwl.journal.referenceNo.contains(
+                                        state.query,
+                                        ignoreCase = true
+                                    ) ||
+                                    jwl.legs.any {
+                                        it.notes.contains(
+                                            state.query,
+                                            ignoreCase = true
+                                        )
+                                    }
+                            matchesAccount && matchesQuery
+                        }
+                    }
+            }
+
             state.query.isNotBlank() -> {
                 val ftsQuery = state.query.toFtsQuery()
                 if (ftsQuery.isNotBlank()) {
@@ -135,8 +162,19 @@ class LedgerViewModel(
         }
     }
 
+    private data class LedgerDateRangeKey(
+        val calendar: Calendar,
+        val mode: LedgerViewMode
+    )
+
+    private data class LedgerFilterKey(
+        val typeFilter: String?,
+        val accountId: Long?,
+        val query: String
+    )
+
     private val dailyCashFlowFlow = combine(_calendar, _viewMode) { cal, mode ->
-        Pair(cal, mode)
+        LedgerDateRangeKey(cal, mode)
     }.flatMapLatest { (cal, mode) ->
         val (startTime, endTime) = getBoundsForMode(cal, mode)
         transactionRepository.observeDailyCashFlowBetween(startTime, endTime)
@@ -225,7 +263,7 @@ class LedgerViewModel(
         _selectedAccountId,
         debouncedSearchQuery
     ) { typeFilter, accountId, query ->
-        Triple(typeFilter, accountId, query)
+        LedgerFilterKey(typeFilter, accountId, query)
     }
 
     val transactionsUiState: StateFlow<LedgerTransactionsUiState> = combine(
@@ -237,7 +275,7 @@ class LedgerViewModel(
     ) { rawTransactions, accounts, (typeFilter, selectedAccountId, searchQuery), dailyCashFlows, dateFormatPattern ->
         val isUnfiltered = selectedAccountId == null && typeFilter == null && searchQuery.isBlank()
         val accMap = accounts.associateBy { it.id }
-        val typeFilteredTransactions = if (typeFilter != null) {
+        val typeFilteredTransactions = if (typeFilter != null && typeFilter != "VOIDED") {
             rawTransactions.filter { tx ->
                 val types = tx.legs.mapNotNull { accMap[it.accountId]?.type }
                 val txType = when {

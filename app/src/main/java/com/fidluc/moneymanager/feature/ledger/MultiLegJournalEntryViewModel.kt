@@ -50,7 +50,7 @@ data class MultiLegJournalUiState(
             var sum = 0.0
             for (leg in legs) {
                 if (leg.entryType == EntryType.DEBIT) {
-                    sum += leg.parsedAmount ?: 0.0
+                    sum += FinancialMathUtils.roundFiat(leg.parsedAmount ?: 0.0)
                 }
             }
             return FinancialMathUtils.roundFiat(sum)
@@ -61,7 +61,7 @@ data class MultiLegJournalUiState(
             var sum = 0.0
             for (leg in legs) {
                 if (leg.entryType == EntryType.CREDIT) {
-                    sum += leg.parsedAmount ?: 0.0
+                    sum += FinancialMathUtils.roundFiat(leg.parsedAmount ?: 0.0)
                 }
             }
             return FinancialMathUtils.roundFiat(sum)

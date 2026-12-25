@@ -62,7 +62,8 @@ fun DebtLoanRepaymentAccountCard(
     onNotesChange: (String) -> Unit,
     showDateFields: Boolean = true,
     isDirectToSeller: Boolean = false,
-    onDirectToSellerChange: (Boolean) -> Unit = {}
+    onDirectToSellerChange: (Boolean) -> Unit = {},
+    onContinueToAssetScreen: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val isLent = debtType == DebtType.LENT_TO_OTHER
@@ -112,13 +113,13 @@ fun DebtLoanRepaymentAccountCard(
                                     .padding(end = 12.dp)
                             ) {
                                 Text(
-                                    text = "DIRECT TO SELLER (NO BANK FLOW)",
+                                    text = "BUYING AN ASSET (DIRECT TO SELLER)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Lender pays seller directly — debits Financed Asset & credits Loan without inflating bank cash flow.",
+                                    text = "Turn on if the lender pays the seller directly for a car, home, or equipment.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -136,20 +137,26 @@ fun DebtLoanRepaymentAccountCard(
                             color = finColors.walletBlue.copy(alpha = 0.1f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "No bank account leg will be posted. Select or create the financed asset in Collateral / Security above.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                        if (bankError != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = bankError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = finColors.coral
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Asset-purchase loans are created on the Asset screen so the asset, loan, and purchase entry stay in sync without fake bank transactions.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                androidx.compose.material3.Button(
+                                    onClick = onContinueToAssetScreen,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Continue to Asset Screen",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     } else {
                         Text(

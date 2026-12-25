@@ -95,6 +95,8 @@ fun DebtLoanPrincipalInterestCard(
     onCreateFinancedAsset: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
+    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+    val parsedDueDay = remember(paymentDueDayText) { paymentDueDayText.toIntOrNull() ?: 5 }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -144,7 +146,7 @@ fun DebtLoanPrincipalInterestCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                     Spacer(modifier = Modifier.height(12.dp))
                     MoneyManagerTextField(
                         value = remainingAmountText,
@@ -335,9 +337,7 @@ fun DebtLoanPrincipalInterestCard(
                         }
                     }
 
-                    if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull()
-                            ?: 0.0) > 0.0
-                    ) {
+                    if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Enter your current remaining balance and remaining months so EMI and payoff tracking match your bank.",
@@ -406,7 +406,7 @@ fun DebtLoanPrincipalInterestCard(
                                 }
                             } else if (paymentDueDayText.isNotBlank()) {
                                 Text(
-                                    text = "Due on ${paymentDueDayText.toIntOrNull() ?: 5}th each mo",
+                                    text = "Due on ${parsedDueDay}th each mo",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

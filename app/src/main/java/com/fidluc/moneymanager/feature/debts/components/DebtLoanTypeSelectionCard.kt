@@ -77,7 +77,8 @@ fun DebtLoanTypeSelectionCard(
     isNewContactMode: Boolean,
     onNewContactModeChange: (Boolean) -> Unit,
     formatter: FinancialPrivacyFormatter,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isNameReadOnly: Boolean = false
 ) {
     val finColors = MaterialTheme.financialColors
     val isLent = debtType == DebtType.LENT_TO_OTHER
@@ -505,7 +506,7 @@ fun DebtLoanTypeSelectionCard(
                     MoneyManagerTextField(
                         value = counterpartyName,
                         onValueChange = onCounterpartyNameChange,
-                        readOnly = false,
+                        readOnly = isNameReadOnly,
                         label = "$entityLabel Name",
                         placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., City Bank, Auto Finance" else "e.g., Friend, Landlord, Colleague",
                         isError = nameError != null,

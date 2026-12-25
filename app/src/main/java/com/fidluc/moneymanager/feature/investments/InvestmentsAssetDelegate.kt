@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -51,6 +52,11 @@ internal class InvestmentsAssetDelegate(
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
         loanCounterpartyName: String = "",
+        loanInterestRate: Double = 0.0,
+        loanInterestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        loanTenureMonths: Int? = null,
+        loanPaymentDueDay: Int? = null,
+        loanEmiAmount: Double? = null,
         depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
@@ -89,7 +95,12 @@ internal class InvestmentsAssetDelegate(
                     downPaymentAccountId = downPaymentAccountId,
                     financedAmount = financedAmount,
                     loanAccountId = loanAccountId,
-                    loanCounterpartyName = loanCounterpartyName
+                    loanCounterpartyName = loanCounterpartyName,
+                    loanInterestRate = loanInterestRate,
+                    loanInterestType = loanInterestType,
+                    loanTenureMonths = loanTenureMonths,
+                    loanPaymentDueDay = loanPaymentDueDay,
+                    loanEmiAmount = loanEmiAmount
                 )
                 onMessage(
                     if (category == AssetCategory.GOLD) {

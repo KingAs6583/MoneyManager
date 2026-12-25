@@ -52,7 +52,7 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
             subType = AccountSubType.BANK
         )
         val rahulId = accountRepository.createAccount(
-            name = "Receivable: Rahul",
+            name = "Lent: Rahul",
             type = AccountType.ASSET,
             subType = AccountSubType.RECEIVABLE
         )
@@ -97,9 +97,14 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
                 subType = AccountSubType.BANK
             )
             val rahulId = accountRepository.createAccount(
-                name = "Receivable: Rahul",
+                name = "Lent: Rahul",
                 type = AccountType.ASSET,
                 subType = AccountSubType.RECEIVABLE
+            )
+            val recoveryIncomeId = accountRepository.createAccount(
+                name = "Bad Debt Recovery",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
             )
 
             // External lending of 500
@@ -109,17 +114,29 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
                 toAccountId = rahulId,
                 description = "Lent to Rahul"
             )
-            // Paired internal reinstatement journal (both DEBIT and CREDIT on Rahul's account)
+            // Bad debt recovery journal: reinstate receivable against Bad Debt Recovery income, then settle via Bank.
             val now = System.currentTimeMillis()
             ledgerDao.insertBalancedTransaction(
                 journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
                     timestamp = now,
-                    description = "Debt reinstatement"
+                    description = "Bad Debt Recovery: Rahul"
                 ),
                 legs = listOf(
                     com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
                         journalId = 0L,
                         accountId = rahulId,
+                        amount = 200.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = recoveryIncomeId,
+                        amount = 200.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
                         amount = 200.0,
                         entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
                     ),

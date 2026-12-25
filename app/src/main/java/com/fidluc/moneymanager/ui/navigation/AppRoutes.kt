@@ -113,7 +113,10 @@ sealed interface AppRoutes {
     data class LoanDetailRoute(val debtLoanId: Long) : AppRoutes
 
     @Serializable
-    data class LoanTransactionRoute(val debtLoanId: Long? = null) : AppRoutes
+    data class LoanTransactionRoute(
+        val debtLoanId: Long? = null,
+        val editJournalId: Long? = null
+    ) : AppRoutes
 
     @Serializable
     data class PersonalDebtTransactionRoute(
@@ -164,7 +167,16 @@ sealed interface AppRoutes {
         val initialCost: Double? = null,
         val initialNotes: String = "",
         val initialIncludeInNetWorth: Boolean = true,
-        val assetId: Long? = null
+        val assetId: Long? = null,
+        val initialPaymentOption: String? = null,
+        val initialLoanCounterpartyName: String = "",
+        val initialFinancedAmount: Double? = null,
+        val initialInterestRate: Double? = null,
+        val initialInterestType: String? = null,
+        val initialTenureMonths: Int? = null,
+        val initialPaymentDueDay: Int? = null,
+        val initialEmiAmount: Double? = null,
+        val returnPastCreateDebtLoan: Boolean = false
     ) : AppRoutes
 
     @Serializable

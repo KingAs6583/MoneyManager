@@ -134,9 +134,15 @@ class AccountDetailViewModel(
         _allTimeLimit.value += 200
     }
 
+    private data class RangeQueryKey(
+        val calendar: Calendar,
+        val mode: AccountDetailViewMode,
+        val allTimeLimit: Int
+    )
+
     private val rangeFlow =
         combine(_calendar, _viewMode, _allTimeLimit) { cal, mode, allTimeLimit ->
-            Triple(cal, mode, allTimeLimit)
+            RangeQueryKey(cal, mode, allTimeLimit)
         }.flatMapLatest { (cal, mode, allTimeLimit) ->
             val startTime: Long
             val endTime: Long
