@@ -204,15 +204,29 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        withConsistentSnapshotLock(database, liveDbFile) {
-            FileInputStream(liveDbFile).use { input ->
+        val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        try {
+            withConsistentSnapshotLock(database, liveDbFile) {
+                FileInputStream(liveDbFile).use { input ->
+                    FileOutputStream(tempSnapshotFile).use { output ->
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = liveDbFile.length()
+                        )
+                    }
+                }
+            }
+
+            val snapshotLength = tempSnapshotFile.length()
+            FileInputStream(tempSnapshotFile).use { input ->
                 FileOutputStream(backupFile).use { output ->
                     if (isEncrypted) {
                         BackupCryptoHelper.encryptStream(
                             sourceStream = input,
                             destStream = output,
                             password = password,
-                            totalBytes = liveDbFile.length(),
+                            totalBytes = snapshotLength,
                             onProgress = { p ->
                                 onProgress?.invoke(
                                     "Encrypting database...",
@@ -224,7 +238,7 @@ object DatabaseBackupEngine {
                         BackupCryptoHelper.copyStream(
                             sourceStream = input,
                             destStream = output,
-                            totalBytes = liveDbFile.length(),
+                            totalBytes = snapshotLength,
                             onProgress = { p ->
                                 onProgress?.invoke(
                                     "Copying database...",
@@ -234,6 +248,10 @@ object DatabaseBackupEngine {
                         )
                     }
                 }
+            }
+        } finally {
+            if (tempSnapshotFile.exists()) {
+                tempSnapshotFile.delete()
             }
         }
 
@@ -274,14 +292,28 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        withConsistentSnapshotLock(database, liveDbFile) {
-            FileInputStream(liveDbFile).use { input ->
+        val tempSnapshotFile = File.createTempFile("exp_snap_", ".db", context.cacheDir)
+        try {
+            withConsistentSnapshotLock(database, liveDbFile) {
+                FileInputStream(liveDbFile).use { input ->
+                    FileOutputStream(tempSnapshotFile).use { output ->
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = liveDbFile.length()
+                        )
+                    }
+                }
+            }
+
+            val snapshotLength = tempSnapshotFile.length()
+            FileInputStream(tempSnapshotFile).use { input ->
                 if (isEncrypted) {
                     BackupCryptoHelper.encryptStream(
                         sourceStream = input,
                         destStream = outputStream,
                         password = password,
-                        totalBytes = liveDbFile.length(),
+                        totalBytes = snapshotLength,
                         onProgress = { p ->
                             onProgress?.invoke(
                                 "Encrypting...",
@@ -293,7 +325,7 @@ object DatabaseBackupEngine {
                     BackupCryptoHelper.copyStream(
                         sourceStream = input,
                         destStream = outputStream,
-                        totalBytes = liveDbFile.length(),
+                        totalBytes = snapshotLength,
                         onProgress = { p ->
                             onProgress?.invoke(
                                 "Streaming...",
@@ -302,6 +334,10 @@ object DatabaseBackupEngine {
                         }
                     )
                 }
+            }
+        } finally {
+            if (tempSnapshotFile.exists()) {
+                tempSnapshotFile.delete()
             }
         }
 

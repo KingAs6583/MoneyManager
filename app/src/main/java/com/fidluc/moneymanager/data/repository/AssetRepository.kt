@@ -321,11 +321,38 @@ class AssetRepository(
                             else -> leg
                         }
                     }
+                    val existingFinancedCreditLegs = capJournal.legs.filter {
+                        it.entryType == EntryType.CREDIT &&
+                                it.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                    }
                     ledgerDao.updateBalancedTransaction(
                         journalId = capJournal.journal.id,
                         journal = capJournal.journal.copy(description = "Capitalized Asset: $stdName"),
                         legs = updatedLegs
                     )
+                    if (existingFinancedCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                        for (oldLeg in existingFinancedCreditLegs) {
+                            val delta =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    newCreditTotal - oldLeg.amount
+                                )
+                            if (kotlin.math.abs(delta) > 0.0001) {
+                                val debt = debtLoanDao.getDebtLoanByAccountId(oldLeg.accountId)
+                                if (debt != null) {
+                                    val newPrincipal =
+                                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                            (debt.principalAmount + delta).coerceAtLeast(0.0)
+                                        )
+                                    debtLoanDao.updateDebtLoan(
+                                        debt.copy(
+                                            principalAmount = newPrincipal,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -566,7 +593,7 @@ class AssetRepository(
                     require(loanEmiAmount == null || (loanEmiAmount.isFinite() && loanEmiAmount >= 0.0)) {
                         "Loan EMI amount must be a finite non-negative number."
                     }
-                    val financedExistingLoan = loanAccountId != null
+                    var financedExistingLoan = false
                     val targetLoanAccountId: Long = loanAccountId
                         ?.also { existingLoanAccId ->
                             if (debtLoanDao != null) {
@@ -583,6 +610,7 @@ class AssetRepository(
                                             updatedAt = System.currentTimeMillis()
                                         )
                                     )
+                                    financedExistingLoan = true
                                 }
                             }
                         }

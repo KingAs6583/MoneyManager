@@ -130,17 +130,28 @@ internal object DatabaseMergeEngine {
                     }
                     val liveReadDb = liveDbFile?.let { openReadOnlyDatabase(it) }
                     try {
-                        val liveReader = if (liveReadDb != null) {
-                            SqliteMergeDbReader(liveReadDb)
+                        if (liveReadDb != null) {
+                            liveReadDb.beginTransaction()
+                            try {
+                                val preview = computeMergePreview(
+                                    liveReader = SqliteMergeDbReader(liveReadDb),
+                                    backupReader = SqliteMergeDbReader(backupDb),
+                                    fallbackTimestamp = workingSqliteFile.lastModified(),
+                                    sessionFilePath = workingSqliteFile.absolutePath
+                                )
+                                liveReadDb.setTransactionSuccessful()
+                                preview
+                            } finally {
+                                liveReadDb.endTransaction()
+                            }
                         } else {
-                            SupportMergeDbReader(database.openHelper.readableDatabase)
+                            computeMergePreview(
+                                liveReader = SupportMergeDbReader(database.openHelper.readableDatabase),
+                                backupReader = SqliteMergeDbReader(backupDb),
+                                fallbackTimestamp = workingSqliteFile.lastModified(),
+                                sessionFilePath = workingSqliteFile.absolutePath
+                            )
                         }
-                        computeMergePreview(
-                            liveReader = liveReader,
-                            backupReader = SqliteMergeDbReader(backupDb),
-                            fallbackTimestamp = workingSqliteFile.lastModified(),
-                            sessionFilePath = workingSqliteFile.absolutePath
-                        )
                     } finally {
                         liveReadDb?.close()
                     }

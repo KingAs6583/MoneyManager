@@ -505,7 +505,7 @@ interface LedgerAnalyticsDao {
                    COALESCE(SUM(CASE WHEN l.account_id = :accountId AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0) AS debit_on_acc,
                    COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' AND (
                        l.posting_tag = 'BAD_DEBT_RECOVERY'
-                       OR (l.posting_tag IS NULL AND LOWER(a.name) LIKE '%bad debt recovery%')
+                       OR (l.posting_tag IS NULL AND a.type = 'INCOME' AND LOWER(a.name) LIKE '%bad debt recovery%')
                    ) THEN l.amount ELSE 0.0 END), 0.0) AS recovery_credit
             FROM journal_entries j
             INNER JOIN ledger_entries l ON l.journal_id = j.id

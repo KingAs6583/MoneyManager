@@ -1,33 +1,33 @@
-"""Rebuild & sync MoneyManager_Manual_QA_Test_Suite.xlsx with live Compose UI labels,
-full option/branch/validation combinations, and Phases 1-7 + QA Batch 3 / Single-Source
-Asset-Loan / Multi-Leg / Review Remediation coverage (62 TCs).
+"""Generate & sync MoneyManager_Manual_QA_Test_Suite.xlsx with live Compose UI labels,
+full option/branch/validation combinations, uncovered routes (Help & Financial Glossary,
+Capital & Equity Lab, Stats deep tabs), Asset/Loan handoff & cost-edit sync, disposal fee
+switch, statement CSV/2-digit-year parsing, backup/merge snapshot consistency, and PR #10
+/ DB lifecycle audit coverage (81 TCs across 9 sections).
 
-- Keeps code-unaffected Pass rows as Pass (preserving Actual Result, Tested By, Test Date, Bug ID / Notes).
-- Resets Pass rows affected by code changes back to Not Run.
-- Adds new TC rows for uncovered flows: TC-02-08, TC-04-11, TC-04-12, TC-04-13, TC-05-07, TC-05-08, TC-06-05, TC-08-06, TC-08-07, TC-08-08, TC-09-09 (65 TCs total).
+- Resets ALL test case rows to 'Not Run' (clearing Actual Result, Tested By, Test Date,
+  Bug ID / Notes) for a clean full pre-release QA pass.
+- Leaves the 'issue not in sequene' tab completely untouched.
 - Preserves existing template styles, borders, colors, and column widths.
-- Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas, Status DataValidation, and FreezePanes (A2).
-- Leaves the 'issue not in sequene' tab and MoneyManager_Manual_QA_Test_Suite.pdf untouched.
+- Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas,
+  Status DataValidation, and FreezePanes (A2).
+- Supports --verify-labels [--strict-labels] to cross-check quoted UI labels against
+  app/src/main/java/**/*.kt, and --export-pdf to emit a companion Markdown + PDF summary
+  via scripts/convert_md.py.
 """
+import argparse
 from copy import copy
 import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
 import openpyxl
 from openpyxl.worksheet.datavalidation import DataValidation
 
-XLSX_PATH = "MoneyManager_Manual_QA_Test_Suite.xlsx"
-
-# Previously-Pass rows touched by Phases 1-7 + subsequent QA/review fixes -> reset to Not Run
-RESET_TO_NOT_RUN = {
-    "TC-02-02", "TC-02-03", "TC-02-04", "TC-02-07",
-    "TC-03-01", "TC-03-03", "TC-03-04", "TC-03-05",
-    "TC-04-01", "TC-04-02", "TC-04-03", "TC-04-04",
-    "TC-04-05", "TC-04-06", "TC-04-07", "TC-04-08", "TC-04-10",
-    "TC-05-01", "TC-05-02", "TC-05-03", "TC-05-04", "TC-05-05",
-    "TC-06-01",
-    "TC-07-01", "TC-07-02", "TC-07-03",
-    "TC-08-05",
-    "TC-09-04",
-}
+DEFAULT_XLSX_PATH = "MoneyManager_Manual_QA_Test_Suite.xlsx"
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Tuple: (test_id, section_label, feature_screen, nav_path, preconditions, example_data, test_steps, expected_result, priority)
 SECTIONS = [
@@ -212,6 +212,21 @@ SECTIONS = [
                 "Period mode displays accurate SQLite carry-over balance; 'All Time' hides carry-over and loads up to 200 rows without jank. NOTE: No UI button currently triggers loadMoreTransactions() when hasMore is true.",
                 "Medium",
             ),
+            (
+                "TC-02-09", "Section 2", "Category Edit Prefill Guard & Max 2-Level Hierarchy",
+                "Accounts -> 'Categories' tab -> Create / Edit Category",
+                "At least one top-level category ('Food & Dining') and one subcategory ('Cafes') exist.",
+                "New subcategory attempt under level-2 child ('Cafes')\n"
+                "Edit existing Income category ('Monthly Salary') opened without parentId\n"
+                "Expected Save state: disabled until async prefill completes (prefilledCategoryId == categoryId)",
+                "1. Open 'Categories' -> edit 'Monthly Salary' (an Income category).\n"
+                "2. Verify type does NOT flash/default to 'Expense' and 'Save Changes' remains disabled until prefill finishes (loading the real Income type and default asset link).\n"
+                "3. Attempt to create a new subcategory specifying a level-2 subcategory as parent (or verify the parent picker excludes child categories).\n"
+                "4. Also verify 'AccountCategoryHubViewModel.createCategory' rejects any parent whose parentId != null with 'A subcategory cannot become a parent category (max 2 levels).'.\n"
+                "5. Verify editing a parent category with existing children disables switching it into a subcategory.",
+                "Edit mode leaves type unresolved and Save disabled until prefill completes (no accidental Expense overwrite). Only top-level categories can be chosen as parents; 3-level nesting is blocked in both UI and ViewModel.",
+                "High",
+            ),
         ],
     ),
     (
@@ -227,7 +242,7 @@ SECTIONS = [
                 "Normal: Groceries | Purpose: Spending / Expense | Monthly Budget Target (₹): 8000 | Cap Amount: 10000 | Starting Balance: 0 | Month-End: Sweep to Pool | Protected: OFF\n"
                 "Protected: Emergency Fund | Cap: 0 | Month-End: Accumulate / Retain | Protected: ON",
                 "1. Open 'Accounts' -> 'Envelopes' tab -> tap FAB (+) -> 'Create Budget Envelope'.\n"
-                "2. Verify all 4 'Envelope Purpose / Classification' options (no 'Monthly Need').\n"
+                "2. Verify all 4 'Envelope Purpose / Classification' options: 'Spending / Expense', 'Savings Goal', 'Asset Reserve', and 'Debt Payoff'.\n"
                 "3. Confirm 'Month-End Handling' defaults to 'Accumulate / Retain'.\n"
                 "4. Create 'Groceries' ('Spending / Expense', 'Monthly Budget Target (₹)' = 8000, 'Cap Amount / Max Allocation Limit (₹) (Optional)' = 10000, 'Starting Balance Allocation (₹) (Optional)' = 0, 'Sweep to Pool') -> 'Create Envelope'.\n"
                 "5. Create 'Emergency Fund' with 'Protected Reserve Envelope' ON and 'Accumulate / Retain'.",
@@ -254,7 +269,7 @@ SECTIONS = [
             ),
             (
                 "TC-03-03", "Section 3", "Move Funds & Protected Anti-Stealing Policy",
-                "Accounts -> 'Envelopes' tab -> Card 'Move' button (or Detail 3-dot -> 'Transfer to Another Envelope')",
+                "Accounts -> 'Envelopes' tab -> Card 'Move' button (or Envelope Detail 3-dot -> 'Transfer')",
                 "Emergency Fund (Protected) has >= ₹5,000; Groceries (Normal) has >= ₹2,000.",
                 "Sheet Quick Chips: +₹500 | +₹1000 | +₹2000 | Max Balance\n"
                 "Case A (Protected source transfer): From Emergency Fund -> To Groceries\n"
@@ -268,7 +283,7 @@ SECTIONS = [
             ),
             (
                 "TC-03-04", "Section 3", "Create Income Allocation Rules (% Split, Fixed, Priority)",
-                "Settings -> Automation & Rules -> 'Envelope Allocation Rules' (or Envelopes -> 'Auto-Rules ›' / 'Income Rules ›' / Accounts 3-dot -> 'Budget & Envelope Rules')",
+                "Settings -> Automation & Rules -> 'Envelope Allocation Rules' (or Envelopes -> 'Auto-Rules ›' / 'Income Rules ›' / Accounts 3-dot -> 'Envelope Rules')",
                 "Income category 'Monthly Salary' and envelopes Bills, Wants, Emergency Fund exist.",
                 "Modes: Percentage Split (%) | Fixed Amount (₹)\n"
                 "Rule 1: Monthly Salary -> Bills | 50% | Priority: 1\n"
@@ -310,6 +325,22 @@ SECTIONS = [
                 "3. Test 'Public Scaled (10x)', 'Public Scaled (100x)', 'Hidden (••••••)', and 'Normal (1x)' across Trans/Accounts/Envelopes.\n"
                 "4. With '10x' selected, tap Privacy Eye in 'Trans' top bar once (switches to NORMAL), then tap again (switches to MASKED, NOT 10x).",
                 "All 4 scaler modes update displayed values globally without changing stored DB balances. Privacy Eye strictly toggles NORMAL <-> MASKED and does not restore 10x/100x.",
+                "Medium",
+            ),
+            (
+                "TC-03-07", "Section 3", "Envelope Detail Drill-Down & Purpose / Rollover Variants",
+                "Accounts -> 'Envelopes' tab -> Tap an envelope card ('Envelope Details' / 'Budget Movements')",
+                "At least one envelope exists (plus test creating all 4 EnvelopeType values).",
+                "Envelope Purpose / Classification (4): Spending / Expense | Savings Goal | Asset Reserve | Debt Payoff\n"
+                "Rollover modes (2): Accumulate / Retain | Sweep to Pool\n"
+                "Overflow menu: Edit Envelope | Transfer | Archive",
+                "1. Open 'Envelope Details' (subtitle 'Budget Movements') from an envelope card.\n"
+                "2. Verify budget movement history renders accurately with correct signed amounts.\n"
+                "3. Tap top-bar overflow menu and verify 'Edit Envelope' and 'Transfer' actions open the respective screens/sheets.\n"
+                "4. Edit the envelope to cycle through 'Spending / Expense', 'Savings Goal', 'Asset Reserve', and 'Debt Payoff' and toggle 'Accumulate / Retain' vs 'Sweep to Pool'.\n"
+                "5. Verify helper captions update for each purpose and rollover mode and save cleanly.\n"
+                "6. Confirm standalone Goals feature is absent (no legacy Goals tab/route); savings goals live strictly inside 'Create Budget Envelope' as 'Savings Goal'.",
+                "Envelope Detail accurately audits all movements; Edit/Transfer overflow actions function smoothly. All 4 EnvelopePurpose types and both rollover modes persist and reflect in badges.",
                 "Medium",
             ),
         ],
@@ -514,6 +545,21 @@ SECTIONS = [
                 "Credit Card appears and remains selectable in Transfer mode on recurring edits. Select All includes visible voided rows, and bulk Void/Delete preserve protected-journal and debt-reversal invariants.",
                 "High",
             ),
+            (
+                "TC-04-14", "Section 4", "Multi-Leg Journal Edit Routing & Validation Guards",
+                "Trans -> FAB (+) -> Multi-Leg Journal Entry | Transaction Detail -> Edit",
+                "Multiple accounts exist; ability to create both balanced and unbalanced multi-leg entries.",
+                "Balanced 3-leg: Debit Expense A 600 + Debit Expense B 400 = Credit HDFC Bank 1000\n"
+                "Unbalanced attempt: Debit 600 + Debit 300 != Credit 1000 (Save blocked)\n"
+                "Recurring amount guard: NaN / Infinity / 0 / negative rejected (isFinite() check)",
+                "1. Open Multi-Leg Journal Entry and enter an unbalanced 3-leg entry -> verify Save is blocked with imbalance hint.\n"
+                "2. Balance legs to 1000 and save -> open from 'Trans' -> 'Transaction Detail' -> tap 'Edit'.\n"
+                "3. Verify edit routes back to Multi-Leg Journal Entry with all 3 legs intact, updates cleanly, and preserves double-entry parity.\n"
+                "4. On 'Create Recurring Rule' (or 'Edit Recurring Rule'), try entering invalid/non-positive/overflow values -> verify Save rejects non-finite or <= 0 amounts cleanly.\n"
+                "5. Open a credit-side 3-leg journal touching a loan account -> verify Edit does NOT misroute to the EMI repayment editor or Top-Up tab.",
+                "Unbalanced entries cannot save. Multi-leg edits round-trip with all legs preserved. Non-finite/invalid recurring amounts are rejected. Multi-leg loan journals keep their exact leg structure.",
+                "High",
+            ),
         ],
     ),
     (
@@ -651,6 +697,52 @@ SECTIONS = [
                 "Tagged and legacy 2-leg 'Loan Top-Up' journals edit safely on the Top-Up tab and adjust principal by the delta. Multi-leg untagged journals touching a loan account are never misrouted into Top-Up edit or overwritten.",
                 "High",
             ),
+            (
+                "TC-05-09", "Section 5", "Formal Loan 'Buying an Asset (Direct to Seller)' Handoff",
+                "Wealth -> 'Debts' -> FAB (+) -> '+ Bank Loan' -> 'Buying an Asset (Direct to Seller)' -> 'Continue to Asset Screen'",
+                "On Wealth -> Debts tab.",
+                "Toggle: 'BUYING AN ASSET (DIRECT TO SELLER)' ON\n"
+                "CTA button: 'Continue to Asset Screen'\n"
+                "Destination: AddCapitalizedAssetScreen ('Asset Category' visible, zero fake bank disbursement)",
+                "1. Open 'Wealth' -> 'Debts' -> tap FAB ('Add Debt / Loan') -> '+ Bank Loan' -> 'Record Bank Loan'.\n"
+                "2. Scroll to 'BUYING AN ASSET (DIRECT TO SELLER)' and toggle it ON.\n"
+                "3. Verify the explanatory card appears stating asset-purchase loans are created on the Asset screen to stay in sync without fake bank transactions.\n"
+                "4. Tap 'Continue to Asset Screen'.\n"
+                "5. Verify navigation lands cleanly on AddCapitalizedAssetScreen ('Asset Category' visible) with no duplicate/circular loan creation.",
+                "Handoff navigates seamlessly to AddCapitalizedAssetScreen without circular deadlock or fake bank cashflow entry. Ledger remains balanced.",
+                "High",
+            ),
+            (
+                "TC-05-10", "Section 5", "Loan Repayment Edit Mode, Validation Limit & Archived Categories",
+                "Wealth -> 'Debts' -> Loan Detail -> Repayment Transaction -> Edit",
+                "Two active formal loans exist; a repayment with interest & foreclosure charges exists; archive the interest expense category after recording.",
+                "Edit tabs (repayment): 'Pay EMI' | 'Prepay' (Top-Up hidden/disabled during repayment edit)\n"
+                "Edit tabs (top-up): locked to 'Top-Up' only\n"
+                "Principal validation: includes original journal principal when keeping the same loan",
+                "1. Record an EMI repayment with interest + foreclosure charges, then archive the interest expense category.\n"
+                "2. Open the repayment from Loan Detail -> tap 'Edit'.\n"
+                "3. Verify edit opens with ALL fields prefilled (including interest, foreclosure charges, and archived interest category remaining visible) and 'Top-Up' tab hidden.\n"
+                "4. Verify principal validation allows up to (current balance + original edited principal) on the same loan, while enforcing the target loan's current limit if switched to another loan.\n"
+                "5. Move the repayment to the second loan -> save -> verify BOTH the original loan and newly selected loan statuses re-sync accurately.\n"
+                "6. Verify archived categories stay excluded when creating a brand-new repayment.",
+                "Prefill resolves completely without overwriting user edits. Original principal is credited back during edit validation. Moving repayments re-syncs both loans' statuses. Archived expense legs remain visible on edit only.",
+                "High",
+            ),
+            (
+                "TC-05-11", "Section 5", "Bad Debt Recovery Accounting & Income-Only Fallback",
+                "Wealth -> 'Debts' -> Person Debt Detail (after Write-Off + Recovery)",
+                "A personal receivable is marked DEFAULTED/written off; an Income category 'Bad Debt Recovery' exists; also create a Bank account named 'Bad Debt Recovery Reserve' for negative test.",
+                "Tagged recovery posting: posting_tag = BAD_DEBT_RECOVERY\n"
+                "Negative test: untagged CREDIT to Bank/Asset account named 'Bad Debt Recovery Reserve'\n"
+                "Expected: ONLY tagged postings OR untagged INCOME-type accounts count as recovery",
+                "1. Write off a personal receivable and record a recovery against it (creating a BAD_DEBT_RECOVERY tagged leg + reinstatement debit).\n"
+                "2. Open Person Debt Detail and verify recovery cash-flow totals and remaining balance match accurately.\n"
+                "3. Rename the 'Bad Debt Recovery' income category and verify historical totals do NOT change.\n"
+                "4. Post an untagged transfer/credit touching a Bank account named 'Bad Debt Recovery Reserve'.\n"
+                "5. Re-open Person Debt Detail and verify the untagged non-INCOME credit is NOT misclassified as bad debt recovery.",
+                "Tagged BAD_DEBT_RECOVERY postings remain authoritative even after category renames. Legacy untagged fallback strictly requires AccountType.INCOME, preventing bank/asset credits from inflating recovery totals.",
+                "High",
+            ),
         ],
     ),
     (
@@ -696,7 +788,7 @@ SECTIONS = [
                 "Laptop and Gold Chain assets exist.",
                 "Service prefill: Linked Asset = Laptop | Description = 'Repairs & Maintenance: Laptop' | Category & Account MUST start BLANK\n"
                 "Repair Amount: 2500 | Category: Repairs & Maintenance | Account: HDFC Bank\n"
-                "Gold Chain rate: 'Update Rate' -> 'Update Market Rate' sheet -> 'Rate per Grams' -> 'Save Rate'",
+                "Gold Chain rate: 'Update Rate' -> 'Update Market Rate' sheet -> 'Rate per <Unit>' (e.g. 'Rate per Gram' / 'Rate per Unit') -> 'Save Rate'",
                 "1. On 'Wealth' -> 'Assets', tap 'Service' on Laptop card.\n"
                 "2. Verify Add Transaction opens on Expense tab with Linked Asset & Description prefilled, while BOTH Expense Category and Payment Account are BLANK.\n"
                 "3. Select Category + HDFC Bank, enter 2500, and tap 'Save Expense'.\n"
@@ -733,6 +825,65 @@ SECTIONS = [
                 "4. Double-tap guard check: verify repeated taps cannot double-post the same period.\n"
                 "5. Repeat with sufficient 'Free Buffer' to verify envelope reserve transfer succeeds.",
                 "When Free Buffer is insufficient, non-cash depreciation STILL posts atomically (schedule marked executed) while showing warning 'Warning: Sinking-fund reserve transfer skipped (...)' (or batch warning count). Atomic guard prevents duplicate posts.",
+                "High",
+            ),
+            (
+                "TC-06-06", "Section 6", "Capitalize Asset: 100% Loan (New & Existing)",
+                "Wealth -> 'Assets' -> FAB (+) -> 'Capitalize Physical Asset' -> '100% Loan / Debt'",
+                "At least one existing formal loan exists for the Existing Loan picker test.",
+                "New loan terms: 'Interest Rate (%)', 'Tenure (Months)', 'EMI Due Day (1–31)', 'EMI Amount (Opt.)'\n"
+                "Validation: invalid/negative/non-finite terms rejected for NEW loan; hidden terms must NOT block EXISTING loan\n"
+                "Tag check: ASSET_FINANCED_LOAN_PRINCIPAL applied ONLY when an existing DebtLoanEntity is updated",
+                "1. Open 'Capitalize Physical Asset', choose '100% Loan / Debt' -> New Loan.\n"
+                "2. Enter invalid values in 'Interest Rate (%)' (e.g. -5), 'Tenure (Months)' (0), or 'EMI Due Day (1–31)' (32) -> verify inline error and Save disabled.\n"
+                "3. Fix to valid terms and save -> verify asset + new loan created cleanly.\n"
+                "4. Start a second '100% Loan / Debt' purchase, switch to an existing loan (after typing invalid hidden new-loan values earlier) -> verify hidden terms do NOT block Save.\n"
+                "5. Confirm existing loan principal increases by the financed amount and the journal credit leg carries tag ASSET_FINANCED_LOAN_PRINCIPAL.",
+                "New-loan validation blocks bad numeric terms. Existing-loan mode ignores hidden new-loan fields. ASSET_FINANCED_LOAN_PRINCIPAL is written only when a DebtLoanEntity principal update succeeds.",
+                "High",
+            ),
+            (
+                "TC-06-07", "Section 6", "Capitalize Asset: Split Down Payment + Loan & Same-Lender Naming",
+                "Wealth -> 'Assets' -> FAB (+) -> 'Capitalize Physical Asset' -> 'Down Payment + Loan'",
+                "HDFC Bank exists with sufficient funds for the down payment.",
+                "Asset 1: Sedan | Cost 1000000 | Down Payment 200000 (HDFC Bank) | Financed 800000 | Lender: Apex Bank\n"
+                "Asset 2: Bike | Same Lender: Apex Bank | Expected loan account suffix '(2)' if base name collides",
+                "1. Choose 'Down Payment + Loan' (or tap 'Switch to Split (Down Payment + Loan)').\n"
+                "2. Enter Cost = 1000000, Down Payment = 200000 (HDFC Bank), Financed = 800000, Lender = Apex Bank -> Save.\n"
+                "3. Verify ledger legs: DEBIT Asset 1000000 | CREDIT HDFC Bank 200000 | CREDIT Loan 800000 (NO fake bank disbursement of 800000).\n"
+                "4. Repeat with a second financed asset from the same lender (Apex Bank) -> verify a separate independent loan account is created without overwriting the first loan.",
+                "Split financing stays balanced in a single journal without inflating bank inflows/outflows. Same-lender loans remain independent with unique collision-safe naming (including archived liability accounts).",
+                "High",
+            ),
+            (
+                "TC-06-08", "Section 6", "Asset Cost Edit Sync with Existing-Loan Principal",
+                "Wealth -> 'Assets' -> Tap existing-loan-financed asset -> Overflow -> 'Edit Asset'",
+                "An active asset bought via 100% existing loan (single credit leg tagged ASSET_FINANCED_LOAN_PRINCIPAL) with zero executed depreciation.",
+                "Original cost & financed amount: 50000 -> Edit cost to 55000 (+5000 delta)\n"
+                "Expected loan principal delta: +5000\n"
+                "Follow-up void/delete: reverses 55000 and restores exact original loan principal",
+                "1. Note the linked loan's current principalAmount before editing.\n"
+                "2. Open the asset -> 'Edit Asset' -> update purchase cost from 50000 to 55000 -> Save.\n"
+                "3. Open the linked Loan Detail screen and verify principalAmount increased by +5000 (matching the updated credit leg).\n"
+                "4. Void (or delete) the acquisition journal from the Ledger.\n"
+                "5. Verify loan principal drops by the full 55000 (back to its pre-acquisition value) and deleting an already-voided journal does NOT subtract twice.",
+                "Purchase cost edits keep ASSET_FINANCED_LOAN_PRINCIPAL credit leg and DebtLoanEntity.principalAmount strictly synchronized. Void/delete restores original principal with zero double-reversal.",
+                "High",
+            ),
+            (
+                "TC-06-09", "Section 6", "Liquidate Asset: Switch SOLD → SCRAPPED / DONATED with Fees",
+                "Wealth -> 'Assets' -> Active asset -> 'Liquidate'",
+                "An active asset exists; a liquid bank/cash account exists for disposal fees.",
+                "Step 1: Select 'Sold / Sold to Buyer' -> enter invalid Gross Sale Price (e.g. 0 or 'abc')\n"
+                "Step 2: Switch to 'Scrapped / Written Off' or 'Donated'\n"
+                "Step 3: Enter positive 'Commission / Selling Fees' (e.g. 500) -> select funding account",
+                "1. Open 'Liquidate' on an active asset.\n"
+                "2. Select 'Sold / Sold to Buyer' and type invalid sale price ('abc' or 0).\n"
+                "3. Switch chip to 'Scrapped / Written Off' (and also test 'Donated').\n"
+                "4. Verify invalid sale-only fields do NOT block 'Confirm Disposal'.\n"
+                "5. Enter disposal fee = 500 -> verify a funding account selector is required before 'Confirm Disposal' succeeds.\n"
+                "6. Confirm disposal and verify navigation returns ONLY after disposal succeeds.",
+                "Switching away from SOLD cleanly isolates sale-only validation. Scrapped/Donated disposals with fees require a funding account and post balanced disposal loss + fee legs.",
                 "High",
             ),
         ],
@@ -800,8 +951,8 @@ SECTIONS = [
                 "TCS holding (10 @ ₹3,500) exists; HDFC Bank exists.",
                 "Mode chips (3): Dividend Payout | Stock Split | Bonus Issue\n"
                 "Dividend: Receiving Bank * HDFC Bank | Gross 500 | TDS 50 -> Net ₹450 | 'Record Dividend Payout (<amt>)'\n"
-                "Stock Split: 'New Shares (Ratio)' / 'Old Shares (Ratio)' -> 'Execute Stock Split' ('Confirm Stock Split')\n"
-                "Bonus Issue: 'Bonus Shares' = 1 / 'Per Existing Shares' = 1 -> 'Apply Bonus Issue' ('Confirm Bonus Issue')\n"
+                "Stock Split: 'New Shares (Ratio)' / 'Old Shares (Ratio)' -> 'Execute Stock Split' (button template: 'Confirm <actionLabel>')\n"
+                "Bonus Issue: 'Bonus Shares' = 1 / 'Per Existing Shares' = 1 -> 'Apply Bonus Issue' (button template: 'Confirm <actionLabel>')\n"
                 "Holding Demat Account picker: visible only when brokerAccounts.size > 1",
                 "1. Open TCS -> tap 'Action / Div'.\n"
                 "2. On 'Dividend Payout', confirm Gross & TDS fields are stacked full-width equal height; enter 500 / 50 -> 'Record Dividend Payout'.\n"
@@ -825,6 +976,20 @@ SECTIONS = [
                 "4. Open a closed trade's 'Contract Note' and tap 'View Full Trading P&L History' (also reachable via Investments 3-dot -> 'Trading History & P&L').",
                 "Broker totals reconcile with holdings + cash; Contract Note displays itemized charges (DP Charges only when > 0) and exact net P&L.",
                 "Low",
+            ),
+            (
+                "TC-07-06", "Section 7", "Fixed Income Avg Buy Guard & Position Reclassification Routing",
+                "Wealth -> 'Invest' -> 'Fixed Income' -> Tap holding -> 'Edit' | Equity/ETF Detail -> Edit symbol / asset type",
+                "A trade-backed Fixed Income holding exists and a security position exists.",
+                "Fixed Income Detail CTA: 'Liquidate / Settle' | 'Edit'\n"
+                "Position rename / reclassification: change symbol or reclassify asset type (e.g. to EQUITY)",
+                "1. Open a trade-backed Fixed Income holding and tap 'Edit'.\n"
+                "2. Verify Avg Buy / cost basis cannot silently desync from its purchase journal (either ledger-aware adjustment or guarded on trade-backed positions).\n"
+                "3. Confirm 'Liquidate / Settle' flow remains intact.\n"
+                "4. Open another investment position -> edit its symbol/name and save -> verify the detail screen stays populated (does not go blank/not-found).\n"
+                "5. Reclassify a position's asset type (e.g. to EQUITY) -> verify detail routing switches to the matching screen and stops exposing fixed-income settlement actions.",
+                "Cost-basis edits preserve ledger consistency. Pinned-ID navigation survives renames and switches UI/actions cleanly when asset type changes.",
+                "High",
             ),
         ],
     ),
@@ -898,7 +1063,7 @@ SECTIONS = [
                 "2. Test 'Inactivity Lock Timeout' choices and background/resume app.\n"
                 "3. Open 'Open Developer & QA Hub' ('Testing & QA Lab') in Debug build (confirm Testing Hub / AchievementTestLabRoute is hidden in Release builds via BuildConfig.DEBUG), inspect all 3 tabs, and run 'Double-Entry Parity Audit', 'Liquid vs Envelope Pool Audit', and 'updated_at Timestamp Audit'.\n"
                 "4. Toggle 'Verbose App Console Logging' ON/OFF.",
-                "Lock screen enforces authentication on resume. All audits pass (SUM(DEBIT) == SUM(CREDIT), 0 orphan legs, liquid == envelopes + buffer).",
+                "Lock screen enforces authentication on resume. All 12 audited tables pass (SUM(DEBIT) == SUM(CREDIT), 0 orphan legs, liquid == envelopes + buffer; standalone financial_goals table removed).",
                 "High",
             ),
             (
@@ -942,6 +1107,46 @@ SECTIONS = [
                 "3. Open 'InterEnvelopeTransferSheet' and scroll through source/destination/amount/CTA.\n"
                 "4. Open 'LiquidReconciliationHeroCard' and 'Distribute Free Cash' sheet and confirm max-height scrolling keeps footer CTAs reachable.",
                 "Zero clipped text, zero broken word-wraps, and zero unreachable primary buttons across all 3 screens at 720p @ 1.5x font scale.",
+                "Medium",
+            ),
+            (
+                "TC-08-09", "Section 8", "Stats Deep: Health Tab KPIs, Zero-Limit Card & Trajectory",
+                "Bottom Bar -> 'Stats' -> 'Health' tab",
+                "Demo or real transactions exist, plus a Credit Card with credit limit = 0.",
+                "Stats tabs (3): 'Health' | 'Split' | 'Trends'\n"
+                "Checks: Health score neutral state on 0-limit credit card | Trajectory timeframe chips | KPI shortcuts",
+                "1. Open 'Stats' -> 'Health' tab (mirrors StatsTabsDeepUiTest st01 & st02).\n"
+                "2. Cycle trajectory timeframe chips and verify KPI figures update smoothly.\n"
+                "3. With a zero-limit Credit Card present, confirm Health utilization score renders neutral (no NaN / divide-by-zero / fake 100% alert).\n"
+                "4. Tap KPI shortcut cards and verify each navigates to the correct detail destination.",
+                "Health KPIs and trajectory charts respond cleanly to timeframes; zero-limit credit cards yield a neutral score without crashes or NaN.",
+                "Medium",
+            ),
+            (
+                "TC-08-10", "Section 8", "Stats Deep: Split & Trends Tabs Drill-Down & Custom Range",
+                "Bottom Bar -> 'Stats' -> 'Split' tab | 'Trends' tab",
+                "Multiple months of Expense and Income categories exist.",
+                "Split tab (st03 & st04): domain toggle (Expense/Income), period presets, custom range, category drill-down -> Transaction Detail\n"
+                "Trends tab (st05 & st06): chart modes, timeframes, custom range, expand point, custom comparison, Open in Split",
+                "1. On 'Split' tab, toggle Expense vs Income domain, switch period presets, and pick a custom date range.\n"
+                "2. Tap a category slice/row to drill down -> tap a transaction to open Transaction Detail.\n"
+                "3. Switch to 'Trends' tab; cycle chart modes, timeframes, and custom range.\n"
+                "4. Expand a data point, run a custom comparison, and tap 'Open in Split' to confirm seamless handoff with preserved period context.",
+                "Both tabs honor period/custom filters, match local date boundaries without cross-month bucket merging, and drill down cleanly to Transaction Detail.",
+                "Medium",
+            ),
+            (
+                "TC-08-11", "Section 8", "Help & Financial Glossary + Capital & Equity Lab",
+                "Settings -> 'Help & Financial Glossary' | Debug: Settings -> 'Open Developer & QA Hub' -> 'Capital & Equity Lab'",
+                "HelpGlossary available in all builds; Capital & Equity Lab available in Debug builds only.",
+                "HelpGlossaryScreen: subtitle '<N> plain-English guides with examples' | placeholder 'Search terms (e.g. Contra, STCG, Buffer)...' | empty state 'No Matching Topics'\n"
+                "CapitalTestLabScreen: tabs 'Equity & Journals' | 'Assets & QA' | confirm button 'Clear QA Data'",
+                "1. Open 'Settings' -> 'Help & Financial Glossary'.\n"
+                "2. Verify subtitle displays total topic count, search 'STCG' / 'Buffer' filters topics accurately, and clear-search restores all entries.\n"
+                "3. Search a non-matching term ('zzzzzz') and verify 'No Matching Topics' + 'Try another keyword like Net Worth, Envelope, or Depreciation.'.\n"
+                "4. (Debug build) Open 'Open Developer & QA Hub' -> 'Capital & Equity Lab'.\n"
+                "5. Inspect both tabs ('Equity & Journals', 'Assets & QA'), seed QA sample data, tap a journal/asset row to drill in, and run 'Clear QA Data' confirmation dialog (confirm real user records stay untouched).",
+                "Glossary search, category chips, clear button, and empty state work cleanly. Capital & Equity Lab stays Debug-only and clears only QA-seeded records.",
                 "Medium",
             ),
         ],
@@ -1089,6 +1294,35 @@ SECTIONS = [
                 "Credit statement imports synchronize linked debt/receivable statuses (ACTIVE -> SETTLED at 0.00 balance, DEFAULTED preserved). Quick Backup captures a WAL-consistent snapshot with all committed rows.",
                 "High",
             ),
+            (
+                "TC-09-10", "Section 9", "Statement CSV Edge Cases: 2-Digit Years & Delimited Quotes",
+                "Settings -> 'Import Bank Statement' -> Select CSV",
+                "Prepare 3 test CSVs: (a) MM/dd/yy dates like '03/04/26', (b) comma CSV containing ';\"quoted text' in unquoted narration, (c) unclosed quote exceeding multiline limit.",
+                "Case A: primary format MM/dd/yyyy with row '03/04/26' -> must parse as Mar 4, 2026 (NOT Apr 3)\n"
+                "Case B: comma CSV with embedded semicolon + quote inside narration\n"
+                "Case C: unclosed quote spanning MAX_MULTILINE_CSV_LINES -> rejected cleanly",
+                "1. Import CSV (a) selecting date format 'MM/dd/yyyy' and inspect Step 3 dates -> verify '03/04/26' resolves to March 4, 2026 (primary 2-digit-year variant tried before dd/MM/yy).\n"
+                "2. Verify invalid century / non-4-digit year values still fail strict yyyy validation.\n"
+                "3. Import CSV (b) with embedded ';' and '\"' inside an unquoted narration -> verify rows stay properly framed (not merged across lines).\n"
+                "4. Import CSV (c) with an unclosed multiline quote -> verify import rejects with an explicit error and does NOT stage partial rows.",
+                "Selected month/day order is preserved for 2-digit-year inputs. Delimiter-scoped quote framing prevents cross-delimiter row corruption. Unclosed multiline CSVs fail loudly without partial staging.",
+                "High",
+            ),
+            (
+                "TC-09-11", "Section 9", "Backup Non-Blocking Snapshot, Rollback Accuracy & Atomic Merge Preview",
+                "Settings -> 'Backup & Cloud Sync' | FY Snapshot Export | Smart Merge Preview",
+                "Existing database with transactions, valid .db/.enc backup for merge preview, and another FY export test.",
+                "Checks:\n1. Quick Backup / SAF Export copies snapshot inside lock, then encrypts/streams OUTSIDE lock\n"
+                "2. FY Snapshot Export uses withConsistentSnapshotLock\n"
+                "3. Smart Merge Preview runs off Room's pooled connection inside a single read transaction (zero room_table_modification_log errors)\n"
+                "4. Restore rollback failure message accurate when no prior snapshot exists",
+                "1. Trigger encrypted 'Create Quick Backup' (.enc) and encrypted SAF Export; confirm UI remains responsive and backup decrypts/restores cleanly.\n"
+                "2. Run 'Smart Merge' preview immediately followed by 'Archive <FY> Snapshot (.db)' and 'Stats' -> verify ZERO 'no such table: room_table_modification_log' errors occur.\n"
+                "3. Confirm Smart Merge preview counts (accounts, updated tx, new tx, duplicates) match the committed database snapshot consistently.\n"
+                "4. (Edge/Unit check) Verify restore error messaging only says 'Live state was rolled back' when a safety snapshot was actually restored, and stale -wal/-shm deletion failures preserve the safety snapshot.",
+                "Backups, FY exports, and merge previews never corrupt Room's invalidation tracker (room_table_modification_log). Encryption/SAF I/O runs outside the DB lock. Merge preview reads one consistent snapshot.",
+                "High",
+            ),
         ],
     ),
 ]
@@ -1103,22 +1337,146 @@ def copy_style(src, dst):
         dst.number_format = src.number_format
 
 
-def main():
-    wb = openpyxl.load_workbook(XLSX_PATH)
-    ws = wb["Test_Cases"]
+# Labels that are sample user data, dynamic templates, or prose fragments rather than literal Compose text.
+LABEL_IGNORE_PATTERNS = (
+    r"\(N\)",
+    r"\(X",
+    r"\(\.\.\.\)",
+    r"<[^>]+>",
+    r"^(?:Cafes|Gold Chain|HDFC Regalia|Morning Coffee|Zerodha|Lent: Rohan|Loan: Apex Bank.*)$",
+    r"^FAB \($",
+    r"^'?\(reveals$",
+    r"^and disabled$",
+    r"^s Back and$",
+    r"^s P2P account naming:",
+    r"^Move N existing",
+    r"^N item\(s\)$",
+    r"^Show N more$",
+    r"^Save (?:Expense|Income|Transfer|Lend|Borrow|Pay EMI)$",
+    r"^Confirm (?:Bonus Issue|Stock Split)$",
+    r"^Rate per ",
+)
 
-    # Preserve existing metadata for kept Pass rows (Cols 10-14: Status, Actual Result, Tested By, Test Date, Bug ID / Notes)
-    existing = {}
-    for r in range(2, ws.max_row + 1):
-        tid = str(ws.cell(r, 1).value or "").strip()
-        if tid.startswith("TC-"):
-            existing[tid] = {
-                "status": str(ws.cell(r, 10).value or "").strip(),
-                "actual": ws.cell(r, 11).value,
-                "tested_by": ws.cell(r, 12).value,
-                "test_date": ws.cell(r, 13).value,
-                "notes": ws.cell(r, 14).value,
-            }
+
+def verify_ui_labels(sections, repo_root: Path) -> list[tuple[str, str]]:
+    """Cross-check literal single-quoted UI strings against app/src/main/java/**/*.kt."""
+    kt_dir = repo_root / "app" / "src" / "main" / "java"
+    all_kt_lower = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore").lower()
+        for p in kt_dir.rglob("*.kt")
+    )
+    ignore_re = [re.compile(pat, re.IGNORECASE) for pat in LABEL_IGNORE_PATTERNS]
+    drift: dict[str, list[str]] = {}
+    for _header, _label, rows in sections:
+        for tc in rows:
+            tid = tc[0]
+            blob = f"{tc[3]}\n{tc[5]}\n{tc[6]}"
+            for m in re.finditer(r"'([^'\n]{3,60})'", blob):
+                s = m.group(1).strip()
+                if any(ch in s for ch in ("=", "<", ">", "|", "₹", "%")) or s.isdigit():
+                    continue
+                if any(rx.search(s) for rx in ignore_re):
+                    continue
+                if s.lower() not in all_kt_lower:
+                    drift.setdefault(s, []).append(tid)
+    return sorted((lbl, ",".join(sorted(set(tids)))) for lbl, tids in drift.items())
+
+
+def build_companion_markdown(sections, total_tcs: int) -> str:
+    lines = [
+        "# Money Manager Manual QA Test Suite",
+        "",
+        f"Total Test Cases: **{total_tcs}** across **{len(sections)}** sections (Status reset to `Not Run`).",
+        "",
+        "## Summary",
+        "",
+        "| Section | Count | High | Medium | Low |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for sec_header, sec_label, rows in sections:
+        hi = sum(1 for r in rows if r[8] == "High")
+        med = sum(1 for r in rows if r[8] == "Medium")
+        lo = sum(1 for r in rows if r[8] == "Low")
+        lines.append(f"| {sec_label} ({sec_header.split(': ', 1)[-1]}) | {len(rows)} | {hi} | {med} | {lo} |")
+    lines.append("")
+    for sec_header, _sec_label, rows in sections:
+        lines.append(f"## {sec_header}")
+        lines.append("")
+        lines.append("| ID | Feature / Screen | Navigation Path | Priority | Expected Result |")
+        lines.append("|---|---|---|---|---|")
+        for r in rows:
+            def esc(val: str) -> str:
+                return str(val).replace("|", "\\|").replace("\n", "<br>")
+            lines.append(f"| {r[0]} | {esc(r[2])} | {esc(r[3])} | {r[8]} | {esc(r[7])} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def export_pdf_summary(sections, total_tcs: int, xlsx_path: Path, md_out: str | None) -> None:
+    convert_script = REPO_ROOT / "scripts" / "convert_md.py"
+    if not convert_script.exists():
+        print(f"[WARN] convert_md.py not found at {convert_script}; skipping PDF export.")
+        return
+    md_text = build_companion_markdown(sections, total_tcs)
+    out_dir = xlsx_path.resolve().parent
+    if md_out:
+        md_path = Path(md_out).resolve()
+        md_path.write_text(md_text, encoding="utf-8")
+        cleanup = False
+    else:
+        tmp = tempfile.NamedTemporaryFile(
+            mode="w", suffix=".md", prefix="MoneyManager_Manual_QA_Test_Suite_",
+            dir=str(out_dir), delete=False, encoding="utf-8"
+        )
+        tmp.write(md_text)
+        tmp.close()
+        md_path = Path(tmp.name)
+        cleanup = True
+    try:
+        cmd = [sys.executable, str(convert_script), str(md_path), "--format", "pdf", "--out-dir", str(out_dir)]
+        res = subprocess.run(cmd, check=False, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"[WARN] PDF export failed (exit {res.returncode}): {res.stderr.strip()}")
+            return
+        generated_pdf = out_dir / f"{md_path.stem}.pdf"
+        target_pdf = out_dir / f"{xlsx_path.stem}.pdf"
+        if generated_pdf.exists() and generated_pdf != target_pdf:
+            if target_pdf.exists():
+                target_pdf.unlink()
+            generated_pdf.rename(target_pdf)
+        print(f"PDF exported: {target_pdf}")
+    finally:
+        if cleanup and md_path.exists():
+            md_path.unlink(missing_ok=True)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Generate MoneyManager_Manual_QA_Test_Suite.xlsx")
+    parser.add_argument("--xlsx", default=DEFAULT_XLSX_PATH, help="Path to target .xlsx workbook")
+    parser.add_argument("--verify-labels", action="store_true", help="Cross-check single-quoted UI labels against Kotlin source")
+    parser.add_argument("--strict-labels", action="store_true", help="Exit non-zero if --verify-labels reports unmatched labels")
+    parser.add_argument("--export-pdf", action="store_true", help="Export companion PDF summary via scripts/convert_md.py")
+    parser.add_argument("--md-out", default=None, help="Optional path to keep companion Markdown summary when using --export-pdf")
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    xlsx_path = Path(args.xlsx)
+
+    if args.verify_labels or args.strict_labels:
+        drift = verify_ui_labels(SECTIONS, REPO_ROOT)
+        if drift:
+            print(f"[LABEL CHECK] {len(drift)} unmatched literal label(s):")
+            for lbl, tids in drift:
+                print(f"  [{tids}]  {lbl!r}")
+            if args.strict_labels:
+                sys.exit(2)
+        else:
+            print("[LABEL CHECK] 0 unmatched literal labels.")
+
+    wb = openpyxl.load_workbook(xlsx_path)
+    ws = wb["Test_Cases"]
 
     # Capture template styles from Row 2 (section header) and Row 3 / Row 4 (alternating data rows)
     sec_styles = [
@@ -1154,12 +1512,10 @@ def main():
         for c in range(1, 15):
             ws.cell(r, c).value = None
 
-    # Rebuild Test_Cases cleanly
+    # Rebuild Test_Cases cleanly (ALL rows reset to 'Not Run')
     cur_row = 2
     section_bounds = []  # (start_row, end_row)
-    pass_kept = 0
-    reset_count = 0
-    new_count = 0
+    total_written = 0
 
     for sec_header, _sec_label, rows in SECTIONS:
         # Section header row
@@ -1175,25 +1531,7 @@ def main():
             tid, sec_lbl, feature, nav, pre, ex, steps, exp, prio = tc
             tpl_list = data_styles_odd if idx % 2 == 0 else data_styles_even
 
-            old = existing.get(tid)
-            if old is None:
-                status = "Not Run"
-                actual = tested_by = test_date = notes = None
-                new_count += 1
-            elif old["status"] == "Pass" and tid not in RESET_TO_NOT_RUN:
-                status = "Pass"
-                actual = old["actual"]
-                tested_by = old["tested_by"]
-                test_date = old["test_date"]
-                notes = old["notes"]
-                pass_kept += 1
-            else:
-                status = "Not Run"
-                actual = tested_by = test_date = notes = None
-                if old["status"] == "Pass":
-                    reset_count += 1
-
-            vals = [tid, sec_lbl, feature, nav, pre, ex, steps, exp, prio, status, actual, tested_by, test_date, notes]
+            vals = [tid, sec_lbl, feature, nav, pre, ex, steps, exp, prio, "Not Run", None, None, None, None]
             for c, val in enumerate(vals, start=1):
                 cell = ws.cell(cur_row, c, value=val)
                 apply_style(cell, tpl_list[c - 1])
@@ -1211,6 +1549,7 @@ def main():
             )
             ws.row_dimensions[cur_row].height = max(60, min(380, max_lines * 14 + 14))
             cur_row += 1
+            total_written += 1
 
         sec_end = cur_row - 1
         section_bounds.append((sec_start, sec_end))
@@ -1242,10 +1581,10 @@ def main():
         dash.cell(dr, 8, value=f'=COUNTIF(Test_Cases!$J${s_start}:$J${s_end},"Skipped")')
         dash.cell(dr, 9, value=f"=IF(C{dr}=0,0,(E{dr}+F{dr}+G{dr}+H{dr})/C{dr})")
 
-    wb.save(XLSX_PATH)
+    wb.save(xlsx_path)
 
     # Verification pass
-    wb2 = openpyxl.load_workbook(XLSX_PATH, data_only=False)
+    wb2 = openpyxl.load_workbook(xlsx_path, data_only=False)
     ws2 = wb2["Test_Cases"]
     dash2 = wb2["Dashboard"]
     merged = sorted(str(r) for r in ws2.merged_cells.ranges)
@@ -1261,17 +1600,24 @@ def main():
             for c in range(1, 11):
                 if not str(ws2.cell(r, c).value or "").strip():
                     empty_cells += 1
+    issues_rows = sum(
+        1 for r in range(1, wb2["issue not in sequene"].max_row + 1)
+        if any(wb2["issue not in sequene"].cell(r, c).value for c in range(1, wb2["issue not in sequene"].max_column + 1))
+    )
 
     print(f"Total TC rows: {tc_rows} (max_row={ws2.max_row})")
-    print(f"Pass kept: {pass_kept}, Phase 1-7 Pass reset: {reset_count}, New TCs added: {new_count}")
     print(f"Status counts: {status_counts}")
     print(f"Empty required cells (cols 1-10): {empty_cells}")
+    print(f"issue not in sequene non-empty rows: {issues_rows}")
     print(f"Merged SECTION ranges ({len(merged)}): {merged}")
     print(f"DataValidations: {[(str(d.sqref), d.type, d.formula1) for d in ws2.data_validations.dataValidation]}")
     print(f"FreezePanes: {ws2.freeze_panes}")
     print("Dashboard formulas:")
     for r in range(5, 15):
         print(f"  R{r:02d}: {dash2.cell(r,1).value} | {dash2.cell(r,3).value} | {dash2.cell(r,4).value} | {dash2.cell(r,5).value}")
+
+    if args.export_pdf:
+        export_pdf_summary(SECTIONS, total_written, xlsx_path, args.md_out)
 
 
 if __name__ == "__main__":

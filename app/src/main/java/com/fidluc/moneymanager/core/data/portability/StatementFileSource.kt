@@ -237,17 +237,40 @@ object StatementFileSource {
 
                     buffered.bufferedReader(Charsets.UTF_8).useLines { seq ->
                         var inQuotes = false
+                        val candidateInQuotes = BooleanArray(candidateDelimiters.size)
                         for (rawLine in seq) {
                             val cleaned = rawLine.removePrefix("\uFEFF")
                             if (recordLineCount == 0 && cleaned.isBlank()) continue
                             if (recordLineCount > 0) recordBuilder.append('\n')
                             recordBuilder.append(cleaned)
                             recordLineCount++
-                            inQuotes = advanceCsvQuoteState(
-                                line = cleaned,
-                                startInQuotes = inQuotes,
-                                delimiter = detectedDelimiter
-                            )
+                            val knownDelimiter = detectedDelimiter
+                            inQuotes = if (knownDelimiter != null) {
+                                advanceCsvQuoteState(
+                                    line = cleaned,
+                                    startInQuotes = inQuotes,
+                                    delimiter = knownDelimiter
+                                )
+                            } else {
+                                var anyOpen = false
+                                for (idx in candidateDelimiters.indices) {
+                                    val open = advanceCsvQuoteState(
+                                        line = cleaned,
+                                        startInQuotes = candidateInQuotes[idx],
+                                        delimiter = candidateDelimiters[idx]
+                                    )
+                                    candidateInQuotes[idx] = open
+                                    if (open) anyOpen = true
+                                }
+                                if (!anyOpen) {
+                                    false
+                                } else {
+                                    val bestDelim =
+                                        detectDelimiter(lines + recordBuilder.toString())
+                                    val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                                    if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
+                                }
+                            }
                             if (inQuotes && recordLineCount >= MAX_MULTILINE_CSV_LINES) {
                                 throw IllegalArgumentException(
                                     "CSV contains an unclosed or overly long quoted field (exceeds $MAX_MULTILINE_CSV_LINES lines)."
@@ -257,6 +280,7 @@ object StatementFileSource {
                                 flushRecord(recordBuilder.toString())
                                 recordBuilder.clear()
                                 recordLineCount = 0
+                                candidateInQuotes.fill(false)
                             }
                         }
                         if (inQuotes) {
@@ -380,11 +404,26 @@ object StatementFileSource {
                 if (physicalLine.isBlank()) continue
                 var logicalLine = physicalLine
                 var joinedLines = 1
-                var inQuotes = advanceCsvQuoteState(
-                    line = physicalLine,
-                    startInQuotes = false,
-                    delimiter = null
-                )
+                val candidateInQuotes = BooleanArray(candidateDelimiters.size)
+                var inQuotes = run {
+                    var anyOpen = false
+                    for (idx in candidateDelimiters.indices) {
+                        val open = advanceCsvQuoteState(
+                            line = physicalLine,
+                            startInQuotes = false,
+                            delimiter = candidateDelimiters[idx]
+                        )
+                        candidateInQuotes[idx] = open
+                        if (open) anyOpen = true
+                    }
+                    if (!anyOpen) {
+                        false
+                    } else {
+                        val bestDelim = detectDelimiter(rawLines + logicalLine)
+                        val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                        if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
+                    }
+                }
                 while (inQuotes) {
                     if (joinedLines >= MAX_MULTILINE_CSV_LINES) {
                         throw IllegalArgumentException(
@@ -399,11 +438,23 @@ object StatementFileSource {
                     val nextLine = iterator.next()
                     logicalLine = "$logicalLine\n$nextLine"
                     joinedLines++
-                    inQuotes = advanceCsvQuoteState(
-                        line = nextLine,
-                        startInQuotes = true,
-                        delimiter = null
-                    )
+                    var anyOpen = false
+                    for (idx in candidateDelimiters.indices) {
+                        val open = advanceCsvQuoteState(
+                            line = nextLine,
+                            startInQuotes = candidateInQuotes[idx],
+                            delimiter = candidateDelimiters[idx]
+                        )
+                        candidateInQuotes[idx] = open
+                        if (open) anyOpen = true
+                    }
+                    inQuotes = if (!anyOpen) {
+                        false
+                    } else {
+                        val bestDelim = detectDelimiter(rawLines + logicalLine)
+                        val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                        if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
+                    }
                 }
                 if (logicalLine.isNotBlank()) {
                     rawLines.add(logicalLine)

@@ -79,10 +79,12 @@ fun CreateCategoryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
+    val isEditMode = categoryId != null && categoryId > 0L
+
     var nameError by remember { mutableStateOf<String?>(null) }
     var typeError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
-    var isExpense by remember { mutableStateOf<Boolean?>(if (parentId != null) null else true) }
+    var isExpense by remember { mutableStateOf<Boolean?>(if (parentId != null || isEditMode) null else true) }
     var isSubcategoryMode by remember { mutableStateOf(parentId != null) }
     var activeParentId by remember { mutableStateOf(parentId) }
 
@@ -93,8 +95,6 @@ fun CreateCategoryScreen(
     var migrateParentTransactions by remember { mutableStateOf(false) }
     var prefilledCategoryId by remember { mutableStateOf<Long?>(null) }
 
-    val isEditMode = categoryId != null && categoryId > 0L
-
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
     val hasExistingChildren = isEditMode && allCategoryNodes.any {
@@ -104,7 +104,6 @@ fun CreateCategoryScreen(
     val resolvedActiveParent = remember(allCategoryNodes, activeParentId) {
         val pid = activeParentId ?: return@remember null
         allCategoryNodes.firstOrNull { it.accountId == pid }
-            ?: allCategoryNodes.flatMap { it.children }.firstOrNull { it.accountId == pid }
     }
 
     LaunchedEffect(isEditMode, activeParentId, resolvedActiveParent) {
@@ -717,10 +716,11 @@ fun CreateCategoryScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 8. Save / Submit Button
+            val isEditPrefillReady = !isEditMode || prefilledCategoryId == categoryId
             val isParentTypeReady =
                 isEditMode || activeParentId == null || (resolvedActiveParent != null && isExpense == (resolvedActiveParent.type == AccountType.EXPENSE))
             Button(
-                enabled = isParentTypeReady && (isEditMode || isExpense != null),
+                enabled = isEditPrefillReady && isParentTypeReady && isExpense != null,
                 onClick = {
                     if (name.isBlank()) {
                         nameError = "Category name cannot be blank"

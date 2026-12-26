@@ -353,8 +353,19 @@ object BankStatementParser {
 
         val primaryFormat =
             SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
-        val fallbackFormats = supportedDateFormats.map {
-            SimpleDateFormat(it, Locale.US).apply { isLenient = false }
+        val primaryTwoDigitFormat =
+            if (mapping.dateFormat.contains("yyyy")) {
+                SimpleDateFormat(mapping.dateFormat.replace("yyyy", "yy"), Locale.US).apply {
+                    isLenient = false
+                }
+            } else {
+                null
+            }
+        val fallbackFormats = buildList {
+            if (primaryTwoDigitFormat != null) add(primaryTwoDigitFormat)
+            for (pattern in supportedDateFormats) {
+                add(SimpleDateFormat(pattern, Locale.US).apply { isLenient = false })
+            }
         }
         val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
         val sha256 = MessageDigest.getInstance("SHA-256")

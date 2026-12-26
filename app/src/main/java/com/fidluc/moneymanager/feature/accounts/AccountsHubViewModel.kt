@@ -520,6 +520,13 @@ class AccountCategoryHubViewModel(
                 val standardizedName = name.toStandardizedName()
                 val subType =
                     if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
+                if (parentId != null) {
+                    val parent = accountRepository.getAccountById(parentId)
+                    if (parent == null || parent.parentId != null) {
+                        _userMessage.trySend("A subcategory cannot become a parent category (max 2 levels).")
+                        return@launch
+                    }
+                }
                 val movedCount = transactionRepository.runInTransaction {
                     val newCategoryId = accountRepository.createAccount(
                         name = standardizedName,
