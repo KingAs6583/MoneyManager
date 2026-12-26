@@ -792,5 +792,138 @@ class TransactionRepositoryTest : BaseDatabaseTest() {
         org.junit.Assert.assertNotNull(thrown)
         assertTrue(thrown!!.message!!.contains("EMI repayments already exist"))
     }
+
+    @Test
+    fun voidAndDeleteLoanTopUp_reversesPrincipalOnceAndBlocksDeleteOfFinancedPurchase() = runTest {
+        val repoWithDb = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            database = db
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val loanAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Loan: HDFC TopUp",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            )
+        )
+        val debtId = db.debtLoanDao().insertDebtLoan(
+            com.fidluc.moneymanager.data.database.entity.DebtLoanEntity(
+                accountId = loanAccId,
+                counterpartyName = "HDFC TopUp",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.FORMAL_LOAN,
+                principalAmount = 150_000.0,
+                startDate = 1_700_000_000_000L
+            )
+        )
+        val topUpJournalId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_000_000_000L,
+                description = "Loan Top-Up: HDFC TopUp"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 50_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 50_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                )
+            )
+        )
+
+        repoWithDb.voidTransaction(topUpJournalId, "Mistake")
+        assertEquals(100_000.0, db.debtLoanDao().getDebtLoanById(debtId)!!.principalAmount, 0.001)
+
+        // Deleting an already-voided top-up must NOT subtract principal a second time
+        repoWithDb.deleteTransaction(topUpJournalId)
+        assertEquals(100_000.0, db.debtLoanDao().getDebtLoanById(debtId)!!.principalAmount, 0.001)
+
+        // Deleting a financed asset purchase with existing EMIs must throw IllegalStateException
+        val assetAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bike",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val assetId = db.assetDao().insertAsset(
+            com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity(
+                accountId = assetAccId,
+                assetName = "Bike",
+                category = com.fidluc.moneymanager.data.database.model.AssetCategory.VEHICLE,
+                purchaseDate = 1_700_000_000_000L,
+                purchaseCost = 100_000.0,
+                usefulLifeMonths = 60,
+                depreciationMethod = com.fidluc.moneymanager.data.database.model.DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+        val purchaseId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_000_000_000L,
+                description = "Asset Purchase: Bike",
+                linkedAssetId = assetId
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetAccId,
+                    amount = 100_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 100_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_086_400_000L,
+                description = "EMI Repayment"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 5_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+
+        var thrown: IllegalStateException? = null
+        try {
+            repoWithDb.deleteTransaction(purchaseId)
+        } catch (e: IllegalStateException) {
+            thrown = e
+        }
+        org.junit.Assert.assertNotNull(thrown)
+        assertTrue(thrown!!.message!!.contains("EMI repayments already exist"))
+    }
 }
 

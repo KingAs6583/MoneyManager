@@ -387,29 +387,34 @@ class AccountDetailViewModel(
             }
         }
     }.distinctUntilChanged().flatMapLatest { (startTime, endTime) ->
-        transactionRepository.observeTransactionsForAccountInRange(
+        transactionRepository.observeAccountCategorySlicesInRange(
             accountId = accountId,
             startTime = startTime,
-            endTime = endTime,
-            limit = Int.MAX_VALUE
+            endTime = endTime
         )
     }
 
-    val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> = combine(
-        categorySlicesTransactionsFlow,
-        accountRepository.observeAllAccountsIncludingArchived()
-    ) { allPeriodTransactions, allAccounts ->
-        val allAccountsMap = allAccounts.associateBy { it.id }
-        val slices = computeCategorySlices(accountId, allPeriodTransactions, allAccountsMap)
-        AccountCategorySlicesTabUiState(
-            categorySlices = slices,
-            isLoading = false
+    val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> =
+        categorySlicesTransactionsFlow.map { tuples ->
+            val grandTotal = tuples.sumOf { it.totalAmount }.coerceAtLeast(0.01)
+            val slices = tuples.map { row ->
+                AccountCategorySlice(
+                    categoryId = row.categoryId,
+                    categoryName = row.categoryName,
+                    totalAmount = row.totalAmount,
+                    percentageOfTotal = (row.totalAmount / grandTotal) * 100.0,
+                    isExpense = row.accountType == AccountType.EXPENSE.name
+                )
+            }
+            AccountCategorySlicesTabUiState(
+                categorySlices = slices,
+                isLoading = false
+            )
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = AccountCategorySlicesTabUiState(isLoading = true)
         )
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = AccountCategorySlicesTabUiState(isLoading = true)
-    )
 
     val auxiliaryPickersUiState: StateFlow<AccountAuxiliaryPickersUiState> = combine(
         envelopeRepository.observeActiveEnvelopes(),
@@ -458,9 +463,9 @@ class AccountDetailViewModel(
         val accName = state.account?.name ?: "Contact"
         val balance = state.balance
         val positionText = when {
+            kotlin.math.abs(balance) <= 0.005 -> "Settled in Full ($currencySymbol 0.00)"
             balance > 0.0 -> "Owes You: $currencySymbol${FinancialMathUtils.formatCurrency(balance)}"
-            balance < 0.0 -> "You Owe: $currencySymbol${FinancialMathUtils.formatCurrency(-balance)}"
-            else -> "Settled in Full ($currencySymbol 0.00)"
+            else -> "You Owe: $currencySymbol${FinancialMathUtils.formatCurrency(-balance)}"
         }
         return """
             Statement with $accName
@@ -477,39 +482,6 @@ class AccountDetailViewModel(
         val newCal = Calendar.getInstance()
         newCal.timeInMillis = timestampMillis
         _calendar.value = newCal
-    }
-
-    private fun computeCategorySlices(
-        accountId: Long,
-        txList: List<JournalWithLegs>,
-        allAccountsMap: Map<Long, AccountEntity>
-    ): List<AccountCategorySlice> {
-        if (txList.isEmpty()) return emptyList()
-
-        val categoryTotals = mutableMapOf<Long, Double>()
-        for (tx in txList) {
-            val otherLegs = tx.legs.filter { it.accountId != accountId }
-            for (leg in otherLegs) {
-                val targetAccount = allAccountsMap[leg.accountId]
-                if (targetAccount != null && (targetAccount.type == AccountType.EXPENSE || targetAccount.type == AccountType.INCOME)) {
-                    val current = categoryTotals.getOrDefault(targetAccount.id, 0.0)
-                    categoryTotals[targetAccount.id] = current + leg.amount
-                }
-            }
-        }
-
-        val grandTotal = categoryTotals.values.sum().coerceAtLeast(0.01)
-
-        return categoryTotals.mapNotNull { (catId, amount) ->
-            val cat = allAccountsMap[catId] ?: return@mapNotNull null
-            AccountCategorySlice(
-                categoryId = catId,
-                categoryName = cat.name,
-                totalAmount = amount,
-                percentageOfTotal = (amount / grandTotal) * 100.0,
-                isExpense = cat.type == AccountType.EXPENSE
-            )
-        }.sortedByDescending { it.totalAmount }
     }
 
     fun transferToEnvelope(

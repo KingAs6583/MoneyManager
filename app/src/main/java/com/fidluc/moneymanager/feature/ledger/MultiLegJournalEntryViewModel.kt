@@ -13,9 +13,12 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -97,7 +100,30 @@ class MultiLegJournalEntryViewModel(
             isLoading = editJournalId != null
         )
     )
-    val uiState: StateFlow<MultiLegJournalUiState> = _uiState.asStateFlow()
+    private val selectableAccountsFlow: StateFlow<List<AccountEntity>> =
+        accountRepository.observeAllAccountsIncludingArchived()
+            .map { allAccounts ->
+                allAccounts
+                    .filterNot { it.isInternalSecurityAccount() }
+                    .sortedWith(compareBy({ it.type.name }, { it.name.lowercase(Locale.ROOT) }))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+    val uiState: StateFlow<MultiLegJournalUiState> = combine(
+        _uiState,
+        selectableAccountsFlow
+    ) { state, accounts ->
+        val existingLegAccountIds = state.legs.mapNotNull { it.accountId }.toSet()
+        val filtered = accounts.filter { it.isActive || it.id in existingLegAccountIds }
+        state.copy(accounts = filtered)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = _uiState.value
+    )
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
@@ -106,15 +132,6 @@ class MultiLegJournalEntryViewModel(
     val saveSuccessEvent: Flow<Long> = _saveSuccessEvent.receiveAsFlow()
 
     init {
-        viewModelScope.launch {
-            accountRepository.observeAllActiveAccounts().collect { allAccounts ->
-                val selectable = allAccounts
-                    .filterNot { it.isInternalSecurityAccount() }
-                    .sortedWith(compareBy({ it.type.name }, { it.name.lowercase(Locale.ROOT) }))
-                _uiState.update { it.copy(accounts = selectable) }
-            }
-        }
-
         if (editJournalId != null) {
             loadExistingJournal(editJournalId)
         }
@@ -127,6 +144,11 @@ class MultiLegJournalEntryViewModel(
                 if (existing == null) {
                     _uiState.update { it.copy(isLoading = false) }
                     _userMessage.send("Journal entry not found.")
+                    return@launch
+                }
+                if (existing.journal.isVoided || existing.journal.reversalOfId != null) {
+                    _uiState.update { it.copy(isLoading = false) }
+                    _userMessage.send("Voided or reversal journal entries cannot be edited.")
                     return@launch
                 }
                 val mappedLegs = existing.legs.mapIndexed { index, leg ->

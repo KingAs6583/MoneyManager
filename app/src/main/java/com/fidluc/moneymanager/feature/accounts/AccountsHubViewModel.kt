@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
@@ -22,7 +21,6 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -85,13 +83,11 @@ data class CategoriesTabUiState(
 
 /**
  * Highly focused UI state for the Virtual Envelopes tab.
- * Listens strictly to Envelope balances, Financial Goals, and aggregate liquid pool reconciliation.
+ * Listens strictly to Envelope balances and aggregate liquid pool reconciliation.
  */
 @Immutable
 data class EnvelopesTabUiState(
     val envelopes: List<EnvelopeBalanceTuple> = emptyList(),
-    val goals: List<GoalEntity> = emptyList(),
-    val completedGoals: List<GoalEntity> = emptyList(),
     val totalLiquidCash: Double = 0.0,
     val totalAllocatedEnvelopes: Double = 0.0,
     val unallocatedCash: Double = 0.0,
@@ -103,7 +99,6 @@ class AccountCategoryHubViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val envelopeRepository: EnvelopeRepository,
-    private val goalRepository: GoalRepository? = null,
     private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
@@ -327,6 +322,14 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Initial balance must be a valid non-negative number")
                     return@launch
                 }
+                if (!creditLimit.isFinite() || creditLimit < 0.0) {
+                    _userMessage.trySend("Credit limit must be a valid non-negative number")
+                    return@launch
+                }
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 transactionRepository.runInTransaction {
                     val newAccountId = accountRepository.createAccount(
                         name = name,
@@ -417,6 +420,14 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Opening balance must be a valid non-negative number")
                     return@launch
                 }
+                if (!creditLimit.isFinite() || creditLimit < 0.0) {
+                    _userMessage.trySend("Credit limit must be a valid non-negative number")
+                    return@launch
+                }
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val updatedName = transactionRepository.runInTransaction {
                     val existing = accountRepository.getAccountById(accountId)
                         ?: return@runInTransaction null
@@ -502,24 +513,37 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val standardizedName = name.toStandardizedName()
                 val subType =
                     if (type == AccountType.EXPENSE) AccountSubType.EXPENSE_CATEGORY else AccountSubType.INCOME_CATEGORY
-                val newCategoryId = accountRepository.createAccount(
-                    name = standardizedName,
-                    type = type,
-                    subType = subType,
-                    parentId = parentId,
-                    displayPercentage = displayPercentage,
-                    defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
-                )
-                val movedCount = if (parentId != null && migrateParentTransactions) {
-                    transactionRepository.reassignCategoryTransactions(
-                        fromCategoryId = parentId,
-                        toCategoryId = newCategoryId
+                if (parentId != null) {
+                    val parent = accountRepository.getAccountById(parentId)
+                    if (parent == null || parent.parentId != null) {
+                        _userMessage.trySend("A subcategory cannot become a parent category (max 2 levels).")
+                        return@launch
+                    }
+                }
+                val movedCount = transactionRepository.runInTransaction {
+                    val newCategoryId = accountRepository.createAccount(
+                        name = standardizedName,
+                        type = type,
+                        subType = subType,
+                        parentId = parentId,
+                        displayPercentage = displayPercentage,
+                        defaultAssetId = if (type == AccountType.EXPENSE) defaultAssetId else null
                     )
-                } else {
-                    0
+                    if (parentId != null && migrateParentTransactions) {
+                        transactionRepository.reassignCategoryTransactions(
+                            fromCategoryId = parentId,
+                            toCategoryId = newCategoryId
+                        )
+                    } else {
+                        0
+                    }
                 }
                 _userMessage.trySend(
                     if (movedCount > 0) {
@@ -546,6 +570,10 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
+                    _userMessage.trySend("Display percentage must be between 0 and 100")
+                    return@launch
+                }
                 val existing = accountRepository.getAccountById(categoryId)
                 if (existing != null) {
                     if (existing.type != type) {
@@ -613,6 +641,14 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!targetAmount.isFinite() || targetAmount < 0.0) {
+                    _userMessage.trySend("Target budget must be a valid non-negative number")
+                    return@launch
+                }
+                if (!capAmount.isFinite() || capAmount < 0.0) {
+                    _userMessage.trySend("Cap limit must be a valid non-negative number")
+                    return@launch
+                }
                 if (!initialBalance.isFinite() || initialBalance < 0.0) {
                     _userMessage.trySend("Initial allocation must be a valid non-negative number")
                     return@launch
@@ -661,6 +697,14 @@ class AccountCategoryHubViewModel(
     ) {
         viewModelScope.launch {
             try {
+                if (!targetAmount.isFinite() || targetAmount < 0.0) {
+                    _userMessage.trySend("Target budget must be a valid non-negative number")
+                    return@launch
+                }
+                if (!capAmount.isFinite() || capAmount < 0.0) {
+                    _userMessage.trySend("Cap limit must be a valid non-negative number")
+                    return@launch
+                }
                 val existing = envelopeRepository.getEnvelopeById(envelopeId)
                 if (existing != null) {
                     val standardizedName = name.toStandardizedName()
@@ -687,38 +731,6 @@ class AccountCategoryHubViewModel(
         return envelopeRepository.getEnvelopeById(envelopeId)
     }
 
-    fun deleteGoal(goal: GoalEntity) {
-        viewModelScope.launch {
-            goalRepository?.deleteGoal(goal)
-            _userMessage.trySend("Goal \"${goal.name}\" deleted")
-        }
-    }
-
-    fun toggleGoalCompleted(goal: GoalEntity) {
-        viewModelScope.launch {
-            goalRepository?.setGoalCompleted(goal.id, !goal.isCompleted)
-        }
-    }
-
-    fun contributeToGoal(goal: GoalEntity, addedAmount: Double) {
-        if (!addedAmount.isFinite() || addedAmount <= 0.0) return
-        val roundedAdded =
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(addedAmount)
-        if (roundedAdded <= 0.0) return
-        viewModelScope.launch {
-            val newSaved = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                (goal.savedAmount + roundedAdded).coerceAtLeast(0.0)
-            )
-            goalRepository?.updateGoal(
-                goal.copy(
-                    savedAmount = newSaved,
-                    isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && newSaved >= goal.targetAmount)
-                )
-            )
-            _userMessage.trySend("Updated progress for \"${goal.name}\"")
-        }
-    }
-
     private data class AccountsLiquiditySnapshot(
         val netWorth: Double,
         val totalLiquidCash: Double,
@@ -730,7 +742,6 @@ class AccountCategoryHubViewModel(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
             envelopeRepository: EnvelopeRepository,
-            goalRepository: GoalRepository? = null,
             assetRepository: AssetRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -738,7 +749,6 @@ class AccountCategoryHubViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
                     envelopeRepository = envelopeRepository,
-                    goalRepository = goalRepository,
                     assetRepository = assetRepository
                 )
             }

@@ -76,9 +76,6 @@ sealed interface AppRoutes {
     ) : AppRoutes
 
     @Serializable
-    data class CreateGoalRoute(val goalId: Long? = null) : AppRoutes
-
-    @Serializable
     data class CreateRecurringTransactionRoute(val ruleId: Long? = null) : AppRoutes
 
     @Serializable
@@ -115,7 +112,8 @@ sealed interface AppRoutes {
     @Serializable
     data class LoanTransactionRoute(
         val debtLoanId: Long? = null,
-        val editJournalId: Long? = null
+        val editJournalId: Long? = null,
+        val initialTab: Int = 0
     ) : AppRoutes
 
     @Serializable

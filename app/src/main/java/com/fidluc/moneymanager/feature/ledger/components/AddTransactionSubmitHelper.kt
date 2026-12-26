@@ -225,6 +225,7 @@ internal fun submitAddTransaction(
                     amount = finalAmount,
                     fromAccountId = selectedAssetAccountId,
                     toAccountId = selectedToAssetAccountId,
+                    envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     timestamp = selectedTimestamp
@@ -292,14 +293,17 @@ internal fun resolveAppliedTemplate(
     var updatedTaxAmount = currentTaxAmount
     var updatedShowAdditionalDetails = currentShowAdditionalDetails
     if ((template.hasTax || template.inheritTaxFromProfile) && effectiveRate > 0.0) {
-        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: template.amount
-        if (baseAmt > 0.0) {
-            val breakdown = if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
-                FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate)
+        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            ?: template.amount
+        if (baseAmt.isFinite() && baseAmt > 0.0) {
+            val isIncomeTemplate = template.transactionType.equals("INCOME", ignoreCase = true)
+            updatedTaxAmount = if (isIncomeTemplate) {
+                FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+            } else if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate).gstAmount
             } else {
-                FinancialMathUtils.calculateGstAddition(baseAmt, effectiveRate)
+                FinancialMathUtils.calculateGstAddition(baseAmt, effectiveRate).gstAmount
             }
-            updatedTaxAmount = breakdown.gstAmount
             updatedShowAdditionalDetails = true
         }
     }

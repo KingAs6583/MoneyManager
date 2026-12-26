@@ -29,6 +29,9 @@ interface AccountDao {
     @Update
     suspend fun updateAccount(account: AccountEntity)
 
+    @Query("UPDATE accounts SET currency = :currencyCode")
+    suspend fun updateAllAccountsCurrency(currencyCode: String)
+
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 
@@ -49,6 +52,12 @@ interface AccountDao {
 
     @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
     suspend fun getAccountByName(name: String): AccountEntity?
+
+    @Query("SELECT * FROM accounts WHERE name = :name AND type = :type LIMIT 1")
+    suspend fun getAccountByNameAndTypeIncludingArchived(
+        name: String,
+        type: AccountType
+    ): AccountEntity?
 
     @Query("SELECT * FROM accounts WHERE type = :type AND is_active = 1 ORDER BY name ASC")
     fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>>

@@ -695,7 +695,7 @@ class Section08NavStatsTaxReportsUiTest {
         // Run updated_at Timestamp Audit
         scrollToTextInMainList("Run updated_at Timestamp Audit")
         composeRule.onNodeWithText("Run updated_at Timestamp Audit").performClick()
-        composeRule.waitForText("PASS: All 13 audited tables", substring = true)
+        composeRule.waitForText("PASS: All 12 audited tables", substring = true)
 
         // Visit remaining 2 tabs briefly to confirm clean rendering
         composeRule.onNodeWithText("Automation & Workers").performClick()
@@ -772,34 +772,58 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Copy JSON").assertIsDisplayed()
         composeRule.onNodeWithText("Paste JSON").assertIsDisplayed()
 
-        // Valid round-trip via clipboard
-        composeRule.onNodeWithText("Copy Full Profile JSON").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Import Profile JSON").performClick()
-        composeRule.waitForIdle()
-
-        // Malformed JSON shows error
+        // Save existing clipboard so test never pollutes the physical device clipboard
+        var previousClip: ClipData? = null
         scenario?.onActivity { activity ->
             val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Bad JSON", "{not valid json"))
+            previousClip = cm.primaryClip
         }
-        composeRule.onNodeWithText("Import Profile JSON").performClick()
-        composeRule.waitForIdle()
-        assertTrue(
-            "Expected JSON error message after importing malformed JSON",
-            composeRule.onAllNodes(hasText("Invalid", substring = true, ignoreCase = true))
-                .fetchSemanticsNodes().isNotEmpty() ||
-                    composeRule.onAllNodes(
-                        hasText(
-                            "Unexpected",
-                            substring = true,
-                            ignoreCase = true
+        try {
+            // Valid round-trip via clipboard
+            composeRule.onNodeWithText("Copy Full Profile JSON").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Import Profile JSON").performClick()
+            composeRule.waitForIdle()
+
+            // Malformed JSON shows error
+            scenario?.onActivity { activity ->
+                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Bad JSON", "{not valid json"))
+            }
+            composeRule.onNodeWithText("Import Profile JSON").performClick()
+            composeRule.waitForIdle()
+            assertTrue(
+                "Expected JSON error message after importing malformed JSON",
+                composeRule.onAllNodes(hasText("Invalid", substring = true, ignoreCase = true))
+                    .fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodes(
+                            hasText(
+                                "Unexpected",
+                                substring = true,
+                                ignoreCase = true
+                            )
                         )
-                    )
-                        .fetchSemanticsNodes().isNotEmpty() ||
-                    composeRule.onAllNodes(hasText("Expected", substring = true, ignoreCase = true))
-                        .fetchSemanticsNodes().isNotEmpty()
-        )
+                            .fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodes(
+                            hasText(
+                                "Expected",
+                                substring = true,
+                                ignoreCase = true
+                            )
+                        )
+                            .fetchSemanticsNodes().isNotEmpty()
+            )
+        } finally {
+            scenario?.onActivity { activity ->
+                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = previousClip
+                if (clip != null) {
+                    cm.setPrimaryClip(clip)
+                } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    cm.clearPrimaryClip()
+                }
+            }
+        }
 
         // Direct parser check on SG/AU templates
         val sgEntity = runBlocking {

@@ -55,6 +55,7 @@ class AppSettingsDataStore(context: Context) {
         private val AUTO_DRIVE_BACKUP_ENABLED_KEY =
             booleanPreferencesKey("auto_drive_backup_enabled")
         private val ACTIVE_TAX_TEMPLATE_ID_KEY = stringPreferencesKey("active_tax_template_id")
+        private val TAXPAYER_TYPE_KEY = stringPreferencesKey("taxpayer_type")
         private val DRIVE_ACCOUNT_EMAIL_KEY = stringPreferencesKey("drive_account_email")
 
         // User-Space Workspace & Local Auto-Backup Keys
@@ -360,6 +361,16 @@ class AppSettingsDataStore(context: Context) {
 
     val activeTaxTemplateIdFlow: Flow<String?> = dataStore.data.map { prefs ->
         prefs[ACTIVE_TAX_TEMPLATE_ID_KEY]
+    }
+
+    val taxpayerTypeFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[TAXPAYER_TYPE_KEY]
+    }
+
+    suspend fun setTaxpayerType(type: String) {
+        dataStore.edit { prefs ->
+            prefs[TAXPAYER_TYPE_KEY] = type
+        }
     }
 
     suspend fun setActiveTaxTemplateId(id: String?) {

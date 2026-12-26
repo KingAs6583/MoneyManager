@@ -77,7 +77,10 @@ class BrokerDetailViewModel(
 
     // Discrete Sliced StateFlow 2: Aggregated Demat Holdings
     val holdingsUiState: StateFlow<List<AggregatedHolding>> =
-        investmentRepository.observeAggregatedHoldings(brokerAccountId = brokerId)
+        investmentRepository.observeAggregatedHoldings(
+            brokerAccountId = brokerId,
+            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "FIXED_DEPOSIT", "BOND", "CRYPTO")
+        )
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,

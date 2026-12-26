@@ -113,12 +113,13 @@ fun CreateRecurringTransactionScreen(
         uiState.existingRule,
         uiState.existingLinkedLoan,
         uiState.assetAccounts,
+        uiState.creditCardAccounts,
         uiState.expenseAccounts,
         uiState.incomeAccounts,
         uiState.envelopes
     ) {
         val rule = uiState.existingRule ?: return@LaunchedEffect
-        if (didPrefillExisting || (uiState.assetAccounts.isEmpty() && uiState.expenseAccounts.isEmpty() && uiState.incomeAccounts.isEmpty())) {
+        if (didPrefillExisting || (uiState.assetAccounts.isEmpty() && uiState.creditCardAccounts.isEmpty() && uiState.expenseAccounts.isEmpty() && uiState.incomeAccounts.isEmpty())) {
             return@LaunchedEffect
         }
         title = rule.title
@@ -126,6 +127,7 @@ fun CreateRecurringTransactionScreen(
             .toString() else rule.amount.toString()
         val fromInc = uiState.incomeAccounts.firstOrNull { it.id == rule.fromAccountId }
         val fromAsset = uiState.assetAccounts.firstOrNull { it.id == rule.fromAccountId }
+        val fromCreditCard = uiState.creditCardAccounts.firstOrNull { it.id == rule.fromAccountId }
         val toExp = uiState.expenseAccounts.firstOrNull { it.id == rule.toAccountId }
         val toAsset = uiState.assetAccounts.firstOrNull { it.id == rule.toAccountId }
         selectedTypeIndex = when {
@@ -138,7 +140,7 @@ fun CreateRecurringTransactionScreen(
             uiState.formalLoans.firstOrNull { it.id == id }
                 ?: uiState.existingLinkedLoan?.takeIf { it.id == id }
         }
-        selectedFromAccount = fromInc ?: fromAsset
+        selectedFromAccount = fromInc ?: fromAsset ?: fromCreditCard
         selectedToAccount = toExp ?: toAsset
         val matchedEnvelope =
             rule.envelopeId?.let { id -> uiState.envelopes.firstOrNull { it.id == id } }
@@ -218,11 +220,12 @@ fun CreateRecurringTransactionScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val typeLabels = if (uiState.formalLoans.isNotEmpty()) {
-                    listOf("Expense", "Income", "Transfer", "Loan EMI")
-                } else {
-                    listOf("Expense", "Income", "Transfer")
-                }
+                val typeLabels =
+                    if (uiState.formalLoans.isNotEmpty() || uiState.existingLinkedLoan != null) {
+                        listOf("Expense", "Income", "Transfer", "Loan EMI")
+                    } else {
+                        listOf("Expense", "Income", "Transfer")
+                    }
                 typeLabels.forEachIndexed { idx, label ->
                     FilterChip(
                         selected = selectedTypeIndex == idx,
@@ -452,8 +455,11 @@ fun CreateRecurringTransactionScreen(
     }
 
     if (showFromAccountSheet) {
-        val fromItems =
-            if (selectedTypeIndex == 1) uiState.incomeAccounts else uiState.assetAccounts
+        val fromItems = when (selectedTypeIndex) {
+            0, 2 -> uiState.assetAccounts + uiState.creditCardAccounts
+            1 -> uiState.incomeAccounts
+            else -> uiState.assetAccounts
+        }
         SelectionSheet(
             title = if (selectedTypeIndex == 1) "Select Income Category" else "Select Source Account",
             items = fromItems,

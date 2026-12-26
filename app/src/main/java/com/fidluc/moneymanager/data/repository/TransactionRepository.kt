@@ -11,7 +11,7 @@ import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerAnalyticsDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -456,17 +456,7 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
-                ?: accountDao?.getAccountByName("Tax Withholding")?.id
-                ?: accountDao?.getAccountByName("TDS Receivable")?.id
-                ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
-                ?: accountDao?.insertAccount(
-                    AccountEntity(
-                        name = "Tax Withholding / Receivable",
-                        type = AccountType.ASSET,
-                        subType = AccountSubType.RECEIVABLE
-                    )
-                )
+                ?: accountDao?.let { SystemAccountResolver.getOrCreateTdsReceivableAccountId(it) }
             if (targetTaxAccountId != null) {
                 legs.add(
                     LedgerEntryEntity(
@@ -557,17 +547,7 @@ class TransactionRepository(
 
         if (roundedTax > 0.0 && (taxAccountId != null || accountDao != null)) {
             val targetTaxAccountId = taxAccountId
-                ?: accountDao?.getAccountByName("Tax Withholding / Receivable")?.id
-                ?: accountDao?.getAccountByName("Tax Withholding")?.id
-                ?: accountDao?.getAccountByName("TDS Receivable")?.id
-                ?: accountDao?.getAccountByName("Tax Deducted at Source (TDS)")?.id
-                ?: accountDao?.insertAccount(
-                    AccountEntity(
-                        name = "Tax Withholding / Receivable",
-                        type = AccountType.ASSET,
-                        subType = AccountSubType.RECEIVABLE
-                    )
-                )
+                ?: accountDao?.let { SystemAccountResolver.getOrCreateTdsReceivableAccountId(it) }
             if (targetTaxAccountId != null) {
                 legs.add(
                     LedgerEntryEntity(
@@ -608,11 +588,15 @@ class TransactionRepository(
         )
 
         val envAllocations = allocations.mapNotNull { (envelopeId, allocatedAmt) ->
-            if (allocatedAmt > 0.0) {
+            require(allocatedAmt.isFinite() && allocatedAmt >= 0.0) {
+                "Allocated envelope amount must be finite and non-negative: $allocatedAmt"
+            }
+            val roundedAllocated = FinancialMathUtils.roundFiat(allocatedAmt)
+            if (roundedAllocated > 0.0) {
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
                     journalEntryId = null,
-                    amount = allocatedAmt,
+                    amount = roundedAllocated,
                     timestamp = timestamp,
                     notes = "Auto-allocation: $sanitizedDesc"
                 )
@@ -861,6 +845,12 @@ class TransactionRepository(
             if (shouldReverseSplitPrincipal) {
                 reverseSplitReceivablePrincipalForLegs(existingLegs)
             }
+            if (existingJournal != null &&
+                !existingJournal.isVoided &&
+                existingJournal.reversalOfId == null
+            ) {
+                reverseTaggedLoanPrincipalForLegs(existingLegs)
+            }
             val reversalId = ledgerDao.voidTransaction(journalId, reason)
             syncDebtStatusesForAccountIds(affectedAccountIds)
             reversalId
@@ -913,6 +903,7 @@ class TransactionRepository(
             val existingJournal = ledgerDao.getJournalEntryById(journalId)
             val existingLegs = ledgerDao.getLedgerEntriesByJournalId(journalId)
             val affectedAccountIds = existingLegs.map { it.accountId }.toSet()
+            guardFinancedAssetVoidIfRepaymentsExist(existingJournal, existingLegs)
             // Avoid double-subtracting principal when deleting a split that was already voided.
             val shouldReverseSplitPrincipal = existingJournal != null &&
                     !existingJournal.isVoided &&
@@ -922,15 +913,45 @@ class TransactionRepository(
             if (shouldReverseSplitPrincipal) {
                 reverseSplitReceivablePrincipalForLegs(existingLegs)
             }
+            if (existingJournal != null &&
+                !existingJournal.isVoided &&
+                existingJournal.reversalOfId == null
+            ) {
+                reverseTaggedLoanPrincipalForLegs(existingLegs)
+            }
             ledgerDao.deleteTransaction(journalId)
             syncDebtStatusesForAccountIds(affectedAccountIds)
         }
     }
 
-    private fun isSplitExpenseJournal(journal: JournalEntryEntity): Boolean {
+    internal fun isSplitExpenseJournal(journal: JournalEntryEntity): Boolean {
         return journal.referenceNo == SPLIT_EXPENSE_REF ||
                 journal.splitGrossTaxAmount != null ||
                 journal.splitGrossFrictionAmount != null
+    }
+
+    private suspend fun reverseTaggedLoanPrincipalForLegs(legs: List<LedgerEntryEntity>) {
+        val db = database ?: return
+        val debtDao = db.debtLoanDao()
+        val accDao = db.accountDao()
+        for (leg in legs) {
+            if (leg.entryType != EntryType.CREDIT ||
+                (leg.postingTag != com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP &&
+                        leg.postingTag != com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL)
+            ) continue
+            val acc = accDao.getAccountById(leg.accountId) ?: continue
+            if (acc.type != AccountType.LIABILITY) continue
+            val debt = debtDao.getDebtLoanByAccountId(leg.accountId) ?: continue
+            val adjusted = FinancialMathUtils.roundFiat(
+                (debt.principalAmount - leg.amount).coerceAtLeast(0.0)
+            )
+            debtDao.updateDebtLoan(
+                debt.copy(
+                    principalAmount = adjusted,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
     }
 
     private suspend fun reverseSplitReceivablePrincipalForLegs(legs: List<LedgerEntryEntity>) {
@@ -1071,12 +1092,62 @@ class TransactionRepository(
 
     suspend fun voidTransactionsBulk(journalIds: List<Long>): BulkActionResult =
         withContext(ioDispatcher) {
-            ledgerDao.voidTransactionsBulk(journalIds)
+            if (journalIds.isEmpty()) return@withContext BulkActionResult(0, 0)
+            var affected = 0
+            var skipped = 0
+            for (chunk in journalIds.distinct().chunked(250)) {
+                val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
+                val protectedIds = (
+                        ledgerDao.findTradeLinkedJournalIds(chunk) +
+                                ledgerDao.findDepreciationLinkedJournalIds(chunk)
+                        ).toSet()
+                for (id in chunk) {
+                    val entry = entriesById[id]
+                    if (entry == null || entry.isVoided || entry.reversalOfId != null || id in protectedIds) {
+                        skipped++
+                    } else {
+                        try {
+                            voidTransaction(id, "Bulk Void")
+                            affected++
+                        } catch (_: IllegalStateException) {
+                            skipped++
+                        } catch (_: IllegalArgumentException) {
+                            skipped++
+                        }
+                    }
+                }
+            }
+            BulkActionResult(affected, skipped)
         }
 
     suspend fun deleteTransactionsBulk(journalIds: List<Long>): BulkActionResult =
         withContext(ioDispatcher) {
-            ledgerDao.deleteTransactionsBulk(journalIds)
+            if (journalIds.isEmpty()) return@withContext BulkActionResult(0, 0)
+            var affected = 0
+            var skipped = 0
+            for (chunk in journalIds.distinct().chunked(250)) {
+                val entriesById = ledgerDao.getJournalEntriesByIds(chunk).associateBy { it.id }
+                val protectedIds = (
+                        ledgerDao.findTradeLinkedJournalIds(chunk) +
+                                ledgerDao.findDepreciationLinkedJournalIds(chunk)
+                        ).toSet()
+                for (id in chunk) {
+                    val entry = entriesById[id]
+                    if (entry == null || id in protectedIds) {
+                        skipped++
+                    } else {
+                        try {
+                            deleteTransaction(id)
+                            affected++
+                        } catch (_: IllegalStateException) {
+                            skipped++
+                        } catch (_: IllegalArgumentException) {
+                            skipped++
+                        }
+                    }
+                }
+            }
+            BulkActionResult(affected, skipped)
         }
 
     suspend fun recategorizeTransactionsBulk(
@@ -1113,6 +1184,22 @@ class TransactionRepository(
             beforeTimestamp,
             beforeJournalId
         ).distinctUntilChanged()
+
+    fun observeAccountCategorySlicesInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<com.fidluc.moneymanager.data.database.dao.AccountCategorySliceTuple>> =
+        analyticsDao.observeAccountCategorySlicesInRange(accountId, startTime, endTime)
+            .distinctUntilChanged()
+
+    fun observeBadDebtRecoveryReinstatementDebitInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double> =
+        analyticsDao.observeBadDebtRecoveryReinstatementDebitInRange(accountId, startTime, endTime)
+            .distinctUntilChanged()
     suspend fun getTransactionById(journalId: Long): JournalWithLegs? =
         withContext(ioDispatcher) {
             ledgerDao.getJournalWithLegsById(journalId)

@@ -286,7 +286,7 @@ class Section04LedgerCalendarRecurringUiTest {
 
         composeRule.onNodeWithText("Save Income").performClick()
         composeRule.waitForText(
-            "Income allocated across",
+            "Acme Corp Salary",
             substring = true,
             timeoutMillis = 10_000L
         )
@@ -642,11 +642,16 @@ class Section04LedgerCalendarRecurringUiTest {
         composeRule.onNodeWithText("Title / Payee").performScrollTo().performTextInput("Dinner")
         safeCloseKeyboard()
         composeRule.onNodeWithText("Save Expense").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("New Expense").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.waitForText("Dinner", timeoutMillis = 10_000L)
 
         openTransactionDetails("Dinner")
         composeRule.waitForText("Linked P2P Splits", timeoutMillis = 10_000L)
         composeRule.onNodeWithText("Linked P2P Splits").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Rahul").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Priya").performScrollTo().assertIsDisplayed()
         LedgerInvariantAsserter.assertAllInvariants()
     }
 
@@ -804,5 +809,27 @@ class Section04LedgerCalendarRecurringUiTest {
             assertEquals(16_500.0, rule.amount, 0.01)
             assertNull("Envelope should be cleared after user tapped Clear", rule.envelopeId)
         }
+    }
+
+    // ------------------------------------------------------------------
+    // TC-04-11: Multi-Leg Journal Entry Create & Edit Routing
+    // ------------------------------------------------------------------
+    @Test
+    fun tc04_11_multiLegJournalCreateAndEditRouting() {
+        ensureAccount("Office Supplies", AccountType.EXPENSE, AccountSubType.EXPENSE_CATEGORY)
+
+        openSpeedDialFabAndSelect("- Expense")
+        composeRule.waitForText("New Expense")
+        composeRule.onNodeWithText("Journal").performClick()
+        composeRule.waitForText("Save Journal Entry", timeoutMillis = 10_000L)
+
+        composeRule.onNodeWithText("Description").performScrollTo()
+            .performTextInput("Manual Multi-Leg Test")
+        safeCloseKeyboard()
+
+        // Verify Dr / Cr summary indicators visible on Multi-Leg Journal screen
+        composeRule.waitForText("Dr ", substring = true, timeoutMillis = 5_000L)
+        composeRule.waitForText("Cr ", substring = true, timeoutMillis = 5_000L)
+        LedgerInvariantAsserter.assertAllInvariants()
     }
 }

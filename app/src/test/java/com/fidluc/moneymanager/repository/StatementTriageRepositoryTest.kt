@@ -503,4 +503,79 @@ class StatementTriageRepositoryTest : BaseDatabaseTest() {
         val amitTx = hdfcLedgerAfter.first { it.journal.description == "Amit Dinner Split" }
         assertTrue(!amitTx.legs.first().notes.contains("NOISYBANKNOTE"))
     }
+
+    @Test
+    fun bulkMoveStagedToLedger_creditRepaymentSettlesLentReceivable_andPreservesDefaulted() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val debtLoanRepository = com.fidluc.moneymanager.data.repository.DebtLoanRepository(
+                debtLoanDao = db.debtLoanDao(),
+                accountDao = accountDao,
+                ledgerDao = ledgerDao,
+                database = db
+            )
+            val lentId = debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = "Rohan",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.LENT_TO_OTHER,
+                amount = 2_000.0,
+                bankAccountId = bankId
+            )
+            val lentLoan = debtLoanRepository.getDebtLoanById(lentId)!!
+            val defaultedId = debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = "Vikram",
+                debtType = com.fidluc.moneymanager.data.database.model.DebtType.LENT_TO_OTHER,
+                amount = 1_500.0,
+                bankAccountId = bankId
+            )
+            val defaultedLoan = debtLoanRepository.getDebtLoanById(defaultedId)!!
+            db.debtLoanDao().updateDebtStatus(
+                defaultedId,
+                com.fidluc.moneymanager.data.database.model.DebtStatus.DEFAULTED
+            )
+
+            val rows = listOf(
+                ParsedStatementRow(
+                    timestamp = 1722000000000L,
+                    formattedDate = "26 Jul 2026",
+                    description = "UPI/ROHAN/REPAY",
+                    debitAmount = 0.0,
+                    creditAmount = 2_000.0,
+                    fingerprint = "fp-credit-rohan",
+                    suggestedCategoryId = lentLoan.accountId,
+                    suggestedCategoryName = "Lent: Rohan"
+                ),
+                ParsedStatementRow(
+                    timestamp = 1722003600000L,
+                    formattedDate = "26 Jul 2026",
+                    description = "UPI/VIKRAM/REPAY",
+                    debitAmount = 0.0,
+                    creditAmount = 1_500.0,
+                    fingerprint = "fp-credit-vikram",
+                    suggestedCategoryId = defaultedLoan.accountId,
+                    suggestedCategoryName = "Lent: Vikram"
+                )
+            )
+            val batchId =
+                sandboxRepository.stageStatementRows(bankId, "repay.csv", rows, emptyList())
+            val moved = sandboxRepository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true
+            )
+            assertEquals(2, moved)
+            assertEquals(
+                com.fidluc.moneymanager.data.database.model.DebtStatus.SETTLED,
+                debtLoanRepository.getDebtLoanById(lentId)?.status
+            )
+            assertEquals(
+                com.fidluc.moneymanager.data.database.model.DebtStatus.DEFAULTED,
+                debtLoanRepository.getDebtLoanById(defaultedId)?.status
+            )
+        }
 }

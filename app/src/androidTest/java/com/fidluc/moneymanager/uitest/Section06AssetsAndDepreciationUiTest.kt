@@ -791,4 +791,239 @@ class Section06AssetsAndDepreciationUiTest {
             LedgerInvariantAsserter.assertLedgerBalanced()
         }
     }
+
+    /**
+     * TC-06-06: Capitalize Asset via 100% Loan / Debt (New Loan + Existing Loan).
+     * Verifies both asset and formal loan are created cleanly, then capitalizes a second
+     * asset against the existing loan and checks the ASSET_FINANCED_LOAN_PRINCIPAL posting tag.
+     */
+    @Test
+    fun tc06_06_capitalizeAssetFullLoanNewAndExisting() {
+        openWealthAssetsTab()
+
+        // 1. Capitalize first asset with 100% Loan / Debt (new loan)
+        composeRule.onNodeWithContentDescription("Add Asset", useUnmergedTree = true).performClick()
+        composeRule.waitForText("Asset Category")
+        composeRule.onNode(hasText("VEHICLE") and hasClickAction()).performScrollTo().performClick()
+        composeRule.onNodeWithText("Asset Name").performScrollTo().performTextInput("Honda Activa")
+        composeRule.onNodeWithText("Purchase Cost (₹)").performScrollTo().performTextInput("90000")
+        safeCloseKeyboard()
+
+        composeRule.onNodeWithText("Frictional Costs:", substring = true).performScrollTo()
+        composeRule.onNode(hasText("100% Loan / Debt") and hasClickAction())
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.waitForText("Lender / Bank Name", substring = true)
+        composeRule.onNodeWithText("Lender / Bank Name", substring = true)
+            .performScrollTo().performTextInput("HDFC Auto")
+        safeCloseKeyboard()
+        composeRule.onNode(hasText("Capitalize Physical Asset") and hasClickAction())
+            .performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Asset Category").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithContentDescription(
+                        "Add Asset",
+                        useUnmergedTree = true
+                    )
+                        .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForText("Honda Activa", timeoutMillis = 10_000L)
+        val firstLoanId: Long = runBlocking {
+            val loans = TestStateResetter.app.database.debtLoanDao().getAllDebts()
+            val autoLoan = loans.firstOrNull {
+                it.counterpartyName.contains("HDFC Auto", ignoreCase = true)
+            }
+            assertTrue(
+                "Expected formal loan to be created for Honda Activa (loans=${loans.map { it.counterpartyName }})",
+                autoLoan != null
+            )
+            autoLoan!!.id
+        }
+
+        // 2. Capitalize second asset selecting the existing loan
+        composeRule.onNodeWithContentDescription("Add Asset", useUnmergedTree = true).performClick()
+        composeRule.waitForText("Asset Category")
+        composeRule.onNode(hasText("ELECTRONICS") and hasClickAction()).performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Asset Name").performScrollTo().performTextInput("Dashcam Pro")
+        composeRule.onNodeWithText("Purchase Cost (₹)").performScrollTo().performTextInput("12000")
+        safeCloseKeyboard()
+
+        composeRule.onNodeWithText("Frictional Costs:", substring = true).performScrollTo()
+        composeRule.onNodeWithText("100% Loan / Debt").performScrollTo().performClick()
+        composeRule.onNode(
+            hasText(
+                "HDFC Auto",
+                substring = true,
+                ignoreCase = true
+            ) and hasClickAction()
+        )
+            .performScrollTo().performClick()
+        safeCloseKeyboard()
+        composeRule.onNode(hasText("Capitalize Physical Asset") and hasClickAction())
+            .performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Asset Category").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithContentDescription(
+                        "Add Asset",
+                        useUnmergedTree = true
+                    )
+                        .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForText("Dashcam Pro", timeoutMillis = 10_000L)
+        runBlocking {
+            val db = TestStateResetter.app.database
+            val loan = db.debtLoanDao().getAllDebts().first { it.id == firstLoanId }
+            val allLegs = db.ledgerDao().getAllJournalEntries()
+                .flatMap { db.ledgerDao().getLedgerEntriesByJournalId(it.id) }
+                .filter { it.accountId == loan.accountId }
+            assertTrue(
+                "Expected ASSET_FINANCED_LOAN_PRINCIPAL posting tag on existing-loan financing leg",
+                allLegs.any { it.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL }
+            )
+            LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
+
+    /**
+     * TC-06-07: Split Down Payment + Loan and Multiple Independent Loans per Same Lender.
+     */
+    @Test
+    fun tc06_07_capitalizeAssetSplitDownPaymentAndSameLender() {
+        val bankBefore = bankBalance()
+        openWealthAssetsTab()
+
+        // Asset 1: SPLIT 20,000 down payment + 80,000 loan from ICICI Bank
+        composeRule.onNodeWithContentDescription("Add Asset", useUnmergedTree = true).performClick()
+        composeRule.waitForText("Asset Category")
+        composeRule.onNode(hasText("ELECTRONICS") and hasClickAction()).performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Asset Name").performScrollTo().performTextInput("MacBook M4")
+        composeRule.onNodeWithText("Purchase Cost (₹)").performScrollTo().performTextInput("100000")
+        safeCloseKeyboard()
+
+        composeRule.onNodeWithText("Frictional Costs:", substring = true).performScrollTo()
+        composeRule.onNode(hasText("Down Payment + Loan") and hasClickAction())
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.waitForText("Down Payment Amount", substring = true)
+        composeRule.onNode(hasText("HDFC Bank") and hasClickAction()).performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Down Payment Amount", substring = true)
+            .performScrollTo().performTextClearance()
+        composeRule.onNodeWithText("Down Payment Amount", substring = true)
+            .performTextInput("20000")
+        composeRule.onNodeWithText("Lender / Bank Name", substring = true)
+            .performScrollTo().performTextInput("ICICI Bank")
+        safeCloseKeyboard()
+        composeRule.onNode(hasText("Capitalize Physical Asset") and hasClickAction())
+            .performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Asset Category").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithContentDescription(
+                        "Add Asset",
+                        useUnmergedTree = true
+                    )
+                        .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForText("MacBook M4", ignoreCase = true, timeoutMillis = 10_000L)
+
+        // Asset 2: 100% Loan under the SAME lender name ("ICICI Bank")
+        composeRule.onNodeWithContentDescription("Add Asset", useUnmergedTree = true).performClick()
+        composeRule.waitForText("Asset Category")
+        composeRule.onNode(hasText("ELECTRONICS") and hasClickAction()).performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Asset Name").performScrollTo()
+            .performTextInput("Studio Display")
+        composeRule.onNodeWithText("Purchase Cost (₹)").performScrollTo().performTextInput("60000")
+        safeCloseKeyboard()
+
+        composeRule.onNodeWithText("Frictional Costs:", substring = true).performScrollTo()
+        composeRule.onNode(hasText("100% Loan / Debt") and hasClickAction())
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.waitForText("Lender / Bank Name", substring = true)
+        composeRule.onNodeWithText("Lender / Bank Name", substring = true)
+            .performScrollTo().performTextInput("ICICI Bank")
+        safeCloseKeyboard()
+        composeRule.onNode(hasText("Capitalize Physical Asset") and hasClickAction())
+            .performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Asset Category").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithContentDescription(
+                        "Add Asset",
+                        useUnmergedTree = true
+                    )
+                        .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForText("Studio Display", ignoreCase = true, timeoutMillis = 10_000L)
+
+        val bankAfter = bankBalance()
+        assertTrue(
+            "Expected HDFC Bank to drop by down payment 20000 (before=$bankBefore, after=$bankAfter)",
+            abs((bankBefore - bankAfter) - 20_000.0) < 0.01
+        )
+        runBlocking {
+            val loans = TestStateResetter.app.database.debtLoanDao().getAllDebts()
+                .filter { it.counterpartyName.contains("ICICI Bank", ignoreCase = true) }
+            assertEquals("Expected 2 independent loan accounts for ICICI Bank", 2, loans.size)
+            assertTrue(
+                "Expected distinct debt account IDs",
+                loans.map { it.accountId }.distinct().size == 2
+            )
+            LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
+
+    /**
+     * TC-06-08: Liquidate Asset — switch from SOLD (with invalid sale inputs) to SCRAPPED / DONATED.
+     * Verifies sale-only invalid values do not block disposal and navigation pops cleanly on success.
+     */
+    @Test
+    fun tc06_08_liquidateAssetSwitchToScrappedAndDonatedWithInvalidSaleFields() {
+        val laptopId = seedCapitalizedAsset(
+            name = "Old ThinkPad",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 40_000.0,
+            usefulLifeMonths = 40,
+            depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+        )
+
+        openWealthAssetsTab()
+        composeRule.scrollToTextInMainList("Old ThinkPad")
+        composeRule.onNodeWithText("Liquidate").performScrollTo().performClick()
+        composeRule.waitForText("Sold / Sold to Buyer")
+
+        // Enter invalid negative/garbage sale fee while on SOLD
+        composeRule.onNodeWithText("Commission / Selling Fees", substring = true)
+            .performScrollTo().performTextInput("abc")
+        safeCloseKeyboard()
+
+        // Switch to Donated and back to Scrapped / Written Off
+        composeRule.onNodeWithText("Donated").performClick()
+        composeRule.waitForText("Confirm Disposal")
+        composeRule.onNodeWithText("Scrapped / Written Off").performClick()
+        composeRule.waitForText("Confirm Disposal")
+
+        // Confirm disposal succeeds and navigates back
+        composeRule.onNodeWithText("Confirm Disposal").performScrollTo().performClick()
+        composeRule.waitForText("Confirm Asset Disposal")
+        composeRule.onNode(
+            hasText("Confirm Disposal") and androidx.compose.ui.test.hasAnyAncestor(
+                androidx.compose.ui.test.isDialog()
+            )
+        ).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText("Scrapped / Written Off")
+                .fetchSemanticsNodes().isEmpty()
+        }
+        runBlocking {
+            val asset = TestStateResetter.app.database.assetDao().getAssetById(laptopId)
+            assertEquals(AssetStatus.DEPRECIATED, asset?.status)
+            LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
 }

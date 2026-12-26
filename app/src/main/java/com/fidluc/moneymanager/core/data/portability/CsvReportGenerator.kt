@@ -171,7 +171,11 @@ object CsvReportGenerator {
             val totalAmount = tx.legs
                 .filter { it.entryType == EntryType.DEBIT }
                 .sumOf { it.amount }
-            val notes = tx.legs.firstOrNull { it.notes.isNotBlank() }?.notes ?: ""
+            val notes = tx.legs.asSequence()
+                .map { it.notes.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(" ")
 
             sb.append(journal.id).append(',')
             sb.append(dateStr).append(',')
@@ -270,20 +274,22 @@ object CsvReportGenerator {
         sb.appendLine()
         sb.appendLine("Tax Head,Realized Gain / Credit ($currencySymbol),Estimated Tax ($currencySymbol)")
         sb.appendLine(
-            "\"${escapeCsv(stcgLabel)}\",${formatAmount(summary.equityStcg)},${
+            "\"${escapeCsv("$stcgLabel (incl. Other STCG tax)")}\",${formatAmount(summary.equityStcg)},${
                 formatAmount(
                     summary.stcgTax
                 )
             }"
         )
         sb.appendLine(
-            "\"${escapeCsv(ltcgLabel)}\",${formatAmount(summary.equityLtcg)},${
+            "\"${escapeCsv("$ltcgLabel (incl. Other LTCG tax)")}\",${formatAmount(summary.equityLtcg)},${
                 formatAmount(
                     summary.ltcgTax
                 )
             }"
         )
-        sb.appendLine("Other / Trading Gains,${formatAmount(summary.tradingBusinessGains + summary.otherStcg + summary.otherLtcg)},0.00")
+        sb.appendLine(
+            "\"Other / Trading Gains (taxed in STCG/LTCG or slab rates)\",${formatAmount(summary.tradingBusinessGains + summary.otherStcg + summary.otherLtcg)},0.00"
+        )
         sb.appendLine(
             "Total Capital Gains Liability,${formatAmount(summary.totalRealizedGains)},${
                 formatAmount(

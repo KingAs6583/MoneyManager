@@ -132,7 +132,6 @@ internal object QaIntegrityAuditor {
                 "debt_loans",
                 "envelope_rules",
                 "envelopes",
-                "financial_goals",
                 "investment_positions",
                 "journal_entries",
                 "merchant_rules",

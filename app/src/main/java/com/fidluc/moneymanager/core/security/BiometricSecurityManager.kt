@@ -49,18 +49,23 @@ class BiometricSecurityManager(
     @Volatile
     private var hasUnlockedInSession: Boolean = false
 
+    @Volatile
+    private var initialEmissionHandled: Boolean = false
+
     private val _isAppLocked = MutableStateFlow(isBiometricEnabledCached)
     val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
 
     init {
         scope.launch {
             appSettingsDataStore.biometricLockFlow.collect { enabled ->
+                val isFirstEmission = !initialEmissionHandled
+                initialEmissionHandled = true
                 val wasEnabled = isBiometricEnabledCached
                 isBiometricEnabledCached = enabled
                 prefs?.edit { putBoolean("biometric_enabled", enabled) }
                 if (!enabled) {
                     _isAppLocked.value = false
-                } else if (!wasEnabled) {
+                } else if (!isFirstEmission && !wasEnabled) {
                     // Mid-session toggle ON from Settings: do not immediately lock the user out.
                     // Lock will engage on the next background resume or cold start.
                     hasUnlockedInSession = true
@@ -96,6 +101,14 @@ class BiometricSecurityManager(
      */
     fun suppressNextAutoLock(durationMs: Long = 120_000L) {
         autoLockSuppressedUntil = getMonotonicTimestamp() + durationMs
+    }
+
+    /**
+     * Clears any pending external-activity auto-lock suppression when a prompt returns or is
+     * canceled without triggering a background transition.
+     */
+    fun clearAutoLockSuppression() {
+        autoLockSuppressedUntil = 0L
     }
 
     override fun onStop(owner: LifecycleOwner) {

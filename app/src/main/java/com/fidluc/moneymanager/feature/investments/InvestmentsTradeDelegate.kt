@@ -29,6 +29,10 @@ internal class InvestmentsTradeDelegate(
     private val onTradeRecorded: (String) -> Unit
 ) {
     private val isAddSecurityInFlight = AtomicBoolean(false)
+    private val isLiquidateInFlight = AtomicBoolean(false)
+    private val isSellInFlight = AtomicBoolean(false)
+    private val isEditTradeInFlight = AtomicBoolean(false)
+    private val isVoidTradeInFlight = AtomicBoolean(false)
 
     fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") {
         coroutineScope.launch {
@@ -146,6 +150,7 @@ internal class InvestmentsTradeDelegate(
         penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) {
+        if (!isLiquidateInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.liquidateFixedIncomePosition(
@@ -160,6 +165,8 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to settle fixed income position")
+            } finally {
+                isLiquidateInFlight.set(false)
             }
         }
     }
@@ -172,6 +179,7 @@ internal class InvestmentsTradeDelegate(
         taxes: Double = 0.0,
         destinationAccountId: Long
     ) {
+        if (!isSellInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.sellSecurityToBrokerageWallet(
@@ -185,6 +193,8 @@ internal class InvestmentsTradeDelegate(
                 onMessage("Sale recorded successfully.")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to sell security")
+            } finally {
+                isSellInFlight.set(false)
             }
         }
     }
@@ -251,7 +261,7 @@ internal class InvestmentsTradeDelegate(
                     exchangeCharges = exchangeCharges,
                     gst = gst,
                     dpCharges = dpCharges,
-                    tradeDate = System.currentTimeMillis(),
+                    tradeDate = entryTimestamp ?: System.currentTimeMillis(),
                     notes = notes,
                     sinkingFundAssetId = sinkingFundAssetId,
                     onSuccess = onSuccess
@@ -269,7 +279,7 @@ internal class InvestmentsTradeDelegate(
                 stampDuty = stampDuty,
                 exchangeCharges = exchangeCharges,
                 gst = gst,
-                entryTimestamp = System.currentTimeMillis(),
+                entryTimestamp = entryTimestamp ?: System.currentTimeMillis(),
                 notes = notes,
                 onSuccess = onSuccess
             )
@@ -323,8 +333,10 @@ internal class InvestmentsTradeDelegate(
         entryTimestamp: Long? = null,
         exitTimestamp: Long? = null
     ) {
+        if (!isEditTradeInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
+                val existing = investmentRepository.getTradeById(editTradeId)
                 val (intentTag, tradeType) = when (mode) {
                     TradeEntryMode.BUY_HOLDING -> IntentTag.LONG_TERM to TradeType.BUY
                     TradeEntryMode.SELL_HOLDING -> IntentTag.LONG_TERM to TradeType.SELL
@@ -348,6 +360,8 @@ internal class InvestmentsTradeDelegate(
                     exchangeCharges = exchangeCharges,
                     gst = gst,
                     dpCharges = dpCharges,
+                    tradeDate = entryTimestamp ?: existing?.tradeTimestamp
+                    ?: System.currentTimeMillis(),
                     notes = notes,
                     sinkingFundAssetId = sinkingFundAssetId
                 )
@@ -355,11 +369,14 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update trade")
+            } finally {
+                isEditTradeInFlight.set(false)
             }
         }
     }
 
     fun voidTrade(tradeId: Long, onSuccess: () -> Unit = {}) {
+        if (!isVoidTradeInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.voidSecurityTrade(tradeId, "Voided from Trade Editor")
@@ -367,6 +384,8 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to void trade")
+            } finally {
+                isVoidTradeInFlight.set(false)
             }
         }
     }

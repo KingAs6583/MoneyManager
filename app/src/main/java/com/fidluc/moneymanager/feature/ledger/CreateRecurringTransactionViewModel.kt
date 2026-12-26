@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class CreateRecurringUiState(
     val assetAccounts: List<AccountEntity> = emptyList(),
+    val creditCardAccounts: List<AccountEntity> = emptyList(),
     val expenseAccounts: List<AccountEntity> = emptyList(),
     val incomeAccounts: List<AccountEntity> = emptyList(),
     val categoryAccounts: List<AccountEntity> = emptyList(),
@@ -76,6 +77,9 @@ class CreateRecurringTransactionViewModel(
     ) { accounts, envelopes, formalLoans, existingLinkedLoan, (existingRule, isSaving, isSaved) ->
         val assetAccounts =
             accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
+        val creditCardAccounts = accounts.filter {
+            it.type == AccountType.LIABILITY && it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD
+        }
         val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
         val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
         val categoryAccounts = accounts.filter {
@@ -83,6 +87,7 @@ class CreateRecurringTransactionViewModel(
         }
         CreateRecurringUiState(
             assetAccounts = assetAccounts,
+            creditCardAccounts = creditCardAccounts,
             expenseAccounts = expenseAccounts,
             incomeAccounts = incomeAccounts,
             categoryAccounts = categoryAccounts,
@@ -107,11 +112,11 @@ class CreateRecurringTransactionViewModel(
             viewModelScope.launch {
                 val existing = recurringRepo.getRecurringById(initialRuleId)
                 if (existing != null) {
-                    _existingRule.value = existing
                     val linkedLoanId = existing.debtLoanId
                     if (linkedLoanId != null && debtLoanRepo != null) {
                         _existingLinkedLoan.value = debtLoanRepo.getDebtLoanById(linkedLoanId)
                     }
+                    _existingRule.value = existing
                 }
             }
         }
@@ -132,7 +137,8 @@ class CreateRecurringTransactionViewModel(
             _errorChannel.trySend("Title cannot be blank")
             return
         }
-        if (!amount.isFinite() || amount <= 0.0) {
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        if (!amount.isFinite() || !roundedAmount.isFinite() || roundedAmount <= 0.0) {
             _errorChannel.trySend("Amount must be greater than zero")
             return
         }
@@ -149,15 +155,22 @@ class CreateRecurringTransactionViewModel(
             return
         }
 
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
-            _isSaving.value = true
             try {
+                if (debtLoanId != null && debtLoanRepo != null) {
+                    val linkedLoan = debtLoanRepo.getDebtLoanById(debtLoanId)
+                    if (linkedLoan == null || linkedLoan.accountId != toAccountId) {
+                        _errorChannel.trySend("Destination account must match the linked loan account.")
+                        return@launch
+                    }
+                }
                 val existing = _existingRule.value
                 if (existing != null) {
                     recurringRepo.updateRecurring(
                         existing.copy(
                             title = title.toStandardizedName(),
-                            amount = amount,
+                            amount = roundedAmount,
                             fromAccountId = fromAccountId,
                             toAccountId = toAccountId,
                             envelopeId = envelopeId,
@@ -171,7 +184,7 @@ class CreateRecurringTransactionViewModel(
                     recurringRepo.createRecurring(
                         RecurringTransactionEntity(
                             title = title.toStandardizedName(),
-                            amount = amount,
+                            amount = roundedAmount,
                             fromAccountId = fromAccountId,
                             toAccountId = toAccountId,
                             envelopeId = envelopeId,
@@ -183,11 +196,11 @@ class CreateRecurringTransactionViewModel(
                         )
                     )
                 }
-                _isSaving.value = false
                 _isSaved.value = true
             } catch (e: Exception) {
-                _isSaving.value = false
                 _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
+            } finally {
+                _isSaving.value = false
             }
         }
     }

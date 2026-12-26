@@ -19,6 +19,7 @@ data class SandboxAccountSummaryTuple(
     val accountName: String,
     val accountSubType: AccountSubType,
     val totalCount: Int,
+    val selectedForMoveCount: Int,
     val readyCount: Int,
     val uncategorizedCount: Int,
     val duplicateCount: Int,
@@ -173,6 +174,27 @@ interface StagedImportDao {
         """
     )
     suspend fun deleteDuplicatesInBatch(batchId: Long): Int
+
+    @Query(
+        """
+        DELETE FROM staged_transactions
+        WHERE batch_id = :batchId
+          AND target_account_id = :accountId
+          AND status IN ('PENDING', 'UNCATEGORIZED')
+          AND duplicate_status IN ('EXACT_DUPLICATE', 'POSSIBLE_DUPLICATE')
+        """
+    )
+    suspend fun deleteDuplicatesInBatchForAccount(batchId: Long, accountId: Long): Int
+
+    @Query(
+        """
+        DELETE FROM staged_transactions
+        WHERE target_account_id = :accountId
+          AND status IN ('PENDING', 'UNCATEGORIZED')
+          AND duplicate_status IN ('EXACT_DUPLICATE', 'POSSIBLE_DUPLICATE')
+        """
+    )
+    suspend fun deleteAllPendingDuplicatesForAccount(accountId: Long): Int
 
     @Query(
         """
@@ -363,6 +385,7 @@ interface StagedImportDao {
             COALESCE(a.name, 'Bank Account') AS accountName,
             COALESCE(a.sub_type, 'BANK') AS accountSubType,
             COUNT(*) AS totalCount,
+            SUM(CASE WHEN s.is_selected_for_move = 1 THEN 1 ELSE 0 END) AS selectedForMoveCount,
             SUM(CASE WHEN (s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL THEN 1 ELSE 0 END) AS readyCount,
             SUM(CASE WHEN (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN 1 ELSE 0 END) AS uncategorizedCount,
             SUM(CASE WHEN s.duplicate_status != 'NONE' THEN 1 ELSE 0 END) AS duplicateCount,

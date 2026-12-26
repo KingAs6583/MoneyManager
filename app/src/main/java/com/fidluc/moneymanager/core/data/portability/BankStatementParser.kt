@@ -28,7 +28,9 @@ object BankStatementParser {
         "MM/dd/yyyy",
         "dd/MM/yy",
         "dd.MM.yy",
+        "dd-MM-yy",
         "dd-MMM-yyyy",
+        "dd-MMM-yy",
         "dd MMM yyyy",
         "yyyy/MM/dd"
     )
@@ -43,6 +45,7 @@ object BankStatementParser {
     private val pageOfRegex = Regex("""^page\s+\d+\s+of\s+\d+$""", RegexOption.IGNORE_CASE)
     private val inlineCrRegex = Regex("""(?:^|\b|\d)cr\b""", RegexOption.IGNORE_CASE)
     private val inlineDrRegex = Regex("""(?:^|\b|\d)dr\b""", RegexOption.IGNORE_CASE)
+    private val FOUR_DIGIT_YEAR_REGEX = Regex("""\d{4}""")
     private val creditCardMarkers = listOf(
         "credit limit",
         "minimum amount due",
@@ -350,8 +353,19 @@ object BankStatementParser {
 
         val primaryFormat =
             SimpleDateFormat(mapping.dateFormat, Locale.US).apply { isLenient = false }
-        val fallbackFormats = supportedDateFormats.map {
-            SimpleDateFormat(it, Locale.US).apply { isLenient = false }
+        val primaryTwoDigitFormat =
+            if (mapping.dateFormat.contains("yyyy")) {
+                SimpleDateFormat(mapping.dateFormat.replace("yyyy", "yy"), Locale.US).apply {
+                    isLenient = false
+                }
+            } else {
+                null
+            }
+        val fallbackFormats = buildList {
+            if (primaryTwoDigitFormat != null) add(primaryTwoDigitFormat)
+            for (pattern in supportedDateFormats) {
+                add(SimpleDateFormat(pattern, Locale.US).apply { isLenient = false })
+            }
         }
         val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
         val sha256 = MessageDigest.getInstance("SHA-256")
@@ -515,10 +529,14 @@ object BankStatementParser {
                 val typeToken =
                     mapping.amountTypeIndex?.let { tokens.getOrNull(it)?.trim().orEmpty() }
                         .orEmpty()
-                val isCredit = typeToken.equals("CR", ignoreCase = true) ||
-                        typeToken.contains("credit", ignoreCase = true) ||
-                        typeToken.contains("deposit", ignoreCase = true) ||
-                        typeToken == "+"
+                val normalizedType = typeToken
+                    .trim { it.isWhitespace() || it == '(' || it == ')' || it == '.' || it == '[' || it == ']' }
+                    .uppercase(Locale.ROOT)
+                val isCredit = normalizedType == "CR" ||
+                        normalizedType == "C" ||
+                        normalizedType == "+" ||
+                        normalizedType.contains("CREDIT") ||
+                        normalizedType.contains("DEPOSIT")
                 if (isCredit) 0.0 to amount else amount to 0.0
             }
         }
@@ -703,6 +721,20 @@ object BankStatementParser {
     private fun isAmountWhitespace(c: Char): Boolean =
         c.isWhitespace() || c == '\u00A0' || c == '\u2007' || c == '\u202F'
 
+    private fun isValidParsedDate(
+        sdf: SimpleDateFormat,
+        sample: String,
+        parsed: java.util.Date
+    ): Boolean {
+        if (sdf.toPattern().contains("yyyy")) {
+            val cal = Calendar.getInstance(TimeZone.getDefault(), Locale.US).apply { time = parsed }
+            if (cal.get(Calendar.YEAR) < 1900) return false
+            val yearToken = FOUR_DIGIT_YEAR_REGEX.find(sample)
+            if (yearToken == null) return false
+        }
+        return true
+    }
+
     private fun detectDateFormat(sample: String): String {
         val serial = sample.toDoubleOrNull()
         if (serial != null && serial in EXCEL_SERIAL_MIN..EXCEL_SERIAL_MAX) {
@@ -710,7 +742,9 @@ object BankStatementParser {
         }
         for (pattern in supportedDateFormats) {
             try {
-                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(sample)
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+                val parsed = sdf.parse(sample) ?: continue
+                if (!isValidParsedDate(sdf, sample, parsed)) continue
                 return pattern
             } catch (_: Exception) {
             }
@@ -739,19 +773,22 @@ object BankStatementParser {
             }
         }
         try {
-            primaryFormat.parse(rawDate)?.let { return it.time }
+            primaryFormat.parse(rawDate)?.takeIf { isValidParsedDate(primaryFormat, rawDate, it) }
+                ?.let { return it.time }
         } catch (_: Exception) {
         }
         if (cachedFallbackFormat != null && cachedFallbackFormat !== primaryFormat) {
             try {
-                cachedFallbackFormat.parse(rawDate)?.let { return it.time }
+                cachedFallbackFormat.parse(rawDate)
+                    ?.takeIf { isValidParsedDate(cachedFallbackFormat, rawDate, it) }
+                    ?.let { return it.time }
             } catch (_: Exception) {
             }
         }
         for (sdf in fallbackFormats) {
             if (sdf === primaryFormat || sdf === cachedFallbackFormat) continue
             try {
-                sdf.parse(rawDate)?.let {
+                sdf.parse(rawDate)?.takeIf { isValidParsedDate(sdf, rawDate, it) }?.let {
                     onFallbackMatched(sdf)
                     return it.time
                 }

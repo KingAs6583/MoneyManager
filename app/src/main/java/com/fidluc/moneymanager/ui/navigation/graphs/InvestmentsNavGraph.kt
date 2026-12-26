@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -532,18 +533,37 @@ fun NavGraphBuilder.investmentsNavGraph(
         val isFixedIncomeRoute = route.assetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
                 route.assetType.equals("BOND", ignoreCase = true) ||
                 route.assetType.equals("SGB", ignoreCase = true)
-        if (isFixedIncomeRoute) {
-            val allPositions by app.investmentRepository.observeAllPositions()
-                .collectAsStateWithLifecycle(initialValue = emptyList())
-            val allAccounts by app.accountRepository.observeAllActiveAccounts()
-                .collectAsStateWithLifecycle(initialValue = emptyList())
-            val matchingPositions = remember(allPositions, route.symbol, route.assetType) {
-                allPositions.filter { pos ->
-                    pos.symbol.equals(route.symbol, ignoreCase = true) &&
-                            pos.assetType.equals(route.assetType, ignoreCase = true)
+        val allPositions by app.investmentRepository.observeAllPositions()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        var pinnedPositionId by rememberSaveable(route.symbol, route.assetType) {
+            mutableStateOf<Long?>(null)
+        }
+        val matchingPositions =
+            remember(allPositions, route.symbol, route.assetType, pinnedPositionId) {
+                val pinnedId = pinnedPositionId
+                if (pinnedId != null) {
+                    allPositions.filter { it.id == pinnedId }
+                } else {
+                    allPositions.filter { pos ->
+                        pos.symbol.equals(route.symbol, ignoreCase = true) &&
+                                pos.assetType.equals(route.assetType, ignoreCase = true)
+                    }
                 }
             }
-            val matchedPos = matchingPositions.singleOrNull()
+        val matchedPos = matchingPositions.singleOrNull()
+        LaunchedEffect(matchedPos?.id) {
+            if (pinnedPositionId == null && matchedPos != null) {
+                pinnedPositionId = matchedPos.id
+            }
+        }
+        val effectiveAssetType = matchedPos?.assetType ?: route.assetType
+        val isEffectiveFixedIncome =
+            effectiveAssetType.equals("FIXED_DEPOSIT", ignoreCase = true) ||
+                    effectiveAssetType.equals("BOND", ignoreCase = true) ||
+                    effectiveAssetType.equals("SGB", ignoreCase = true)
+        if (isFixedIncomeRoute && (isEffectiveFixedIncome || matchedPos == null)) {
+            val allAccounts by app.accountRepository.observeAllActiveAccounts()
+                .collectAsStateWithLifecycle(initialValue = emptyList())
             if (matchedPos != null) {
                 val coroutineScope = rememberCoroutineScope()
                 var showEditHoldingSheet by remember(matchedPos.id) { mutableStateOf(false) }
@@ -562,19 +582,28 @@ fun NavGraphBuilder.investmentsNavGraph(
                 if (showEditHoldingSheet) {
                     com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
                         holding = matchedPos.toEditableHolding(),
+                        allowEditAvgBuy = false,
                         onDismiss = { showEditHoldingSheet = false },
                         onSave = { sym, name, type, curr, avg ->
                             coroutineScope.launch {
-                                app.investmentRepository.updateHoldingDetails(
-                                    oldSymbol = matchedPos.symbol,
-                                    newSymbol = sym,
-                                    newName = name,
-                                    newAssetType = type,
-                                    newCurrentPrice = curr,
-                                    newAverageBuyPrice = avg,
-                                    originalAssetType = matchedPos.assetType
-                                )
-                                showEditHoldingSheet = false
+                                try {
+                                    pinnedPositionId = matchedPos.id
+                                    app.investmentRepository.updateHoldingDetails(
+                                        oldSymbol = matchedPos.symbol,
+                                        newSymbol = sym,
+                                        newName = name,
+                                        newAssetType = type,
+                                        newCurrentPrice = curr,
+                                        newAverageBuyPrice = avg,
+                                        originalAssetType = matchedPos.assetType
+                                    )
+                                    showEditHoldingSheet = false
+                                } catch (e: Exception) {
+                                    com.fidluc.moneymanager.core.utils.AppLogger.w(
+                                        "InvestmentsNavGraph",
+                                        "Failed to update holding details: ${e.message}"
+                                    )
+                                }
                             }
                         }
                     )
@@ -584,12 +613,14 @@ fun NavGraphBuilder.investmentsNavGraph(
             }
             return@composable
         }
+        val effectiveSymbol = matchedPos?.symbol ?: route.symbol
         val stockDetailViewModel: StockDetailViewModel = viewModel(
+            key = "stock_detail_${effectiveSymbol}_${effectiveAssetType}",
             factory = StockDetailViewModel.Factory(
-                symbol = route.symbol,
+                symbol = effectiveSymbol,
                 investmentRepository = app.investmentRepository,
                 accountRepository = app.accountRepository,
-                assetType = route.assetType
+                assetType = effectiveAssetType
             )
         )
         StockDetailScreen(
@@ -980,20 +1011,28 @@ fun NavGraphBuilder.investmentsNavGraph(
             if (showEditHoldingSheet) {
                 com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
                     holding = pos.toEditableHolding(),
+                    allowEditAvgBuy = false,
                     onDismiss = { showEditHoldingSheet = false },
                     onSave = { sym, name, type, curr, avg ->
                         coroutineScope.launch {
-                            app.investmentRepository.updateHoldingDetails(
-                                oldSymbol = pos.symbol,
-                                newSymbol = sym,
-                                newName = name,
-                                newAssetType = type,
-                                newCurrentPrice = curr,
-                                newAverageBuyPrice = avg,
-                                originalAssetType = pos.assetType
-                            )
-                            loadedPosition = app.investmentRepository.getPositionById(pos.id)
-                            showEditHoldingSheet = false
+                            try {
+                                app.investmentRepository.updateHoldingDetails(
+                                    oldSymbol = pos.symbol,
+                                    newSymbol = sym,
+                                    newName = name,
+                                    newAssetType = type,
+                                    newCurrentPrice = curr,
+                                    newAverageBuyPrice = avg,
+                                    originalAssetType = pos.assetType
+                                )
+                                loadedPosition = app.investmentRepository.getPositionById(pos.id)
+                                showEditHoldingSheet = false
+                            } catch (e: Exception) {
+                                com.fidluc.moneymanager.core.utils.AppLogger.w(
+                                    "InvestmentsNavGraph",
+                                    "Failed to update holding details: ${e.message}"
+                                )
+                            }
                         }
                     }
                 )

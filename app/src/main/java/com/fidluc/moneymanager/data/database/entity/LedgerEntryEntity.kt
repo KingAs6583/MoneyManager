@@ -72,5 +72,21 @@ data class LedgerEntryEntity(
     val exchangeRate: Double = 1.0,
 
     @ColumnInfo(name = "notes", defaultValue = "")
-    val notes: String = ""
+    val notes: String = "",
+
+    @ColumnInfo(name = "posting_tag", defaultValue = "NULL")
+    val postingTag: String? = null
 )
+
+/**
+ * Stable machine-readable leg classifications stored in [LedgerEntryEntity.postingTag].
+ * Prevents relying on user-editable descriptions, notes, or renamed category names.
+ */
+object LedgerPostingTags {
+    const val LOAN_PRINCIPAL = "LOAN_PRINCIPAL"
+    const val LOAN_INTEREST = "LOAN_INTEREST"
+    const val LOAN_FORECLOSURE_CHARGE = "LOAN_FORECLOSURE_CHARGE"
+    const val LOAN_TOP_UP = "LOAN_TOP_UP"
+    const val ASSET_FINANCED_LOAN_PRINCIPAL = "ASSET_FINANCED_LOAN_PRINCIPAL"
+    const val BAD_DEBT_RECOVERY = "BAD_DEBT_RECOVERY"
+}

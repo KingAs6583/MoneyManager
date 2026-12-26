@@ -386,4 +386,69 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
         val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 2L to food, 3L to gst))
         assertEquals(TransactionEditTarget.MultiLegJournal, target)
     }
+
+    @Test
+    fun uiState_splitExpenseSingleJournal_surfacesFriendDebitLegsAsNonNavigableSplits() = runTest {
+        val aliceId = accountRepo.createAccount(
+            "Lent: Alice",
+            AccountType.ASSET,
+            AccountSubType.RECEIVABLE
+        )
+        val bobId = accountRepo.createAccount(
+            "Receivable: Bob",
+            AccountType.ASSET,
+            AccountSubType.RECEIVABLE
+        )
+        val splitJournalId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                description = "Team Dinner",
+                referenceNo = TransactionRepository.SPLIT_EXPENSE_REF,
+                timestamp = 6_000L
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = diningId,
+                    amount = 400.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = aliceId,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bobId,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        val splitVm = TransactionDetailViewModel(
+            journalId = splitJournalId,
+            transactionRepository = transactionRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo
+        )
+        try {
+            val state = splitVm.uiState.first { !it.isLoading }
+            assertEquals(2, state.linkedSplits.size)
+            assertEquals("Alice", state.linkedSplits[0].description)
+            assertEquals(300.0, state.linkedSplits[0].amount, 0.001)
+            assertFalse(state.linkedSplits[0].isNavigable)
+            assertEquals("Bob", state.linkedSplits[1].description)
+            assertEquals(300.0, state.linkedSplits[1].amount, 0.001)
+            assertFalse(state.linkedSplits[1].isNavigable)
+        } finally {
+            splitVm.viewModelScope.cancel()
+        }
+    }
 }

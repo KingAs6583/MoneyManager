@@ -435,7 +435,7 @@ internal object StatsHealthCalculator {
         } else null
         val meanPointSr = if (incomeMonths > 0) sumSavingsRate / incomeMonths else null
         val srPp =
-            if (latest != null && meanPointSr != null) latest.savingsRate - meanPointSr else null
+            if (latest != null && latest.income > 0.0 && meanPointSr != null) latest.savingsRate - meanPointSr else null
 
         return StatsTrendsUiState(
             trendPoints = points.toImmutableList(),

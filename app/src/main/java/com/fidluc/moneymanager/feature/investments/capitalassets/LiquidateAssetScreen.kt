@@ -93,10 +93,16 @@ fun LiquidateAssetScreen(
     var notesText by remember { mutableStateOf("") }
 
     val netBookValue = asset?.netBookValue ?: 0.0
-    val grossPrice = remember(grossPriceText) { grossPriceText.toDoubleOrNull() ?: 0.0 }
-    val sellingFee = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() ?: 0.0 }
+    val grossPriceRaw = remember(grossPriceText) { grossPriceText.toDoubleOrNull() }
+    val sellingFeeRaw = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() }
+    val grossValid =
+        grossPriceText.isBlank() || (grossPriceRaw != null && grossPriceRaw.isFinite() && grossPriceRaw >= 0.0)
+    val feeValid =
+        sellingFeeText.isBlank() || (sellingFeeRaw != null && sellingFeeRaw.isFinite() && sellingFeeRaw >= 0.0)
+    val grossPrice = if (grossValid) grossPriceRaw ?: 0.0 else 0.0
+    val sellingFee = if (feeValid) sellingFeeRaw ?: 0.0 else 0.0
     val netProceeds =
-        if (selectedType == "SOLD") (grossPrice - sellingFee).coerceAtLeast(0.0) else 0.0
+        if (selectedType == "SOLD") grossPrice - sellingFee else -sellingFee
     val diff = netProceeds - netBookValue
 
     AppScreenContainer(
@@ -145,7 +151,13 @@ fun LiquidateAssetScreen(
                     ).forEach { (type, label) ->
                         FilterChip(
                             selected = selectedType == type,
-                            onClick = { selectedType = type },
+                            onClick = {
+                                selectedType = type
+                                if (type != "SOLD") {
+                                    grossPriceText = ""
+                                    sellingFeeText = ""
+                                }
+                            },
                             label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -280,9 +292,11 @@ fun LiquidateAssetScreen(
 
                 var showDisposeConfirmDialog by remember { mutableStateOf(false) }
                 val isFeeWithinGross = sellingFee <= grossPrice
+                val saleFieldsValid = selectedType != "SOLD" ||
+                        (grossValid && feeValid && grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))
                 Button(
                     onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && (selectedType != "SOLD" || (grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))),
+                    enabled = asset != null && saleFieldsValid,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense
@@ -314,12 +328,12 @@ fun LiquidateAssetScreen(
                             viewModel.disposeAsset(
                                 assetId = asset.assetId,
                                 disposalType = selectedType,
-                                grossSalePrice = grossPrice,
-                                sellingFees = sellingFee,
+                                grossSalePrice = if (selectedType == "SOLD") grossPrice else 0.0,
+                                sellingFees = if (selectedType == "SOLD") sellingFee else 0.0,
                                 destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
-                                notes = notesText
+                                notes = notesText,
+                                onSuccess = onNavigateBack
                             )
-                            onNavigateBack()
                         },
                         onDismiss = { showDisposeConfirmDialog = false }
                     )

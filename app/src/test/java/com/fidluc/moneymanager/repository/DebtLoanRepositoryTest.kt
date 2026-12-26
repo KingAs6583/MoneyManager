@@ -376,4 +376,160 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
         assertEquals(0.0, debtLoanDao.getOutstandingBalance(loan.accountId), 0.001)
         assertEquals(DebtStatus.DEFAULTED, debtLoanRepository.getDebtLoanById(loanId)?.status)
     }
+
+    @Test
+    fun createLoanWithLedgerEntry_formalLoanSuffixesArchivedCollision_andP2pRejectsArchived() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "ICICI Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            // Insert an archived formal loan account that occupies the base name
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Loan: ICICI Auto",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.LOAN,
+                    isActive = false
+                )
+            )
+            val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = "ICICI Auto",
+                debtType = DebtType.FORMAL_LOAN,
+                amount = 50_000.0,
+                bankAccountId = bankId
+            )
+            val createdLoan = debtLoanRepository.getDebtLoanById(loanId)!!
+            val createdAcc = accountDao.getAccountById(createdLoan.accountId)!!
+            assertEquals("Loan: ICICI Auto (2)", createdAcc.name)
+
+            // Insert an archived P2P receivable account and ensure creating a P2P loan with same name is rejected
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Lent: Rahul",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE,
+                    isActive = false
+                )
+            )
+            var p2pThrown: IllegalArgumentException? = null
+            try {
+                debtLoanRepository.createLoanWithLedgerEntry(
+                    counterpartyName = "Rahul",
+                    debtType = DebtType.LENT_TO_OTHER,
+                    amount = 1_000.0,
+                    bankAccountId = bankId
+                )
+            } catch (e: IllegalArgumentException) {
+                p2pThrown = e
+            }
+            assertNotNull(p2pThrown)
+            assertTrue(p2pThrown!!.message!!.contains("archived", ignoreCase = true))
+        }
+
+    @Test
+    fun isFormalLoanTopUpJournal_acceptsTaggedAndLegacyTwoLeg_rejectsMultiLegUntagged() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Axis Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val feeId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Processing Fees",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Axis Home Loan",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 100_000.0,
+            bankAccountId = bankId
+        )
+        val loan = debtLoanRepository.getDebtLoanById(loanId)!!
+
+        // 1. Tagged top-up recorded via repository
+        val taggedTopUpId = debtLoanRepository.recordLoanTopUp(
+            debtId = loanId,
+            amount = 20_000.0,
+            bankAccountId = bankId
+        )
+        val taggedJwl = ledgerDao.getJournalWithLegsById(taggedTopUpId)!!
+        assertTrue(
+            com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                taggedJwl,
+                loan.accountId
+            )
+        )
+
+        // 2. Legacy untagged 2-leg "Loan Top-Up: ..."
+        val legacyTopUpId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_710_000_000_000L,
+                description = "Loan Top-Up: Axis Home Loan"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = bankId,
+                    amount = 10_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = loan.accountId,
+                    amount = 10_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+        val legacyJwl = ledgerDao.getJournalWithLegsById(legacyTopUpId)!!
+        assertTrue(
+            com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                legacyJwl,
+                loan.accountId
+            )
+        )
+
+        // 3. Multi-leg manual journal crediting the loan without LOAN_TOP_UP tag must NOT be classified as top-up
+        val multiLegId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_710_000_100_000L,
+                description = "Manual Adjustment"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = bankId,
+                    amount = 9_500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = feeId,
+                    amount = 500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = loan.accountId,
+                    amount = 10_000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+        val multiLegJwl = ledgerDao.getJournalWithLegsById(multiLegId)!!
+        org.junit.Assert.assertFalse(
+            com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                multiLegJwl,
+                loan.accountId
+            )
+        )
+    }
 }

@@ -56,10 +56,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                     val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()
                     val detectedCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
                     app.appSettingsDataStore.setCurrencySymbol(detectedSymbol)
-                    app.database.openHelper.writableDatabase.execSQL(
-                        "UPDATE accounts SET currency = ?",
-                        arrayOf(detectedCode)
-                    )
+                    app.database.accountDao().updateAllAccountsCurrency(detectedCode)
                     app.appConfigDataStore.setOnboardingCompleted(true)
                     withContext(Dispatchers.Main) {
                         navController.navigate(AppRoutes.LedgerRoute) {
@@ -82,10 +79,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
 
                     // Synchronize default accounts with user-selected currency
-                    app.database.openHelper.writableDatabase.execSQL(
-                        "UPDATE accounts SET currency = ?",
-                        arrayOf(resolvedCurrencyCode)
-                    )
+                    app.database.accountDao().updateAllAccountsCurrency(resolvedCurrencyCode)
 
                     // Dynamically resolve accounts without hardcoded magic IDs
                     val allAccounts = app.database.accountDao().getAllAccounts()

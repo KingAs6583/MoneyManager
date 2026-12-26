@@ -322,4 +322,42 @@ class AssetRepositoryTest : BaseDatabaseTest() {
             assertEquals(8400.0, carDebt.emiAmount!!, 0.001)
             assertEquals(150000.0, laptopDebt.principalAmount, 0.001)
         }
+
+    @Test
+    fun capitalizeAsset_avoidsArchivedCollision_andUpdatePreservesSuffixWhenNameUnchanged() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Collision Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Honda City",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET,
+                    isActive = false
+                )
+            )
+
+            val assetId = assetRepository.capitalizeAssetWithFinancing(
+                assetName = "Honda City",
+                category = AssetCategory.VEHICLE,
+                purchaseCost = 200_000.0,
+                usefulLifeMonths = 60,
+                downPaymentAmount = 200_000.0,
+                downPaymentAccountId = bankId,
+                financedAmount = 0.0
+            )
+            val asset = assetRepository.getAssetById(assetId)!!
+            val assetAcc = accountDao.getAccountById(asset.accountId)!!
+            assertEquals("Honda City (2)", assetAcc.name)
+
+            // Updating unrelated notes (assetName unchanged) must preserve the suffixed account name
+            assetRepository.updateAsset(asset.copy(notes = "Updated insurance policy"))
+            val afterUpdateAcc = accountDao.getAccountById(asset.accountId)!!
+            assertEquals("Honda City (2)", afterUpdateAcc.name)
+        }
 }

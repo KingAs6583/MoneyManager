@@ -122,6 +122,7 @@ internal fun EditHoldingBottomSheet(
         "GOLD",
         "COMMODITY"
     ),
+    allowEditAvgBuy: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (
         newSymbol: String,
@@ -141,6 +142,7 @@ internal fun EditHoldingBottomSheet(
     var editAvgBuyText by remember(holding.weightedAveragePrice) {
         mutableStateOf(if (holding.weightedAveragePrice > 0.0) holding.weightedAveragePrice.toString() else "")
     }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -208,7 +210,9 @@ internal fun EditHoldingBottomSheet(
                 ) {
                     OutlinedTextField(
                         value = editAvgBuyText,
-                        onValueChange = { editAvgBuyText = it },
+                        onValueChange = { if (allowEditAvgBuy) editAvgBuyText = it },
+                        enabled = allowEditAvgBuy,
+                        readOnly = !allowEditAvgBuy,
                         label = { Text("Avg Buy (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -224,10 +228,21 @@ internal fun EditHoldingBottomSheet(
                     )
                 }
                 Text(
-                    text = "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced.",
+                    text = if (allowEditAvgBuy) {
+                        "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced."
+                    } else {
+                        "Avg Buy is locked for fixed-income holdings to keep cost basis synced with the purchase journal."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (validationError != null) {
+                    Text(
+                        text = validationError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             Column(
@@ -237,12 +252,40 @@ internal fun EditHoldingBottomSheet(
             ) {
                 Button(
                     onClick = {
-                        val curr = editLtpText.toDoubleOrNull() ?: holding.currentPrice
-                        val avg = editAvgBuyText.toDoubleOrNull()
-                        if (editSymbol.isNotBlank()) {
-                            onSave(editSymbol, editName, editAssetType, curr, avg)
-                            onDismiss()
+                        if (editSymbol.isBlank()) {
+                            validationError = "Symbol cannot be blank."
+                            return@Button
                         }
+                        val trimmedLtp = editLtpText.trim()
+                        val curr = if (trimmedLtp.isEmpty()) {
+                            holding.currentPrice
+                        } else {
+                            trimmedLtp.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                        }
+                        if (curr == null) {
+                            validationError = "Current price must be a valid non-negative number."
+                            return@Button
+                        }
+                        val avg = if (!allowEditAvgBuy) {
+                            holding.weightedAveragePrice
+                        } else {
+                            val trimmedAvg = editAvgBuyText.trim()
+                            if (trimmedAvg.isEmpty()) {
+                                null
+                            } else {
+                                val parsedAvg = trimmedAvg.toDoubleOrNull()
+                                    ?.takeIf { it.isFinite() && it >= 0.0 }
+                                if (parsedAvg == null) {
+                                    validationError =
+                                        "Avg buy price must be a valid non-negative number."
+                                    return@Button
+                                }
+                                parsedAvg
+                            }
+                        }
+                        validationError = null
+                        onSave(editSymbol, editName, editAssetType, curr, avg)
+                        onDismiss()
                     },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

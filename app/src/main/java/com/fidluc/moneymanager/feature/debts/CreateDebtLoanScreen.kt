@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import com.fidluc.moneymanager.feature.debts.components.DebtLoanPrincipalInteres
 import com.fidluc.moneymanager.feature.debts.components.DebtLoanRepaymentAccountCard
 import com.fidluc.moneymanager.feature.debts.components.DebtLoanTypeSelectionCard
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -74,6 +76,7 @@ fun CreateDebtLoanScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     val isEditMode = debtLoanId != null && debtLoanId > 0L
     var isPrefillLoaded by rememberSaveable(debtLoanId) { mutableStateOf(!isEditMode) }
@@ -135,6 +138,8 @@ fun CreateDebtLoanScreen(
 
     var startTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
+    var lastAutoDueTenure by rememberSaveable(debtLoanId) { mutableStateOf<String?>(null) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
@@ -150,7 +155,7 @@ fun CreateDebtLoanScreen(
     val activeAssets by viewModel.activeAssets.collectAsStateWithLifecycle()
 
     var notes by rememberSaveable { mutableStateOf("") }
-    var isSubmitting by remember { mutableStateOf(false) }
+    val isSubmitting by viewModel.isSaving.collectAsStateWithLifecycle()
     var remainingAmountText by rememberSaveable { mutableStateOf("") }
     var remainingAmountError by remember { mutableStateOf<String?>(null) }
     var emiText by rememberSaveable { mutableStateOf("") }
@@ -232,14 +237,18 @@ fun CreateDebtLoanScreen(
                 }
                 selectedAssetId = existing.assetId
                 notes = existing.notes
+                lastAutoDueStartTimestamp = existing.startDate
+                lastAutoDueTenure = existing.tenureMonths?.toString() ?: "36"
                 isPrefillLoaded = true
+            } else {
+                snackbarHostState.showSnackbar("Loan record not found or was deleted.")
+                onNavigateBack()
             }
         }
     }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
-            isSubmitting = false
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -288,13 +297,41 @@ fun CreateDebtLoanScreen(
                                 nameError = "Please enter contact or lender name"
                                 return@Button
                             }
-                            val parsedInterest = interestRateText.toDoubleOrNull() ?: 0.0
+                            val interestTrimmed = interestRateText.trim()
+                            val parsedInterest = if (interestTrimmed.isEmpty()) {
+                                0.0
+                            } else {
+                                val r = interestTrimmed.toDoubleOrNull()
+                                if (r == null || !r.isFinite() || r !in 0.0..100.0) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("Please enter a valid interest rate (0-100%).")
+                                    }
+                                    return@Button
+                                }
+                                r
+                            }
                             val parsedTenure =
                                 if (debtType == DebtType.FORMAL_LOAN) tenureMonthsText.toIntOrNull() else null
                             val parsedDueDay =
                                 if (debtType == DebtType.FORMAL_LOAN) paymentDueDayText.toIntOrNull()
                                     ?.coerceIn(1, 31) else null
-                            val parsedEmi = emiText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                            val parsedEmi = if (debtType == DebtType.FORMAL_LOAN) {
+                                val emiTrimmed = emiText.trim()
+                                if (emiTrimmed.isEmpty()) {
+                                    null
+                                } else {
+                                    val e = emiTrimmed.toDoubleOrNull()
+                                    if (e == null || !e.isFinite() || e <= 0.0) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
+                                        }
+                                        return@Button
+                                    }
+                                    e
+                                }
+                            } else {
+                                null
+                            }
                             val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
                                 parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
                             } else {
@@ -302,7 +339,6 @@ fun CreateDebtLoanScreen(
                             }
 
                             if (debtLoanId != null && debtLoanId > 0L) {
-                                isSubmitting = true
                                 viewModel.updateLoan(
                                     debtId = debtLoanId,
                                     counterpartyName = trimmedName,
@@ -322,14 +358,14 @@ fun CreateDebtLoanScreen(
 
                             val parsedAmount =
                                 if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
-                            if (parsedAmount == null || parsedAmount < 0.0) {
+                            if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0) {
                                 amountError = "Please enter a valid amount (0 or greater)"
                                 return@Button
                             }
                             val parsedRemaining =
                                 if (isOpeningBalance && remainingAmountText.isNotBlank()) {
                                     val rem = remainingAmountText.toDoubleOrNull()
-                                    if (rem == null || rem <= 0.0) {
+                                    if (rem == null || !rem.isFinite() || rem <= 0.0) {
                                         remainingAmountError =
                                             "Please enter a valid positive remaining balance"
                                         return@Button
@@ -348,7 +384,6 @@ fun CreateDebtLoanScreen(
                                 return@Button
                             }
 
-                            isSubmitting = true
                             viewModel.createLoan(
                                 counterpartyName = trimmedName,
                                 debtType = debtType,
@@ -520,20 +555,28 @@ fun CreateDebtLoanScreen(
                 },
                 formatter = formatter,
                 isDirectToSeller = false,
-                onCreateFinancedAsset = {}
+                onCreateFinancedAsset = null
             )
 
             // Auto-calculate maturity date for Formal Loans from Start Date + Tenure Months
-            LaunchedEffect(debtType, startTimestamp, tenureMonthsText) {
-                if (debtType == DebtType.FORMAL_LOAN) {
-                    val months = tenureMonthsText.toIntOrNull() ?: 0
-                    if (months > 0) {
-                        val cal = java.util.Calendar.getInstance().apply {
-                            timeInMillis = startTimestamp
-                            add(java.util.Calendar.MONTH, months)
-                        }
-                        dueTimestamp = cal.timeInMillis
+            LaunchedEffect(debtType, startTimestamp, tenureMonthsText, isPrefillLoaded) {
+                if (debtType != DebtType.FORMAL_LOAN) return@LaunchedEffect
+                if (isEditMode && !isPrefillLoaded) return@LaunchedEffect
+                if (isEditMode &&
+                    startTimestamp == lastAutoDueStartTimestamp &&
+                    tenureMonthsText == lastAutoDueTenure
+                ) {
+                    return@LaunchedEffect
+                }
+                val months = tenureMonthsText.toIntOrNull() ?: 0
+                if (months > 0) {
+                    val cal = java.util.Calendar.getInstance().apply {
+                        timeInMillis = startTimestamp
+                        add(java.util.Calendar.MONTH, months)
                     }
+                    dueTimestamp = cal.timeInMillis
+                    lastAutoDueStartTimestamp = startTimestamp
+                    lastAutoDueTenure = tenureMonthsText
                 }
             }
 

@@ -114,11 +114,16 @@ fun CreateAccountScreen(
     var stealthPercentageText by remember { mutableStateOf("100") }
 
     var typeMenuExpanded by remember { mutableStateOf(false) }
+    var prefilledAccountId by remember { mutableStateOf<Long?>(null) }
 
-    // Pre-fill existing account if editing and self-protect from invalid types
+    // Pre-fill existing account if editing (once per accountId so background updates don't overwrite edits)
     LaunchedEffect(accountId, accountsState.allFinancialNodes) {
-        if (accountId != null && accountId > 0L) {
+        if (accountId != null && accountId > 0L && prefilledAccountId != accountId) {
             val entity = viewModel.getAccountById(accountId)
+            val allNodes = accountsState.allFinancialNodes
+            val found = allNodes.firstOrNull { it.accountId == accountId }
+                ?: allNodes.flatMap { it.children }.firstOrNull { it.accountId == accountId }
+            if (entity == null && found == null) return@LaunchedEffect
             if (entity != null) {
                 selectedEnvelopeId = entity.defaultEnvelopeId
                 creditLimitText = if (entity.creditLimit > 0.0) {
@@ -128,6 +133,16 @@ fun CreateAccountScreen(
                 billingCycleDayText = entity.billingCycleDay.toString()
                 paymentDueDayText = entity.paymentDueDay.toString()
                 notes = entity.notes
+                name = entity.name
+                val optionMatch =
+                    STANDARD_ACCOUNT_TYPE_OPTIONS.firstOrNull { it.subType == entity.subType }
+                if (optionMatch != null) {
+                    selectedTypeOption = optionMatch
+                }
+                includeInNetWorth = entity.includeInNetWorth
+                stealthPercentageText =
+                    if (entity.displayPercentage < 100.0) entity.displayPercentage.toInt()
+                        .toString() else "100"
             }
             val existingOpeningBal = viewModel.getOpeningBalanceAmount(accountId)
             if (existingOpeningBal != null && existingOpeningBal > 0.0) {
@@ -137,10 +152,6 @@ fun CreateAccountScreen(
                     String.format(java.util.Locale.US, "%.2f", existingOpeningBal)
                 }
             }
-            val allNodes = accountsState.allFinancialNodes
-            val found = allNodes.firstOrNull { it.accountId == accountId }
-                ?: allNodes.flatMap { it.children }.firstOrNull { it.accountId == accountId }
-
             if (found != null) {
                 name = found.name
                 val optionMatch =
@@ -153,6 +164,7 @@ fun CreateAccountScreen(
                     if (found.displayPercentage < 100.0) found.displayPercentage.toInt()
                         .toString() else "100"
             }
+            prefilledAccountId = accountId
         }
     }
 

@@ -102,6 +102,7 @@ fun TaxAndPnlScreen(
     val fiscalYearLabel by regimesViewModel.fiscalYearLabel.collectAsStateWithLifecycle()
     val profileSummaryState by regimesViewModel.taxProfileSummaryUiState.collectAsStateWithLifecycle()
     val lastExportedFile by regimesViewModel.lastExportedFile.collectAsStateWithLifecycle()
+    val isExporting by regimesViewModel.isExportingFlow.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeductionsDialog by remember { mutableStateOf(false) }
@@ -141,6 +142,7 @@ fun TaxAndPnlScreen(
                 showPrivacyToggle = true,
                 actions = {
                     IconButton(
+                        enabled = !isExporting,
                         onClick = {
                             pendingExportTaxpayerType = profileSummaryState.taxpayerType
                             showExportOptionsSheet = true

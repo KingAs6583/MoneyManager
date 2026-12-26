@@ -172,8 +172,14 @@ interface DebtLoanDao {
           AND LOWER(le.notes) NOT LIKE '%(foreclosure charges)'
           AND LOWER(le.notes) NOT LIKE 'loan foreclosure%'
           AND (
-              LOWER(a.name) LIKE '%interest%'
-              OR LOWER(le.notes) LIKE '%interest%'
+              le.posting_tag = 'LOAN_INTEREST'
+              OR (
+                  le.posting_tag IS NULL
+                  AND (
+                      LOWER(a.name) LIKE '%interest%'
+                      OR LOWER(le.notes) LIKE '%interest%'
+                  )
+              )
           )
         """
     )

@@ -36,8 +36,7 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
-                goalRepository = app.goalRepository
+                envelopeRepository = app.envelopeRepository
             )
         )
         AccountCategoryHubScreen(
@@ -159,6 +158,8 @@ fun NavGraphBuilder.accountsNavGraph(
                                 val cleanName = account.name
                                     .removePrefix("Lent: ")
                                     .removePrefix("Owe: ")
+                                    .removePrefix("Receivable: ")
+                                    .removePrefix("Payable: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
@@ -189,12 +190,6 @@ fun NavGraphBuilder.accountsNavGraph(
             },
             onNavigateToEnvelopeRules = {
                 navController.navigate(AppRoutes.EnvelopeRulesRoute())
-            },
-            onNavigateToCreateGoal = {
-                navController.navigate(AppRoutes.CreateGoalRoute())
-            },
-            onNavigateToEditGoal = { goalId ->
-                navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
             },
             onNavigateToDebtLoans = {
                 navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2)) {
@@ -327,6 +322,8 @@ fun NavGraphBuilder.accountsNavGraph(
                                 val cleanName = account.name
                                     .removePrefix("Lent: ")
                                     .removePrefix("Owe: ")
+                                    .removePrefix("Receivable: ")
+                                    .removePrefix("Payable: ")
                                 navController.navigate(
                                     AppRoutes.CreateDebtLoanRoute(
                                         initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",

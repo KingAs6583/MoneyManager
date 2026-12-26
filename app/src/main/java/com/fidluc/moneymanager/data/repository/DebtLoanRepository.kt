@@ -129,6 +129,9 @@ class DebtLoanRepository(
         directAssetAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
+            require(amount.isFinite() && amount >= 0.0) {
+                "Loan amount must be finite and non-negative: $amount"
+            }
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount >= 0.0) { "Loan amount cannot be negative: $amount" }
             val nameTrimmed = counterpartyName.toStandardizedName()
@@ -157,14 +160,43 @@ class DebtLoanRepository(
             val counterpartyAccountId = if (existingAccountId != null && existingAccountId > 0L) {
                 existingAccountId
             } else {
-                val existingAccount = accountDao.getAccountByName(accountName)
-                existingAccount?.id ?: accountDao.insertAccount(
-                    AccountEntity(
-                        name = accountName,
-                        type = accountType,
-                        subType = accountSubType
+                val allAccounts = accountDao.getAllAccounts()
+                if (debtType == DebtType.FORMAL_LOAN) {
+                    val existingNames = allAccounts.map { it.name.lowercase() }.toSet()
+                    var uniqueName = accountName
+                    var suffix = 2
+                    while (uniqueName.lowercase() in existingNames) {
+                        uniqueName = "$accountName ($suffix)"
+                        suffix++
+                    }
+                    accountDao.insertAccount(
+                        AccountEntity(
+                            name = uniqueName,
+                            type = accountType,
+                            subType = accountSubType
+                        )
                     )
-                )
+                } else {
+                    val existingMatch = allAccounts.firstOrNull {
+                        it.type == accountType && it.name.equals(accountName, ignoreCase = true)
+                    }
+                    if (existingMatch != null) {
+                        if (!existingMatch.isActive) {
+                            throw IllegalArgumentException(
+                                "An archived account named '$accountName' already exists. Restore it from Settings -> Archived Items first."
+                            )
+                        }
+                        existingMatch.id
+                    } else {
+                        accountDao.insertAccount(
+                            AccountEntity(
+                                name = accountName,
+                                type = accountType,
+                                subType = accountSubType
+                            )
+                        )
+                    }
+                }
             }
 
             // Reuse existing debt loan record or insert new one
@@ -496,13 +528,8 @@ class DebtLoanRepository(
 
             val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
 
-            // Check current outstanding balance after repayment
-            val currentBalance = debtLoanDao.getOutstandingBalance(accountId)
-            if (currentBalance <= 0.001) {
-                debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
-            } else {
-                debtLoanDao.updateDebtStatus(debtId, DebtStatus.ACTIVE)
-            }
+            // Synchronize debt status using the same rule as FormalLoanEmiDelegate
+            emiDelegate.syncDebtStatusesForAccounts(setOf(accountId))
 
             journalId
         }
@@ -664,6 +691,22 @@ class DebtLoanRepository(
         timestamp = timestamp
     )
 
+    suspend fun updateLoanTopUp(
+        journalId: Long,
+        debtId: Long,
+        amount: Double,
+        bankAccountId: Long,
+        notes: String = "",
+        timestamp: Long = System.currentTimeMillis()
+    ): Long = amendmentDelegate.updateLoanTopUp(
+        journalId = journalId,
+        debtId = debtId,
+        amount = amount,
+        bankAccountId = bankAccountId,
+        notes = notes,
+        timestamp = timestamp
+    )
+
     /**
      * Records additional lending (Lend More) or additional borrowing (Borrow More)
      * against an existing personal IOU record.
@@ -808,7 +851,17 @@ class DebtLoanRepository(
                     lentRecord.accountId
                 } else {
                     val accountName = "Lent: $normalizedName"
-                    val existingAccount = accountDao.getAccountByName(accountName)
+                    val existingAccount = accountDao.getAllAccounts().firstOrNull {
+                        it.type == AccountType.ASSET && it.name.equals(
+                            accountName,
+                            ignoreCase = true
+                        )
+                    }
+                    if (existingAccount != null && !existingAccount.isActive) {
+                        throw IllegalArgumentException(
+                            "Receivable account '$accountName' is archived. Restore it from Settings -> Archived Items."
+                        )
+                    }
                     val accId = existingAccount?.id ?: accountDao.insertAccount(
                         AccountEntity(
                             name = accountName,

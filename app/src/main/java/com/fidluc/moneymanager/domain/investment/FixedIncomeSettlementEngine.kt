@@ -4,7 +4,7 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -65,17 +65,14 @@ class FixedIncomeSettlementEngine(
 
         // 1. Resolve or create Investment Position's Asset Holding Account (Portfolio: SYMBOL)
         val holdingAccName = "Portfolio: ${pos.symbol}"
-        val holdingAccId = accDao.getAccountByName(holdingAccName)?.id
-            ?: accDao.insertAccount(
-                AccountEntity(
-                    name = holdingAccName,
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.SECURITY_HOLDING,
-                    currency = pos.currency,
-                    createdAt = settlementDate,
-                    updatedAt = settlementDate
-                )
-            )
+        val holdingAccId = SystemAccountResolver.getOrCreateAccount(
+            accountDao = accDao,
+            name = holdingAccName,
+            type = AccountType.ASSET,
+            subType = AccountSubType.SECURITY_HOLDING,
+            currency = pos.currency,
+            timestamp = settlementDate
+        )
 
         // 2. Resolve Interest Income or Early Penalty Expense accounts
         val entries = mutableListOf<LedgerEntryEntity>()
@@ -104,17 +101,14 @@ class FixedIncomeSettlementEngine(
 
         // Leg 3A: Interest Earned (Credit Income)
         if (realizedInterest > 0.0001) {
-            val interestIncomeAccId = accDao.getAccountByName("Interest Income")?.id
-                ?: accDao.insertAccount(
-                    AccountEntity(
-                        name = "Interest Income",
-                        type = AccountType.INCOME,
-                        subType = AccountSubType.INCOME_CATEGORY,
-                        currency = pos.currency,
-                        createdAt = settlementDate,
-                        updatedAt = settlementDate
-                    )
-                )
+            val interestIncomeAccId = SystemAccountResolver.getOrCreateAccount(
+                accountDao = accDao,
+                name = "Interest Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY,
+                currency = pos.currency,
+                timestamp = settlementDate
+            )
             entries.add(
                 LedgerEntryEntity(
                     journalId = 0,
@@ -128,18 +122,14 @@ class FixedIncomeSettlementEngine(
 
         // Leg 3B: Premature Withdrawal Penalty / Loss (Debit Expense)
         if (penaltyLoss > 0.0001) {
-            val penaltyAccId =
-                accDao.getAccountByName("Early Withdrawal Penalty & Investment Loss")?.id
-                    ?: accDao.insertAccount(
-                        AccountEntity(
-                            name = "Early Withdrawal Penalty & Investment Loss",
-                            type = AccountType.EXPENSE,
-                            subType = AccountSubType.EXPENSE_CATEGORY,
-                            currency = pos.currency,
-                            createdAt = settlementDate,
-                            updatedAt = settlementDate
-                        )
-                    )
+            val penaltyAccId = SystemAccountResolver.getOrCreateAccount(
+                accountDao = accDao,
+                name = "Early Withdrawal Penalty & Investment Loss",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                currency = pos.currency,
+                timestamp = settlementDate
+            )
             entries.add(
                 LedgerEntryEntity(
                     journalId = 0,

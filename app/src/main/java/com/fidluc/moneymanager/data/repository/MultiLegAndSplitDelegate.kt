@@ -132,22 +132,14 @@ internal class MultiLegAndSplitDelegate(
         val sanitizedRefNo = referenceNo.trim().ifBlank { TransactionRepository.SPLIT_EXPENSE_REF }
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            linkedAssetId = linkedAssetId,
-            taxAmount = rounded.tax,
-            frictionalCost = rounded.friction,
-            splitGrossTaxAmount = rounded.grossTax,
-            splitGrossFrictionAmount = rounded.grossFriction
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
-            isVoided = false,
             linkedAssetId = linkedAssetId,
             taxAmount = rounded.tax,
             frictionalCost = rounded.friction,
@@ -227,13 +219,11 @@ internal class MultiLegAndSplitDelegate(
     ) = withContext(ioDispatcher) {
         val (cleanDescription, validatedLegs) = validateAndBuildMultiLegEntries(description, legs)
         val existing = ledgerDao.getJournalWithLegsById(journalId)?.journal
-        val journal = (existing ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = cleanDescription,
-            referenceNo = referenceNo.ifBlank { TransactionRepository.MULTI_LEG_JOURNAL_REF },
-            sourceType = SourceType.MANUAL
-        )).copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existing.isVoided && existing.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existing.copy(
             timestamp = timestamp,
             description = cleanDescription,
             referenceNo = referenceNo.ifBlank { TransactionRepository.MULTI_LEG_JOURNAL_REF }

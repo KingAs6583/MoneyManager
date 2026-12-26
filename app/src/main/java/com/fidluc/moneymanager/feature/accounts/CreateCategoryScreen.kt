@@ -79,9 +79,12 @@ fun CreateCategoryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
+    val isEditMode = categoryId != null && categoryId > 0L
+
     var nameError by remember { mutableStateOf<String?>(null) }
+    var typeError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
-    var isExpense by remember { mutableStateOf<Boolean?>(null) }
+    var isExpense by remember { mutableStateOf<Boolean?>(if (parentId != null || isEditMode) null else true) }
     var isSubcategoryMode by remember { mutableStateOf(parentId != null) }
     var activeParentId by remember { mutableStateOf(parentId) }
 
@@ -92,19 +95,24 @@ fun CreateCategoryScreen(
     var migrateParentTransactions by remember { mutableStateOf(false) }
     var prefilledCategoryId by remember { mutableStateOf<Long?>(null) }
 
-    val isEditMode = categoryId != null && categoryId > 0L
-
     val allCategoryNodes =
         categoriesState.expenseCategoryNodes + categoriesState.incomeCategoryNodes
     val hasExistingChildren = isEditMode && allCategoryNodes.any {
         it.accountId == categoryId && it.children.isNotEmpty()
     }
 
-    LaunchedEffect(isEditMode, activeParentId, categoriesState) {
+    val resolvedActiveParent = remember(allCategoryNodes, activeParentId) {
+        val pid = activeParentId ?: return@remember null
+        allCategoryNodes.firstOrNull { it.accountId == pid }
+    }
+
+    LaunchedEffect(isEditMode, activeParentId, resolvedActiveParent) {
         if (!isEditMode && activeParentId != null) {
-            val parent = allCategoryNodes.firstOrNull { it.accountId == activeParentId }
-            if (parent != null) {
-                isExpense = parent.type == AccountType.EXPENSE
+            if (resolvedActiveParent != null) {
+                isExpense = resolvedActiveParent.type == AccountType.EXPENSE
+                typeError = null
+            } else {
+                isExpense = null
             }
         }
     }
@@ -129,6 +137,7 @@ fun CreateCategoryScreen(
             if (found != null) {
                 name = found.name
                 isExpense = found.type == AccountType.EXPENSE
+                typeError = null
                 stealthPercentageText =
                     if (found.displayPercentage < 100.0) found.displayPercentage.toInt()
                         .toString() else "100"
@@ -146,9 +155,8 @@ fun CreateCategoryScreen(
                             .toString() else "100"
                 }
                 isExpense = accountEntity.type == AccountType.EXPENSE
+                typeError = null
                 selectedDefaultAssetId = accountEntity.defaultAssetId
-                prefilledCategoryId = categoryId
-            } else if (found != null) {
                 prefilledCategoryId = categoryId
             }
         }
@@ -335,6 +343,7 @@ fun CreateCategoryScreen(
                         onClick = {
                             if (isExpense != true) {
                                 isExpense = true
+                                typeError = null
                                 nameError = null
                                 activeParentId = null
                             }
@@ -365,6 +374,7 @@ fun CreateCategoryScreen(
                         onClick = {
                             if (isExpense != false) {
                                 isExpense = false
+                                typeError = null
                                 nameError = null
                                 activeParentId = null
                             }
@@ -388,6 +398,14 @@ fun CreateCategoryScreen(
                             selectedLabelColor = finColors.income
                         ),
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (typeError != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = typeError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
                 if (isEditMode) {
@@ -698,7 +716,11 @@ fun CreateCategoryScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 8. Save / Submit Button
+            val isEditPrefillReady = !isEditMode || prefilledCategoryId == categoryId
+            val isParentTypeReady =
+                isEditMode || activeParentId == null || (resolvedActiveParent != null && isExpense == (resolvedActiveParent.type == AccountType.EXPENSE))
             Button(
+                enabled = isEditPrefillReady && isParentTypeReady && isExpense != null,
                 onClick = {
                     if (name.isBlank()) {
                         nameError = "Category name cannot be blank"
@@ -706,8 +728,15 @@ fun CreateCategoryScreen(
                     }
                     val selectedIsExpense = isExpense
                     if (selectedIsExpense == null) {
-                        nameError = "Please select a category type (Expense or Income)"
+                        typeError = "Please wait for the parent category to load or select a type"
                         return@Button
+                    }
+                    if (!isEditMode && activeParentId != null) {
+                        val parent = resolvedActiveParent
+                        if (parent == null || selectedIsExpense != (parent.type == AccountType.EXPENSE)) {
+                            typeError = "Subcategory type must match its parent category"
+                            return@Button
+                        }
                     }
                     if (isSubcategoryMode && activeParentId == null) {
                         nameError = "Please select a parent category"

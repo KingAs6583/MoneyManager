@@ -129,6 +129,20 @@ class TaxRegimesViewModel(
     private val _annualizeYtd = MutableStateFlow(true)
     private val _taxpayerType = MutableStateFlow(TaxpayerType.SALARIED)
     private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
+    private val isExporting = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val _isExporting = MutableStateFlow(false)
+    val isExportingFlow: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val saved = appSettingsDataStore.taxpayerTypeFlow.first()
+            if (saved != null) {
+                runCatching { TaxpayerType.valueOf(saved) }.getOrNull()?.let {
+                    _taxpayerType.value = it
+                }
+            }
+        }
+    }
 
     val comparisonProfileId: StateFlow<String?> = _comparisonProfileId.asStateFlow()
     val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
@@ -145,6 +159,11 @@ class TaxRegimesViewModel(
         uri: android.net.Uri,
         exportTaxpayerType: TaxpayerType = _taxpayerType.value
     ) {
+        if (!isExporting.compareAndSet(false, true)) {
+            _userMessage.trySend("An export is already in progress. Please wait.")
+            return
+        }
+        _isExporting.value = true
         viewModelScope.launch {
             try {
                 val appContext = application?.applicationContext
@@ -212,8 +231,13 @@ class TaxRegimesViewModel(
                     canOpenDirectly = true
                 )
                 _userMessage.send("Exported ${boundary.label} Excel workbook ($rowCount transactions).")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.send("Excel export failed: ${e.message ?: "Unknown error"}")
+            } finally {
+                isExporting.set(false)
+                _isExporting.value = false
             }
         }
     }
@@ -662,6 +686,15 @@ class TaxRegimesViewModel(
 
     fun setTaxpayerType(type: TaxpayerType) {
         _taxpayerType.value = type
+        viewModelScope.launch {
+            try {
+                appSettingsDataStore.setTaxpayerType(type.name)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend("Failed to save taxpayer type: ${e.message ?: "Unknown error"}")
+            }
+        }
     }
 
     fun selectRegime(regime: TaxRegime) {
@@ -696,7 +729,7 @@ class TaxRegimesViewModel(
         if (rounded <= 0.0) return
         viewModelScope.launch {
             try {
-                val profile = activeTaxProfile.value
+                val profile = taxTemplateRepository.activeProfileFlow.first()
                 val label =
                     if (profile.id.startsWith("in_")) "Advance Tax (Challan 280)" else "Estimated Tax Payment"
                 val advanceTaxAccount =

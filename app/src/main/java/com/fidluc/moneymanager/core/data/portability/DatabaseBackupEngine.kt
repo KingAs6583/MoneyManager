@@ -142,6 +142,38 @@ object DatabaseBackupEngine {
         }
     }
 
+    internal inline fun <T> withConsistentSnapshotLock(
+        database: MoneyManagerDatabase,
+        liveDbFile: File,
+        crossinline block: () -> T
+    ): T {
+        val walFile = File("${liveDbFile.absolutePath}-wal")
+        val maxAttempts = 3
+        return MoneyManagerDatabase.withMaintenanceLockBlocking {
+            val sdb = database.openHelper.writableDatabase
+            for (attempt in 1..maxAttempts) {
+                checkpointWal(database)
+                sdb.beginTransaction()
+                if (walFile.exists() && walFile.length() > 0L) {
+                    sdb.endTransaction()
+                    if (attempt == maxAttempts) {
+                        throw IllegalStateException(
+                            "Database WAL was modified concurrently during backup snapshot after $maxAttempts attempts."
+                        )
+                    }
+                    Thread.sleep(25L * attempt)
+                    continue
+                }
+                return@withMaintenanceLockBlocking try {
+                    block()
+                } finally {
+                    sdb.endTransaction()
+                }
+            }
+            error("Unreachable snapshot retry state")
+        }
+    }
+
     /**
      * Creates a 1-tap local quick backup inside the sandboxed app files directory.
      * Automatically prunes older backups to enforce rolling retention.
@@ -154,7 +186,6 @@ object DatabaseBackupEngine {
     ): LocalBackupItem {
         onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
         bumpExportMetadata(context, database)
-        checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         if (!liveDbFile.exists()) {
@@ -173,34 +204,54 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        FileInputStream(liveDbFile).use { input ->
-            FileOutputStream(backupFile).use { output ->
-                if (isEncrypted) {
-                    BackupCryptoHelper.encryptStream(
-                        sourceStream = input,
-                        destStream = output,
-                        password = password,
-                        totalBytes = liveDbFile.length(),
-                        onProgress = { p ->
-                            onProgress?.invoke(
-                                "Encrypting database...",
-                                0.40f + (p * 0.45f)
-                            )
-                        }
-                    )
-                } else {
-                    BackupCryptoHelper.copyStream(
-                        sourceStream = input,
-                        destStream = output,
-                        totalBytes = liveDbFile.length(),
-                        onProgress = { p ->
-                            onProgress?.invoke(
-                                "Copying database...",
-                                0.40f + (p * 0.45f)
-                            )
-                        }
-                    )
+        val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        try {
+            withConsistentSnapshotLock(database, liveDbFile) {
+                FileInputStream(liveDbFile).use { input ->
+                    FileOutputStream(tempSnapshotFile).use { output ->
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = liveDbFile.length()
+                        )
+                    }
                 }
+            }
+
+            val snapshotLength = tempSnapshotFile.length()
+            FileInputStream(tempSnapshotFile).use { input ->
+                FileOutputStream(backupFile).use { output ->
+                    if (isEncrypted) {
+                        BackupCryptoHelper.encryptStream(
+                            sourceStream = input,
+                            destStream = output,
+                            password = password,
+                            totalBytes = snapshotLength,
+                            onProgress = { p ->
+                                onProgress?.invoke(
+                                    "Encrypting database...",
+                                    0.40f + (p * 0.45f)
+                                )
+                            }
+                        )
+                    } else {
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = snapshotLength,
+                            onProgress = { p ->
+                                onProgress?.invoke(
+                                    "Copying database...",
+                                    0.40f + (p * 0.45f)
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        } finally {
+            if (tempSnapshotFile.exists()) {
+                tempSnapshotFile.delete()
             }
         }
 
@@ -229,7 +280,6 @@ object DatabaseBackupEngine {
     ) {
         onProgress?.invoke("Stamping export version & flushing WAL...", 0.15f)
         bumpExportMetadata(context, database)
-        checkpointWal(database)
 
         val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         if (!liveDbFile.exists()) {
@@ -242,22 +292,52 @@ object DatabaseBackupEngine {
             0.40f
         )
 
-        FileInputStream(liveDbFile).use { input ->
-            if (isEncrypted) {
-                BackupCryptoHelper.encryptStream(
-                    sourceStream = input,
-                    destStream = outputStream,
-                    password = password,
-                    totalBytes = liveDbFile.length(),
-                    onProgress = { p -> onProgress?.invoke("Encrypting...", 0.40f + (p * 0.50f)) }
-                )
-            } else {
-                BackupCryptoHelper.copyStream(
-                    sourceStream = input,
-                    destStream = outputStream,
-                    totalBytes = liveDbFile.length(),
-                    onProgress = { p -> onProgress?.invoke("Streaming...", 0.40f + (p * 0.50f)) }
-                )
+        val tempSnapshotFile = File.createTempFile("exp_snap_", ".db", context.cacheDir)
+        try {
+            withConsistentSnapshotLock(database, liveDbFile) {
+                FileInputStream(liveDbFile).use { input ->
+                    FileOutputStream(tempSnapshotFile).use { output ->
+                        BackupCryptoHelper.copyStream(
+                            sourceStream = input,
+                            destStream = output,
+                            totalBytes = liveDbFile.length()
+                        )
+                    }
+                }
+            }
+
+            val snapshotLength = tempSnapshotFile.length()
+            FileInputStream(tempSnapshotFile).use { input ->
+                if (isEncrypted) {
+                    BackupCryptoHelper.encryptStream(
+                        sourceStream = input,
+                        destStream = outputStream,
+                        password = password,
+                        totalBytes = snapshotLength,
+                        onProgress = { p ->
+                            onProgress?.invoke(
+                                "Encrypting...",
+                                0.40f + (p * 0.50f)
+                            )
+                        }
+                    )
+                } else {
+                    BackupCryptoHelper.copyStream(
+                        sourceStream = input,
+                        destStream = outputStream,
+                        totalBytes = snapshotLength,
+                        onProgress = { p ->
+                            onProgress?.invoke(
+                                "Streaming...",
+                                0.40f + (p * 0.50f)
+                            )
+                        }
+                    )
+                }
+            }
+        } finally {
+            if (tempSnapshotFile.exists()) {
+                tempSnapshotFile.delete()
             }
         }
 
@@ -361,78 +441,106 @@ object DatabaseBackupEngine {
         }
 
         var preserveSafetySnapshot = false
-        try {
-            if (liveDbFile.exists()) {
-                checkpointWal(database)
-                liveDbFile.copyTo(safetySnapshotFile, overwrite = true)
-            }
+        return try {
+            MoneyManagerDatabase.withMaintenanceLockBlocking {
+                if (liveDbFile.exists()) {
+                    checkpointWal(database)
+                    liveDbFile.copyTo(safetySnapshotFile, overwrite = true)
+                }
 
-            onProgress?.invoke("Replacing active database...", 0.90f)
-            try {
-                MoneyManagerDatabase.closeInstance()
-
-                val dbParent = liveDbFile.parentFile ?: context.cacheDir
-                val stagedLiveFile = File.createTempFile("staged_restore_", ".db", dbParent)
+                onProgress?.invoke("Replacing active database...", 0.90f)
                 try {
-                    workingSqliteFile.copyTo(stagedLiveFile, overwrite = true)
-                    if (stagedLiveFile.length() != workingSqliteFile.length()) {
-                        throw IllegalStateException("Staged database size mismatch (${stagedLiveFile.length()} != ${workingSqliteFile.length()}).")
+                    MoneyManagerDatabase.closeInstance()
+
+                    val dbParent = liveDbFile.parentFile ?: context.cacheDir
+                    val stagedLiveFile = File.createTempFile("staged_restore_", ".db", dbParent)
+                    try {
+                        workingSqliteFile.copyTo(stagedLiveFile, overwrite = true)
+                        if (stagedLiveFile.length() != workingSqliteFile.length()) {
+                            throw IllegalStateException("Staged database size mismatch (${stagedLiveFile.length()} != ${workingSqliteFile.length()}).")
+                        }
+                        val walFile = File("${liveDbFile.absolutePath}-wal")
+                        val shmFile = File("${liveDbFile.absolutePath}-shm")
+                        if (walFile.exists()) walFile.delete()
+                        if (shmFile.exists()) shmFile.delete()
+                        if (!stagedLiveFile.renameTo(liveDbFile)) {
+                            stagedLiveFile.copyTo(liveDbFile, overwrite = true)
+                            if (liveDbFile.length() != workingSqliteFile.length()) {
+                                throw IllegalStateException("Copied database size mismatch (${liveDbFile.length()} != ${workingSqliteFile.length()}).")
+                            }
+                        }
+                    } finally {
+                        if (stagedLiveFile.exists()) secureWipeAndDelete(stagedLiveFile)
                     }
-                    val walFile = File("${liveDbFile.absolutePath}-wal")
-                    val shmFile = File("${liveDbFile.absolutePath}-shm")
-                    if (walFile.exists()) walFile.delete()
-                    if (shmFile.exists()) shmFile.delete()
-                    if (!stagedLiveFile.renameTo(liveDbFile)) {
-                        stagedLiveFile.copyTo(liveDbFile, overwrite = true)
-                        if (liveDbFile.length() != workingSqliteFile.length()) {
-                            throw IllegalStateException("Copied database size mismatch (${liveDbFile.length()} != ${workingSqliteFile.length()}).")
+
+                    if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
+
+                    // Ensure restarted process skips onboarding immediately after a successful restore
+                    context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("onboarding_completed", true)
+                        .commit()
+
+                    onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
+                    restartApp(context, 750L)
+
+                    return@withMaintenanceLockBlocking DatabaseRestoreResult(
+                        isSuccess = true,
+                        accountsCount = 0,
+                        transactionsCount = 0,
+                        message = "Database restored successfully. Restarting application..."
+                    )
+                } catch (e: Exception) {
+                    AppLogger.e(
+                        TAG,
+                        "Error during database swap; rolling back to safety snapshot",
+                        e
+                    )
+                    var didRollback = false
+                    if (safetySnapshotFile.exists()) {
+                        try {
+                            val walFile = File("${liveDbFile.absolutePath}-wal")
+                            val shmFile = File("${liveDbFile.absolutePath}-shm")
+                            if (walFile.exists() && !walFile.delete() && walFile.exists()) {
+                                throw IllegalStateException(
+                                    "Failed to delete stale WAL file: ${walFile.absolutePath}"
+                                )
+                            }
+                            if (shmFile.exists() && !shmFile.delete() && shmFile.exists()) {
+                                throw IllegalStateException(
+                                    "Failed to delete stale SHM file: ${shmFile.absolutePath}"
+                                )
+                            }
+                            safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
+                            secureWipeAndDelete(safetySnapshotFile)
+                            MoneyManagerDatabase.resetInstance(context)
+                            restartApp(context, 750L)
+                            didRollback = true
+                        } catch (rollbackError: Exception) {
+                            preserveSafetySnapshot = true
+                            AppLogger.e(
+                                TAG,
+                                "Rollback failed; retaining safety snapshot at ${safetySnapshotFile.absolutePath}",
+                                rollbackError
+                            )
+                            throw IllegalStateException(
+                                "Database restore failed: ${e.message}. Rollback also failed: ${rollbackError.message}. Safety snapshot retained at: ${safetySnapshotFile.absolutePath}",
+                                rollbackError
+                            )
                         }
                     }
-                } finally {
-                    if (stagedLiveFile.exists()) secureWipeAndDelete(stagedLiveFile)
-                }
-
-                if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
-
-                // Ensure restarted process skips onboarding immediately after a successful restore
-                context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean("onboarding_completed", true)
-                    .commit()
-
-                onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
-                restartApp(context, 750L)
-
-                return DatabaseRestoreResult(
-                    isSuccess = true,
-                    accountsCount = 0,
-                    transactionsCount = 0,
-                    message = "Database restored successfully. Restarting application..."
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error during database swap; rolling back to safety snapshot", e)
-                if (safetySnapshotFile.exists()) {
-                    try {
-                        safetySnapshotFile.copyTo(liveDbFile, overwrite = true)
-                        secureWipeAndDelete(safetySnapshotFile)
-                        MoneyManagerDatabase.resetInstance(context)
-                    } catch (rollbackError: Exception) {
-                        preserveSafetySnapshot = true
-                        AppLogger.e(
-                            TAG,
-                            "Rollback failed; retaining safety snapshot at ${safetySnapshotFile.absolutePath}",
-                            rollbackError
-                        )
+                    if (didRollback) {
                         throw IllegalStateException(
-                            "Database restore failed: ${e.message}. Rollback also failed: ${rollbackError.message}. Safety snapshot retained at: ${safetySnapshotFile.absolutePath}",
-                            rollbackError
+                            "Database restore failed: ${e.message}. Live state was rolled back. Restarting application...",
+                            e
+                        )
+                    } else {
+                        throw IllegalStateException(
+                            "Database restore failed: ${e.message}. No prior live database snapshot was available to roll back.",
+                            e
                         )
                     }
                 }
-                throw IllegalStateException(
-                    "Database restore failed: ${e.message}. Live state was rolled back.",
-                    e
-                )
             }
         } finally {
             if (!preserveSafetySnapshot && safetySnapshotFile.exists()) {

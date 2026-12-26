@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 @Immutable
 data class PersonDebtDetailUiState(
@@ -64,6 +66,11 @@ class PersonDebtDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+
+    private val isRepaymentInFlight = AtomicBoolean(false)
+    private val isPrincipalInFlight = AtomicBoolean(false)
+    private val isWriteOffInFlight = AtomicBoolean(false)
+    private val isRecoveryInFlight = AtomicBoolean(false)
 
     private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat =
@@ -110,9 +117,9 @@ class PersonDebtDetailViewModel(
         val label: String,
         val dateMillis: Long,
         val transactions: List<JournalWithLegs>,
-        val fullPeriodTransactions: List<JournalWithLegs>,
         val totalDebit: Double,
-        val totalCredit: Double
+        val totalCredit: Double,
+        val internalReinstatementDebit: Double
     )
 
     private val rangeFlow = combine(
@@ -123,7 +130,7 @@ class PersonDebtDetailViewModel(
         DebtRangeQueryKey(cal, mode, resolvedAccId)
     }.flatMapLatest { (cal, mode, resolvedAccId) ->
         if (resolvedAccId == null || resolvedAccId <= 0L) {
-            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), emptyList(), 0.0, 0.0))
+            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), 0.0, 0.0, 0.0))
         } else {
             val startTime: Long
             val endTime: Long
@@ -183,7 +190,7 @@ class PersonDebtDetailViewModel(
                     resolvedAccId,
                     startTime,
                     endTime,
-                    limit = Int.MAX_VALUE
+                    limit = 100
                 ),
                 transactionRepository.observeAccountLegTotalInRange(
                     resolvedAccId,
@@ -196,16 +203,21 @@ class PersonDebtDetailViewModel(
                     EntryType.CREDIT,
                     startTime,
                     endTime
+                ),
+                transactionRepository.observeBadDebtRecoveryReinstatementDebitInRange(
+                    resolvedAccId,
+                    startTime,
+                    endTime
                 )
-            ) { fullPeriodTxs, totalDebit, totalCredit ->
+            ) { txList, totalDebit, totalCredit, internalReinstatementDebit ->
                 DebtRangePeriodData(
                     mode = mode,
                     label = label,
                     dateMillis = startTime,
-                    transactions = fullPeriodTxs.take(100),
-                    fullPeriodTransactions = fullPeriodTxs,
+                    transactions = txList,
                     totalDebit = totalDebit,
-                    totalCredit = totalCredit
+                    totalCredit = totalCredit,
+                    internalReinstatementDebit = internalReinstatementDebit
                 )
             }
         }
@@ -236,24 +248,9 @@ class PersonDebtDetailViewModel(
         val accountById = allAccounts.associateBy { it.id }
 
         // Exclude internal reinstatement debits strictly from identifiable bad debt recovery
-        // postings across the full selected period (not the 100-entry UI history slice).
-        val internalReinstatementDebit = rangeData.fullPeriodTransactions.sumOf { item ->
-            val accId = account?.id ?: return@sumOf 0.0
-            val recoveryCredit = item.legs
-                .filter { leg ->
-                    val acc = accountById[leg.accountId]
-                    leg.entryType == EntryType.CREDIT &&
-                            acc?.type == AccountType.INCOME &&
-                            acc.name.equals("Bad Debt Recovery", ignoreCase = true)
-                }
-                .sumOf { it.amount }
-            if (recoveryCredit <= 0.005) return@sumOf 0.0
-            val debitOnAcc = item.legs
-                .filter { it.accountId == accId && it.entryType == EntryType.DEBIT }
-                .sumOf { it.amount }
-            minOf(debitOnAcc, recoveryCredit)
-        }
-        val adjustedOutflow = (rangeData.totalDebit - internalReinstatementDebit).coerceAtLeast(0.0)
+        // postings aggregated in SQLite across the full selected period.
+        val adjustedOutflow =
+            (rangeData.totalDebit - rangeData.internalReinstatementDebit).coerceAtLeast(0.0)
 
         PersonDebtDetailUiState(
             summary = summary,
@@ -327,6 +324,7 @@ class PersonDebtDetailViewModel(
         val debtType = summary?.debtType
             ?: if (state.account?.subType == AccountSubType.RECEIVABLE) DebtType.LENT_TO_OTHER else DebtType.BORROWED_FROM_OTHER
 
+        if (!isRepaymentInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.recordRepayment(
@@ -340,6 +338,8 @@ class PersonDebtDetailViewModel(
                 _userMessage.trySend("Repayment recorded successfully.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record repayment")
+            } finally {
+                isRepaymentInFlight.set(false)
             }
         }
     }
@@ -355,6 +355,7 @@ class PersonDebtDetailViewModel(
             _userMessage.trySend("Unable to resolve debt record.")
             return
         }
+        if (!isPrincipalInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.recordAdditionalPersonalPrincipal(
@@ -372,6 +373,8 @@ class PersonDebtDetailViewModel(
                 )
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record transaction")
+            } finally {
+                isPrincipalInFlight.set(false)
             }
         }
     }
@@ -396,7 +399,7 @@ class PersonDebtDetailViewModel(
         val isLent =
             state.summary?.debtType == DebtType.LENT_TO_OTHER || state.account?.subType == AccountSubType.RECEIVABLE
         val statusText = when {
-            balance <= 0.001 -> "Settled in Full ($currencySymbol 0.00)"
+            abs(balance) <= 0.005 -> "Settled in Full ($currencySymbol 0.00)"
             isLent -> "Owes You: $currencySymbol${
                 com.fidluc.moneymanager.core.utils.formatFixed(
                     balance,
@@ -447,6 +450,7 @@ class PersonDebtDetailViewModel(
 
     fun writeOffBadDebt(amount: Double, notes: String) {
         val summary = uiState.value.summary ?: return
+        if (!isWriteOffInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.writeOffBadDebt(
@@ -457,12 +461,15 @@ class PersonDebtDetailViewModel(
                 _userMessage.trySend("Bad debt written off")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to write off bad debt")
+            } finally {
+                isWriteOffInFlight.set(false)
             }
         }
     }
 
     fun recoverBadDebt(amount: Double, depositAccountId: Long, notes: String) {
         val summary = uiState.value.summary ?: return
+        if (!isRecoveryInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.recoverBadDebt(
@@ -474,6 +481,8 @@ class PersonDebtDetailViewModel(
                 _userMessage.trySend("Bad debt recovery recorded")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record recovery")
+            } finally {
+                isRecoveryInFlight.set(false)
             }
         }
     }

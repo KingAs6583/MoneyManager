@@ -101,4 +101,70 @@ class CalendarDayDeduplicatorTest {
         )
         assertEquals(StagedDuplicateStatus.NONE, oppositeDir.status)
     }
+
+    @Test
+    fun matchRow_fingerprintConsumedOneToOne() {
+        val t1 = ts(2026, 8, 10, 12, 0)
+        val ledgerEntry = CalendarCandidate(
+            journalId = 99L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(ledgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val first = index.matchRow(
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        val second = index.matchRow(
+            timestamp = t1,
+            amount = 250.0,
+            isDebit = true,
+            description = "Bus Pass",
+            fingerprint = "shared-fp-1"
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, first.status)
+        assertEquals(99L, first.matchedJournalId)
+        assertEquals(StagedDuplicateStatus.NONE, second.status)
+    }
+
+    @Test
+    fun matchRow_threeIdenticalPendingSandboxRows_allPeersStayVisible() {
+        val t1 = ts(2026, 8, 12, 10, 0)
+        val r1 = CalendarCandidate(
+            journalId = null,
+            stagedId = 1L,
+            timestamp = t1,
+            amount = 150.0,
+            isDebit = true,
+            description = "COFFEE SHOP",
+            fingerprint = "fp-dup"
+        )
+        val r2 = r1.copy(stagedId = 2L)
+        val r3 = r1.copy(stagedId = 3L)
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = emptyList(),
+            pendingSandboxCandidates = listOf(r1, r2, r3),
+            timeZone = timeZone
+        )
+
+        val m1 = index.matchRow(t1, 150.0, true, "COFFEE SHOP", "fp-dup", excludeStagedId = 1L)
+        val m2 = index.matchRow(t1, 150.0, true, "COFFEE SHOP", "fp-dup", excludeStagedId = 2L)
+        val m3 = index.matchRow(t1, 150.0, true, "COFFEE SHOP", "fp-dup", excludeStagedId = 3L)
+
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, m1.status)
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, m2.status)
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, m3.status)
+    }
 }

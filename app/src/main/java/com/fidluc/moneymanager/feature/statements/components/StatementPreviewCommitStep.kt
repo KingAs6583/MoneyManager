@@ -130,6 +130,8 @@ fun StatementPreviewCommitStep(
     }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
     val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+    val scopedSelectedForMoveCount =
+        remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
     val scopedReadyCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyCount } }
     val scopedUncatCount =
         remember(scopedSummaries) { scopedSummaries.sumOf { it.uncategorizedCount } }
@@ -517,6 +519,7 @@ fun StatementPreviewCommitStep(
                     if (advancedOptionsEnabled && selectedAccountFilterId != null) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
                             statementClosingBalanceInput.trim().toDoubleOrNull()
+                                ?.takeIf { it.isFinite() }
                         }
                         val projectedBalance =
                             targetAccountBalance + scopedReadyInflow - scopedReadyOutflow
@@ -724,13 +727,13 @@ fun StatementPreviewCommitStep(
 
         item(key = "sandbox_footer") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeTab == SandboxTab.UNCATEGORIZED && scopedTotalCount > 0) {
+                if (activeTab == SandboxTab.UNCATEGORIZED && scopedSelectedForMoveCount > 0) {
                     OutlinedButton(
                         onClick = onCommitRemainingUncatClick,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Move Uncategorized ($scopedTotalCount)",
+                            text = "Move Queued for Import ($scopedSelectedForMoveCount)",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

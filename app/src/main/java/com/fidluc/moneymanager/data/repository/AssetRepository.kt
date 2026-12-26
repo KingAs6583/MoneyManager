@@ -20,6 +20,7 @@ import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
+import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -320,11 +321,38 @@ class AssetRepository(
                             else -> leg
                         }
                     }
+                    val existingFinancedCreditLegs = capJournal.legs.filter {
+                        it.entryType == EntryType.CREDIT &&
+                                it.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                    }
                     ledgerDao.updateBalancedTransaction(
                         journalId = capJournal.journal.id,
                         journal = capJournal.journal.copy(description = "Capitalized Asset: $stdName"),
                         legs = updatedLegs
                     )
+                    if (existingFinancedCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                        for (oldLeg in existingFinancedCreditLegs) {
+                            val delta =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    newCreditTotal - oldLeg.amount
+                                )
+                            if (kotlin.math.abs(delta) > 0.0001) {
+                                val debt = debtLoanDao.getDebtLoanByAccountId(oldLeg.accountId)
+                                if (debt != null) {
+                                    val newPrincipal =
+                                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                            (debt.principalAmount + delta).coerceAtLeast(0.0)
+                                        )
+                                    debtLoanDao.updateDebtLoan(
+                                        debt.copy(
+                                            principalAmount = newPrincipal,
+                                            updatedAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -365,9 +393,26 @@ class AssetRepository(
 
             val account = accountDao?.getAccountById(asset.accountId)
             if (account != null) {
+                val nameChanged =
+                    existing != null && !existing.assetName.equals(stdName, ignoreCase = true)
+                val targetAccountName = if (nameChanged) {
+                    val existingNames = accountDao.getAllAccounts()
+                        .filter { it.id != account.id }
+                        .map { it.name.lowercase() }
+                        .toSet()
+                    var uniqueName = stdName
+                    var suffix = 2
+                    while (uniqueName.lowercase() in existingNames) {
+                        uniqueName = "$stdName ($suffix)"
+                        suffix++
+                    }
+                    uniqueName
+                } else {
+                    account.name
+                }
                 accountDao.updateAccount(
                     account.copy(
-                        name = stdName,
+                        name = targetAccountName,
                         notes = asset.notes.trim(),
                         includeInNetWorth = asset.includeInNetWorth,
                         updatedAt = System.currentTimeMillis()
@@ -451,9 +496,12 @@ class AssetRepository(
 
             val stdAssetName = assetName.toStandardizedName()
 
+            val existingAssetNames = accDao.getAllAccounts()
+                .map { it.name.lowercase() }
+                .toSet()
             var uniqueAccountName = stdAssetName
             var suffix = 2
-            while (accDao.getAccountByName(uniqueAccountName) != null) {
+            while (uniqueAccountName.lowercase() in existingAssetNames) {
                 uniqueAccountName = "$stdAssetName ($suffix)"
                 suffix++
             }
@@ -539,18 +587,30 @@ class AssetRepository(
 
                 // Credit Financed / Loan Account
                 if (roundedFinanced > 0.0) {
+                    require(loanInterestRate.isFinite() && loanInterestRate >= 0.0) {
+                        "Loan interest rate must be a finite non-negative number."
+                    }
+                    require(loanEmiAmount == null || (loanEmiAmount.isFinite() && loanEmiAmount >= 0.0)) {
+                        "Loan EMI amount must be a finite non-negative number."
+                    }
+                    var financedExistingLoan = false
                     val targetLoanAccountId: Long = loanAccountId
                         ?.also { existingLoanAccId ->
                             if (debtLoanDao != null) {
                                 val existingLoan =
                                     debtLoanDao.getDebtLoanByAccountId(existingLoanAccId)
-                                if (existingLoan != null && existingLoan.assetId == null) {
+                                if (existingLoan != null) {
                                     debtLoanDao.updateDebtLoan(
                                         existingLoan.copy(
-                                            assetId = assetId,
+                                            assetId = existingLoan.assetId ?: assetId,
+                                            principalAmount = FinancialMathUtils.roundFiat(
+                                                existingLoan.principalAmount + roundedFinanced
+                                            ),
+                                            status = DebtStatus.ACTIVE,
                                             updatedAt = System.currentTimeMillis()
                                         )
                                     )
+                                    financedExistingLoan = true
                                 }
                             }
                         }
@@ -563,7 +623,10 @@ class AssetRepository(
                             }
                             var loanAccountName = baseLoanName
                             var loanSuffix = 2
-                            while (accDao.getAccountByName(loanAccountName) != null) {
+                            val existingAccountNames = accDao.getAllAccounts()
+                                .map { it.name.lowercase() }
+                                .toSet()
+                            while (loanAccountName.lowercase() in existingAccountNames) {
                                 loanAccountName = "$baseLoanName ($loanSuffix)"
                                 loanSuffix++
                             }
@@ -603,6 +666,11 @@ class AssetRepository(
                             accountId = targetLoanAccountId,
                             amount = roundedFinanced,
                             entryType = EntryType.CREDIT,
+                            postingTag = if (financedExistingLoan) {
+                                com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                            } else {
+                                null
+                            },
                             notes = "Financed principal"
                         )
                     )
@@ -717,11 +785,12 @@ class AssetRepository(
                 (asset.purchaseCost - accumulatedDepreciation).coerceAtLeast(0.0)
             )
             val isNoProceedsDisposal = disposalType == "SCRAPPED" || disposalType == "DONATED"
-            val effectiveSellingFees = if (isNoProceedsDisposal && destinationAccountId == null) {
-                0.0
-            } else {
-                roundedSellingFees
+            if (isNoProceedsDisposal && roundedSellingFees > 0.0 && destinationAccountId == null) {
+                throw IllegalArgumentException(
+                    "Funding account is required when disposal fees are positive."
+                )
             }
+            val effectiveSellingFees = roundedSellingFees
             val signedNetProceeds = if (isNoProceedsDisposal) {
                 FinancialMathUtils.roundFiat(-effectiveSellingFees)
             } else {

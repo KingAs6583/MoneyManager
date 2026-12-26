@@ -271,33 +271,84 @@ fun AddCapitalizedAssetScreen(
         downPaymentText,
         financedText,
         selectedLoanAccountId,
-        newLoanName
+        newLoanName,
+        loanInterestRateText,
+        loanTenureMonthsText,
+        loanPaymentDueDayText,
+        loanEmiAmountText
     ) {
         if (name.isBlank()) return@remember false
         if (selectedCategory == null) return@remember false
         if (isEditMode) {
             if (!canEditCost) return@remember true
             val editedCost = costText.toDoubleOrNull() ?: 0.0
-            return@remember editedCost > 0.0
+            return@remember editedCost.isFinite() && editedCost > 0.0
         }
         val cost = costText.toDoubleOrNull() ?: 0.0
-        if (cost <= 0.0) return@remember false
+        if (!cost.isFinite() || cost <= 0.0) return@remember false
         if (isOpeningBalance) return@remember true
+        val frictionalTrimmed = frictionalText.trim()
+        val frictionalAmt = if (frictionalTrimmed.isEmpty()) {
+            0.0
+        } else {
+            frictionalTrimmed.toDoubleOrNull() ?: return@remember false
+        }
+        if (!frictionalAmt.isFinite() || frictionalAmt < 0.0) return@remember false
         if (paymentOption == "CASH") {
             return@remember selectedBankAccountId != null
         }
+        val rateTrimmed = loanInterestRateText.trim()
+        val rateValid = if (rateTrimmed.isEmpty()) true else {
+            val r = rateTrimmed.toDoubleOrNull()
+            r != null && r.isFinite() && r in 0.0..100.0
+        }
+        val tenureTrimmed = loanTenureMonthsText.trim()
+        val tenureValid = if (tenureTrimmed.isEmpty()) true else {
+            val t = tenureTrimmed.toIntOrNull()
+            t != null && t in 1..600
+        }
+        val dueDayTrimmed = loanPaymentDueDayText.trim()
+        val dueDayValid = if (dueDayTrimmed.isEmpty()) true else {
+            val d = dueDayTrimmed.toIntOrNull()
+            d != null && d in 1..31
+        }
+        val emiTrimmed = loanEmiAmountText.trim()
+        val emiValid = if (emiTrimmed.isEmpty()) true else {
+            val e = emiTrimmed.toDoubleOrNull()
+            e != null && e.isFinite() && e > 0.0
+        }
+        val isCreatingNewLoan = selectedLoanAccountId == null
+        val newLoanTermsValid =
+            !isCreatingNewLoan || (rateValid && tenureValid && dueDayValid && emiValid)
         if (paymentOption == "LOAN") {
-            return@remember selectedLoanAccountId != null || newLoanName.isNotBlank()
+            return@remember (selectedLoanAccountId != null || newLoanName.isNotBlank()) &&
+                    newLoanTermsValid
         }
         if (paymentOption != "SPLIT") return@remember true
-        val total = cost + (frictionalText.toDoubleOrNull() ?: 0.0)
-        val downPaymentAmt = downPaymentText.toDoubleOrNull() ?: 0.0
-        val financedAmt = financedText.toDoubleOrNull() ?: 0.0
+        val total = cost + frictionalAmt
+        val downTrimmed = downPaymentText.trim()
+        val downPaymentAmt = if (downTrimmed.isEmpty()) {
+            0.0
+        } else {
+            downTrimmed.toDoubleOrNull() ?: return@remember false
+        }
+        val financedTrimmed = financedText.trim()
+        val financedAmt = if (financedTrimmed.isEmpty()) {
+            0.0
+        } else {
+            financedTrimmed.toDoubleOrNull() ?: return@remember false
+        }
+        if (!downPaymentAmt.isFinite() || downPaymentAmt < 0.0 ||
+            !financedAmt.isFinite() || financedAmt < 0.0
+        ) {
+            return@remember false
+        }
         val splitSum = downPaymentAmt + financedAmt
         val hasBankSource = downPaymentAmt <= 0.0 || selectedBankAccountId != null
         val hasLoanSource =
             financedAmt <= 0.0 || selectedLoanAccountId != null || newLoanName.isNotBlank()
-        abs(total - splitSum) < 0.01 && hasBankSource && hasLoanSource
+        abs(total - splitSum) < 0.01 && hasBankSource && hasLoanSource &&
+                (financedAmt <= 0.0 || newLoanTermsValid)
     }
 
     var validationErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -738,6 +789,34 @@ fun AddCapitalizedAssetScreen(
                                     (financedText.toDoubleOrNull() ?: 0.0) > 0.0 &&
                                     selectedLoanAccountId == null && newLoanName.isBlank() ->
                                 "Please select an existing loan or enter a new lender name."
+
+                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
+                                ?: 0.0) > 0.0)) &&
+                                    loanInterestRateText.isNotBlank() &&
+                                    (loanInterestRateText.trim().toDoubleOrNull()
+                                        ?.let { !it.isFinite() || it !in 0.0..100.0 } ?: true) ->
+                                "Interest rate must be a valid number between 0 and 100."
+
+                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
+                                ?: 0.0) > 0.0)) &&
+                                    loanTenureMonthsText.isNotBlank() &&
+                                    (loanTenureMonthsText.trim().toIntOrNull()
+                                        ?.let { it !in 1..600 } ?: true) ->
+                                "Tenure must be a whole number between 1 and 600 months."
+
+                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
+                                ?: 0.0) > 0.0)) &&
+                                    loanPaymentDueDayText.isNotBlank() &&
+                                    (loanPaymentDueDayText.trim().toIntOrNull()
+                                        ?.let { it !in 1..31 } ?: true) ->
+                                "EMI due day must be a whole number between 1 and 31."
+
+                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
+                                ?: 0.0) > 0.0)) &&
+                                    loanEmiAmountText.isNotBlank() &&
+                                    (loanEmiAmountText.trim().toDoubleOrNull()
+                                        ?.let { !it.isFinite() || it <= 0.0 } ?: true) ->
+                                "EMI amount must be a valid number greater than 0."
 
                             else -> "Please complete all required fields."
                         }

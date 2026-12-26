@@ -82,8 +82,6 @@ fun AccountCategoryHubScreen(
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
-    onNavigateToCreateGoal: () -> Unit = {},
-    onNavigateToEditGoal: (goalId: Long) -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
     onNavigateToPayBill: (accountId: Long, amount: Double?) -> Unit = { _, _ -> },

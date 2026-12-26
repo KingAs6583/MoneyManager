@@ -57,6 +57,7 @@ fun CreateEnvelopeRuleScreen(
     val incomeCategories by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
     val existingRule by viewModel.existingRule.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -295,7 +296,8 @@ fun CreateEnvelopeRuleScreen(
                         )
                     }
                 },
-                enabled = selectedCategory != null &&
+                enabled = !isSaving &&
+                        selectedCategory != null &&
                         selectedTargetEnvelope != null &&
                         (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),

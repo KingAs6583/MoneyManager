@@ -295,9 +295,10 @@ class InvestmentsViewModel(
         grossSalePrice: Double = 0.0,
         sellingFees: Double = 0.0,
         destinationAccountId: Long? = null,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) = assetDelegate.disposeAsset(
-        assetId, disposalType, grossSalePrice, sellingFees, destinationAccountId, notes
+        assetId, disposalType, grossSalePrice, sellingFees, destinationAccountId, notes, onSuccess
     )
 
     fun approveDepreciation(schedule: DepreciationScheduleEntity) =

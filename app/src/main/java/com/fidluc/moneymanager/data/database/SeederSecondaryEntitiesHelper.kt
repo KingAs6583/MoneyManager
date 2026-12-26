@@ -4,7 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Helper object for [DatabaseSeeder] that seeds secondary domain tables (investments, trades,
- * corporate actions, debts, goals, bookmarks, recurring rules, fiscal snapshots, custom tax).
+ * corporate actions, debts, bookmarks, recurring rules, fiscal snapshots, custom tax).
  */
 internal object SeederSecondaryEntitiesHelper {
 
@@ -13,7 +13,6 @@ internal object SeederSecondaryEntitiesHelper {
         seedInvestmentTrades(db, t)
         seedCorporateActions(db, t)
         seedDebtLoans(db, t)
-        seedFinancialGoals(db, t)
         seedTransactionBookmarks(db, t)
         seedRecurringTransactions(db, t)
         seedAccountFiscalSnapshots(db, t)
@@ -129,25 +128,6 @@ internal object SeederSecondaryEntitiesHelper {
         db.execSQL(
             "INSERT OR REPLACE INTO debt_loans (id, account_id, asset_id, counterparty_name, debt_type, principal_amount, interest_rate, tenure_months, payment_due_day, start_date, due_date, emi_amount, status, notes, updated_at) " +
                     "VALUES (6, 23, NULL, 'FPL Technologies / OneCard', 'CREDIT_CARD', 18500.0, 36.0, NULL, 8, ${t.fortyDaysAgo}, ${t.inTwelveDays}, NULL, 'ACTIVE', 'Revolving credit card debt facility', ${t.now})"
-        )
-    }
-
-    private fun seedFinancialGoals(db: SupportSQLiteDatabase, t: DatabaseSeeder.SeederTimeline) {
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (1, 'Emergency 6-Month Safety Net', 150000.0, 50000.0, ${t.inNinetyDays}, 1, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (2, 'Workstation Laptop Upgrade Fund', 180000.0, 32000.0, ${t.inTwoHundredNinetyDays}, 5, 0, ${t.thirtyThreeDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (3, 'Vehicle Maintenance & Insurance Vault', 50000.0, 25000.0, ${t.inNinetyDays}, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (4, 'Japan Spring Cherry Blossom Vacation', 150000.0, 150000.0, ${t.thirtyDaysAgo}, 6, 1, ${t.seventyFiveDaysAgo}, ${t.now})"
         )
     }
 

@@ -40,11 +40,12 @@ internal object BackupSqliteValidator {
         "journal_entries" to setOf(
             "id", "timestamp", "description", "reference_no", "source_type", "is_voided",
             "reversal_of_id", "import_batch_id", "linked_asset_id", "linked_parent_journal_id",
-            "tax_amount", "frictional_cost", "created_at", "updated_at"
+            "tax_amount", "frictional_cost", "split_gross_tax_amount",
+            "split_gross_friction_amount", "created_at", "updated_at"
         ),
         "ledger_entries" to setOf(
             "id", "journal_id", "account_id", "envelope_id", "amount", "entry_type",
-            "currency", "exchange_rate", "notes"
+            "currency", "exchange_rate", "posting_tag", "notes"
         ),
         "envelopes" to setOf(
             "id", "name", "color_hex", "icon_name", "target_monthly_budget", "cap_amount",
@@ -116,17 +117,14 @@ internal object BackupSqliteValidator {
         ),
         "recurring_transactions" to setOf(
             "id", "title", "amount", "from_account_id", "to_account_id", "envelope_id",
+            "debt_loan_id",
             "frequency", "interval", "next_due_date", "last_executed_date", "auto_post",
             "is_reminder_enabled", "reminder_days_before", "is_active", "notes",
             "created_at", "updated_at"
         ),
-        "financial_goals" to setOf(
-            "id", "name", "target_amount", "saved_amount", "target_date", "envelope_id",
-            "icon_name", "color_hex", "is_completed", "notes", "created_at", "updated_at"
-        ),
         "transaction_bookmarks" to setOf(
             "id", "title", "amount", "transaction_type", "from_account_id", "to_account_id",
-            "envelope_id", "has_tax", "tax_rate", "tax_mode", "tax_account_id",
+            "envelope_id", "debt_loan_id", "has_tax", "tax_rate", "tax_mode", "tax_account_id",
             "inherit_tax_from_profile", "notes", "order_index", "created_at", "updated_at"
         ),
         "account_fiscal_snapshots" to setOf(
@@ -183,7 +181,8 @@ internal object BackupSqliteValidator {
 
     fun verifyDatabaseIntegrity(
         file: File,
-        requireExportMetadata: Boolean = true
+        requireExportMetadata: Boolean = true,
+        allowLegacyMissingPostingTag: Boolean = false
     ): Pair<Boolean, String> {
         return try {
             // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
@@ -214,10 +213,17 @@ internal object BackupSqliteValidator {
                 }
                 AppLogger.d(TAG, "Candidate database contains tables: $tableNames")
 
-                val requiredSchema = if (requireExportMetadata) {
+                val baseSchema = if (requireExportMetadata) {
                     REQUIRED_TABLE_COLUMNS
                 } else {
                     REQUIRED_TABLE_COLUMNS - "export_metadata"
+                }
+                val requiredSchema = if (allowLegacyMissingPostingTag) {
+                    baseSchema.mapValues { (table, cols) ->
+                        if (table == "ledger_entries") cols - "posting_tag" else cols
+                    }
+                } else {
+                    baseSchema
                 }
 
                 val missingTables =

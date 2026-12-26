@@ -38,7 +38,7 @@ internal class PersonalDebtLedgerDelegate(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-            require(amount > 0.0) { "Write-off amount must be greater than zero" }
+            require(amount.isFinite() && amount > 0.0) { "Write-off amount must be greater than zero" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
                 ?: throw IllegalArgumentException("Debt record not found: $debtId")
             require(debt.debtType == DebtType.LENT_TO_OTHER) {
@@ -80,7 +80,12 @@ internal class PersonalDebtLedgerDelegate(
             )
 
             val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-            debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+            val liveBalance = FinancialMathUtils.roundFiat(
+                debtLoanDao.getOutstandingBalance(debt.accountId)
+            )
+            if (kotlin.math.abs(liveBalance) <= 0.005) {
+                debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+            }
             journalId
         }
     }
@@ -95,6 +100,9 @@ internal class PersonalDebtLedgerDelegate(
             require(amount.isFinite() && amount > 0.0) { "Recovery amount must be greater than zero" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
                 ?: throw IllegalArgumentException("Debt record not found: $debtId")
+            require(debt.debtType == DebtType.LENT_TO_OTHER) {
+                "Only lent receivables can record bad debt recovery."
+            }
 
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount > 0.0) { "Recovery amount must be at least 0.01" }
@@ -129,7 +137,8 @@ internal class PersonalDebtLedgerDelegate(
                     accountId = recoveryIncomeId,
                     amount = roundedAmount,
                     entryType = EntryType.CREDIT,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_RECOVERY
                 ),
                 // 2. Receive cash/bank deposit and immediately settle the reinstated receivable.
                 LedgerEntryEntity(

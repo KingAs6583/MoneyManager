@@ -62,6 +62,15 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val expenseCategories by app.accountRepository
             .observeAccountsByType(AccountType.EXPENSE)
             .collectAsStateWithLifecycle(initialValue = emptyList())
+        val allAccountsIncludingArchived by app.accountRepository
+            .observeAllAccountsIncludingArchived()
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val allExpenseCategoryIds = remember(allAccountsIncludingArchived) {
+            allAccountsIncludingArchived
+                .filter { it.type == AccountType.EXPENSE }
+                .map { it.id }
+                .toSet()
+        }
         val editJournalId = route.editJournalId
         var loadedJournal by remember(editJournalId) {
             mutableStateOf<com.fidluc.moneymanager.data.database.model.JournalWithLegs?>(null)
@@ -88,46 +97,87 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val selectedLoan = remember(loanOptions, editLoanEntity, route.debtLoanId) {
             editLoanEntity ?: loanOptions.firstOrNull { it.id == route.debtLoanId }
         }
-        val editPrincipal = remember(loadedJournal, selectedLoan) {
+        val isEditingTopUp = remember(loadedJournal, selectedLoan, route.initialTab) {
+            val jwl = loadedJournal
+            val loanAccId = selectedLoan?.accountId
+            route.initialTab == 2 || (jwl != null && loanAccId != null &&
+                    com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                        jwl,
+                        loanAccId
+                    ))
+        }
+        val editPrincipal = remember(loadedJournal, selectedLoan, isEditingTopUp) {
             val jwl = loadedJournal ?: return@remember null
             val loanAccId = selectedLoan?.accountId ?: return@remember null
-            jwl.legs.filter { it.accountId == loanAccId && it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT }
+            val targetEntryType = if (isEditingTopUp) {
+                com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+            } else {
+                com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+            }
+            jwl.legs.filter { it.accountId == loanAccId && it.entryType == targetEntryType }
                 .sumOf { it.amount }
         }
-        val editInterest = remember(loadedJournal, selectedLoan, expenseCategories) {
+        val editInterest =
+            remember(loadedJournal, selectedLoan, allExpenseCategoryIds, isEditingTopUp) {
+                if (isEditingTopUp) return@remember 0.0
             val jwl = loadedJournal ?: return@remember null
             if (selectedLoan == null) return@remember null
-            val expIds = expenseCategories.map { it.id }.toSet()
             jwl.legs.filter {
-                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in expIds &&
+                val tag = it.postingTag
+                val isTaggedInterest =
+                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
+                val isLegacyInterest = tag == null &&
+                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in allExpenseCategoryIds &&
                         !it.notes.contains("Foreclosure", ignoreCase = true)
+                isTaggedInterest || isLegacyInterest
             }.sumOf { it.amount }
         }
-        val editForeclosure = remember(loadedJournal, selectedLoan, expenseCategories) {
+        val editForeclosure =
+            remember(loadedJournal, selectedLoan, allExpenseCategoryIds, isEditingTopUp) {
+                if (isEditingTopUp) return@remember 0.0
             val jwl = loadedJournal ?: return@remember null
             if (selectedLoan == null) return@remember null
-            val expIds = expenseCategories.map { it.id }.toSet()
             jwl.legs.filter {
-                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in expIds &&
+                val tag = it.postingTag
+                val isTaggedForeclosure =
+                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
+                val isLegacyForeclosure = tag == null &&
+                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in allExpenseCategoryIds &&
                         it.notes.contains("Foreclosure", ignoreCase = true)
+                isTaggedForeclosure || isLegacyForeclosure
             }.sumOf { it.amount }
         }
-        val editBankId = remember(loadedJournal) {
-            loadedJournal?.legs?.firstOrNull {
-                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
-            }?.accountId
+        val editBankId = remember(loadedJournal, isEditingTopUp) {
+            val targetEntryType = if (isEditingTopUp) {
+                com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+            } else {
+                com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+            }
+            loadedJournal?.legs?.firstOrNull { it.entryType == targetEntryType }?.accountId
         }
-        val editInterestExpenseAccId = remember(loadedJournal, expenseCategories) {
-            val expIds = expenseCategories.map { it.id }.toSet()
+        val editInterestExpenseAccId =
+            remember(loadedJournal, allExpenseCategoryIds, isEditingTopUp) {
+                if (isEditingTopUp) return@remember null
             loadedJournal?.legs?.firstOrNull {
-                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in expIds &&
+                val tag = it.postingTag
+                val isTaggedInterest =
+                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
+                val isLegacyInterest = tag == null &&
+                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                        it.accountId in allExpenseCategoryIds &&
                         !it.notes.contains("Foreclosure", ignoreCase = true)
+                isTaggedInterest || isLegacyInterest
             }?.accountId
         }
-        val editTab = if ((editForeclosure ?: 0.0) > 0.0) 1 else 0
+        val editTab = when {
+            isEditingTopUp -> 2
+            (editForeclosure ?: 0.0) > 0.0 -> 1
+            else -> 0
+        }
+        val isEditDataReady = editJournalId == null || editJournalId <= 0L ||
+                (loadedJournal != null && selectedLoan != null && allAccountsIncludingArchived.isNotEmpty())
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
             editJournalId = editJournalId,
@@ -137,10 +187,15 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             initialBankAccountId = editBankId,
             initialInterestExpenseAccountId = editInterestExpenseAccId,
             initialNotes = loadedJournal?.legs?.firstOrNull {
-                it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                it.entryType == if (isEditingTopUp) {
+                    com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                } else {
+                    com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                }
             }?.notes,
             initialTimestamp = loadedJournal?.journal?.timestamp,
             initialTab = editTab,
+            isEditDataReady = isEditDataReady,
             activeLoans = loanOptions,
             loanRemainingBalances = loanRemainingBalances,
             bankAccounts = bankAccounts,
@@ -175,13 +230,24 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                 }
             },
             onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
-                app.debtLoanRepository.recordLoanTopUp(
-                    debtId = debtId,
-                    amount = amount,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp
-                )
+                if (editJournalId != null && editJournalId > 0L) {
+                    app.debtLoanRepository.updateLoanTopUp(
+                        journalId = editJournalId,
+                        debtId = debtId,
+                        amount = amount,
+                        bankAccountId = bankId,
+                        notes = notes,
+                        timestamp = timestamp
+                    )
+                } else {
+                    app.debtLoanRepository.recordLoanTopUp(
+                        debtId = debtId,
+                        amount = amount,
+                        bankAccountId = bankId,
+                        notes = notes,
+                        timestamp = timestamp
+                    )
+                }
             },
             onCreateNewLoan = {
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = "FORMAL_LOAN"))

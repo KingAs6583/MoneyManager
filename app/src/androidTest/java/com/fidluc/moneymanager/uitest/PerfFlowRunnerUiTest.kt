@@ -40,6 +40,7 @@ import org.junit.runners.MethodSorters
  * Seeding is isolated in `seedDemoOnly` / `seedStress10kOnly` so individual flow
  * benchmarks only measure runtime UI, rendering, memory, and CPU hotspots.
  */
+@PerfBenchmark
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4::class)
 class PerfFlowRunnerUiTest {
