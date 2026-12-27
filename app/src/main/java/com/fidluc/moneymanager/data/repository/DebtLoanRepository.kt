@@ -613,6 +613,41 @@ class DebtLoanRepository(
             debtLoanDao.getDebtLoanByAccountId(accountId)
         }
 
+    suspend fun ensurePersonalDebtLoanForAccount(accountId: Long): DebtLoanEntity? =
+        withContext(ioDispatcher) {
+            debtLoanDao.getDebtLoanByAccountId(accountId)?.let { return@withContext it }
+            val account = accountDao.getAccountById(accountId) ?: return@withContext null
+            val debtType = when (account.subType) {
+                AccountSubType.RECEIVABLE -> DebtType.LENT_TO_OTHER
+                AccountSubType.PAYABLE -> DebtType.BORROWED_FROM_OTHER
+                else -> return@withContext null
+            }
+            val cleanCounterparty = stripDebtAccountPrefix(account.name)
+            val now = System.currentTimeMillis()
+            val principal = kotlin.math.abs(debtLoanDao.getOutstandingBalance(accountId))
+                .takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val entity = DebtLoanEntity(
+                accountId = accountId,
+                counterpartyName = cleanCounterparty,
+                debtType = debtType,
+                principalAmount = principal,
+                interestRate = 0.0,
+                startDate = now,
+                status = DebtStatus.ACTIVE,
+                updatedAt = now
+            )
+            val newId = debtLoanDao.insertDebtLoan(entity)
+            debtLoanDao.getDebtLoanById(newId) ?: entity.copy(id = newId)
+        }
+
+    private fun stripDebtAccountPrefix(raw: String): String {
+        val trimmed = raw.trim()
+        val prefixes = listOf("lent:", "owe:", "receivable:", "payable:")
+        val matched = prefixes.firstOrNull { trimmed.startsWith(it, ignoreCase = true) }
+        val stripped = if (matched != null) trimmed.substring(matched.length).trim() else trimmed
+        return stripped.ifEmpty { trimmed }
+    }
+
     suspend fun getJournalWithLegsById(journalId: Long): JournalWithLegs? =
         withContext(ioDispatcher) {
             ledgerDao.getJournalWithLegsById(journalId)

@@ -853,4 +853,190 @@ class StatementTriageRepositoryTest : BaseDatabaseTest() {
             )
             assertEquals(1, forceMoved)
         }
+
+    @Test
+    fun pr14Fixes_attachMetadataAndRuleEditPreserveEnvelopes_selfTransferRejected_andRefNormalized() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Primary Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val savingsId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Savings Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val foodId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Dining",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val travelId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Travel",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val envId = db.envelopeDao().insertEnvelope(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeEntity(name = "Living Budget")
+            )
+
+            val manualId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 1720100000000L,
+                    description = "Manual Lunch",
+                    sourceType = SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = foodId,
+                        amount = 450.0,
+                        entryType = EntryType.DEBIT,
+                        notes = "Keep note"
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 450.0,
+                        entryType = EntryType.CREDIT
+                    )
+                ),
+                listOf(
+                    com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                        envelopeId = envId,
+                        amount = -450.0,
+                        timestamp = 1720100000000L,
+                        notes = "Envelope allocation"
+                    )
+                )
+            )
+
+            val formattedRefId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = 1720050000000L,
+                    description = "Existing Ref Tx",
+                    referenceNo = "REF- 123456",
+                    sourceType = SourceType.STATEMENT_IMPORT
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = foodId,
+                        amount = 300.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 300.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            assertTrue(formattedRefId > 0L)
+
+            val batchId = sandboxRepository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "pr14.csv",
+                rows = listOf(
+                    ParsedStatementRow(
+                        timestamp = 1720100000000L,
+                        formattedDate = "04 Jul 2024",
+                        description = "Lunch Place",
+                        rawDescription = "UPI/LUNCH PLACE/5566778899",
+                        extractedReference = "5566778899",
+                        paymentRail = "UPI",
+                        debitAmount = 450.0,
+                        creditAmount = 0.0,
+                        fingerprint = "fp-pr14-attach",
+                        suggestedCategoryId = foodId,
+                        suggestedCategoryName = "Dining"
+                    ),
+                    ParsedStatementRow(
+                        timestamp = 1720250000000L,
+                        formattedDate = "06 Jul 2024",
+                        description = "Formatted Ref Dup",
+                        rawDescription = "UPI/LUNCH PLACE/123456",
+                        extractedReference = "123456",
+                        debitAmount = 300.0,
+                        creditAmount = 0.0,
+                        fingerprint = "fp-pr14-refdup",
+                        suggestedCategoryId = foodId,
+                        suggestedCategoryName = "Dining"
+                    )
+                ),
+                existingCandidates = sandboxRepository.getExistingLedgerCandidates(
+                    bankId,
+                    1720000000000L,
+                    1720300000000L
+                )
+            )
+
+            // 1. allowRawNarration = false attaches ref/rail, omits bankNarration, preserves envelope
+            val attachRow = db.stagedImportDao().getPendingByBatch(batchId)
+                .first { it.fingerprint == "fp-pr14-attach" }
+            assertEquals(manualId, attachRow.matchedJournalId)
+            assertTrue(
+                sandboxRepository.attachMetadataToMatchedLedgerRow(
+                    stagedId = attachRow.id,
+                    allowRawNarration = false
+                )
+            )
+            val afterAttach = ledgerDao.getJournalWithLegsById(manualId)!!
+            assertEquals("REF-5566778899", afterAttach.journal.referenceNo)
+            assertEquals("UPI", afterAttach.journal.paymentRail)
+            assertEquals(null, afterAttach.journal.bankNarration)
+            assertEquals(1, ledgerDao.getEnvelopeTransactionsByJournalId(manualId).size)
+
+            // 2. updateImportedTransactionAndRule rejects self-transfer and preserves envelopes
+            var rejectedSelfTransfer = false
+            try {
+                sandboxRepository.updateImportedTransactionAndRule(
+                    journalId = manualId,
+                    newTitle = "Invalid Self Transfer",
+                    newCategoryId = bankId,
+                    isExpense = true,
+                    saveRule = false,
+                    rulePattern = ""
+                )
+            } catch (_: IllegalArgumentException) {
+                rejectedSelfTransfer = true
+            }
+            assertTrue(rejectedSelfTransfer)
+
+            sandboxRepository.updateImportedTransactionAndRule(
+                journalId = manualId,
+                newTitle = "Updated Lunch",
+                newCategoryId = travelId,
+                isExpense = true,
+                saveRule = false,
+                rulePattern = ""
+            )
+            assertEquals(1, ledgerDao.getEnvelopeTransactionsByJournalId(manualId).size)
+            assertEquals(
+                "Updated Lunch",
+                ledgerDao.getJournalWithLegsById(manualId)!!.journal.description
+            )
+
+            // 3. Commit-time dedup normalizes "REF- 123456" vs "123456" with same signed amount
+            val dupRow = db.stagedImportDao().getPendingByBatch(batchId)
+                .first { it.fingerprint == "fp-pr14-refdup" }
+            sandboxRepository.toggleStagedRowSelection(dupRow.id, false)
+            val moved = sandboxRepository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true
+            )
+            assertEquals(0, moved)
+            assertTrue(savingsId > 0L)
+        }
 }

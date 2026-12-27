@@ -203,9 +203,12 @@ class TransactionDetailViewModel(
         isExpense: Boolean,
         saveRule: Boolean,
         rulePattern: String
-    ) {
-        val repo = sandboxRepository ?: return
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    ): Boolean {
+        val repo = sandboxRepository ?: return false
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another update is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 runCatching {
@@ -229,6 +232,7 @@ class TransactionDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
     companion object {

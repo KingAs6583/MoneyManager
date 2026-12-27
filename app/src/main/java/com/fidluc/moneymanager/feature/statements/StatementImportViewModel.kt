@@ -383,8 +383,18 @@ class StatementImportViewModel(
     }
 
     fun attachDuplicateMetadataToExisting(stagedId: Long) {
+        val state = _wizardState.value
+        val activeTab = sandboxPreviewState.value.activeSandboxTab
+        val allowRawNarration = if (activeTab == SandboxTab.READY_PREVIEW) {
+            state.includeRawInNotesForClassified
+        } else {
+            state.includeRawInNotesForUncategorized
+        }
         viewModelScope.launch {
-            val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(stagedId)
+            val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(
+                stagedId = stagedId,
+                allowRawNarration = allowRawNarration
+            )
             _userMessage.trySend(
                 if (ok) "Attached ref & narration to existing transaction."
                 else "Could not attach metadata to matched transaction."

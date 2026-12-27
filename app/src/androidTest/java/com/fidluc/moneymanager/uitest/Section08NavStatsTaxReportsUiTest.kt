@@ -627,9 +627,11 @@ class Section08NavStatsTaxReportsUiTest {
         runBlocking {
             TestStateResetter.app.appSettingsDataStore.setBiometricLockEnabled(true)
         }
-        composeRule.waitForText("Inactivity Lock Timeout")
+        scrollToTextInMainList("Inactivity Lock Timeout")
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Inactivity Lock Timeout").performClick()
-        composeRule.waitForText("Immediately")
+        // Wait for an option unique to the sheet ("Immediately" already appears as the row subtitle)
+        composeRule.waitForText("30 seconds")
         listOf("Immediately", "30 seconds", "1 minute", "5 minutes").forEach { label ->
             assertTrue(
                 "Expected '$label' timeout option",
@@ -671,10 +673,11 @@ class Section08NavStatsTaxReportsUiTest {
         qaRow.performClick()
         composeRule.waitForText("Testing & QA Lab")
 
-        // Verify 3 tabs
-        composeRule.onNodeWithText("Overview & DB").assertIsDisplayed()
-        composeRule.onNodeWithText("Automation & Workers").assertIsDisplayed()
-        composeRule.onNodeWithText("Gamification & Labs").assertIsDisplayed()
+        // Verify 4 tabs
+        composeRule.onNodeWithText("DB & Audits").assertIsDisplayed()
+        composeRule.onNodeWithText("Perf & Plans").assertIsDisplayed()
+        composeRule.onNodeWithText("Workers").assertIsDisplayed()
+        composeRule.onNodeWithText("Labs").assertIsDisplayed()
 
         // Toggle Verbose App Console Logging switch ON then OFF
         val loggingSwitch = composeRule.onAllNodes(isToggleable()).onFirst()
@@ -698,10 +701,12 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Run updated_at Timestamp Audit").performClick()
         composeRule.waitForText("PASS: All 12 audited tables", substring = true)
 
-        // Visit remaining 2 tabs briefly to confirm clean rendering
-        composeRule.onNodeWithText("Automation & Workers").performClick()
+        // Visit remaining 3 tabs briefly to confirm clean rendering
+        composeRule.onNodeWithText("Perf & Plans").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Gamification & Labs").performClick()
+        composeRule.onNodeWithText("Workers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Labs").performClick()
         composeRule.waitForIdle()
     }
 

@@ -451,4 +451,60 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             splitVm.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun updateImportedTransactionAndRule_returnsFalseWhenSandboxRepositoryMissing() = runTest {
+        val accepted = viewModel.updateImportedTransactionAndRule(
+            newTitle = "Renamed",
+            newCategoryId = diningId,
+            isExpense = true,
+            saveRule = false,
+            rulePattern = ""
+        )
+        assertFalse(accepted)
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_statementImportP2p_routesToDebtOrLoan() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "Main Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val receivable = AccountEntity(
+            id = 42L,
+            name = "Receivable: Alex",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 55L,
+                timestamp = 1_720_000_000_000L,
+                description = "UPI Alex",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 55L,
+                    accountId = 42L,
+                    amount = 1500.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 55L,
+                    accountId = 1L,
+                    amount = 1500.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 42L to receivable))
+        assertEquals(
+            TransactionEditTarget.DebtOrLoan(accountId = 42L, isOpeningBalance = false),
+            target
+        )
+    }
 }

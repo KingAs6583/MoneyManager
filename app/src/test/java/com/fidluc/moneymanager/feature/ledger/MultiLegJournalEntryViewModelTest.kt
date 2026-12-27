@@ -245,4 +245,66 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
         val persisted = ledgerDao.getJournalWithLegsById(savedId)!!
         assertTrue(persisted.legs.any { it.accountId == advTaxId && it.entryType == EntryType.DEBIT })
     }
+
+    @Test
+    fun updateLegAmount_rejectsMoreThanTwoDecimalsAndMultipleDots() = runTest {
+        val vm = createViewModel()
+        val initial = vm.uiState.first { it.accounts.isNotEmpty() }
+        val rowId = initial.legs[0].id
+
+        vm.updateLegAmount(rowId, "12.34")
+        assertEquals("12.34", vm.uiState.value.legs[0].amountText)
+
+        vm.updateLegAmount(rowId, "12.345")
+        assertEquals("12.34", vm.uiState.value.legs[0].amountText)
+
+        vm.updateLegAmount(rowId, "12.3.4")
+        assertEquals("12.34", vm.uiState.value.legs[0].amountText)
+
+        vm.updateLegAmount(rowId, "")
+        assertEquals("", vm.uiState.value.legs[0].amountText)
+    }
+
+    @Test
+    fun isDirtyAndValidationHint_reflectFormState() = runTest {
+        val vm = createViewModel()
+        val initial = vm.uiState.first { it.accounts.isNotEmpty() }
+
+        assertFalse(initial.isDirty)
+        assertFalse(initial.canSave)
+        assertEquals("Select accounts and enter amounts", initial.validationHint)
+
+        vm.updateLegAccount(initial.legs[0].id, foodId)
+        vm.updateLegAccount(initial.legs[1].id, hdfcBankId)
+        assertTrue(vm.uiState.value.isDirty)
+        assertEquals("Enter a valid amount for every leg", vm.uiState.value.validationHint)
+
+        vm.updateLegAmount(initial.legs[0].id, "100")
+        vm.updateLegAmount(initial.legs[1].id, "100")
+        assertTrue(vm.uiState.value.canSave)
+        assertEquals(null, vm.uiState.value.validationHint)
+    }
+
+    @Test
+    fun voidedJournal_setsEditBlockedAndDisablesSave() = runTest {
+        val createVm = createViewModel()
+        val initial = createVm.uiState.first { it.accounts.isNotEmpty() }
+        createVm.updateDescription("To be voided")
+        createVm.updateLegAccount(initial.legs[0].id, foodId)
+        createVm.updateLegAmount(initial.legs[0].id, "50")
+        createVm.updateLegAccount(initial.legs[1].id, hdfcBankId)
+        createVm.updateLegAmount(initial.legs[1].id, "50")
+        createVm.save()
+        val journalId = createVm.saveSuccessEvent.first()
+
+        transactionRepo.voidTransaction(journalId, reason = "Test void")
+
+        val editVm = createViewModel(editJournalId = journalId)
+        val blocked = editVm.uiState.first { !it.isLoading }
+        assertTrue(blocked.isEditBlocked)
+        assertFalse(blocked.canSave)
+        assertFalse(blocked.isDirty)
+        assertTrue(blocked.editBlockedReason?.contains("Voided", ignoreCase = true) == true)
+        assertEquals(blocked.editBlockedReason, blocked.validationHint)
+    }
 }

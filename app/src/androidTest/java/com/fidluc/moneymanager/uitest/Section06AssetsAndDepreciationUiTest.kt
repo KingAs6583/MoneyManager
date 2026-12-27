@@ -510,34 +510,37 @@ class Section06AssetsAndDepreciationUiTest {
         composeRule.onAllNodesWithText("Select", substring = true).onFirst().assertIsDisplayed()
 
         // Select Category from picker
+        safeCloseKeyboard()
         val catPlaceholder =
             composeRule.onAllNodesWithText("Select Expense Category", substring = true)
         if (catPlaceholder.fetchSemanticsNodes().isNotEmpty()) {
             catPlaceholder.onFirst().performScrollTo().performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodes(
-                    hasText("Repairs", substring = true) and hasAnyAncestor(
-                        isDialog()
-                    )
-                )
-                    .fetchSemanticsNodes().isNotEmpty() ||
-                        composeRule.onAllNodes(
-                            hasText(
-                                "Maintenance",
-                                substring = true
-                            ) and hasAnyAncestor(isDialog())
-                        )
-                            .fetchSemanticsNodes().isNotEmpty()
-            }
-            val repairsNode = composeRule.onAllNodes(
-                hasText("Repairs", substring = true) and hasAnyAncestor(isDialog())
+            composeRule.waitForIdle()
+            val searchNodes = composeRule.onAllNodes(
+                hasText("Search category", substring = true) and hasAnyAncestor(isDialog())
             )
-            if (repairsNode.fetchSemanticsNodes().isNotEmpty()) {
-                repairsNode.onFirst().performClick()
+            if (searchNodes.fetchSemanticsNodes().isNotEmpty()) {
+                searchNodes.onFirst().performTextInput("Repairs")
+                safeCloseKeyboard()
+                composeRule.waitForIdle()
+            }
+            val repairOrMaintMatcher =
+                (hasText("Repairs", substring = true) or hasText(
+                    "Maintenance",
+                    substring = true
+                )) and
+                        hasAnyAncestor(isDialog())
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodes(repairOrMaintMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.waitForIdle()
+            val matches = composeRule.onAllNodes(repairOrMaintMatcher)
+            if (matches.fetchSemanticsNodes().isNotEmpty()) {
+                matches.onLast().performClick()
             } else {
                 composeRule.onAllNodes(
-                    hasText("Maintenance", substring = true) and hasAnyAncestor(isDialog())
-                ).onFirst().performClick()
+                    hasText("Repairs & Maintenance", substring = true)
+                ).onLast().performClick()
             }
         }
 

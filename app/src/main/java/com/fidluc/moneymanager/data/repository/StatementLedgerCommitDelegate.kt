@@ -25,7 +25,6 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -226,7 +225,12 @@ internal class StatementLedgerCommitDelegate(
                     val cents = (FinancialMathUtils.roundFiat(leg.amount) * 100.0).roundToLong()
                     val signedCents = if (leg.entryType == EntryType.DEBIT) cents else -cents
                     if (ref.startsWith("REF-")) {
-                        existingRefSignedCents.add(ref.uppercase(Locale.ROOT) to signedCents)
+                        val normalizedRef = StatementNarrationExtractor.normalizeReference(
+                            ref.removePrefix("REF-")
+                        )
+                        if (normalizedRef != null) {
+                            existingRefSignedCents.add(normalizedRef to signedCents)
+                        }
                     }
                     existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                         .add(tx.journal.timestamp)
@@ -314,7 +318,8 @@ internal class StatementLedgerCommitDelegate(
                         // O(1) commit-time duplicate safety net: exact (ref + signedAmount) or exact fingerprint.
                         // Respects user's explicit checkbox re-check on softer/same-day flagged rows.
                         val refKey = refNo.takeIf { it.startsWith("REF-") }?.let {
-                            it.uppercase(Locale.ROOT) to signedCents
+                            StatementNarrationExtractor.normalizeReference(it.removePrefix("REF-"))
+                                ?.let { normalized -> normalized to signedCents }
                         }
                         val isRefOrFpDup =
                             (refKey != null && refKey in accWindow.existingRefSignedCents) || isFpDup

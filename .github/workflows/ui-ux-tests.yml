@@ -64,6 +64,37 @@ jobs:
           disable-animations: true
           script: echo "AVD snapshot initialized"
 
+      - name: Prepare UI Test Runner Script
+        run: |
+          cat << 'EOF' > /tmp/run-ui-tests.sh
+          #!/bin/sh
+          set +e
+          MAX_ATTEMPTS=3
+          TEST_EXIT=1
+          attempt=1
+          while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
+            echo "Gradle UI test attempt ${attempt}/${MAX_ATTEMPTS}"
+            rm -f /tmp/gradle-ui-exit
+            (./gradlew connectedUitestAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" --no-configuration-cache 2>&1; echo $? > /tmp/gradle-ui-exit) | tee /tmp/gradle-ui-tests.log
+            TEST_EXIT=$(cat /tmp/gradle-ui-exit)
+            if [ "$TEST_EXIT" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ] && grep -Eq "Received status code (429|502|503|504)|Too Many Requests" /tmp/gradle-ui-tests.log; then
+              SLEEP_SECS=$((attempt * 20))
+              echo "Transient Maven HTTP 429/5xx detected on attempt ${attempt}; retrying in ${SLEEP_SECS}s..."
+              sleep "$SLEEP_SECS"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            break
+          done
+          mkdir -p test-screenshots
+          adb pull /sdcard/Android/data/com.fidluc.moneymanager.uitest/files/uitest-screenshots test-screenshots/ || true
+          exit "$TEST_EXIT"
+          EOF
+          chmod +x /tmp/run-ui-tests.sh
+
       - name: Run Chained Compose UI & UX Tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -74,31 +105,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            set +e
-            MAX_ATTEMPTS=3
-            TEST_EXIT=1
-            attempt=1
-            while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
-              echo "Gradle UI test attempt ${attempt}/${MAX_ATTEMPTS}"
-              rm -f /tmp/gradle-ui-exit
-              (./gradlew connectedUitestAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" --no-configuration-cache 2>&1; echo $? > /tmp/gradle-ui-exit) | tee /tmp/gradle-ui-tests.log
-              TEST_EXIT=$(cat /tmp/gradle-ui-exit)
-              if [ "$TEST_EXIT" -eq 0 ]; then
-                break
-              fi
-              if [ "$attempt" -lt "$MAX_ATTEMPTS" ] && grep -Eq "Received status code (429|502|503|504)|Too Many Requests" /tmp/gradle-ui-tests.log; then
-                SLEEP_SECS=$((attempt * 20))
-                echo "Transient Maven HTTP 429/5xx detected on attempt ${attempt}; retrying in ${SLEEP_SECS}s..."
-                sleep "$SLEEP_SECS"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              break
-            done
-            mkdir -p test-screenshots
-            adb pull /sdcard/Android/data/com.fidluc.moneymanager.uitest/files/uitest-screenshots test-screenshots/ || true
-            exit $TEST_EXIT
+          script: /bin/sh /tmp/run-ui-tests.sh
 
       - name: Publish Connected UI Test Summary
         if: always()
@@ -123,7 +130,7 @@ jobs:
               failures += int(root.attrib.get("failures", 0))
               errors += int(root.attrib.get("errors", 0))
               skipped += int(root.attrib.get("skipped", 0))
-              for tc in root.findall("testcase"):
+              for tc in root.findall(".//testcase"):
                   for tag in ("failure", "error"):
                       node = tc.find(tag)
                       if node is not None:

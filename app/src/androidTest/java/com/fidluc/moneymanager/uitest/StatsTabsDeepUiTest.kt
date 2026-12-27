@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -531,9 +532,32 @@ class StatsTabsDeepUiTest {
             composeRule.onAllNodes(trendRowMatcher).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onAllNodes(trendRowMatcher).let { rowNodes ->
-            rowNodes[rowNodes.fetchSemanticsNodes().lastIndex].performClick()
+            val targetIdx = rowNodes.fetchSemanticsNodes().lastIndex
+            rowNodes[targetIdx].performScrollTo()
         }
-
+        composeRule.waitForIdle()
+        // Nudge the row above the bottom navigation bar if it landed at the viewport edge.
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            scrollables.onFirst().performTouchInput {
+                swipeUp(
+                    startY = bottom * 0.72f,
+                    endY = bottom * 0.42f
+                )
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onAllNodes(trendRowMatcher).let { rowNodes ->
+            val targetIdx = rowNodes.fetchSemanticsNodes().lastIndex
+            rowNodes[targetIdx].performScrollTo().performClick()
+        }
+        composeRule.waitForIdle()
+        // Give async expandedDetail loading a moment before scrolling.
+        runCatching {
+            composeRule.waitUntil(timeoutMillis = 3_000L) {
+                composeRule.onAllNodes(hasText("Top Expenses")).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        scrollToText("Top Expenses")
         composeRule.waitForText("Top Expenses")
         scrollToText("Open in Split")
         composeRule.waitForText("Biggest: Flight Ticket", substring = true)

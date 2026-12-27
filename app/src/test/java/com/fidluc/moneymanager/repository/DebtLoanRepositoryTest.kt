@@ -532,4 +532,47 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
             )
         )
     }
+
+    @Test
+    fun ensurePersonalDebtLoanForAccount_createsIdempotentP2pRows_andIgnoresNonP2p() = runTest {
+        val receivableId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Receivable: Alex",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val payableId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Owe: Sam",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.PAYABLE
+            )
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Checking Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val createdReceivable = debtLoanRepository.ensurePersonalDebtLoanForAccount(receivableId)
+        assertNotNull(createdReceivable)
+        assertTrue(createdReceivable!!.id > 0L)
+        assertEquals(DebtType.LENT_TO_OTHER, createdReceivable.debtType)
+        assertEquals("Alex", createdReceivable.counterpartyName)
+
+        // Idempotent on second call
+        val secondCall = debtLoanRepository.ensurePersonalDebtLoanForAccount(receivableId)
+        assertEquals(createdReceivable.id, secondCall!!.id)
+
+        val createdPayable = debtLoanRepository.ensurePersonalDebtLoanForAccount(payableId)
+        assertNotNull(createdPayable)
+        assertEquals(DebtType.BORROWED_FROM_OTHER, createdPayable!!.debtType)
+        assertEquals("Sam", createdPayable.counterpartyName)
+
+        // Non-P2P account must return null
+        assertNull(debtLoanRepository.ensurePersonalDebtLoanForAccount(bankId))
+    }
 }

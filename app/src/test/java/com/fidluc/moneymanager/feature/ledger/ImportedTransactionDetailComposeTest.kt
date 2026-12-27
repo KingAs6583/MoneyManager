@@ -2,9 +2,13 @@ package com.fidluc.moneymanager.feature.ledger
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
+import com.fidluc.moneymanager.feature.ledger.components.EditImportedRuleSheet
+import com.fidluc.moneymanager.feature.settings.HelpGlossaryScreen
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -155,5 +159,68 @@ class ImportedTransactionDetailComposeTest {
         }
         composeTestRule.onNodeWithText("Transfer: Home Loan").performClick()
         composeTestRule.onNodeWithText("Notes: EMI Principal").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun editImportedRuleSheet_excludesRetainedAccountAndSavesSelectedCategory() {
+        val food = AccountEntity(
+            id = 2L,
+            name = "Food & Dining",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val savings = AccountEntity(
+            id = 5L,
+            name = "Savings Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        var savedTitle: String? = null
+        var savedTargetId: Long? = null
+
+        composeTestRule.setContent {
+            MoneyManagerTheme {
+                EditImportedRuleSheet(
+                    initialTitle = "Corner Bakery",
+                    initialCategoryId = 2L,
+                    initialRulePattern = "corner bakery",
+                    isExpense = true,
+                    isTransfer = false,
+                    categories = listOf(food),
+                    transferAccounts = listOf(savings),
+                    onDismiss = {},
+                    onSave = { title, targetId, _, _ ->
+                        savedTitle = title
+                        savedTargetId = targetId
+                    }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Edit & Save Import Rule").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Transfer / Loan").performClick()
+        composeTestRule.onNodeWithText("Savings Bank").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Main Bank").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Savings Bank").performClick()
+        composeTestRule.onNodeWithText("Save Changes").performClick()
+
+        assert(savedTitle == "Corner Bakery")
+        assert(savedTargetId == 5L)
+    }
+
+    @Test
+    fun helpGlossaryScreen_normalizesHyphenAndEnDashInSearch() {
+        composeTestRule.setContent {
+            MoneyManagerTheme {
+                HelpGlossaryScreen(onNavigateBack = {})
+            }
+        }
+
+        composeTestRule.onNodeWithText("Search terms (e.g. Contra, STCG, Buffer)...")
+            .performTextInput("0-100")
+        composeTestRule.onNodeWithText("No Matching Topics").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+        composeTestRule.onNodeWithText("Help & Financial Glossary").assertIsDisplayed()
     }
 }

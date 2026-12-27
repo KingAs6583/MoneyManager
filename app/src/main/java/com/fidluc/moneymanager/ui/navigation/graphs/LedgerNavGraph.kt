@@ -236,6 +236,7 @@ fun NavGraphBuilder.ledgerNavGraph(
                     scope.launch {
                         try {
                             val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                                ?: app.debtLoanRepository.ensurePersonalDebtLoanForAccount(accountId)
                             if (debtLoan != null) {
                                 val journalWithLegs =
                                     if (debtLoan.debtType == DebtType.FORMAL_LOAN) {

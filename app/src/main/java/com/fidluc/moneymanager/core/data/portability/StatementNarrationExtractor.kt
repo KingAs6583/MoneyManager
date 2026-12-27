@@ -30,7 +30,10 @@ object StatementNarrationExtractor {
     private val prefixPlusDigitsNoiseRegex =
         Regex("^(?:order|ord|inv|invoice|txn|ref|utr|rrn|chq|seq)\\d+$")
     private val taggedRefRegex = Regex(
-        """(?i)\b(?:utr|rrn|ref(?:erence)?(?:\s*no\.?)?|txn(?:\s*id)?|chq(?:\s*no\.?)?|cheque(?:\s*no\.?)?)\s*[:/\-#]?\s*([A-Za-z0-9]{6,26})"""
+        """(?i)\b(?:utr|rrn|ref(?:erence)?(?:\s*no\.?)?|txn(?:\s*id)?|chq(?:\s*no\.?)?|cheque(?:\s*no\.?)?)\s*[:/\-#]?\s*([A-Za-z0-9]{6,})"""
+    )
+    private val nonRefNumericPrefixRegex = Regex(
+        """(?i)(?:^|[/|;,:()\[\]\s\-])(?:ph|phone|mob|mobile|tel|call|contact|a/c|ac|acct|account|card|cust|customer)(?:\s*no\.?)?\s*[:/\-#]?\s*$"""
     )
 
     private val refTrimChars =
@@ -200,9 +203,10 @@ object StatementNarrationExtractor {
         }
 
         // 2. Scan delimited/space-separated tokens for alphanumeric bank refs (10..24 chars)
-        val rawTokens = tokenSplitRegex.split(rawNarration)
+        val hasRailContext = detectPaymentRail(rawNarration) != null
         var numericFallback: String? = null
-        for (rawTok in rawTokens) {
+        for (match in tokenSplitRegex.split(rawNarration).withIndex()) {
+            val rawTok = match.value
             val tok = rawTok.trim(*refTrimChars)
             if (tok.isEmpty() || tok.contains('@') || tok.contains('.')) continue
             val lower = tok.lowercase(Locale.ROOT)
@@ -215,8 +219,13 @@ object StatementNarrationExtractor {
             if (tok.length in 10..24 && letters >= 1 && digits >= 6 && tok.all { it.isLetterOrDigit() }) {
                 normalizeReference(tok)?.let { return it }
             }
-            if (numericFallback == null && tok.length in 6..22 && tok.all { it.isDigit() }) {
-                numericFallback = normalizeReference(tok)
+            if (numericFallback == null && hasRailContext && tok.length in 6..22 && tok.all { it.isDigit() }) {
+                val tokIdx = rawNarration.indexOf(tok)
+                val prefix =
+                    if (tokIdx > 0) rawNarration.substring(maxOf(0, tokIdx - 20), tokIdx) else ""
+                if (!nonRefNumericPrefixRegex.containsMatchIn(prefix)) {
+                    numericFallback = normalizeReference(tok)
+                }
             }
         }
 

@@ -159,6 +159,17 @@ fun TransactionDetailScreen(
         val initialPattern = remember(seedText) {
             StatementNarrationExtractor.extractMerchantPattern(seedText)
         }
+        val retainedBankLegAccountId = remember(transaction, expenseLeg, incomeLeg, isExpTx) {
+            val categoryLeg = expenseLeg ?: incomeLeg ?: transaction.legs.firstOrNull {
+                if (isExpTx) it.entryType == EntryType.DEBIT else it.entryType == EntryType.CREDIT
+            }
+            transaction.legs.firstOrNull { it != categoryLeg }?.accountId
+        }
+        val filteredTransferAccounts =
+            remember(uiState.transferAccounts, retainedBankLegAccountId) {
+                if (retainedBankLegAccountId == null) uiState.transferAccounts
+                else uiState.transferAccounts.filterNot { it.id == retainedBankLegAccountId }
+            }
         EditImportedRuleSheet(
             initialTitle = transaction.journal.description,
             initialCategoryId = initialCatId,
@@ -166,17 +177,21 @@ fun TransactionDetailScreen(
             isExpense = isExpTx,
             isTransfer = isTransferTx,
             categories = if (isExpTx) uiState.expenseCategories else uiState.incomeCategories,
-            transferAccounts = uiState.transferAccounts,
+            transferAccounts = filteredTransferAccounts,
             onDismiss = { showEditRuleSheet = false },
             onSave = { newTitle, newCategoryId, saveRule, rulePattern ->
-                showEditRuleSheet = false
-                viewModel.updateImportedTransactionAndRule(
-                    newTitle = newTitle,
-                    newCategoryId = newCategoryId,
-                    isExpense = isExpTx,
-                    saveRule = saveRule,
-                    rulePattern = rulePattern
-                )
+                if (newCategoryId != retainedBankLegAccountId) {
+                    val accepted = viewModel.updateImportedTransactionAndRule(
+                        newTitle = newTitle,
+                        newCategoryId = newCategoryId,
+                        isExpense = isExpTx,
+                        saveRule = saveRule,
+                        rulePattern = rulePattern
+                    )
+                    if (accepted) {
+                        showEditRuleSheet = false
+                    }
+                }
             }
         )
     }

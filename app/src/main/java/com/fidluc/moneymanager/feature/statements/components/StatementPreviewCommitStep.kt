@@ -302,6 +302,7 @@ fun StatementPreviewCommitStep(
                 }
                 val exampleTitle = remember(sampleReadyRow, ledgerTitleMode) {
                     sampleReadyRow?.let { row ->
+                        row.customTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return@let it }
                         val cat = row.suggestedCategoryName.trim()
                         val merchant = row.extractedMerchant?.trim()?.takeIf { it.isNotEmpty() }
                             ?: com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor

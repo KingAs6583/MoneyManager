@@ -215,4 +215,39 @@ class StatementNarrationExtractorTest {
         val no1Name = StatementNarrationExtractor.extract("POS NO1 BAKERY")
         assertEquals("No1 Bakery", no1Name.extractedMerchant)
     }
+
+    @Test
+    fun extract_taggedReference_keepsUpTo48Chars_andRejectsOver48Chars() {
+        val thirtyTwoCharRef = "AB123456789012345678901234567890"
+        val resValid = StatementNarrationExtractor.extract("UTR:$thirtyTwoCharRef SHOP")
+        assertEquals(thirtyTwoCharRef, resValid.primaryReference)
+
+        val fiftyCharRef = "AB" + "1".repeat(48)
+        val resTooLong = StatementNarrationExtractor.extract("UTR:$fiftyCharRef SHOP")
+        assertNull(resTooLong.primaryReference)
+    }
+
+    @Test
+    fun extract_numericFallback_requiresRailContext_andExcludesPhoneOrAccountNumbers() {
+        // No rail context -> untagged numeric token should NOT become primaryReference
+        val noRail = StatementNarrationExtractor.extract("CORNER STORE 9876543210")
+        assertNull(noRail.primaryReference)
+
+        // With rail context, phone/mobile/account/card/customer prefixes are excluded
+        assertNull(
+            StatementNarrationExtractor.extract("UPI/CORNER STORE PH 9876543210").primaryReference
+        )
+        assertNull(
+            StatementNarrationExtractor.extract("NEFT TRANSFER AC 123456789012").primaryReference
+        )
+        assertNull(
+            StatementNarrationExtractor.extract("POS PURCHASE CARD 456789012345").primaryReference
+        )
+
+        // With rail context and non-excluded prefix, UTR/RRN digits ARE captured
+        assertEquals(
+            "412345678901",
+            StatementNarrationExtractor.extract("UPI/CORNER STORE/412345678901").primaryReference
+        )
+    }
 }

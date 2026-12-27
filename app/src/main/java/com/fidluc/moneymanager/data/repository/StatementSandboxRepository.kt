@@ -914,6 +914,11 @@ class StatementSandboxRepository(
             }.takeIf { it >= 0 } ?: existing.legs.indexOfFirst { leg ->
                 if (isExpense) leg.entryType == EntryType.DEBIT else leg.entryType == EntryType.CREDIT
             }.takeIf { it >= 0 } ?: 0
+            val counterpartyLegIndex = if (categoryLegIndex == 0) 1 else 0
+            val counterpartyAccountId = existing.legs[counterpartyLegIndex].accountId
+            require(newCategoryId != counterpartyAccountId) {
+                "Cannot transfer an account to itself."
+            }
             existing.legs.mapIndexed { idx, leg ->
                 if (idx == categoryLegIndex) leg.copy(accountId = newCategoryId) else leg
             }
@@ -925,10 +930,13 @@ class StatementSandboxRepository(
             updatedAt = System.currentTimeMillis()
         )
         database.withTransaction {
+            val existingAllocations =
+                database.ledgerDao().getEnvelopeTransactionsByJournalId(journalId)
             database.ledgerDao().updateBalancedTransaction(
                 journalId = journalId,
                 journal = updatedJournal,
-                legs = updatedLegs
+                legs = updatedLegs,
+                envelopeAllocations = existingAllocations
             )
             if (saveRule && rulePattern.isNotBlank()) {
                 val normalized = normalizeExplicitPattern(rulePattern)
@@ -944,7 +952,10 @@ class StatementSandboxRepository(
      * duplicate staged row onto its matched existing Ledger transaction without altering the
      * user's manual title, category, legs, or notes. Marks the staged row DISCARDED.
      */
-    suspend fun attachMetadataToMatchedLedgerRow(stagedId: Long): Boolean =
+    suspend fun attachMetadataToMatchedLedgerRow(
+        stagedId: Long,
+        allowRawNarration: Boolean = true
+    ): Boolean =
         withContext(ioDispatcher) {
             val staged =
                 database.stagedImportDao().getStagedById(stagedId) ?: return@withContext false
@@ -969,6 +980,7 @@ class StatementSandboxRepository(
             val rawCandidate =
                 (staged.rawDescription ?: staged.description).trim().takeIf { it.isNotEmpty() }
             val nextNarration = if (
+                allowRawNarration &&
                 staged.includeRawInNotes &&
                 existing.journal.bankNarration.isNullOrBlank() &&
                 rawCandidate != null
@@ -985,10 +997,13 @@ class StatementSandboxRepository(
                 updatedAt = now
             )
             database.withTransaction {
+                val existingAllocations =
+                    database.ledgerDao().getEnvelopeTransactionsByJournalId(matchedJournalId)
                 database.ledgerDao().updateBalancedTransaction(
                     journalId = matchedJournalId,
                     journal = updatedJournal,
-                    legs = existing.legs
+                    legs = existing.legs,
+                    envelopeAllocations = existingAllocations
                 )
                 database.stagedImportDao().markDiscarded(listOf(stagedId), now)
             }

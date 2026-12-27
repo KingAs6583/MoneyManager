@@ -56,13 +56,16 @@ fun HelpGlossaryScreen(
     var activeTopic by remember { mutableStateOf<HelpTopic?>(null) }
 
     val filteredTopics = remember(searchQuery, selectedCategory) {
-        val q = searchQuery.trim().lowercase()
+        fun normalizeDashes(value: String): String =
+            value.replace('–', '-').replace('—', '-').lowercase()
+
+        val q = normalizeDashes(searchQuery.trim())
         HelpTopic.entries.filter { topic ->
             val matchesCategory = selectedCategory == null || topic.category == selectedCategory
             val matchesQuery = q.isEmpty() ||
-                    topic.title.lowercase().contains(q) ||
-                    topic.summary.lowercase().contains(q) ||
-                    topic.bullets.any { it.lowercase().contains(q) }
+                    normalizeDashes(topic.title).contains(q) ||
+                    normalizeDashes(topic.summary).contains(q) ||
+                    topic.bullets.any { normalizeDashes(it).contains(q) }
             matchesCategory && matchesQuery
         }
     }
