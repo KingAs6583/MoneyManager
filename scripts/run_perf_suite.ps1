@@ -7,7 +7,9 @@ param(
     [string]$DeviceId = "TKCUGIINXS7DNNYT",
     [int]$StartupIterations = 5,
     [string]$AdbPath = "",
-    [string]$OutRoot = ""
+    [string]$OutRoot = "",
+    [string]$CompareBaseline = "",
+    [switch]$RunQueryPlanAudit
 )
 
 $ErrorActionPreference = "Continue"
@@ -302,5 +304,82 @@ $packagesAfter = Invoke-Adb @("shell", "pm", "list", "packages", "com.fidluc.mon
 $packagesAfter | Out-File -FilePath (Join-Path $OutDir "packages_after.txt") -Encoding utf8
 
 $summary | ConvertTo-Json -Depth 6 | Out-File -FilePath (Join-Path $OutDir "summary.json") -Encoding utf8
+
+# Optional baseline comparison (auto-detects most recent prior run with summary.json when omitted)
+$BaselineSummaryPath = $null
+if ($CompareBaseline -and (Test-Path $CompareBaseline)) {
+    $BaselineSummaryPath = if ((Get-Item $CompareBaseline).PSIsContainer) {
+        Join-Path $CompareBaseline "summary.json"
+    } else {
+        $CompareBaseline
+    }
+} elseif (Test-Path $ResolvedOutRoot) {
+    $priorDir = Get-ChildItem -Path $ResolvedOutRoot -Directory |
+        Where-Object { $_.FullName -ne $OutDir -and (Test-Path (Join-Path $_.FullName "summary.json")) } |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if ($priorDir) { $BaselineSummaryPath = Join-Path $priorDir.FullName "summary.json" }
+}
+
+if ($BaselineSummaryPath -and (Test-Path $BaselineSummaryPath)) {
+    try {
+        $base = Get-Content $BaselineSummaryPath -Raw | ConvertFrom-Json
+        $mdLines += "## Baseline Comparison"
+        $mdLines += ""
+        $mdLines += "Comparing against: ``$BaselineSummaryPath``"
+        $mdLines += ""
+        $mdLines += "| Dataset | Metric | Baseline | Current | Delta |"
+        $mdLines += "|---|---|---:|---:|---:|"
+        foreach ($ds in $summary.datasets.Keys) {
+            $bDs = $base.datasets.$ds
+            if (-not $bDs) { continue }
+            $curS = $summary.datasets[$ds].startup
+            $bS = $bDs.startup
+            if ($null -ne $curS.coldMedian -and $null -ne $bS.coldMedian) {
+                $d = [Math]::Round([double]$curS.coldMedian - [double]$bS.coldMedian, 1)
+                $mdLines += "| $ds | Cold Startup Median (ms) | $($bS.coldMedian) | $($curS.coldMedian) | $d |"
+            }
+            if ($null -ne $curS.warmMedian -and $null -ne $bS.warmMedian) {
+                $d = [Math]::Round([double]$curS.warmMedian - [double]$bS.warmMedian, 1)
+                $mdLines += "| $ds | Warm Startup Median (ms) | $($bS.warmMedian) | $($curS.warmMedian) | $d |"
+            }
+            foreach ($flowName in $summary.datasets[$ds].flows.Keys) {
+                $cf = $summary.datasets[$ds].flows[$flowName]
+                $bf = $bDs.flows.$flowName
+                if (-not $bf) { continue }
+                $dj = [Math]::Round([double]$cf.gfx.jankyPct - [double]$bf.gfx.jankyPct, 2)
+                $dp = [Math]::Round([double]$cf.gfx.p95Ms - [double]$bf.gfx.p95Ms, 1)
+                $dm = [Math]::Round([double]$cf.memAfter.totalPssMb - [double]$bf.memAfter.totalPssMb, 2)
+                $mdLines += "| $ds | ``$flowName`` Jank % | $($bf.gfx.jankyPct)% | $($cf.gfx.jankyPct)% | $dj% |"
+                $mdLines += "| $ds | ``$flowName`` p95 (ms) | $($bf.gfx.p95Ms) | $($cf.gfx.p95Ms) | $dp |"
+                $mdLines += "| $ds | ``$flowName`` PSS (MB) | $($bf.memAfter.totalPssMb) | $($cf.memAfter.totalPssMb) | $dm |"
+            }
+        }
+        $mdLines += ""
+    } catch {
+        Write-Warning "Baseline comparison failed: $($_.Exception.Message)"
+    }
+}
+
+# Optional SQLite EXPLAIN QUERY PLAN audit
+if ($RunQueryPlanAudit) {
+    $venvPy = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+    $pyExe = if (Test-Path $venvPy) { $venvPy } else { "python" }
+    $auditScript = Join-Path $RepoRoot "scripts\audit_query_plans.py"
+    if (Test-Path $auditScript) {
+        $qpOut = Join-Path $OutDir "query_plan_audit.txt"
+        & $pyExe $auditScript 2>&1 | Tee-Object -FilePath $qpOut | Out-Null
+        $qpExit = $LASTEXITCODE
+        $mdLines += "## Query Plan Audit"
+        $mdLines += ""
+        $mdLines += "- Script: ``scripts/audit_query_plans.py`` (exit code ``$qpExit``)"
+        $mdLines += "- Report: ``query_plan_audit.txt``"
+        $mdLines += ""
+        Write-Host "[*] Query plan audit saved to: $qpOut (exit=$qpExit)"
+    } else {
+        Write-Warning "scripts/audit_query_plans.py not found; skipping."
+    }
+}
+
 $mdLines | Out-File -FilePath (Join-Path $OutDir "summary.md") -Encoding utf8
 Write-Host "`n[+] Perf suite complete! Summary saved to: $(Join-Path $OutDir 'summary.md')"

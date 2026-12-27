@@ -156,6 +156,15 @@ android {
         checkTestSources = false
         disable += setOf("TrustAllX509TrustManager")
     }
+
+    sourceSets {
+        getByName("uitest") {
+            kotlin.directories.add("src/debug/java")
+        }
+        getByName("benchmark") {
+            kotlin.directories.add("src/release/java")
+        }
+    }
 }
 
 ksp {

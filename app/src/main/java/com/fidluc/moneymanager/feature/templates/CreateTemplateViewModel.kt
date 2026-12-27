@@ -291,6 +291,7 @@ class CreateTemplateViewModel(
             debtLoanId = if (shouldClearLoan) null else current.debtLoanId
         )
     }
+
     fun onEnvelopeChange(id: Long?) = _uiState.update { it.copy(envelopeId = id) }
     fun onDebtLoanChange(loan: DebtLoanEntity?) = _uiState.update { current ->
         if (loan == null) {
@@ -314,6 +315,7 @@ class CreateTemplateViewModel(
             )
         }
     }
+
     fun onNotesChange(notes: String) = _uiState.update { it.copy(notes = notes) }
     fun onToggleTax(enabled: Boolean) = _uiState.update { it.copy(hasTax = enabled) }
     fun onToggleInheritTax(inherit: Boolean) =

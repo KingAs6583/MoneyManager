@@ -587,4 +587,184 @@ class FiscalYearArchiveEngineTest {
         assertTrue(!File(context.cacheDir, "audit_archive_raw.tmp").exists())
         assertTrue(!File(context.cacheDir, "audit_archive_readonly.db").exists())
     }
+
+    @Test
+    fun closeFyArchive_retainsBadDebtJournals() =
+        runTest {
+            val accountDao = fileDb.accountDao()
+            val ledgerDao = fileDb.ledgerDao()
+            val debtLoanDao = fileDb.debtLoanDao()
+
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val receivableId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Lent: Rahul",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE
+                )
+            )
+            val foodId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val writeOffId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bad Debt / Write-Off",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val recoveryId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bad Debt Recovery",
+                    type = AccountType.INCOME,
+                    subType = AccountSubType.INCOME_CATEGORY
+                )
+            )
+            debtLoanDao.insertDebtLoan(
+                com.fidluc.moneymanager.data.database.entity.DebtLoanEntity(
+                    accountId = receivableId,
+                    counterpartyName = "Rahul",
+                    debtType = com.fidluc.moneymanager.data.database.model.DebtType.LENT_TO_OTHER,
+                    principalAmount = 5000.0,
+                    startDate = 1_700_000_001_000L
+                )
+            )
+
+            val fyStart = 1_700_000_000_000L
+            val fyEnd = 1_710_000_000_000L
+
+            // Initial lending: Debit Receivable 5,000, Credit Bank 5,000 (pruned)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = fyStart + 1_000L, description = "Lent Rahul"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = receivableId,
+                        amount = 5000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 5000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Normal expense (pruned)
+            val normalExpenseId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = fyStart + 2_000L, description = "Lunch"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = foodId,
+                        amount = 400.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 400.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Tagged bad debt write-off 3,000 (retained)
+            val writeOffJournalId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = fyStart + 3_000L,
+                    description = "Bad Debt Write-Off: Rahul"
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = writeOffId,
+                        amount = 3000.0,
+                        entryType = EntryType.DEBIT,
+                        postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_WRITE_OFF
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = receivableId,
+                        amount = 3000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Tagged partial bad debt recovery 1,200 (retained; matches PersonalDebtLedgerDelegate 4-leg pattern)
+            val recoveryJournalId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = fyStart + 4_000L,
+                    description = "Bad Debt Recovery: Rahul"
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = receivableId,
+                        amount = 1200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = recoveryId,
+                        amount = 1200.0,
+                        entryType = EntryType.CREDIT,
+                        postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_RECOVERY
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 1200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = receivableId,
+                        amount = 1200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val outBytes = ByteArrayOutputStream()
+            val result = FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                context = context,
+                database = fileDb,
+                fiscalYearLabel = "2024-25",
+                fyStartMillis = fyStart,
+                fyEndMillis = fyEnd,
+                exportOutputStream = outBytes,
+                password = null,
+                pruneAfterExport = true
+            )
+
+            assertEquals(2, result.prunedJournalCount)
+            assertEquals(2, result.preservedLinkedCount)
+            org.junit.Assert.assertNull(ledgerDao.getJournalEntryById(normalExpenseId))
+            assertNotNull(ledgerDao.getJournalEntryById(writeOffJournalId))
+            assertNotNull(ledgerDao.getJournalEntryById(recoveryJournalId))
+
+            // Unrecovered write-off must remain 3,000 - 1,200 = 1,800
+            assertEquals(1800.0, debtLoanDao.getUnrecoveredBadDebtWriteOffSync(receivableId), 0.01)
+
+            // Carry-forward balances must not double-count retained journals
+            val bankBalAfter =
+                fileDb.ledgerAnalyticsDao()
+                    .observeAccountSignedBalanceBefore(bankId, Long.MAX_VALUE).first()
+            val receivableBalAfter =
+                fileDb.ledgerAnalyticsDao()
+                    .observeAccountSignedBalanceBefore(receivableId, Long.MAX_VALUE).first()
+            assertEquals(-4200.0, bankBalAfter, 0.01) // -5000 - 400 + 1200
+            assertEquals(2000.0, receivableBalAfter, 0.01) // +5000 - 3000
+        }
 }

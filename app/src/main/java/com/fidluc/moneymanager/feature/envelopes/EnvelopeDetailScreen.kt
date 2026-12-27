@@ -382,11 +382,12 @@ fun EnvelopeDetailScreen(
                 transferInitialAmount = null
             },
             onConfirm = { fromId, toId, amount, notes ->
-                viewModel.transferBetweenEnvelopes(fromId, toId, amount, notes)
-                showTransferDialog = false
-                transferInitialFromId = null
-                transferInitialToId = null
-                transferInitialAmount = null
+                if (viewModel.transferBetweenEnvelopes(fromId, toId, amount, notes)) {
+                    showTransferDialog = false
+                    transferInitialFromId = null
+                    transferInitialToId = null
+                    transferInitialAmount = null
+                }
             }
         )
     }
@@ -404,10 +405,11 @@ fun EnvelopeDetailScreen(
                 fundInitialNotes = null
             },
             onConfirm = { amount, notes ->
-                viewModel.fundEnvelope(amount, notes)
-                showFundDialog = false
-                fundInitialAmount = null
-                fundInitialNotes = null
+                if (viewModel.fundEnvelope(amount, notes)) {
+                    showFundDialog = false
+                    fundInitialAmount = null
+                    fundInitialNotes = null
+                }
             }
         )
     }
@@ -420,8 +422,9 @@ fun EnvelopeDetailScreen(
             isReleaseMode = true,
             onDismiss = { showReleaseSheet = false },
             onConfirm = { amount, notes ->
-                viewModel.releaseToPool(amount, notes)
-                showReleaseSheet = false
+                if (viewModel.releaseToPool(amount, notes)) {
+                    showReleaseSheet = false
+                }
             }
         )
     }
@@ -434,8 +437,9 @@ fun EnvelopeDetailScreen(
             confirmButtonText = "Archive",
             isDestructive = true,
             onConfirm = {
-                showArchiveConfirmDialog = false
-                viewModel.archiveEnvelope(onSuccess = onNavigateBack)
+                if (viewModel.archiveEnvelope(onSuccess = onNavigateBack)) {
+                    showArchiveConfirmDialog = false
+                }
             },
             onDismiss = { showArchiveConfirmDialog = false }
         )

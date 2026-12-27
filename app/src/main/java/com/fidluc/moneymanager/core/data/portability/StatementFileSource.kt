@@ -267,7 +267,8 @@ object StatementFileSource {
                                 } else {
                                     val bestDelim = resolveOpenQuoteDelimiter(
                                         closedLines = lines,
-                                        candidateInQuotes = candidateInQuotes
+                                        candidateInQuotes = candidateInQuotes,
+                                        currentLogicalLine = recordBuilder.toString()
                                     )
                                     val bestIdx =
                                         bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
@@ -424,7 +425,8 @@ object StatementFileSource {
                     } else {
                         val bestDelim = resolveOpenQuoteDelimiter(
                             closedLines = rawLines,
-                            candidateInQuotes = candidateInQuotes
+                            candidateInQuotes = candidateInQuotes,
+                            currentLogicalLine = logicalLine
                         )
                         val bestIdx = bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
                         if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
@@ -459,7 +461,8 @@ object StatementFileSource {
                     } else {
                         val bestDelim = resolveOpenQuoteDelimiter(
                             closedLines = rawLines,
-                            candidateInQuotes = candidateInQuotes
+                            candidateInQuotes = candidateInQuotes,
+                            currentLogicalLine = logicalLine
                         )
                         val bestIdx = bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
                         if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
@@ -546,10 +549,16 @@ object StatementFileSource {
 
     private fun resolveOpenQuoteDelimiter(
         closedLines: List<String>,
-        candidateInQuotes: BooleanArray
+        candidateInQuotes: BooleanArray,
+        currentLogicalLine: String? = null
     ): Char? {
-        if (closedLines.isEmpty()) return null
-        val sample = closedLines.take(15)
+        val sample = if (closedLines.isNotEmpty()) {
+            closedLines.take(15)
+        } else if (!currentLogicalLine.isNullOrBlank()) {
+            listOf(currentLogicalLine)
+        } else {
+            return null
+        }
         var bestScore = 0
         var bestDelim: Char? = null
         var bestIsOpen = false

@@ -428,8 +428,8 @@ class InvestmentRepository(
         }
     }
 
-    suspend fun convertHoldingToSwingTrade(symbol: String): Int =
-        runInTransaction { tradingEngine.convertHoldingToSwingTrade(symbol) }
+    suspend fun convertHoldingToSwingTrade(symbol: String, assetType: String? = null): Int =
+        runInTransaction { tradingEngine.convertHoldingToSwingTrade(symbol, assetType) }
 
     suspend fun liquidateFixedIncomePosition(
         positionId: Long,

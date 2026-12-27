@@ -93,4 +93,43 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
             .contains("deleted", ignoreCase = true))
         assertTrue(envelopeRepo.observeActiveRules().first().isEmpty())
     }
+
+    @Test
+    fun categoryRulesItems_preservesRawTotalPercentageAboveHundred() = runTest {
+        val envA = envelopeRepo.createEnvelope("Needs", "#2196F3", "home")
+        val envB = envelopeRepo.createEnvelope("Wants", "#FF9800", "star")
+        // Deactivate seeded 25% rule so active percentage rules sum strictly to 100.004
+        val existing = envelopeRepo.getRuleById(ruleId)!!
+        envelopeRepo.saveRule(existing.copy(isActive = false))
+        envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envA,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 50.002,
+                priority = 2,
+                isActive = true
+            )
+        )
+        envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envB,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 50.002,
+                priority = 3,
+                isActive = true
+            )
+        )
+
+        val salaryItem = viewModel.categoryRulesItems
+            .first { list -> list.firstOrNull { it.category.id == salaryId }?.rules?.size == 3 }
+            .first { it.category.id == salaryId }
+
+        assertTrue(
+            "Expected unrounded totalPercentage > 100.0, got ${salaryItem.totalPercentage}",
+            salaryItem.totalPercentage > 100.0
+        )
+        assertEquals(100.004, salaryItem.totalPercentage, 0.0001)
+    }
 }

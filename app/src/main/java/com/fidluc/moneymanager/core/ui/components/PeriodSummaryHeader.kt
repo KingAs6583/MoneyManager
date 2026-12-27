@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -51,13 +51,15 @@ fun PeriodSummaryHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .padding(horizontal = 2.dp)
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
             ) {
                 IconButton(
                     onClick = onPreviousClick,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ChevronLeft,
@@ -76,15 +78,16 @@ fun PeriodSummaryHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onDateClick() }
-                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
 
                 IconButton(
                     onClick = onNextClick,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ChevronRight,

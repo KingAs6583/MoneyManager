@@ -1,20 +1,14 @@
 package com.fidluc.moneymanager.feature.qalab
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,25 +28,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
-import com.fidluc.moneymanager.core.ui.components.SettingsGroup
-import com.fidluc.moneymanager.core.ui.components.SettingsNavigationItem
-import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
-import com.fidluc.moneymanager.core.ui.icons.Storage
-import com.fidluc.moneymanager.feature.qalab.components.DatabaseMetricsCard
-import com.fidluc.moneymanager.feature.qalab.components.QaAuditResultCard
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.qalab.components.QaAutomationWorkersTab
+import com.fidluc.moneymanager.feature.qalab.components.QaDatabaseAuditsTab
 import com.fidluc.moneymanager.feature.qalab.components.QaGamificationLaunchpadTab
-import com.fidluc.moneymanager.feature.qalab.components.SystemDiagnosticsCard
+import com.fidluc.moneymanager.feature.qalab.components.QaPerformanceTab
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
-private val TEST_SETTINGS_TABS =
-    listOf("Overview & DB", "Automation & Workers", "Gamification & Labs")
+private val TEST_SETTINGS_TABS = listOf("DB & Audits", "Perf & Plans", "Workers", "Labs")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,22 +59,27 @@ fun TestSettingsScreen(
     onNavigateToTaxTemplateEditor: () -> Unit = {},
     onNavigateToCreateAccount: () -> Unit = {},
     onNavigateToCreateDebtLoan: () -> Unit = {},
-    onNavigateToCreateAsset: () -> Unit = {}
+    onNavigateToCreateAsset: () -> Unit = {},
+    onNavigateToTaxAndPnl: () -> Unit = {},
+    onNavigateToEnvelopes: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val stats by viewModel.statsState.collectAsStateWithLifecycle()
     val controls by viewModel.qaControlsState.collectAsStateWithLifecycle()
-    val auditResult by viewModel.auditResultState.collectAsStateWithLifecycle()
+    val auditResults by viewModel.auditResultsListState.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     var showSeedConfirmDialog by remember { mutableStateOf(false) }
+    var pendingStressCount by remember { mutableStateOf<Int?>(null) }
+    var selectedStressPreset by remember { mutableIntStateOf(10_000) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var diagRefreshKey by remember { mutableIntStateOf(0) }
 
-    val tabs = TEST_SETTINGS_TABS
-    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val pagerState = rememberPagerState(pageCount = { TEST_SETTINGS_TABS.size })
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(statusMessage) {
@@ -97,13 +92,30 @@ fun TestSettingsScreen(
     if (showSeedConfirmDialog) {
         ConfirmationDialog(
             title = "Seed Full Demo Ledger?",
-            message = "Populates 3 months of balanced accounting data across all 19 tables for QA testing.",
+            message = "Populates balanced accounting data covering all 21 Room entities for QA testing.",
             confirmButtonText = "Seed Demo Data",
             onConfirm = {
                 viewModel.seedFullDemoData()
                 showSeedConfirmDialog = false
             },
             onDismiss = { showSeedConfirmDialog = false }
+        )
+    }
+
+    pendingStressCount?.let { count ->
+        ConfirmationDialog(
+            title = "Seed ${formatter.formatCount(count)} Stress Transactions?",
+            message = "Appends ${formatter.formatCount(count)} balanced journals (${
+                formatter.formatCount(
+                    count * 2
+                )
+            } legs + 500 staged rows) using safe dynamic IDs and reports elapsed time & DB/WAL growth.",
+            confirmButtonText = "Seed Stress Data",
+            onConfirm = {
+                viewModel.seedStressTestData(count = count)
+                pendingStressCount = null
+            },
+            onDismiss = { pendingStressCount = null }
         )
     }
 
@@ -126,7 +138,7 @@ fun TestSettingsScreen(
         topBar = {
             DrilldownTopBar(
                 title = "Testing & QA Lab",
-                subtitle = "Diagnostics, DB Audits & Workers",
+                subtitle = "Diagnostics, Perf, Audits & Workers",
                 onNavigateBack = onNavigateBack,
                 actions = {
                     IconButton(
@@ -159,7 +171,7 @@ fun TestSettingsScreen(
                 }
 
                 PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
-                    tabs.forEachIndexed { index, title ->
+                    TEST_SETTINGS_TABS.forEachIndexed { index, title ->
                         Tab(
                             selected = pagerState.currentPage == index,
                             onClick = {
@@ -169,7 +181,9 @@ fun TestSettingsScreen(
                                 Text(
                                     text = title,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp
                                 )
                             }
                         )
@@ -182,122 +196,78 @@ fun TestSettingsScreen(
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     when (page) {
-                        0 -> LazyColumn(
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 16.dp,
-                                bottom = innerPadding.calculateBottomPadding() + 24.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            // 1. Diagnostics & System Info (Top)
-                            item(key = "diagnostics_group") {
-                                SettingsGroup(title = "Diagnostics & System Info") {
-                                    SettingsSwitchItem(
-                                        title = "Verbose App Console Logging",
-                                        subtitle = "Enable AppLogger debug and verbose logs in logcat",
-                                        checked = controls.isLoggingEnabled,
-                                        onCheckedChange = { viewModel.toggleLogging(it) },
-                                        icon = Icons.Default.Settings
-                                    )
-                                    SystemDiagnosticsCard(refreshKey = diagRefreshKey)
-                                }
-                            }
-
-                            // 2. Live Database Metrics
-                            item(key = "database_metrics_card") {
-                                DatabaseMetricsCard(
-                                    stats = stats,
-                                    isBusy = controls.isBusy,
-                                    onRefresh = {
-                                        diagRefreshKey++
-                                        viewModel.refreshStats()
-                                    }
-                                )
-                            }
-
-                            // 3. DB Integrity Audits & Operations
-                            auditResult?.let { result ->
-                                item(key = "audit_result_card") {
-                                    QaAuditResultCard(result = result)
-                                }
-                            }
-
-                            item(key = "database_operations_group") {
-                                SettingsGroup(title = "DB Integrity Audits & Seeding") {
-                                    SettingsNavigationItem(
-                                        title = "Run Double-Entry Parity Audit",
-                                        subtitle = "Verify SUM(DEBIT) == SUM(CREDIT) and 0 orphan legs",
-                                        icon = Icons.Default.CheckCircle,
-                                        onClick = { viewModel.runLedgerParityAudit() }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Run Liquid vs Envelope Pool Audit",
-                                        subtitle = "Check Bank/Cash liquidity against virtual envelopes",
-                                        icon = Icons.Default.CheckCircle,
-                                        onClick = { viewModel.runEnvelopePoolAudit() }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Run updated_at Timestamp Audit",
-                                        subtitle = "Verify all 13 mutable tables carry non-zero updated_at",
-                                        icon = Icons.Default.CheckCircle,
-                                        onClick = { viewModel.runUpdatedAtAudit() }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Run Sandbox & Category Hierarchy Audit",
-                                        subtitle = "Check orphan staged rows, category parents & direct txns",
-                                        icon = Icons.Default.CheckCircle,
-                                        onClick = { viewModel.runSandboxAndCategoryAudit() }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Seed Full Demo Ledger",
-                                        subtitle = "Populate 3 months of balanced accounting (19 entities)",
-                                        icon = Icons.Filled.Storage,
-                                        onClick = { showSeedConfirmDialog = true }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Seed 10,000 Stress Transactions",
-                                        subtitle = "Populate 10,000 balanced journals (20,000 legs) for perf profiling",
-                                        icon = Icons.Filled.Storage,
-                                        onClick = { viewModel.seedStressTestData(count = 10_000) }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Optimize & Defragment (VACUUM)",
-                                        subtitle = "Execute WAL checkpoint, ANALYZE, and rebuild storage",
-                                        icon = Icons.Default.Refresh,
-                                        onClick = { viewModel.optimizeDatabase() }
-                                    )
-                                    SettingsNavigationItem(
-                                        title = "Reset to Production Defaults",
-                                        subtitle = "Wipe all journals and restore clean defaults",
-                                        icon = Icons.Default.Delete,
-                                        onClick = { showResetConfirmDialog = true }
-                                    )
-                                }
-                            }
-                        }
+                        0 -> QaDatabaseAuditsTab(
+                            stats = stats,
+                            auditResults = auditResults,
+                            isBusy = controls.isBusy,
+                            isLoggingEnabled = controls.isLoggingEnabled,
+                            selectedStressPreset = selectedStressPreset,
+                            diagRefreshKey = diagRefreshKey,
+                            bottomPadding = innerPadding.calculateBottomPadding(),
+                            onToggleLogging = { viewModel.toggleLogging(it) },
+                            onRefreshStats = {
+                                diagRefreshKey++
+                                viewModel.refreshStats()
+                            },
+                            onSelectStressPreset = { selectedStressPreset = it },
+                            onRunAllAudits = { viewModel.runAllAudits() },
+                            onRunParityAudit = { viewModel.runLedgerParityAudit() },
+                            onRunEnvelopeAudit = { viewModel.runEnvelopePoolAudit() },
+                            onRunUpdatedAtAudit = { viewModel.runUpdatedAtAudit() },
+                            onRunSandboxAudit = { viewModel.runSandboxAndCategoryAudit() },
+                            onRunPragmaAudit = { viewModel.runPragmaHealthAudit() },
+                            onRunBadDebtAudit = { viewModel.runBadDebtAndFyArchiveAudit() },
+                            onRequestSeedDemo = { showSeedConfirmDialog = true },
+                            onRequestSeedStress = { pendingStressCount = selectedStressPreset },
+                            onOptimizeDatabase = { viewModel.optimizeDatabase() },
+                            onRequestReset = { showResetConfirmDialog = true }
+                        )
 
                         1 -> {
-                            val localWorker by viewModel.localWorkerStatus.collectAsStateWithLifecycle()
-                            val driveWorker by viewModel.driveWorkerStatus.collectAsStateWithLifecycle()
-                            QaAutomationWorkersTab(
+                            val storageMemory by viewModel.storageMemorySnapshotState.collectAsStateWithLifecycle()
+                            val benchmarks by viewModel.queryBenchmarksState.collectAsStateWithLifecycle()
+                            QaPerformanceTab(
                                 isBusy = controls.isBusy,
-                                localWorkerStatus = localWorker,
-                                driveWorkerStatus = driveWorker,
-                                onSimulateTimeJump = { days, runCatchUp ->
-                                    viewModel.simulateTimeJump(days, runCatchUp)
-                                },
-                                onRunCatchUp = { viewModel.runStartupCatchUp() },
-                                onRunLocalWorkerNow = { viewModel.runLocalBackupWorkerNow() },
-                                onCancelLocalWorker = { viewModel.cancelLocalBackupWorker() },
-                                onRunDriveWorkerNow = { viewModel.runDriveBackupWorkerNow() },
-                                onCancelDriveWorker = { viewModel.cancelDriveBackupWorker() }
+                                isStrictModeEnabled = controls.isStrictModeEnabled,
+                                storageMemory = storageMemory,
+                                queryBenchmarks = benchmarks,
+                                onToggleStrictMode = { viewModel.toggleStrictMode(it) },
+                                onRefreshSnapshot = { viewModel.refreshStorageMemorySnapshot(it) },
+                                onRunQueryBenchmarks = { viewModel.runQueryBenchmarks() },
+                                onSeedRegressionFixtures = { viewModel.seedRegressionFixtures() },
+                                onClearRegressionFixtures = { viewModel.clearRegressionFixtures() }
                             )
                         }
 
                         2 -> {
+                            val localWorker by viewModel.localWorkerStatus.collectAsStateWithLifecycle()
+                            val driveWorker by viewModel.driveWorkerStatus.collectAsStateWithLifecycle()
+                            val taxWorker by viewModel.taxWorkerStatus.collectAsStateWithLifecycle()
+                            val workerRunLog by viewModel.workerRunLogState.collectAsStateWithLifecycle()
+                            val hasNotifPerm by viewModel.hasNotificationPermissionState.collectAsStateWithLifecycle()
+                            QaAutomationWorkersTab(
+                                isBusy = controls.isBusy,
+                                localWorkerStatus = localWorker,
+                                driveWorkerStatus = driveWorker,
+                                taxWorkerStatus = taxWorker,
+                                workerRunLog = workerRunLog,
+                                hasNotificationPermission = hasNotifPerm,
+                                onSimulateTimeJump = { days, runCatchUp ->
+                                    viewModel.simulateTimeJump(days, runCatchUp)
+                                },
+                                onRunCatchUp = { viewModel.runStartupCatchUp() },
+                                onRunWorker = { target, force, bypass, simFail ->
+                                    viewModel.runWorker(target, force, bypass, simFail)
+                                },
+                                onCancelWorkerTest = { viewModel.cancelWorkerTest(it) },
+                                onCancelWorkerPeriodic = { viewModel.cancelWorkerPeriodic(it) },
+                                onClearWorkerLog = { viewModel.clearWorkerLog() },
+                                onRefreshNotificationPermission = { viewModel.refreshNotificationPermission() },
+                                onSendTestNotification = { viewModel.sendTestNotification() }
+                            )
+                        }
+
+                        3 -> {
                             val gamification by viewModel.gamificationState.collectAsStateWithLifecycle()
                             QaGamificationLaunchpadTab(
                                 gamification = gamification,
@@ -314,7 +284,10 @@ fun TestSettingsScreen(
                                 onNavigateToTaxTemplateEditor = onNavigateToTaxTemplateEditor,
                                 onNavigateToCreateAccount = onNavigateToCreateAccount,
                                 onNavigateToCreateDebtLoan = onNavigateToCreateDebtLoan,
-                                onNavigateToCreateAsset = onNavigateToCreateAsset
+                                onNavigateToCreateAsset = onNavigateToCreateAsset,
+                                onNavigateToTaxAndPnl = onNavigateToTaxAndPnl,
+                                onNavigateToEnvelopes = onNavigateToEnvelopes,
+                                onNavigateToSettings = onNavigateToSettings
                             )
                         }
                     }

@@ -278,185 +278,185 @@ fun CreateDebtLoanScreen(
             if (!isAssetPurchaseHandoff) {
                 Surface(
                     tonalElevation = 3.dp,
-                shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-            ) {
-                Box(
+                    shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .imePadding()
                 ) {
-                    Button(
-                        onClick = {
-                            val trimmedName = counterpartyName.trim()
-                            if (trimmedName.isEmpty()) {
-                                nameError = "Please enter contact or lender name"
-                                return@Button
-                            }
-                            val interestTrimmed = interestRateText.trim()
-                            val parsedInterest = if (interestTrimmed.isEmpty()) {
-                                0.0
-                            } else {
-                                val r = interestTrimmed.toDoubleOrNull()
-                                if (r == null || !r.isFinite() || r !in 0.0..100.0) {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Please enter a valid interest rate (0-100%).")
-                                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val trimmedName = counterpartyName.trim()
+                                if (trimmedName.isEmpty()) {
+                                    nameError = "Please enter contact or lender name"
                                     return@Button
                                 }
-                                r
-                            }
-                            val parsedTenure =
-                                if (debtType == DebtType.FORMAL_LOAN && tenureMonthsText.isNotBlank()) {
-                                    val t = tenureMonthsText.trim().toIntOrNull()
-                                    if (t == null || t <= 0) {
+                                val interestTrimmed = interestRateText.trim()
+                                val parsedInterest = if (interestTrimmed.isEmpty()) {
+                                    0.0
+                                } else {
+                                    val r = interestTrimmed.toDoubleOrNull()
+                                    if (r == null || !r.isFinite() || r !in 0.0..100.0) {
                                         coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Please enter a valid positive tenure in months.")
+                                            snackbarHostState.showSnackbar("Please enter a valid interest rate (0-100%).")
                                         }
                                         return@Button
                                     }
-                                    t
-                                } else {
-                                    null
+                                    r
                                 }
-                            val parsedDueDay =
-                                if (debtType == DebtType.FORMAL_LOAN && paymentDueDayText.isNotBlank()) {
-                                    val d = paymentDueDayText.trim().toIntOrNull()
-                                    if (d == null || d !in 1..31) {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Please enter a payment due day between 1 and 31.")
+                                val parsedTenure =
+                                    if (debtType == DebtType.FORMAL_LOAN && tenureMonthsText.isNotBlank()) {
+                                        val t = tenureMonthsText.trim().toIntOrNull()
+                                        if (t == null || t <= 0) {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Please enter a valid positive tenure in months.")
+                                            }
+                                            return@Button
                                         }
-                                        return@Button
+                                        t
+                                    } else {
+                                        null
                                     }
-                                    d
-                                } else {
-                                    null
-                                }
-                            val parsedEmi = if (debtType == DebtType.FORMAL_LOAN) {
-                                val emiTrimmed = emiText.trim()
-                                if (emiTrimmed.isEmpty()) {
-                                    null
-                                } else {
-                                    val e = emiTrimmed.toDoubleOrNull()
-                                    if (e == null || !e.isFinite() || e <= 0.0) {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
+                                val parsedDueDay =
+                                    if (debtType == DebtType.FORMAL_LOAN && paymentDueDayText.isNotBlank()) {
+                                        val d = paymentDueDayText.trim().toIntOrNull()
+                                        if (d == null || d !in 1..31) {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Please enter a payment due day between 1 and 31.")
+                                            }
+                                            return@Button
                                         }
-                                        return@Button
+                                        d
+                                    } else {
+                                        null
                                     }
-                                    e
+                                val parsedEmi = if (debtType == DebtType.FORMAL_LOAN) {
+                                    val emiTrimmed = emiText.trim()
+                                    if (emiTrimmed.isEmpty()) {
+                                        null
+                                    } else {
+                                        val e = emiTrimmed.toDoubleOrNull()
+                                        if (e == null || !e.isFinite() || e <= 0.0) {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
+                                            }
+                                            return@Button
+                                        }
+                                        e
+                                    }
+                                } else {
+                                    null
                                 }
-                            } else {
-                                null
-                            }
-                            val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
-                                parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
-                            } else {
-                                null
-                            }
+                                val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
+                                    parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
+                                } else {
+                                    null
+                                }
 
-                            if (debtLoanId != null && debtLoanId > 0L) {
-                                viewModel.updateLoan(
-                                    debtId = debtLoanId,
+                                if (debtLoanId != null && debtLoanId > 0L) {
+                                    viewModel.updateLoan(
+                                        debtId = debtLoanId,
+                                        counterpartyName = trimmedName,
+                                        dueDate = dueTimestamp,
+                                        interestRate = parsedInterest,
+                                        notes = notes.trim(),
+                                        tenureMonths = parsedTenure,
+                                        paymentDueDay = parsedDueDay,
+                                        emiAmount = emiVal,
+                                        assetId = selectedAssetId,
+                                        interestType = interestType,
+                                        clearAssetLink = selectedAssetId == null,
+                                        onSuccess = onNavigateBack
+                                    )
+                                    return@Button
+                                }
+
+                                val parsedAmount =
+                                    if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
+                                if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0) {
+                                    amountError = "Please enter a valid amount (0 or greater)"
+                                    return@Button
+                                }
+                                val parsedRemaining =
+                                    if (isOpeningBalance && remainingAmountText.isNotBlank()) {
+                                        val rem = remainingAmountText.toDoubleOrNull()
+                                        if (rem == null || !rem.isFinite() || rem <= 0.0) {
+                                            remainingAmountError =
+                                                "Please enter a valid positive remaining balance"
+                                            return@Button
+                                        }
+                                        if (rem > parsedAmount) {
+                                            remainingAmountError =
+                                                "Remaining balance cannot exceed original amount"
+                                            return@Button
+                                        }
+                                        rem
+                                    } else {
+                                        null
+                                    }
+                                if (!isOpeningBalance && selectedBankId == 0L) {
+                                    bankError = "Please select a funding account (Bank or Cash)"
+                                    return@Button
+                                }
+
+                                viewModel.createLoan(
                                     counterpartyName = trimmedName,
+                                    debtType = debtType,
+                                    amount = parsedAmount,
+                                    bankAccountId = selectedBankId,
+                                    startDate = startTimestamp,
                                     dueDate = dueTimestamp,
                                     interestRate = parsedInterest,
                                     notes = notes.trim(),
+                                    existingAccountId = if (!isNewContactMode) selectedContactAccountId else null,
                                     tenureMonths = parsedTenure,
-                                    paymentDueDay = parsedDueDay,
                                     emiAmount = emiVal,
+                                    paymentDueDay = parsedDueDay,
                                     assetId = selectedAssetId,
+                                    isOpeningBalance = isOpeningBalance,
+                                    openingRemainingAmount = parsedRemaining,
                                     interestType = interestType,
-                                    clearAssetLink = selectedAssetId == null,
+                                    isDirectToSeller = false,
+                                    directAssetAccountId = null,
                                     onSuccess = onNavigateBack
                                 )
-                                return@Button
-                            }
-
-                            val parsedAmount =
-                                if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
-                            if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0) {
-                                amountError = "Please enter a valid amount (0 or greater)"
-                                return@Button
-                            }
-                            val parsedRemaining =
-                                if (isOpeningBalance && remainingAmountText.isNotBlank()) {
-                                    val rem = remainingAmountText.toDoubleOrNull()
-                                    if (rem == null || !rem.isFinite() || rem <= 0.0) {
-                                        remainingAmountError =
-                                            "Please enter a valid positive remaining balance"
-                                        return@Button
-                                    }
-                                    if (rem > parsedAmount) {
-                                        remainingAmountError =
-                                            "Remaining balance cannot exceed original amount"
-                                        return@Button
-                                    }
-                                    rem
-                                } else {
-                                    null
+                            },
+                            enabled = !isSubmitting && !isPrefillLoading,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = when (debtType) {
+                                    DebtType.LENT_TO_OTHER -> finColors.income
+                                    DebtType.FORMAL_LOAN -> finColors.walletBlue
+                                    else -> finColors.rose
+                                },
+                                contentColor = when (debtType) {
+                                    DebtType.LENT_TO_OTHER -> finColors.onIncome
+                                    DebtType.FORMAL_LOAN -> finColors.onWalletBlue
+                                    else -> finColors.onRose
                                 }
-                            if (!isOpeningBalance && selectedBankId == 0L) {
-                                bankError = "Please select a funding account (Bank or Cash)"
-                                return@Button
-                            }
-
-                            viewModel.createLoan(
-                                counterpartyName = trimmedName,
-                                debtType = debtType,
-                                amount = parsedAmount,
-                                bankAccountId = selectedBankId,
-                                startDate = startTimestamp,
-                                dueDate = dueTimestamp,
-                                interestRate = parsedInterest,
-                                notes = notes.trim(),
-                                existingAccountId = if (!isNewContactMode) selectedContactAccountId else null,
-                                tenureMonths = parsedTenure,
-                                emiAmount = emiVal,
-                                paymentDueDay = parsedDueDay,
-                                assetId = selectedAssetId,
-                                isOpeningBalance = isOpeningBalance,
-                                openingRemainingAmount = parsedRemaining,
-                                interestType = interestType,
-                                isDirectToSeller = false,
-                                directAssetAccountId = null,
-                                onSuccess = onNavigateBack
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                        ) {
+                            Text(
+                                text = if (isEditMode) "Save Changes" else when (debtType) {
+                                    DebtType.FORMAL_LOAN -> "Save Loan Setup"
+                                    else -> "Save Contact"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
-                        },
-                        enabled = !isSubmitting && !isPrefillLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = when (debtType) {
-                                DebtType.LENT_TO_OTHER -> finColors.income
-                                DebtType.FORMAL_LOAN -> finColors.walletBlue
-                                else -> finColors.rose
-                            },
-                            contentColor = when (debtType) {
-                                DebtType.LENT_TO_OTHER -> finColors.onIncome
-                                DebtType.FORMAL_LOAN -> finColors.onWalletBlue
-                                else -> finColors.onRose
-                            }
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                    ) {
-                        Text(
-                            text = if (isEditMode) "Save Changes" else when (debtType) {
-                                DebtType.FORMAL_LOAN -> "Save Loan Setup"
-                                else -> "Save Contact"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        }
                     }
                 }
-            }
             }
         },
         snackbarHostState = snackbarHostState,

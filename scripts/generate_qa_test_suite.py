@@ -1,8 +1,9 @@
 """Generate & sync MoneyManager_Manual_QA_Test_Suite.xlsx with live Compose UI labels,
-full option/branch/validation combinations, uncovered routes (Help & Financial Glossary,
-Capital & Equity Lab, Stats deep tabs), Asset/Loan handoff & cost-edit sync, disposal fee
-switch, statement CSV/2-digit-year parsing, backup/merge snapshot consistency, and PR #10
-/ DB lifecycle audit coverage (81 TCs across 9 sections).
+full option/branch/validation combinations, UI/UX polish (readable comma formatting,
+Light/Dark contrast, FlowRow badges, expanded 720p @ 1.5x font scale list), Round 3
+Batch 1 & PR #12 / Batch 2 Tax regression fixes, the isolated src/debug/ 4-tab Testing
+& QA Lab (6 audits, Perf & Plans, isolated Qa*TestWorker console), and cross-cutting
+rotation/backstack/notification coverage (94 TCs across 9 sections).
 
 - Resets ALL test case rows to 'Not Run' (clearing Actual Result, Tested By, Test Date,
   Bug ID / Notes) for a clean full pre-release QA pass.
@@ -11,8 +12,8 @@ switch, statement CSV/2-digit-year parsing, backup/merge snapshot consistency, a
 - Recalculates all 9 merged SECTION header rows, Dashboard COUNTA/COUNTIF formulas,
   Status DataValidation, and FreezePanes (A2).
 - Supports --verify-labels [--strict-labels] to cross-check quoted UI labels against
-  app/src/main/java/**/*.kt, and --export-pdf to emit a companion Markdown + PDF summary
-  via scripts/convert_md.py.
+  app/src/main/java/**/*.kt and app/src/debug/java/**/*.kt, and --export-pdf to emit a
+  companion Markdown + PDF summary via scripts/convert_md.py.
 """
 import argparse
 from copy import copy
@@ -152,7 +153,7 @@ SECTIONS = [
                 "4. Create 'Monthly Salary' ('Income', 'Top-level Category') -> 'Create Category'.\n"
                 "5. Open Edit on an Expense category that already has a saved archived default asset: confirm 'None' clearing option stays visible while archived assets remain unselectable.\n"
                 "6. Open Edit on an archived Income category (with Stealth Display Percentage != 100): confirm stored type ('Income') and 'displayPercentage' load once without resetting pending user edits on background tree updates.",
-                "Parent/child hierarchy nests 'Cafes' under 'Dining' and 'Monthly Salary' under Income. Checking migration reassigns parent direct transactions to the subcategory. Archived assets are never selectable, while 'None' stays visible to clear an existing archived default. Edit mode loads stored type & stealth % once (including archived categories) without clobbering pending edits. Long labels truncate cleanly with ellipsis.",
+                "Parent/child hierarchy nests 'Cafes' under 'Dining' and 'Monthly Salary' under Income. Checking migration reassigns parent direct transactions to the subcategory. Archived assets are never selectable, while 'None' stays visible to clear an existing archived default. Edit mode loads stored type & stealth % once (including archived categories) without clobbering pending edits. Long labels truncate cleanly with ellipsis. Note: CreateAccountScreen also validates non-negative opening balance/credit limit, statement/due days 1-31, and display percentage 1-100 via snackbars.",
                 "High",
             ),
             (
@@ -208,8 +209,9 @@ SECTIONS = [
                 "1. Open an account's Detail screen.\n"
                 "2. On default period mode (Month), verify opening/carry-over balance matches prior-month ending balance.\n"
                 "3. Tap the 'All Time' chip and confirm no carry-over header row is shown and transactions render smoothly (capped at 200 rows).\n"
-                "4. If > 200 transactions exist, inspect bottom of list for a 'Load More' button (document current absence as known UI gap).",
-                "Period mode displays accurate SQLite carry-over balance; 'All Time' hides carry-over and loads up to 200 rows without jank. NOTE: No UI button currently triggers loadMoreTransactions() when hasMore is true.",
+                "4. If > 200 transactions exist, inspect bottom of list for a 'Load More' button (document current absence as known UI gap).\n"
+                "5. Verify compact period stepper pills in PeriodSummaryHeader and 34.dp circular chevron pills in CategoryDetailScreen.",
+                "Period mode displays accurate SQLite carry-over balance; 'All Time' hides carry-over and loads up to 200 rows without jank. Period chevrons stay compact and aligned. NOTE: No UI button currently triggers loadMoreTransactions() when hasMore is true.",
                 "Medium",
             ),
             (
@@ -226,6 +228,19 @@ SECTIONS = [
                 "5. Verify editing a parent category with existing children disables switching it into a subcategory.",
                 "Edit mode leaves type unresolved and Save disabled until prefill completes (no accidental Expense overwrite). Only top-level categories can be chosen as parents; 3-level nesting is blocked in both UI and ViewModel.",
                 "High",
+            ),
+            (
+                "TC-02-10", "Section 2", "Readable Number Formatting & Scale Systems",
+                "Settings -> 'Number Scale System' | Accounts / Wealth / QA Lab Metrics",
+                "Transactions, share quantities, or stress data (>= 10,000) exist.",
+                "Scale systems (2): Indian (10k, 1.50L, 2.40Cr) | International (10k, 1.50M, 2.40B)\n"
+                "Helpers: formatCount (10,000 vs 1,00,000) | formatQuantity (10,000.25)",
+                "1. Open 'Settings' -> 'Number Scale System' and select 'Indian (10k, 1.50L, 2.40Cr)'.\n"
+                "2. Inspect large non-compact numbers, counts, and share/weight quantities across cards and detail screens.\n"
+                "3. Switch to 'International (10k, 1.50M, 2.40B)' and verify grouping separators update cleanly (1,00,000 -> 100,000).\n"
+                "4. Verify tabular lining figures (tnum) prevent horizontal jitter and privacy masking still works independently.",
+                "Non-compact counts and quantities show readable locale/system-aware comma grouping without leaking masked amounts or causing layout jitter.",
+                "Medium",
             ),
         ],
     ),
@@ -245,8 +260,9 @@ SECTIONS = [
                 "2. Verify all 4 'Envelope Purpose / Classification' options: 'Spending / Expense', 'Savings Goal', 'Asset Reserve', and 'Debt Payoff'.\n"
                 "3. Confirm 'Month-End Handling' defaults to 'Accumulate / Retain'.\n"
                 "4. Create 'Groceries' ('Spending / Expense', 'Monthly Budget Target (₹)' = 8000, 'Cap Amount / Max Allocation Limit (₹) (Optional)' = 10000, 'Starting Balance Allocation (₹) (Optional)' = 0, 'Sweep to Pool') -> 'Create Envelope'.\n"
-                "5. Create 'Emergency Fund' with 'Protected Reserve Envelope' ON and 'Accumulate / Retain'.",
-                "Both envelopes save atomically (including optional starting balance). 'Emergency Fund' displays gold text pill 'PROTECTED' (plus 'SINKING FUND' or 'MONTHLY RESET' badges, no lock icon).",
+                "5. Create 'Emergency Fund' with 'Protected Reserve Envelope' ON and 'Accumulate / Retain'.\n"
+                "6. Validation check: try negative target budget, cap limit, or opening allocation exceeding available unallocated cash.",
+                "Both envelopes save atomically (including optional starting balance). 'Emergency Fund' displays gold text pill 'PROTECTED' with FlowRow wrapping ('SINKING FUND' / 'MONTHLY RESET', no word-crumble or lock icon). Invalid or excess opening allocations trigger snackbar validation errors.",
                 "High",
             ),
             (
@@ -343,6 +359,31 @@ SECTIONS = [
                 "Envelope Detail accurately audits all movements; Edit/Transfer overflow actions function smoothly. All 4 EnvelopePurpose types and both rollover modes persist and reflect in badges.",
                 "Medium",
             ),
+            (
+                "TC-03-08", "Section 3", "Envelope Rules Unrounded >100.0% Warning",
+                "Settings -> 'Envelope Allocation Rules' (or Envelopes -> 'Auto-Rules ›')",
+                "One income category and 2 active envelopes exist (or seed 'QA-REG:' fixtures in Debug QA Lab).",
+                "Rule A: 50.004% | Rule B: 50.004%\nRaw sum: 100.008% (> 100.0%)\nExpected: warning banner triggered even if rounded text looks like 100.0%",
+                "1. Create or seed two active percentage rules summing just above 100.0% (e.g. 50.004% + 50.004% = 100.008%).\n"
+                "2. Inspect the category header on 'EnvelopeRulesScreen'.\n"
+                "3. Verify the warning banner renders using the raw unrounded total while displayed percentage stays cleanly rounded.\n"
+                "4. Disable one rule and confirm the warning clears immediately.",
+                "Raw active percentage sum drives the >100.0% warning check (no false negative from rounding). Displayed percentage stays readable and capped allocation behavior is preserved.",
+                "High",
+            ),
+            (
+                "TC-03-09", "Section 3", "Envelope Mutation-Guard Concurrency & Busy Feedback",
+                "Accounts -> 'Envelopes' | Envelope Detail | 'Envelope Allocation Rules'",
+                "Active envelopes and allocation rules exist.",
+                "Actions guarded: transferBetweenEnvelopes | fundEnvelope | releaseToPool | archiveEnvelope | deleteRule | toggleRuleActive\n"
+                "Busy messages: 'Another operation is in progress. Please try again.' | 'This rule is currently being updated. Please try again.'",
+                "1. Rapidly trigger conflicting envelope transfer / fund actions from 'Envelopes' tab or 'Envelope Details'.\n"
+                "2. Verify any rejected concurrent request emits the busy message, keeps the sheet/dialog open without discarding entered values, and succeeds on retry.\n"
+                "3. Rapidly toggle/delete an allocation rule on 'EnvelopeRulesScreen'.\n"
+                "4. Verify rejected conflicting action keeps the delete confirmation open and shows the busy message.",
+                "Shared mutation guards return false on busy rejection; callers never silently dismiss sheets/dialogs or discard input, and retries work once the in-flight operation completes.",
+                "High",
+            ),
         ],
     ),
     (
@@ -383,7 +424,7 @@ SECTIONS = [
                 "5. Verify live breakdown ('Making / Fees:') shows tax applies ONLY to base amount (1500), NOT to the 100 fee.\n"
                 "6. Tap 'Save Expense' and re-open Edit to verify taxAccountId prefills cleanly.\n"
                 "(Note: 'Linked Capital Asset (Optional)' only shows when launched via Asset Service.)",
-                "Expense saves cleanly; tax rate applies to base amount only while fee stays separate/untaxed. Editing preserves tax account prefill. Note: 'Fee / Making Charges (Optional)' currently renders for all normal expenses.",
+                "Expense saves cleanly; tax rate applies to base amount only while fee stays separate/untaxed. Editing preserves tax account prefill. TaxChargesSection 3% chip renders without '(Gold)' suffix and uses 'Clear Deduction' vs 'Clear Fee'. Note: 'Fee / Making Charges (Optional)' currently renders for all normal expenses.",
                 "High",
             ),
             (
@@ -406,8 +447,9 @@ SECTIONS = [
                 "1. Open 'Trans' -> top-bar 3-dot menu -> 'Full-Screen Calendar'.\n"
                 "2. Inspect 'Inflow', 'Outflow', and 'Net' on the month summary bar.\n"
                 "3. Toggle filter chips: 'All', 'Transactions', 'Recurring', 'Due Dates'.\n"
-                "4. Tap a day cell containing entries to open Day Detail sheet and verify grouped sections + 'Add' button.",
-                "Calendar grid displays accurate +/- figures and month summary bar totals. Day Detail shows grouped items for that date cleanly with 'Add' shortcut (no summary pills inside Day Detail sheet).",
+                "4. Tap a day cell containing entries to open Day Detail sheet and verify grouped sections + 'Add' button.\n"
+                "5. Toggle Privacy Eye ON and verify Calendar grid cells mask figures and preserve accessibility semantics.",
+                "Calendar grid displays accurate +/- figures, masked values under privacy mode, and month summary bar totals. Day Detail shows grouped items for that date cleanly with 'Add' shortcut (no summary pills inside Day Detail sheet).",
                 "Medium",
             ),
             (
@@ -560,6 +602,32 @@ SECTIONS = [
                 "Unbalanced entries cannot save. Multi-leg edits round-trip with all legs preserved. Non-finite/invalid recurring amounts are rejected. Multi-leg loan journals keep their exact leg structure.",
                 "High",
             ),
+            (
+                "TC-04-15", "Section 4", "Recurring Rule Edit Credit-Card Destination Prefill",
+                "Settings -> 'Scheduled Transactions & Rules' -> Create / Edit Recurring Rule",
+                "A Credit Card account (e.g. 'HDFC Regalia') and a Bank account exist.",
+                "Rule type: Transfer | Source: HDFC Bank | Destination: HDFC Regalia (Credit Card)\n"
+                "Expected on reopen Edit: selectedToAccount retains HDFC Regalia (NOT destination ID 0)",
+                "1. Create a recurring Transfer rule whose destination is a Credit Card ('HDFC Regalia').\n"
+                "2. Save and reopen the rule in Edit mode.\n"
+                "3. Verify the destination picker retains 'HDFC Regalia' (searches creditCardAccounts alongside expense/asset destinations).\n"
+                "4. Save unchanged and confirm destination account ID remains the Credit Card (never 0).",
+                "Credit-card destinations prefill and persist accurately across recurring rule edit cycles.",
+                "High",
+            ),
+            (
+                "TC-04-16", "Section 4", "Multi-Leg Journal 'Advance / Estimated Tax' Exemption & Protected Filter",
+                "Bottom Bar -> Trans -> FAB (+) -> Multi-Leg Journal Entry",
+                "An 'Advance / Estimated Tax' account and a formal loan / protected debt account exist.",
+                "Exempt tax account names: 'Advance / Estimated Tax' | 'advance tax'\n"
+                "Create mode uiState.accounts: excludes non-exempt protected principal accounts",
+                "1. Open Multi-Leg Journal Entry in create mode.\n"
+                "2. Open the account picker and confirm 'Advance / Estimated Tax' (or 'advance tax') IS selectable and NOT flagged as protected debt principal.\n"
+                "3. Confirm non-exempt protected debt principal accounts are excluded from create-mode uiState.accounts.\n"
+                "4. Post a balanced entry using the tax account leg and confirm clean save.",
+                "Tax-account exemption includes 'Advance / Estimated Tax' without weakening protection on real debt principal accounts.",
+                "High",
+            ),
         ],
     ),
     (
@@ -601,8 +669,9 @@ SECTIONS = [
                 "4. Switch to 'Prepay': verify 'Remaining: <amount>', tap 'Full Foreclosure' (one-way fill), enter Accrued Interest / Foreclosure Charges, and confirm 'Total Cash Outflow' card appears ONLY here when interest/charges > 0.\n"
                 "5. Switch to 'Top-Up' and verify no remaining-balance cap applies.\n"
                 "6. Return to 'Pay EMI', restore intended EMI split, and tap 'Save Pay EMI'.\n"
-                "7. Open the saved EMI from Ledger -> tap Edit -> confirm LoanTransactionRoute preserves journalId, loads existing payment fields, and updates in place without creating a second repayment.",
-                "EMI reduces 'REMAINING LIABILITY' (capped at remaining), posts interest to chosen category (or default if blank), and reduces HDFC Bank by total cash paid. 'Top-Up' allows increasing principal without repayment cap. Editing an existing EMI updates that journal instead of duplicating it.",
+                "7. Open the saved EMI from Ledger -> tap Edit -> confirm LoanTransactionRoute preserves journalId, loads existing payment fields, and updates in place without creating a second repayment.\n"
+                "8. On Loan Detail, confirm foreclosure entries display 'Fee:' and include foreclosure fees in total cash outflow (post SmartEmiRepaymentSheet removal).",
+                "EMI reduces 'REMAINING LIABILITY' (capped at remaining), posts interest to chosen category (or default if blank), and reduces HDFC Bank by total cash paid. 'Top-Up' allows increasing principal without repayment cap. Editing an existing EMI updates that journal instead of duplicating it. Foreclosure fee shows clearly and counts toward cash outflow.",
                 "High",
             ),
             (
@@ -738,10 +807,23 @@ SECTIONS = [
                 "1. Write off a personal receivable and record a recovery against it (creating a BAD_DEBT_RECOVERY tagged leg + reinstatement debit).\n"
                 "2. Open Person Debt Detail and verify recovery cash-flow totals and remaining balance match accurately.\n"
                 "3. Rename the 'Bad Debt Recovery' income category and verify historical totals do NOT change.\n"
-                "4. Post an untagged transfer/credit touching a Bank account named 'Bad Debt Recovery Reserve'.\n"
-                "5. Re-open Person Debt Detail and verify the untagged non-INCOME credit is NOT misclassified as bad debt recovery.",
-                "Tagged BAD_DEBT_RECOVERY postings remain authoritative even after category renames. Legacy untagged fallback strictly requires AccountType.INCOME, preventing bank/asset credits from inflating recovery totals.",
+                "4. Also verify legacy untagged write-offs/recoveries remain recognized after category rename via description fallback ('bad debt write-off:' / 'bad debt recovery:').\n"
+                "5. Post an untagged transfer/credit touching a Bank account named 'Bad Debt Recovery Reserve'.\n"
+                "6. On Person Debt Detail, verify 'Load More Transactions' pagination and inline max-recoverable validation error when entering > unrecovered write-off amount.",
+                "Tagged BAD_DEBT_RECOVERY postings and legacy description-matched entries remain authoritative after category renames. Legacy untagged fallback strictly requires AccountType.INCOME. Pagination and max-recoverable inline validation work accurately.",
                 "High",
+            ),
+            (
+                "TC-05-12", "Section 5", "Loan autoPrefilledEmi Clear on Calculator & Full Foreclosure",
+                "Wealth -> 'Debts' -> Formal Loan -> 'Record EMI / Principal'",
+                "Active formal loan with scheduled EMI exists.",
+                "Manual principal replacement triggers: (a) Calculator result | (b) 'Full Foreclosure' chip\n"
+                "Expected: autoPrefilledEmi clears so later state updates never overwrite manual/foreclosure value",
+                "1. Open 'LoanTransactionScreen' and confirm principal auto-prefills from EMI.\n"
+                "2. Replace principal using the inline Calculator result; switch tabs/state and verify the manual amount is NOT overwritten.\n"
+                "3. Re-enter and tap the 'Full Foreclosure' chip; verify autoPrefilledEmi clears and the full foreclosure balance persists cleanly.",
+                "autoPrefilledEmi stays set only while principal remains the automatic EMI prefill; calculator result and 'Full Foreclosure' both clear it cleanly.",
+                "Medium",
             ),
         ],
     ),
@@ -941,8 +1023,8 @@ SECTIONS = [
                 "2. Go to 'Swing' sub-tab; verify 'All Trades', 'Open (N)', 'Closed' chips.\n"
                 "3. Tap 'Exit Trade' on INFY card.\n"
                 "4. Test '25%'/'50%'/'100% (Full)' exit chips and 'Delivery Swing' vs 'Intraday' presets.\n"
-                "5. Enter Exit Price = 1620, inspect auto-calculated 'Exit Statutory Charges' (zero to verify +₹600 gross), verify 'Exit Date' accessibility semantics on date control (TalkBack), tap 'Confirm Exit Trade' -> confirm dialog.",
-                "INFY closes cleanly with exact In-Pocket Net P&L (gross +₹600 minus charges); TCS holding remains untouched; full/loss exits show confirmation dialog.",
+                "5. Enter Exit Price = 1620, inspect auto-calculated 'Exit Statutory Charges' (zero to verify +₹600 gross), verify 'Exit Date' accessibility semantics on date control (TalkBack), test invalid/negative exit charges breakdown (error: \"Please enter valid non-negative numbers in the exit charges breakdown.\"), tap 'Confirm Exit Trade' -> confirm dialog.",
+                "INFY closes cleanly with exact In-Pocket Net P&L (gross +₹600 minus charges); invalid/negative exit charges block exit with clear inline error; TCS holding remains untouched; full/loss exits show confirmation dialog.",
                 "Medium",
             ),
             (
@@ -957,8 +1039,9 @@ SECTIONS = [
                 "1. Open TCS -> tap 'Action / Div'.\n"
                 "2. On 'Dividend Payout', confirm Gross & TDS fields are stacked full-width equal height; enter 500 / 50 -> 'Record Dividend Payout'.\n"
                 "3. Inspect 'Stock Split' mode ('New Shares (Ratio)' / 'Old Shares (Ratio)').\n"
-                "4. Switch to 'Bonus Issue', enter 'Bonus Shares' = 1 and 'Per Existing Shares' = 1, confirm 10 -> 20 preview -> 'Apply Bonus Issue' -> confirm 'Apply'.",
-                "Dividend credits ₹450 net to HDFC Bank with ₹50 TDS leg. Bonus doubles quantity to 20 @ ₹1,750 avg cost. Split/Bonus require confirmation dialog.",
+                "4. Switch to 'Bonus Issue', enter 'Bonus Shares' = 1 and 'Per Existing Shares' = 1, confirm 10 -> 20 preview -> 'Apply Bonus Issue' -> confirm 'Apply'.\n"
+                "5. Validation check: verify invalid/non-finite TDS or zero split/bonus ratios (0/0) are safely rejected.",
+                "Dividend credits ₹450 net to HDFC Bank with ₹50 TDS leg. Invalid TDS or 0/0 ratios cannot submit. Bonus doubles quantity to 20 @ ₹1,750 avg cost. Split/Bonus require confirmation dialog.",
                 "Medium",
             ),
             (
@@ -989,6 +1072,33 @@ SECTIONS = [
                 "4. Open another investment position -> edit its symbol/name and save -> verify the detail screen stays populated (does not go blank/not-found).\n"
                 "5. Reclassify a position's asset type (e.g. to EQUITY) -> verify detail routing switches to the matching screen and stops exposing fixed-income settlement actions.",
                 "Cost-basis edits preserve ledger consistency. Pinned-ID navigation survives renames and switches UI/actions cleanly when asset type changes.",
+                "High",
+            ),
+            (
+                "TC-07-07", "Section 7", "Investment Form Guards: Equity Hidden Fields & Record Trade Symbol Guard",
+                "Wealth -> 'Invest' -> '+ Add Holding / FD' | 'Buy / Sell Trade'",
+                "Existing holding exists (e.g. TCS).",
+                "Case A (AddSecurityPositionScreen): type invalid Rate/Tenure on Fixed Deposit, switch to EQUITY -> Submit succeeds\n"
+                "Case B (RecordTradeScreen): launch with initialSymbol matching holding, edit symbol to new scrip -> retains new-scrip mode",
+                "1. Open 'AddSecurityPositionScreen', pick 'FIXED DEPOSIT', type invalid rate (-5) and tenure (0).\n"
+                "2. Switch back to 'EQUITY', fill valid symbol/qty/price -> verify hidden fixed-income fields do NOT block submit.\n"
+                "3. Open 'RecordTradeScreen' with an initialSymbol matching an existing holding, then edit the symbol text to a brand-new scrip.\n"
+                "4. Verify holdings initialization does NOT overwrite the edited symbol or turn off new-scrip mode.",
+                "Fixed-income rate/tenure are validated only for fixed-income positions. Edited symbols on RecordTradeScreen stay intact so displayed and submitted symbols always match.",
+                "High",
+            ),
+            (
+                "TC-07-08", "Section 7", "Broker / Stock / Crypto Mutation Guards & Asset-Type Swing Conversion",
+                "Accounts -> Broker Detail | Wealth -> 'Invest' -> Stock / Crypto Detail",
+                "A brokerage account with cash exists; Equity + Crypto pair sharing the same symbol (e.g. 'QAREG' via Debug QA Lab) exists.",
+                "Guards: BrokerDetailViewModel.transferFunds | StockDetailViewModel (updateLtp, updateHoldingDetails, convertToSwingTrade)\n"
+                "Busy messages: 'Another transfer is in progress. Please try again.' | 'Another operation is in progress. Please try again.'\n"
+                "Asset-type filter: convertToSwingTrade matches BOTH symbol AND assetType",
+                "1. Trigger concurrent transfer submissions on 'BrokerDetailScreen' -> verify rejected call shows busy feedback and keeps sheet open.\n"
+                "2. Trigger concurrent Save/Update on 'UpdateLtpBottomSheet', 'EditHoldingBottomSheet', or swing conversion -> verify sheets remain open without discarding edits on rejection.\n"
+                "3. Open the Crypto holding of a same-symbol Equity+Crypto pair -> convert to Swing Trade.\n"
+                "4. Confirm ONLY the matching (symbol, assetType) Crypto holding is converted; the Equity holding stays untouched.",
+                "In-flight guards keep forms open and visible with busy messages. Swing conversion filters strictly by both symbol and asset type.",
                 "High",
             ),
         ],
@@ -1023,8 +1133,9 @@ SECTIONS = [
                 "2. Toggle 'Salaried' vs 'Business' and 'Annualize YTD Income' (if ongoing FY).\n"
                 "3. Test benchmark 'Compare' / 'Change' / 'Reset' and Chapter VI-A 'Adjust' (for in_ profiles).\n"
                 "4. Verify 'TaxHarvestingCard' (when open positions exist) shows uncapped 'Realized:' equity LTCG (including negative losses).\n"
-                "5. Tap top-bar Share icon -> 'Export Tax & Annual P&L (.xlsx)' -> test 'Personal (Income-Only)' vs 'Business (Income − Exp)'.",
-                "Regime comparison, advance tax, and signed 'Realized:' equity LTCG render accurately without clamping losses to zero. .xlsx export completes cleanly.",
+                "5. Tap top-bar Share icon -> 'Export Tax & Annual P&L (.xlsx)' -> test 'Personal (Income-Only)' vs 'Business (Income − Exp)'.\n"
+                "6. Concurrency & policy validation: verify double-submitting Advance Tax shows 'Another tax payment is in progress. Please try again.' (sheet stays open) and invalid values in TaxPolicyConfigDialog show inline validation errors.",
+                "Regime comparison, advance tax, and signed 'Realized:' equity LTCG render accurately without clamping losses to zero. Busy advance-tax calls keep sheet open and policy dialog validates cleanly. .xlsx export completes cleanly.",
                 "High",
             ),
             (
@@ -1036,8 +1147,9 @@ SECTIONS = [
                 "1. Open 'Settings' -> 'Financial Reports & Tax Statements'.\n"
                 "2. Test 'DatePreset' options (all 7 presets incl. 'Custom').\n"
                 "3. Export at least 1 CSV report (e.g. 'Profit & Loss (P&L)') and 'Fiscal-Year Workbook (.xlsx)'.\n"
-                "4. Open exported files to inspect headers, totals, and live formulas.",
-                "5 report types export valid CSV; only 'Fiscal-Year Workbook (.xlsx)' exports .xlsx. Exported numbers match on-screen totals with zero formula errors.",
+                "4. Confirm the exported report date range matches the exact previewed preset/custom range.\n"
+                "5. Open exported files to inspect headers, totals, and live formulas.",
+                "5 report types export valid CSV; only 'Fiscal-Year Workbook (.xlsx)' exports .xlsx. Exported ranges and numbers match previewed on-screen totals with zero formula errors.",
                 "High",
             ),
             (
@@ -1057,13 +1169,16 @@ SECTIONS = [
                 "Settings -> 'Privacy & Device Security' section | Debug-only 'DEVELOPER & QA TESTING HUB' -> 'Open Developer & QA Hub' ('Testing & QA Lab')",
                 "Biometric / PIN enabled on device.",
                 "Inactivity Lock Timeout (4): Immediately | 30 seconds | 1 minute | 5 minutes\n"
-                "QA Lab tabs (3): Overview & DB | Automation & Workers | Gamification & Labs\n"
-                "Audits/Ops: Double-Entry Parity Audit | Liquid vs Envelope Pool Audit | updated_at Timestamp Audit | Sandbox & Category Hierarchy Audit | Seed Full Demo Ledger | Seed 10,000 Stress Transactions | Optimize & Defragment (VACUUM) | Reset to Production Defaults",
-                "1. On 'Settings', verify 'Privacy & Device Security' section (header, not separate screen); enable 'Biometric / PIN Screen Lock'.\n"
+                "QA Lab tabs (4, src/debug/ only): DB & Audits | Perf & Plans | Workers | Labs\n"
+                "Audits (6): Run All 6 Audits | Double-Entry Parity Audit | Liquid vs Envelope Pool Audit | updated_at Timestamp Audit | Sandbox & Category Hierarchy Audit | PRAGMA Integrity & FK Audit | Bad-Debt & Asset Integrity Audit\n"
+                "Stress presets: 1k | 10k | 25k | 50k (with confirmation dialog + elapsed ms & DB/WAL delta)",
+                "1. On 'Settings', verify 'Privacy & Device Security' section (header, not separate screen); enable 'Biometric / PIN Screen Lock' (also test legacy device-credential fallback on PIN/pattern devices).\n"
                 "2. Test 'Inactivity Lock Timeout' choices and background/resume app.\n"
-                "3. Open 'Open Developer & QA Hub' ('Testing & QA Lab') in Debug build (confirm Testing Hub / AchievementTestLabRoute is hidden in Release builds via BuildConfig.DEBUG), inspect all 3 tabs, and run 'Double-Entry Parity Audit', 'Liquid vs Envelope Pool Audit', and 'updated_at Timestamp Audit'.\n"
-                "4. Toggle 'Verbose App Console Logging' ON/OFF.",
-                "Lock screen enforces authentication on resume. All 12 audited tables pass (SUM(DEBIT) == SUM(CREDIT), 0 orphan legs, liquid == envelopes + buffer; standalone financial_goals table removed).",
+                "3. Open 'Open Developer & QA Hub' ('Testing & QA Lab') in Debug build (compiled strictly in src/debug/ + uitest, absent in Release/Benchmark), inspect all 4 tabs ('DB & Audits', 'Perf & Plans', 'Workers', 'Labs'), and tap 'Run All 6 Audits'.\n"
+                "4. On 'Perf & Plans', run 'Run Query Benchmarks & Plans', toggle 'Start Frame Sampler', check 'Main-Thread StrictMode', and test 'Seed QA-REG:' / 'Cleanup Only'.\n"
+                "5. Verify repeated stress seeding ('1k') completes idempotently with elapsed ms & DB/WAL delta and no PK collision.\n"
+                "6. Toggle 'Verbose App Console Logging' ON/OFF.",
+                "Lock screen enforces authentication (with legacy device-credential fallback). All 6 audits pass across 21 Room entities and 12 updated_at tables (standalone financial_goals table removed). Debug QA Lab is excluded from release/benchmark builds.",
                 "High",
             ),
             (
@@ -1078,8 +1193,9 @@ SECTIONS = [
                 "2. Select 'sg_iras_2024' (verify 0% CGT, FY Month 1) and 'au_ato_2024' (verify FY Month 7, 2% cess, Cess on CG OFF).\n"
                 "3. Open 'TaxTemplateEditorScreen'; switch between 'Multi-Row Builder' and 'JSON Editor'.\n"
                 "4. Inspect all 'Adaptive Country Rules' chips/toggles ('No Rebate'/'Full Rebate'/'Marginal', 'Itemized', 'STCL→LTCG', 'Cess on CG').\n"
-                "5. Tap 'Copy Full Profile JSON', modify a field or paste malformed JSON -> tap 'Import Profile JSON' (verify error on malformed, clean load on valid).",
-                "All 8 templates compute with zero hardcoded country branches. Full Profile JSON round-trips cleanly and rejects malformed JSON with a clear error message.",
+                "5. Tap 'Copy Full Profile JSON', modify a field or paste malformed JSON -> tap 'Import Profile JSON' (verify error on malformed, clean load on valid).\n"
+                "6. Validation guards: test empty display name, FY start month outside 1-12, equity/other holding period < 1 day, and busy Delete guard ('Another operation is in progress. Please try again.').",
+                "All 8 templates compute with zero hardcoded country branches. Full Profile JSON round-trips cleanly and rejects malformed JSON. Inline field validation and busy Delete guards work cleanly.",
                 "High",
             ),
             (
@@ -1099,14 +1215,14 @@ SECTIONS = [
             ),
             (
                 "TC-08-08", "Section 8", "720p @ 1.5x Font Scale Visual Spot-Check (UX-01)",
-                "Device Display Settings (720p / smallest width ~360dp, Font Scale 1.5x) -> 3 affected screens",
-                "Emulator or physical device configured to 720p and 1.5x font scale (Phase 7 UX-01).",
-                "Screens checked:\n1. CreateCategoryScreen (long category/chip names)\n2. InterEnvelopeTransferSheet (transfer form & quick chips)\n3. LiquidReconciliationHeroCard & Distribute Free Cash sheet",
+                "Device Display Settings (720p / smallest width ~360dp, Font Scale 1.5x) -> updated UI screens",
+                "Emulator or physical device configured to 720p and 1.5x font scale (Phase 7 UX-01 + Batch 2 polish).",
+                "Screens checked:\n1. CreateCategoryScreen\n2. InterEnvelopeTransferSheet\n3. LiquidReconciliationHeroCard & Distribute Free Cash sheet\n4. InteractiveEnvelopeCard & EnvelopeHeroCard (FlowRow badges)\n5. CapitalizedAssetCard (FlowRow pills)\n6. PeriodSummaryHeader & CategoryDetailScreen chevrons\n7. CalendarScreen & BreakdownTabContent\n8. MoneyManagerDateRangeSheet & LastExportedFileBanner\n9. TaxTemplateEditorScreen",
                 "1. Set device Font Size to 1.5x (or Largest) on a 720p viewport.\n"
-                "2. Open 'CreateCategoryScreen' and inspect long labels/chips for ellipsis truncation.\n"
-                "3. Open 'InterEnvelopeTransferSheet' and scroll through source/destination/amount/CTA.\n"
-                "4. Open 'LiquidReconciliationHeroCard' and 'Distribute Free Cash' sheet and confirm max-height scrolling keeps footer CTAs reachable.",
-                "Zero clipped text, zero broken word-wraps, and zero unreachable primary buttons across all 3 screens at 720p @ 1.5x font scale.",
+                "2. Inspect 'CreateCategoryScreen', 'InterEnvelopeTransferSheet', 'LiquidReconciliationHeroCard', and 'Distribute Free Cash' sheet.\n"
+                "3. Inspect FlowRow pill wrapping on 'InteractiveEnvelopeCard', 'EnvelopeHeroCard', and 'CapitalizedAssetCard'.\n"
+                "4. Inspect compact chevrons/controls in 'PeriodSummaryHeader', 'CategoryDetailScreen', 'CalendarScreen', 'BreakdownTabContent', 'MoneyManagerDateRangeSheet', 'LastExportedFileBanner', and 'TaxTemplateEditorScreen'.",
+                "Zero clipped text, zero broken word-wraps, and zero unreachable primary buttons across all checked screens at 720p @ 1.5x font scale.",
                 "Medium",
             ),
             (
@@ -1148,6 +1264,61 @@ SECTIONS = [
                 "5. Inspect both tabs ('Equity & Journals', 'Assets & QA'), seed QA sample data, tap a journal/asset row to drill in, and run 'Clear QA Data' confirmation dialog (confirm real user records stay untouched).",
                 "Glossary search, category chips, clear button, and empty state work cleanly. Capital & Equity Lab stays Debug-only and clears only QA-seeded records.",
                 "Medium",
+            ),
+            (
+                "TC-08-12", "Section 8", "Stats Negative / Refund-Only Totals & Credit Utilization Split",
+                "Bottom Bar -> 'Stats' -> 'Split' | 'Trends' | 'Health' (CreditUtilizationCard)",
+                "Seed refund-only category/month + zero-limit credit card + configured credit card (or 'QA-REG:' fixtures).",
+                "Queries: HAVING ABS(total_amount) > 0.0001 | HAVING ABS(SUM(total)) > 0.0001\n"
+                "CreditUtilizationCard: 'Total Used' sums ALL cards nonnegative balances | % numerator uses configuredCards only",
+                "1. Inspect 'Stats' -> 'Split' and 'Trends' for a period containing only refunds/credits in an Expense category.\n"
+                "2. Verify the negative category and month remain visible (not dropped by positive-only HAVING filters).\n"
+                "3. Open 'Health' -> 'CreditUtilizationCard' with both a zero-limit card (balance 3000) and a 50000-limit card (balance 10000).\n"
+                "4. Verify 'Total Used' equals 13,000 while utilization % equals 20% (10,000 / 50,000).",
+                "Signed refund-only ranges remain visible in Split & Trends. 'Total Used' includes zero-limit cards while utilization % remains scoped to configured cards.",
+                "High",
+            ),
+            (
+                "TC-08-13", "Section 8", "Light & Dark Theme Color Contrast & Touch Target Audit",
+                "Settings -> Theme (Light / Dark) -> Trans | Accounts | Envelopes | Wealth | Stats | Settings",
+                "Check both Light and Dark themes on device.",
+                "Updated tokens: Emerald700 | Rose700 | Amber700 | Coral800 | TransferLight | on* container pairs\n"
+                "Touch targets: minimumInteractiveComponentSize across hero cards, pills, icon buttons, and bottom nav",
+                "1. Switch to Light theme and inspect primary cards, hero pills, status badges, bottom nav icons (outlined/filled Settings + ellipsis), and buttons.\n"
+                "2. Switch to Dark theme and repeat.\n"
+                "3. Verify foreground/background contrast is crisp and comfortable to read without eye strain.\n"
+                "4. Tap interactive pills, info icons, speed-dial ('Close menu' a11y label), and refresh icons to confirm comfortable touch targets.",
+                "All Light and Dark surfaces exhibit crisp readable contrast and reliable interactive hit targets with zero cramped or clipped nav labels.",
+                "Medium",
+            ),
+            (
+                "TC-08-14", "Section 8", "Cross-Cutting: Rotation State Retention & Backstack Recovery",
+                "Multi-field forms & multi-hop navigation stacks",
+                "Device auto-rotate enabled.",
+                "Forms rotated: AddTransactionScreen | AddSecurityPositionScreen | LoanTransactionScreen | TaxTemplateEditorScreen\n"
+                "Backstack path: Accounts -> Detail -> Transaction Detail -> Edit -> Save/Back\n"
+                "Note: AndroidManifest.xml has ONLY MAIN/LAUNCHER (no external deep links)",
+                "1. Fill partial values in AddTransactionScreen, AddSecurityPositionScreen, LoanTransactionScreen, and TaxTemplateEditorScreen, then rotate portrait <-> landscape.\n"
+                "2. Verify entered values, selected tabs, and open dialogs survive without crashes or resets.\n"
+                "3. Navigate Accounts -> Account Detail -> Transaction Detail -> Edit -> Save/Back.\n"
+                "4. Verify clean single-top backstack unwinding with zero duplicate screens or stale state.",
+                "Configuration changes preserve form state cleanly and multi-hop backstack navigation unwinds without crashes or duplicate entries.",
+                "Medium",
+            ),
+            (
+                "TC-08-15", "Section 8", "Cross-Cutting: Offline Notifications & Isolated QA Worker Console",
+                "Debug QA Lab -> 'Workers' tab (LocalAutoBackupWorker, GoogleDriveAutoBackupWorker, TaxReminderWorker)",
+                "Debug build installed (isolated Qa*TestWorker console in src/debug/ only).",
+                "Channel: default_channel_id (General Notifications) | Permission: POST_NOTIFICATIONS (API 33+, auto-refreshes ON_RESUME)\n"
+                "Modes: 'Run Real' (untouched production worker) | 'Force Test' (debug Qa*TestWorker) | 'Simulate Failure (Test Retry)'\n"
+                "Controls: 'Cancel Test' | 'Cancel Sched' | 'Recent Worker Runs (Last 10)' with HH:mm:ss timestamps",
+                "1. Open Debug QA Lab -> 'Workers' tab and verify POST_NOTIFICATIONS status (grant/deny in Android Settings, return to app, confirm ON_RESUME refreshes badge).\n"
+                "2. Tap 'Send Test Notification' and confirm notification renders on default_channel_id.\n"
+                "3. Tap 'Run Real' on LocalAutoBackupWorker, GoogleDriveAutoBackupWorker, and TaxReminderWorker and verify untouched production workers execute cleanly.\n"
+                "4. Tap 'Force Test' on each worker and confirm explicit outputData ('FORCE_SAVED', 'FORCE_UPLOADED', 'FORCE_NOTIFIED' or 'BLOCKED' when denied/unconfigured).\n"
+                "5. Toggle 'Simulate Failure (Test Retry)', run a worker, verify attempt count increments then FAILED; test 'Cancel Test', 'Cancel Sched', and 'Clear Log' (cleared entries do not reappear).",
+                "Notifications deliver cleanly when permitted; Run Real invokes pure production workers; Force Test / SimFail stay isolated in src/debug/, log HH:mm:ss timestamps, and separate Cancel Test vs Cancel Sched actions.",
+                "High",
             ),
         ],
     ),
@@ -1304,8 +1475,9 @@ SECTIONS = [
                 "1. Import CSV (a) selecting date format 'MM/dd/yyyy' and inspect Step 3 dates -> verify '03/04/26' resolves to March 4, 2026 (primary 2-digit-year variant tried before dd/MM/yy).\n"
                 "2. Verify invalid century / non-4-digit year values still fail strict yyyy validation.\n"
                 "3. Import CSV (b) with embedded ';' and '\"' inside an unquoted narration -> verify rows stay properly framed (not merged across lines).\n"
-                "4. Import CSV (c) with an unclosed multiline quote -> verify import rejects with an explicit error and does NOT stage partial rows.",
-                "Selected month/day order is preserved for 2-digit-year inputs. Delimiter-scoped quote framing prevents cross-delimiter row corruption. Unclosed multiline CSVs fail loudly without partial staging.",
+                "4. Import CSV (c) with an unclosed multiline quote (and single-logical-line unclosed quote) -> verify import rejects loudly without staging partial rows.\n"
+                "5. Blank-date header guard: include a repeated header row 'Narration,Debit,Credit' with blank date -> verify it is NOT appended to the pending transaction, while wrapped narration containing words like 'details' still merges.",
+                "Selected month/day order is preserved for 2-digit-year inputs. Delimiter-scoped quote framing prevents cross-delimiter row corruption. Unclosed quotes fail loudly. Explicit amount-column headings are rejected while ordinary wrapped narrations stay eligible.",
                 "High",
             ),
             (
@@ -1321,6 +1493,18 @@ SECTIONS = [
                 "3. Confirm Smart Merge preview counts (accounts, updated tx, new tx, duplicates) match the committed database snapshot consistently.\n"
                 "4. (Edge/Unit check) Verify restore error messaging only says 'Live state was rolled back' when a safety snapshot was actually restored, and stale -wal/-shm deletion failures preserve the safety snapshot.",
                 "Backups, FY exports, and merge previews never corrupt Room's invalidation tracker (room_table_modification_log). Encryption/SAF I/O runs outside the DB lock. Merge preview reads one consistent snapshot.",
+                "High",
+            ),
+            (
+                "TC-09-12", "Section 9", "FY Archive Bad-Debt Retention & Non-Dismissible Progress Sheet",
+                "Settings -> Maintenance & Reset -> 'Reset Transactions (Keep Accounts)' | FY Snapshot Export",
+                "Active database contains at least one bad-debt write-off / recovery journal and historical transactions.",
+                "Archive engine check: getAllBadDebtJournalIds() retained in protectedIds / freshProtected\n"
+                "Progress sheet: FyOperationProgressSheet confirmValueChange allows ONLY Expanded (blocks swipe-dismiss)",
+                "1. Record a bad-debt write-off (and optional partial recovery), then run FY archive / close-and-archive.\n"
+                "2. While FyOperationProgressSheet is visible, try swiping/dragging down to dismiss it -> confirm it stays expanded until the operation finishes.\n"
+                "3. After archive completes, open Person Debt Detail and verify the bad-debt write-off/recovery journals were retained (not pruned) and unrecovered balance remains accurate without double-counting carry-forward.",
+                "Bad-debt write-off and recovery journals survive FY pruning with accurate carry-forward math. FyOperationProgressSheet cannot be accidentally dismissed mid-operation.",
                 "High",
             ),
         ],
@@ -1355,14 +1539,30 @@ LABEL_IGNORE_PATTERNS = (
     r"^Save (?:Expense|Income|Transfer|Lend|Borrow|Pay EMI)$",
     r"^Confirm (?:Bonus Issue|Stock Split)$",
     r"^Rate per ",
+    r"^03/04/26$",
+    r"^AccountCategoryHubViewModel\.createCategory$",
+    r"^Bad Debt Recovery Reserve$",
+    r"^Repairs & Maintenance: Laptop$",
+    r"^Review Sandbox \(N pending\)$",
+    r"^no such table: room_table_modification_log$",
+    r"^zzzzzz$",
+    r"^Narration,Debit,Credit$",
+    r"^QA-REG:",
+    r"^bad debt write-off:$",
+    r"^bad debt recovery:$",
+    r"^details$",
+    r"^DEFAULT_CHANNEL_ID$",
+    r"^FORCE_(?:SAVED|UPLOADED|NOTIFIED)$",
+    r"^Total Split: 100\.0%$",
 )
 
 
 def verify_ui_labels(sections, repo_root: Path) -> list[tuple[str, str]]:
-    """Cross-check literal single-quoted UI strings against app/src/main/java/**/*.kt."""
-    kt_dir = repo_root / "app" / "src" / "main" / "java"
+    """Cross-check literal single-quoted UI strings against app/src/{main,debug}/java/**/*.kt."""
+    kt_dirs = [repo_root / "app" / "src" / "main" / "java", repo_root / "app" / "src" / "debug" / "java"]
     all_kt_lower = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore").lower()
+        for kt_dir in kt_dirs if kt_dir.exists()
         for p in kt_dir.rglob("*.kt")
     )
     ignore_re = [re.compile(pat, re.IGNORECASE) for pat in LABEL_IGNORE_PATTERNS]

@@ -893,6 +893,21 @@ interface LedgerDao {
     @Query("SELECT executed_journal_id FROM depreciation_schedules WHERE executed_journal_id IS NOT NULL")
     suspend fun getAllDepreciationJournalIds(): List<Long>
 
+    @Query(
+        """
+        SELECT DISTINCT le.journal_id
+        FROM ledger_entries le
+        INNER JOIN journal_entries j ON le.journal_id = j.id
+        INNER JOIN accounts a ON le.account_id = a.id
+        WHERE le.posting_tag IN ('BAD_DEBT_WRITE_OFF', 'BAD_DEBT_RECOVERY')
+           OR (le.posting_tag IS NULL AND a.type = 'EXPENSE'
+               AND (LOWER(a.name) = 'bad debt / write-off' OR LOWER(j.description) LIKE 'bad debt write-off:%'))
+           OR (le.posting_tag IS NULL AND a.type = 'INCOME'
+               AND (LOWER(a.name) = 'bad debt recovery' OR LOWER(j.description) LIKE 'bad debt recovery:%'))
+        """
+    )
+    suspend fun getAllBadDebtJournalIds(): List<Long>
+
     @Query("SELECT id FROM journal_entries WHERE timestamp <= :endTime")
     suspend fun getJournalIdsUpTo(endTime: Long): List<Long>
 

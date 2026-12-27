@@ -295,8 +295,9 @@ class InvestmentTradingEngine(
     )
 
     suspend fun convertHoldingToSwingTrade(
-        symbol: String
-    ): Int = swingTradeLifecycleEngine.convertHoldingToSwingTrade(symbol)
+        symbol: String,
+        assetType: String? = null
+    ): Int = swingTradeLifecycleEngine.convertHoldingToSwingTrade(symbol, assetType)
 
     suspend fun voidTrade(
         tradeId: Long,

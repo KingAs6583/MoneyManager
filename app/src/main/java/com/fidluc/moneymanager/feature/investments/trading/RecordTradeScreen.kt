@@ -207,16 +207,16 @@ fun RecordTradeScreen(
             } else {
                 existingHoldings.firstOrNull()
             }
-            if (matched != null) {
+            if (matched != null &&
+                (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true))
+            ) {
                 selectedHolding = matched
                 isNewScripMode = false
-                if (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true)) {
-                    symbol = matched.symbol
-                    companyName = matched.name
-                    assetType = matched.assetType
-                    if (priceText.isBlank() && matched.currentPrice > 0.0) {
-                        priceText = String.format(Locale.US, "%.2f", matched.currentPrice)
-                    }
+                symbol = matched.symbol
+                companyName = matched.name
+                assetType = matched.assetType
+                if (priceText.isBlank() && matched.currentPrice > 0.0) {
+                    priceText = String.format(Locale.US, "%.2f", matched.currentPrice)
                 }
             }
             hasInitializedFromHoldings = true

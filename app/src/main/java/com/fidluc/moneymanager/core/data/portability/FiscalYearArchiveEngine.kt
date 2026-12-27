@@ -287,7 +287,9 @@ object FiscalYearArchiveEngine {
                                 }
 
                                 val protectedIds =
-                                    (ledgerDao.getAllTradeJournalIds() + ledgerDao.getAllDepreciationJournalIds()).toSet()
+                                    (ledgerDao.getAllTradeJournalIds() +
+                                            ledgerDao.getAllDepreciationJournalIds() +
+                                            ledgerDao.getAllBadDebtJournalIds()).toSet()
                                 val candidateIds = ledgerDao.getJournalIdsUpTo(fyEndMillis)
                                 val toDelete = ArrayList<Long>(candidateIds.size)
                                 var preservedCount = 0
@@ -340,7 +342,9 @@ object FiscalYearArchiveEngine {
                     database.withTransaction {
                         val currentStamp = readFyStateStamp(database, fyEndMillis)
                         val freshProtected =
-                            (ledgerDao.getAllTradeJournalIds() + ledgerDao.getAllDepreciationJournalIds()).toSet()
+                            (ledgerDao.getAllTradeJournalIds() +
+                                    ledgerDao.getAllDepreciationJournalIds() +
+                                    ledgerDao.getAllBadDebtJournalIds()).toSet()
                         val freshCandidates = ledgerDao.getJournalIdsUpTo(fyEndMillis)
                         if (currentStamp != captured.stateStamp ||
                             freshProtected != captured.protectedIds ||

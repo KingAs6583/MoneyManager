@@ -109,8 +109,11 @@ class EnvelopeDetailViewModel(
         toEnvelopeId: Long,
         amount: Double,
         notes: String
-    ) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    ): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
@@ -126,20 +129,24 @@ class EnvelopeDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun fundEnvelope(amount: Double, notes: String) {
+    fun fundEnvelope(amount: Double, notes: String): Boolean {
         if (!amount.isFinite() || amount <= 0.0) {
             _userMessage.trySend("Amount must be greater than zero")
-            return
+            return false
         }
         if (com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(unallocatedCash.value)
         ) {
             _userMessage.trySend("Amount exceeds available unallocated cash")
-            return
+            return false
         }
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.allocateFunds(
@@ -154,18 +161,22 @@ class EnvelopeDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun releaseToPool(amount: Double, notes: String) {
+    fun releaseToPool(amount: Double, notes: String): Boolean {
         val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
         if (!amount.isFinite() || amount <= 0.0 ||
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(currentBal)
         ) {
             _userMessage.trySend("Amount exceeds envelope balance")
-            return
+            return false
         }
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.releaseToPool(
@@ -180,10 +191,14 @@ class EnvelopeDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun archiveEnvelope(onSuccess: () -> Unit) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    fun archiveEnvelope(onSuccess: () -> Unit): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val entity = envelopeRepository.getEnvelopeById(envelopeId)
@@ -198,6 +213,7 @@ class EnvelopeDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
     companion object {

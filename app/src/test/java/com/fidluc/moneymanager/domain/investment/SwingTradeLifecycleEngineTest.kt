@@ -153,4 +153,59 @@ class SwingTradeLifecycleEngineTest : BaseDatabaseTest() {
             // Expected exception
         }
     }
+
+    @Test
+    fun convertHoldingToSwingTrade_filtersByAssetType_convertsOnlyMatchingHolding() =
+        runTest(testDispatcher) {
+            val equityPosId = investmentDao.insertPosition(
+                com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity(
+                    accountId = brokerAccountId,
+                    symbol = "SOL",
+                    name = "Solar Corp",
+                    assetType = "EQUITY",
+                    intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.LONG_TERM,
+                    quantity = 10.0,
+                    averageBuyPrice = 100.0,
+                    currentPrice = 110.0
+                )
+            )
+            val cryptoPosId = investmentDao.insertPosition(
+                com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity(
+                    accountId = brokerAccountId,
+                    symbol = "SOL",
+                    name = "Solana",
+                    assetType = "CRYPTO",
+                    intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.LONG_TERM,
+                    quantity = 5.0,
+                    averageBuyPrice = 12000.0,
+                    currentPrice = 13500.0
+                )
+            )
+
+            val convertedCount = engine.convertHoldingToSwingTrade(
+                symbol = "SOL",
+                assetType = "CRYPTO"
+            )
+            assertEquals(1, convertedCount)
+
+            val equityAfter = investmentDao.getPositionById(equityPosId)
+            val cryptoAfter = investmentDao.getPositionById(cryptoPosId)
+            assertNotNull("Non-matching EQUITY position must remain untouched", equityAfter)
+            assertEquals(
+                com.fidluc.moneymanager.data.database.model.IntentTag.LONG_TERM,
+                equityAfter!!.intentTag
+            )
+            org.junit.Assert.assertNull(
+                "Converted CRYPTO position should be deleted and replaced by an open swing trade",
+                cryptoAfter
+            )
+            val trades = investmentTradeDao.observeTradesBySymbol("SOL").first()
+            assertEquals(1, trades.size)
+            assertEquals("CRYPTO", trades[0].assetType)
+            assertEquals(
+                com.fidluc.moneymanager.data.database.model.IntentTag.TRADING,
+                trades[0].intentTag
+            )
+            assertEquals(TradeStatus.OPEN, trades[0].tradeStatus)
+        }
 }

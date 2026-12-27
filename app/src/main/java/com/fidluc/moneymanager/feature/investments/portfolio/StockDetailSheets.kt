@@ -42,7 +42,7 @@ internal fun UpdateLtpBottomSheet(
     ltpInputText: String,
     onLtpInputChange: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (Double) -> Unit
+    onSave: (Double) -> Boolean
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
 
@@ -94,8 +94,9 @@ internal fun UpdateLtpBottomSheet(
                     onClick = {
                         val parsed = ltpInputText.toDoubleOrNull()
                         if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
-                            onSave(parsed)
-                            onDismiss()
+                            if (onSave(parsed)) {
+                                onDismiss()
+                            }
                         }
                     },
                     shape = RoundedCornerShape(12.dp),
@@ -130,7 +131,7 @@ internal fun EditHoldingBottomSheet(
         newAssetType: String,
         newCurrentPrice: Double,
         newAverageBuyPrice: Double?
-    ) -> Unit
+    ) -> Boolean
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     var editSymbol by remember(holding.symbol) { mutableStateOf(holding.symbol) }
@@ -284,8 +285,9 @@ internal fun EditHoldingBottomSheet(
                             }
                         }
                         validationError = null
-                        onSave(editSymbol, editName, editAssetType, curr, avg)
-                        onDismiss()
+                        if (onSave(editSymbol, editName, editAssetType, curr, avg)) {
+                            onDismiss()
+                        }
                     },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

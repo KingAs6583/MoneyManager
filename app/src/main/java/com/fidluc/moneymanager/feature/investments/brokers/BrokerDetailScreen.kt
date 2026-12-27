@@ -615,8 +615,9 @@ fun BrokerDetailScreen(
             bankAccounts = bankAccounts,
             onDismiss = { showTransferSheet = false },
             onConfirm = { targetBankId, amount, isDeposit, notes ->
-                viewModel.transferFunds(targetBankId, amount, isDeposit, notes)
-                showTransferSheet = false
+                if (viewModel.transferFunds(targetBankId, amount, isDeposit, notes)) {
+                    showTransferSheet = false
+                }
             }
         )
     }

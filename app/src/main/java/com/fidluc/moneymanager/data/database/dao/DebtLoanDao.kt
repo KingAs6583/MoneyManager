@@ -206,7 +206,8 @@ interface DebtLoanDao {
                                  le.posting_tag = 'BAD_DEBT_WRITE_OFF'
                                  OR (le.posting_tag IS NULL
                                      AND a.type = 'EXPENSE'
-                                     AND LOWER(a.name) = 'bad debt / write-off')
+                                     AND (LOWER(a.name) = 'bad debt / write-off'
+                                          OR LOWER(j.description) LIKE 'bad debt write-off:%'))
                              )
                             THEN le.amount ELSE 0.0
                         END) AS wo_debit
@@ -234,7 +235,8 @@ interface DebtLoanDao {
                       rec_leg.posting_tag = 'BAD_DEBT_RECOVERY'
                       OR (rec_leg.posting_tag IS NULL
                           AND rec_acc.type = 'INCOME'
-                          AND LOWER(rec_acc.name) = 'bad debt recovery')
+                          AND (LOWER(rec_acc.name) = 'bad debt recovery'
+                               OR LOWER(j.description) LIKE 'bad debt recovery:%'))
                   )
             ), 0.0)
         """
@@ -256,7 +258,8 @@ interface DebtLoanDao {
                                  le.posting_tag = 'BAD_DEBT_WRITE_OFF'
                                  OR (le.posting_tag IS NULL
                                      AND a.type = 'EXPENSE'
-                                     AND LOWER(a.name) = 'bad debt / write-off')
+                                     AND (LOWER(a.name) = 'bad debt / write-off'
+                                          OR LOWER(j.description) LIKE 'bad debt write-off:%'))
                              )
                             THEN le.amount ELSE 0.0
                         END) AS wo_debit
@@ -284,7 +287,8 @@ interface DebtLoanDao {
                       rec_leg.posting_tag = 'BAD_DEBT_RECOVERY'
                       OR (rec_leg.posting_tag IS NULL
                           AND rec_acc.type = 'INCOME'
-                          AND LOWER(rec_acc.name) = 'bad debt recovery')
+                          AND (LOWER(rec_acc.name) = 'bad debt recovery'
+                               OR LOWER(j.description) LIKE 'bad debt recovery:%'))
                   )
             ), 0.0)
         """

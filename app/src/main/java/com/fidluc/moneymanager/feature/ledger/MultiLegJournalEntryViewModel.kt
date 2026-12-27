@@ -120,7 +120,11 @@ class MultiLegJournalEntryViewModel(
         selectableAccountsFlow
     ) { state, accounts ->
         val existingLegAccountIds = state.legs.mapNotNull { it.accountId }.toSet()
-        val filtered = accounts.filter { it.isActive || it.id in existingLegAccountIds }
+        val isCreateMode = state.editJournalId == null
+        val filtered = accounts.filter { acc ->
+            (acc.isActive || acc.id in existingLegAccountIds) &&
+                    (!isCreateMode || !isProtectedPrincipalAccount(acc))
+        }
         state.copy(accounts = filtered)
     }.stateIn(
         scope = viewModelScope,
@@ -133,6 +137,26 @@ class MultiLegJournalEntryViewModel(
 
     private val _saveSuccessEvent = Channel<Long>(Channel.BUFFERED)
     val saveSuccessEvent: Flow<Long> = _saveSuccessEvent.receiveAsFlow()
+
+    private fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
+        if (account == null) return false
+        val protectedSubTypes = setOf(
+            AccountSubType.LOAN,
+            AccountSubType.RECEIVABLE,
+            AccountSubType.PAYABLE,
+            AccountSubType.PHYSICAL_ASSET
+        )
+        if (account.subType !in protectedSubTypes) return false
+        val isTaxReceivable = account.subType == AccountSubType.RECEIVABLE && (
+                account.id == 8L ||
+                        account.id == 9L ||
+                        account.name.contains("tax withholding", ignoreCase = true) ||
+                        account.name.contains("advance tax", ignoreCase = true) ||
+                        account.name.contains("advance / estimated tax", ignoreCase = true) ||
+                        account.name.contains("tds", ignoreCase = true)
+                )
+        return !isTaxReceivable
+    }
 
     init {
         if (editJournalId != null) {
@@ -291,26 +315,6 @@ class MultiLegJournalEntryViewModel(
                 _userMessage.send("Total debits must equal total credits before saving.")
             }
             return
-        }
-
-        val protectedSubTypes = setOf(
-            AccountSubType.LOAN,
-            AccountSubType.RECEIVABLE,
-            AccountSubType.PAYABLE,
-            AccountSubType.PHYSICAL_ASSET
-        )
-
-        fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
-            if (account == null) return false
-            if (account.subType !in protectedSubTypes) return false
-            val isTaxReceivable = account.subType == AccountSubType.RECEIVABLE && (
-                    account.id == 8L ||
-                            account.id == 9L ||
-                            account.name.contains("tax withholding", ignoreCase = true) ||
-                            account.name.contains("advance tax", ignoreCase = true) ||
-                            account.name.contains("tds", ignoreCase = true)
-                    )
-            return !isTaxReceivable
         }
 
         val accountMap = selectableAccountsFlow.value.associateBy { it.id }

@@ -385,7 +385,7 @@ private fun CategoryChildRow(
                 Box {
                     IconButton(
                         onClick = { childMenuExpanded = true },
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             Icons.Default.MoreVert,

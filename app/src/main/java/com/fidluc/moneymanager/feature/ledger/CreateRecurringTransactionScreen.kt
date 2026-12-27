@@ -130,6 +130,7 @@ fun CreateRecurringTransactionScreen(
         val fromCreditCard = uiState.creditCardAccounts.firstOrNull { it.id == rule.fromAccountId }
         val toExp = uiState.expenseAccounts.firstOrNull { it.id == rule.toAccountId }
         val toAsset = uiState.assetAccounts.firstOrNull { it.id == rule.toAccountId }
+        val toCreditCard = uiState.creditCardAccounts.firstOrNull { it.id == rule.toAccountId }
         selectedTypeIndex = when {
             rule.debtLoanId != null -> 3
             fromInc != null -> 1
@@ -141,7 +142,7 @@ fun CreateRecurringTransactionScreen(
                 ?: uiState.existingLinkedLoan?.takeIf { it.id == id }
         }
         selectedFromAccount = fromInc ?: fromAsset ?: fromCreditCard
-        selectedToAccount = toExp ?: toAsset
+        selectedToAccount = toExp ?: toAsset ?: toCreditCard
         val matchedEnvelope =
             rule.envelopeId?.let { id -> uiState.envelopes.firstOrNull { it.id == id } }
         selectedEnvelope = matchedEnvelope

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -225,12 +226,18 @@ fun CategoryDetailScreen(
                             ) {
                                 IconButton(
                                     onClick = { viewModel.stepMonth(-1) },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                        )
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                         contentDescription = "Previous Month",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 Text(
@@ -243,7 +250,14 @@ fun CategoryDetailScreen(
                                 IconButton(
                                     onClick = { viewModel.stepMonth(1) },
                                     enabled = canGoNext,
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(
+                                                alpha = if (canGoNext) 0.5f else 0.25f
+                                            )
+                                        )
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -252,7 +266,8 @@ fun CategoryDetailScreen(
                                             MaterialTheme.colorScheme.onSurface
                                         } else {
                                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                                        }
+                                        },
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }

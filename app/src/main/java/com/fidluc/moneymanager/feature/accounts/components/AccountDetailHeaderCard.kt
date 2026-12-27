@@ -309,7 +309,7 @@ private fun CompactHeaderTitleRow(
                 color = amountColor,
                 maxLines = 1
             )
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
                     contentDescription = if (isExpanded) "Collapse Header" else "Expand Header",

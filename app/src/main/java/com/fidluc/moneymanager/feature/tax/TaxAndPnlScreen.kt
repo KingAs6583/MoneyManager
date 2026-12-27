@@ -108,7 +108,9 @@ fun TaxAndPnlScreen(
     var showDeductionsDialog by remember { mutableStateOf(false) }
     var showTaxPolicyDialog by remember { mutableStateOf(false) }
     var showExportOptionsSheet by remember { mutableStateOf(false) }
-    var pendingExportTaxpayerType by remember { mutableStateOf(profileSummaryState.taxpayerType) }
+    var pendingExportTaxpayerType by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(profileSummaryState.taxpayerType)
+    }
     var profilePickerMode by remember { mutableStateOf<ProfilePickerMode?>(null) }
     var recordingAdvanceTaxMilestone by remember { mutableStateOf<AdvanceTaxMilestone?>(null) }
 
@@ -443,12 +445,14 @@ fun TaxAndPnlScreen(
             bankAccounts = bankAccounts,
             onDismiss = { recordingAdvanceTaxMilestone = null },
             onConfirm = { amount, bankAccountId, challanRef ->
-                regimesViewModel.recordAdvanceTaxPayment(
-                    amount = amount,
-                    bankAccountId = bankAccountId,
-                    challanRef = challanRef
-                )
-                recordingAdvanceTaxMilestone = null
+                if (regimesViewModel.recordAdvanceTaxPayment(
+                        amount = amount,
+                        bankAccountId = bankAccountId,
+                        challanRef = challanRef
+                    )
+                ) {
+                    recordingAdvanceTaxMilestone = null
+                }
             }
         )
     }

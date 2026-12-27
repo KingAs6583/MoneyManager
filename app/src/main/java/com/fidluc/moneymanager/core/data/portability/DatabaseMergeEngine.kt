@@ -212,68 +212,68 @@ internal object DatabaseMergeEngine {
                         backupReader = backupReader,
                         isSameDevice = preview.isSameDevice
                     )
-                val pendingReversalBackfills = mutableListOf<Pair<Long, Long>>()
-                val pendingLinkedParentBackfills = mutableListOf<Pair<Long, Long>>()
+                    val pendingReversalBackfills = mutableListOf<Pair<Long, Long>>()
+                    val pendingLinkedParentBackfills = mutableListOf<Pair<Long, Long>>()
                     val backupFingerprints = loadJournalFingerprints(backupReader)
                     val initialLiveFingerprints = loadJournalFingerprints(liveReader)
-                val (backupToLiveJournalIdMap, exactBackupJournalIds) =
-                    buildDuplicateJournalIdMapWithExact(
-                        liveFingerprints = initialLiveFingerprints,
-                        backupFingerprints = backupFingerprints,
-                        isSameDevice = preview.isSameDevice
+                    val (backupToLiveJournalIdMap, exactBackupJournalIds) =
+                        buildDuplicateJournalIdMapWithExact(
+                            liveFingerprints = initialLiveFingerprints,
+                            backupFingerprints = backupFingerprints,
+                            isSameDevice = preview.isSameDevice
+                        )
+                    val updateResult = updateModifiedJournals(
+                        database = database,
+                        sdb = sdb,
+                        liveReader = liveReader,
+                        backupReader = backupReader,
+                        isSameDevice = preview.isSameDevice,
+                        backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
+                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                        exactBackupJournalIds = exactBackupJournalIds,
+                        pendingReversalBackfills = pendingReversalBackfills,
+                        pendingLinkedParentBackfills = pendingLinkedParentBackfills
                     )
-                val updateResult = updateModifiedJournals(
-                    database = database,
-                    sdb = sdb,
-                    liveReader = liveReader,
-                    backupReader = backupReader,
-                    isSameDevice = preview.isSameDevice,
-                    backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
-                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                    exactBackupJournalIds = exactBackupJournalIds,
-                    pendingReversalBackfills = pendingReversalBackfills,
-                    pendingLinkedParentBackfills = pendingLinkedParentBackfills
-                )
-                val updatedTransactionsCount = updateResult.first
-                val skippedUnresolvedEnvelopes = updateResult.second
+                    val updatedTransactionsCount = updateResult.first
+                    val skippedUnresolvedEnvelopes = updateResult.second
 
-                onProgress?.invoke("Analyzing missing transactions...", 0.85f)
+                    onProgress?.invoke("Analyzing missing transactions...", 0.85f)
                     val updatedLiveFingerprints = if (updatedTransactionsCount > 0) {
                         loadJournalFingerprints(liveReader)
                     } else {
                         initialLiveFingerprints
                     }
-                val (missingJournalIds, skippedCount) = diffMissingJournalIds(
-                    liveFingerprints = updatedLiveFingerprints,
-                    backupFingerprints = backupFingerprints,
-                    isSameDevice = preview.isSameDevice
-                )
-                val baseDuplicatesSkipped =
-                    (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
+                    val (missingJournalIds, skippedCount) = diffMissingJournalIds(
+                        liveFingerprints = updatedLiveFingerprints,
+                        backupFingerprints = backupFingerprints,
+                        isSameDevice = preview.isSameDevice
+                    )
+                    val baseDuplicatesSkipped =
+                        (skippedCount - updatedTransactionsCount).coerceAtLeast(0)
 
-                onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.92f)
-                val (imported, skippedLinked) = importMissingJournals(
-                    database = database,
-                    sdb = sdb,
-                    liveReader = liveReader,
-                    backupReader = backupReader,
-                    missingJournalIds = missingJournalIds,
-                    isSameDevice = preview.isSameDevice,
-                    backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
-                    backupToLiveJournalIdMap = backupToLiveJournalIdMap,
-                    exactBackupJournalIds = exactBackupJournalIds,
-                    pendingReversalBackfills = pendingReversalBackfills,
-                    pendingLinkedParentBackfills = pendingLinkedParentBackfills
-                )
+                    onProgress?.invoke("Importing ${missingJournalIds.size} transactions...", 0.92f)
+                    val (imported, skippedLinked) = importMissingJournals(
+                        database = database,
+                        sdb = sdb,
+                        liveReader = liveReader,
+                        backupReader = backupReader,
+                        missingJournalIds = missingJournalIds,
+                        isSameDevice = preview.isSameDevice,
+                        backupToLiveAccountIdMap = accountReconcile.backupToLiveAccountIdMap,
+                        backupToLiveJournalIdMap = backupToLiveJournalIdMap,
+                        exactBackupJournalIds = exactBackupJournalIds,
+                        pendingReversalBackfills = pendingReversalBackfills,
+                        pendingLinkedParentBackfills = pendingLinkedParentBackfills
+                    )
 
-                MergeTransactionSummary(
-                    newAccountsCreated = accountReconcile.newAccountsCount,
-                    updatedAccountsCount = accountReconcile.updatedAccountsCount,
-                    transactionsImported = imported,
-                    updatedTransactionsCount = updatedTransactionsCount,
-                    skippedUnresolvedEnvelopes = skippedUnresolvedEnvelopes,
-                    duplicatesSkipped = baseDuplicatesSkipped + skippedLinked
-                )
+                    MergeTransactionSummary(
+                        newAccountsCreated = accountReconcile.newAccountsCount,
+                        updatedAccountsCount = accountReconcile.updatedAccountsCount,
+                        transactionsImported = imported,
+                        updatedTransactionsCount = updatedTransactionsCount,
+                        skippedUnresolvedEnvelopes = skippedUnresolvedEnvelopes,
+                        duplicatesSkipped = baseDuplicatesSkipped + skippedLinked
+                    )
                 }
             }
 

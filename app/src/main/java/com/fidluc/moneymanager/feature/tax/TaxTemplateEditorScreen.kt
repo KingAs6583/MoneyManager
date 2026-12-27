@@ -240,102 +240,145 @@ fun TaxTemplateEditorScreen(
     val canDelete = isEditMode && initialTemplate?.isCustom == true
 
     fun onSave() {
+        if (isSaving) return
         val name = displayName.trim()
         if (name.isBlank()) {
             validationError = "Display name cannot be empty."
             return
         }
-        if (selectedTab == 1) {
-            val parsed = TaxProfileParser.parseBrackets(rawBracketsJson)
-            if (parsed.isEmpty()) {
-                validationError =
-                    "Income tax brackets JSON is invalid or empty. Please define at least one valid bracket."
-                return
-            }
+        val activeBrackets = if (selectedTab == 1) {
+            TaxProfileParser.parseBrackets(rawBracketsJson)
         } else {
-            if (bracketList.isEmpty()) {
-                validationError = "Please add at least one tax bracket slab."
-                return
-            }
+            bracketList
         }
+        if (activeBrackets.isEmpty()) {
+            validationError = if (selectedTab == 1) {
+                "Income tax brackets JSON is invalid or empty. Please define at least one valid bracket."
+            } else {
+                "Please add at least one tax bracket slab."
+            }
+            return
+        }
+        if (activeBrackets.any { !it.upTo.isFinite() || it.upTo <= 0.0 || !it.rate.isFinite() || it.rate !in 0.0..100.0 }) {
+            validationError =
+                "All tax brackets must have finite positive upper bounds and rates between 0% and 100%."
+            return
+        }
+        fun parseFiniteNonNeg(raw: String, label: String, max: Double? = null): Double? {
+            if (raw.isBlank()) return 0.0
+            val v = raw.trim().toDoubleOrNull()
+            if (v == null || !v.isFinite() || v < 0.0 || (max != null && v > max)) {
+                validationError = if (max != null) {
+                    "$label must be a valid number between 0 and $max."
+                } else {
+                    "$label must be a valid non-negative number."
+                }
+                return null
+            }
+            return v
+        }
+
+        val fyMonthParsed =
+            if (fyStartMonthText.isBlank()) 1 else fyStartMonthText.trim().toIntOrNull()
+        if (fyMonthParsed == null || fyMonthParsed !in 1..12) {
+            validationError = "Fiscal year start month must be between 1 and 12."
+            return
+        }
+        val stdDed = parseFiniteNonNeg(standardDeductionText, "Standard deduction") ?: return
+        val stcgPct = parseFiniteNonNeg(stcgRateText, "STCG rate (%)", 100.0) ?: return
+        val ltcgPct = parseFiniteNonNeg(ltcgRateText, "LTCG rate (%)", 100.0) ?: return
+        val ltcgExemption = parseFiniteNonNeg(ltcgExemptionText, "LTCG exemption") ?: return
+        val holdingDaysParsed =
+            if (equityHoldingDaysText.isBlank()) 365 else equityHoldingDaysText.trim().toIntOrNull()
+        if (holdingDaysParsed == null || holdingDaysParsed < 1) {
+            validationError = "Equity holding period must be at least 1 day."
+            return
+        }
+        val otherHoldingDaysParsed =
+            if (otherAssetHoldingDaysText.isBlank()) holdingDaysParsed * 2 else otherAssetHoldingDaysText.trim()
+                .toIntOrNull()
+        if (otherHoldingDaysParsed == null || otherHoldingDaysParsed < 1) {
+            validationError = "Other asset holding period must be at least 1 day."
+            return
+        }
+        val withholdingRate =
+            parseFiniteNonNeg(withholdingTaxRateText, "Withholding tax rate (%)", 100.0) ?: return
+        val indirectRate =
+            parseFiniteNonNeg(indirectTaxRateText, "Indirect tax rate (%)", 100.0) ?: return
+        val cessRate = parseFiniteNonNeg(cessRateText, "Cess/surtax rate (%)", 100.0) ?: return
+        val rebateLimit = parseFiniteNonNeg(rebateLimitText, "Rebate limit") ?: return
+        val maxRebate = parseFiniteNonNeg(maxRebateAmountText, "Max rebate amount") ?: return
+        val otherLtcgPct = if (otherLtcgRateText.isBlank()) ltcgPct else {
+            parseFiniteNonNeg(otherLtcgRateText, "Other LTCG rate (%)", 100.0) ?: return
+        }
+
         validationError = null
         isSaving = true
 
         coroutineScope.launch {
-            val cCode = countryCode.trim().ifBlank { "GLOBAL" }
-            val curr = currencyCode.trim().ifBlank { "USD" }
-            val fyMonth = (fyStartMonthText.toIntOrNull() ?: 1).coerceIn(1, 12)
-            val stdDed = (standardDeductionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            try {
+                val cCode = countryCode.trim().ifBlank { "GLOBAL" }
+                val curr = currencyCode.trim().ifBlank { "USD" }
+                val stcgRate = stcgPct / 100.0
+                val ltcgRate = ltcgPct / 100.0
 
-            val stcgRate = ((stcgRateText.toDoubleOrNull() ?: 15.0) / 100.0).coerceAtLeast(0.0)
-            val ltcgRate = ((ltcgRateText.toDoubleOrNull() ?: 10.0) / 100.0).coerceAtLeast(0.0)
-            val ltcgExemption = (ltcgExemptionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val holdingDays = (equityHoldingDaysText.toIntOrNull() ?: 365).coerceAtLeast(1)
-            val otherHoldingDays =
-                (otherAssetHoldingDaysText.toIntOrNull() ?: (holdingDays * 2)).coerceAtLeast(1)
+                val finalBracketsJson = if (selectedTab == 1) {
+                    rawBracketsJson
+                } else {
+                    TaxProfileParser.serializeBrackets(bracketList)
+                }
 
-            val withholdingRate =
-                (withholdingTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val indirectRate = (indirectTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val cessRate = (cessRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val rebateLimit = (rebateLimitText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                val targetId = if (initialTemplate != null) {
+                    initialTemplate!!.id
+                } else {
+                    "${cCode.lowercase()}_custom_${System.currentTimeMillis()}"
+                }
 
-            val finalBracketsJson = if (selectedTab == 1) {
-                rawBracketsJson
-            } else {
-                TaxProfileParser.serializeBrackets(bracketList)
-            }
+                val entity = TaxTemplateEntity(
+                    id = targetId,
+                    displayName = name,
+                    countryCode = cCode,
+                    currencyCode = curr,
+                    isCustom = initialTemplate?.isCustom ?: true,
+                    isDefault = initialTemplate?.isDefault ?: false,
+                    fiscalYearStartMonth = fyMonthParsed,
+                    standardDeduction = stdDed,
+                    incomeTaxBracketsJson = finalBracketsJson,
+                    zeroTaxRebateLimit = rebateLimit,
+                    cessOrSurtaxPct = cessRate,
+                    equityHoldingPeriodDays = holdingDaysParsed,
+                    otherAssetHoldingPeriodDays = otherHoldingDaysParsed,
+                    stcgRate = stcgRate,
+                    ltcgRate = ltcgRate,
+                    ltcgAnnualExemption = ltcgExemption,
+                    advanceTaxThreshold = advanceTaxThreshold,
+                    advanceTaxScheduleJson = advanceTaxScheduleJson,
+                    defaultIndirectTaxRate = indirectRate,
+                    defaultIndirectTaxMode = indirectTaxMode,
+                    indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
+                    defaultWithholdingRate = withholdingRate,
+                    withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
+                    rebateMode = rebateMode,
+                    maxRebateAmount = maxRebate,
+                    allowItemizedDeductions = allowItemizedDeductions,
+                    allowStclAgainstLtcg = allowStclAgainstLtcg,
+                    otherLtcgRate = otherLtcgPct / 100.0,
+                    applyCessToCapitalGains = applyCessToCapitalGains,
+                    createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
 
-            val targetId = if (initialTemplate != null) {
-                initialTemplate!!.id
-            } else {
-                "${cCode.lowercase()}_custom_${System.currentTimeMillis()}"
-            }
-
-            val entity = TaxTemplateEntity(
-                id = targetId,
-                displayName = name,
-                countryCode = cCode,
-                currencyCode = curr,
-                isCustom = initialTemplate?.isCustom ?: true,
-                isDefault = initialTemplate?.isDefault ?: false,
-                fiscalYearStartMonth = fyMonth,
-                standardDeduction = stdDed,
-                incomeTaxBracketsJson = finalBracketsJson,
-                zeroTaxRebateLimit = rebateLimit,
-                cessOrSurtaxPct = cessRate,
-                equityHoldingPeriodDays = holdingDays,
-                otherAssetHoldingPeriodDays = otherHoldingDays,
-                stcgRate = stcgRate,
-                ltcgRate = ltcgRate,
-                ltcgAnnualExemption = ltcgExemption,
-                advanceTaxThreshold = advanceTaxThreshold,
-                advanceTaxScheduleJson = advanceTaxScheduleJson,
-                defaultIndirectTaxRate = indirectRate,
-                defaultIndirectTaxMode = indirectTaxMode,
-                indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
-                defaultWithholdingRate = withholdingRate,
-                withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
-                rebateMode = rebateMode,
-                maxRebateAmount = (maxRebateAmountText.toDoubleOrNull() ?: 0.0).let {
-                    if (it.isFinite()) it.coerceAtLeast(0.0) else 0.0
-                },
-                allowItemizedDeductions = allowItemizedDeductions,
-                allowStclAgainstLtcg = allowStclAgainstLtcg,
-                otherLtcgRate = ((otherLtcgRateText.toDoubleOrNull()
-                    ?: (ltcgRate * 100.0)) / 100.0).let {
-                    if (it.isFinite()) it.coerceAtLeast(0.0) else ltcgRate
-                },
-                applyCessToCapitalGains = applyCessToCapitalGains,
-                createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
-
-            taxTemplateRepository.insertOrUpdateTemplate(entity)
-            taxTemplateRepository.setActiveTemplateId(entity.id)
-            isSaving = false
-            withContext(Dispatchers.Main) {
-                onNavigateBack()
+                taxTemplateRepository.insertOrUpdateTemplate(entity)
+                taxTemplateRepository.setActiveTemplateId(entity.id)
+                withContext(Dispatchers.Main) {
+                    onNavigateBack()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                validationError = e.message ?: "Failed to save tax profile."
+            } finally {
+                isSaving = false
             }
         }
     }
@@ -781,11 +824,25 @@ fun TaxTemplateEditorScreen(
             confirmButtonText = "Delete",
             isDestructive = true,
             onConfirm = {
-                coroutineScope.launch {
-                    taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                if (isSaving) {
                     showDeleteDialog = false
-                    withContext(Dispatchers.Main) {
-                        onNavigateBack()
+                    validationError = "Another operation is in progress. Please try again."
+                    return@ConfirmationDialog
+                }
+                isSaving = true
+                showDeleteDialog = false
+                coroutineScope.launch {
+                    try {
+                        taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                        withContext(Dispatchers.Main) {
+                            onNavigateBack()
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        validationError = e.message ?: "Failed to delete tax profile."
+                    } finally {
+                        isSaving = false
                     }
                 }
             },

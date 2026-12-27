@@ -155,4 +155,130 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
         assertNotNull(settledDebt)
         assertEquals(DebtStatus.SETTLED, settledDebt!!.status)
     }
+
+    @Test
+    fun unrecoveredBadDebtWriteOff_recognizesLegacyUntaggedLegsAfterCategoryRename() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val rahulAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Lent: Rahul",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val writeOffCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Written Off Debts", // renamed from "Bad Debt / Write-Off"
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val recoveryCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Old Debt Recovered", // renamed from "Bad Debt Recovery"
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val unrelatedExpenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Misc Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        // Legacy untagged write-off journal (recognized via description prefix after rename)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_000L, description = "Bad Debt Write-Off: Rahul"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = writeOffCatId,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT,
+                    postingTag = null
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 2000.0,
+                    entryType = EntryType.CREDIT,
+                    postingTag = null
+                )
+            )
+        )
+        // Unrelated untagged expense leg mentioning Rahul (must be ignored)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_500L, description = "Gift to Rahul"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = unrelatedExpenseId,
+                    amount = 500.0,
+                    entryType = EntryType.DEBIT,
+                    postingTag = null
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 500.0,
+                    entryType = EntryType.CREDIT,
+                    postingTag = null
+                )
+            )
+        )
+        // Legacy untagged partial recovery journal (matches PersonalDebtLedgerDelegate 4-leg pattern)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_000L, description = "Bad Debt Recovery: Rahul"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 750.0,
+                    entryType = EntryType.DEBIT,
+                    postingTag = null
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = recoveryCatId,
+                    amount = 750.0,
+                    entryType = EntryType.CREDIT,
+                    postingTag = null
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 750.0,
+                    entryType = EntryType.DEBIT,
+                    postingTag = null
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = rahulAccountId,
+                    amount = 750.0,
+                    entryType = EntryType.CREDIT,
+                    postingTag = null
+                )
+            )
+        )
+
+        val expectedRemaining = 1250.0 // 2000 - 750
+        assertEquals(
+            expectedRemaining,
+            debtLoanDao.getUnrecoveredBadDebtWriteOffSync(rahulAccountId),
+            0.001
+        )
+        assertEquals(
+            expectedRemaining,
+            debtLoanDao.observeUnrecoveredBadDebtWriteOff(rahulAccountId).first(),
+            0.001
+        )
+    }
 }

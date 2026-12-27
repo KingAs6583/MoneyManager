@@ -259,8 +259,11 @@ class AccountCategoryHubViewModel(
         toEnvelopeId: Long,
         amount: Double,
         notes: String = "Inter-envelope transfer"
-    ) {
-        if (!_isSaving.compareAndSet(false, true)) return
+    ): Boolean {
+        if (!_isSaving.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
@@ -276,14 +279,18 @@ class AccountCategoryHubViewModel(
                 _isSaving.value = false
             }
         }
+        return true
     }
 
     fun fundEnvelope(
         envelopeId: Long,
         amount: Double,
         notes: String = "Manual funding"
-    ) {
-        if (!_isSaving.compareAndSet(false, true)) return
+    ): Boolean {
+        if (!_isSaving.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val availablePool = envelopesUiState.value.unallocatedCash
@@ -306,6 +313,7 @@ class AccountCategoryHubViewModel(
                 _isSaving.value = false
             }
         }
+        return true
     }
 
     fun createAccount(

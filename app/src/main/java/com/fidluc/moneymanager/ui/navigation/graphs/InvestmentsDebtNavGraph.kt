@@ -120,35 +120,35 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val editInterest =
             remember(loadedJournal, selectedLoan, allExpenseCategoryIds, isEditingTopUp) {
                 if (isEditingTopUp) return@remember 0.0
-            val jwl = loadedJournal ?: return@remember null
-            if (selectedLoan == null) return@remember null
-            jwl.legs.filter {
-                val tag = it.postingTag
-                val isTaggedInterest =
-                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
-                val isLegacyInterest = tag == null &&
-                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in allExpenseCategoryIds &&
-                        !it.notes.contains("Foreclosure", ignoreCase = true)
-                isTaggedInterest || isLegacyInterest
-            }.sumOf { it.amount }
-        }
+                val jwl = loadedJournal ?: return@remember null
+                if (selectedLoan == null) return@remember null
+                jwl.legs.filter {
+                    val tag = it.postingTag
+                    val isTaggedInterest =
+                        tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
+                    val isLegacyInterest = tag == null &&
+                            it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                            it.accountId in allExpenseCategoryIds &&
+                            !it.notes.contains("Foreclosure", ignoreCase = true)
+                    isTaggedInterest || isLegacyInterest
+                }.sumOf { it.amount }
+            }
         val editForeclosure =
             remember(loadedJournal, selectedLoan, allExpenseCategoryIds, isEditingTopUp) {
                 if (isEditingTopUp) return@remember 0.0
-            val jwl = loadedJournal ?: return@remember null
-            if (selectedLoan == null) return@remember null
-            jwl.legs.filter {
-                val tag = it.postingTag
-                val isTaggedForeclosure =
-                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
-                val isLegacyForeclosure = tag == null &&
-                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in allExpenseCategoryIds &&
-                        it.notes.contains("Foreclosure", ignoreCase = true)
-                isTaggedForeclosure || isLegacyForeclosure
-            }.sumOf { it.amount }
-        }
+                val jwl = loadedJournal ?: return@remember null
+                if (selectedLoan == null) return@remember null
+                jwl.legs.filter {
+                    val tag = it.postingTag
+                    val isTaggedForeclosure =
+                        tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
+                    val isLegacyForeclosure = tag == null &&
+                            it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                            it.accountId in allExpenseCategoryIds &&
+                            it.notes.contains("Foreclosure", ignoreCase = true)
+                    isTaggedForeclosure || isLegacyForeclosure
+                }.sumOf { it.amount }
+            }
         val editBankId = remember(loadedJournal, isEditingTopUp) {
             val targetEntryType = if (isEditingTopUp) {
                 com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
@@ -160,17 +160,17 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         val editInterestExpenseAccId =
             remember(loadedJournal, allExpenseCategoryIds, isEditingTopUp) {
                 if (isEditingTopUp) return@remember null
-            loadedJournal?.legs?.firstOrNull {
-                val tag = it.postingTag
-                val isTaggedInterest =
-                    tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
-                val isLegacyInterest = tag == null &&
-                        it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
-                        it.accountId in allExpenseCategoryIds &&
-                        !it.notes.contains("Foreclosure", ignoreCase = true)
-                isTaggedInterest || isLegacyInterest
-            }?.accountId
-        }
+                loadedJournal?.legs?.firstOrNull {
+                    val tag = it.postingTag
+                    val isTaggedInterest =
+                        tag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
+                    val isLegacyInterest = tag == null &&
+                            it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT &&
+                            it.accountId in allExpenseCategoryIds &&
+                            !it.notes.contains("Foreclosure", ignoreCase = true)
+                    isTaggedInterest || isLegacyInterest
+                }?.accountId
+            }
         val editTab = when {
             isEditingTopUp -> 2
             (editForeclosure ?: 0.0) > 0.0 -> 1

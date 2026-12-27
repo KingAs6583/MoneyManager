@@ -114,13 +114,13 @@ fun TaxChargesSection(
 
     val activeTaxAmount =
         remember(baseAmount, selectedGstSlab, customTaxInput, fallbackFixedTaxAmount) {
-        val taxRate = selectedGstSlab ?: customTaxInput.toDoubleOrNull() ?: 0.0
+            val taxRate = selectedGstSlab ?: customTaxInput.toDoubleOrNull() ?: 0.0
             when {
                 baseAmount > 0.0 && taxRate > 0.0 -> round(baseAmount * (taxRate / 100.0) * 100.0) / 100.0
                 selectedGstSlab == null && customTaxInput.isBlank() && fallbackFixedTaxAmount > 0.0 -> fallbackFixedTaxAmount
                 else -> 0.0
+            }
         }
-    }
 
     val activeFrictionalCost = remember(makingChargesInput) {
         makingChargesInput.toDoubleOrNull()?.let { round(it * 100.0) / 100.0 } ?: 0.0

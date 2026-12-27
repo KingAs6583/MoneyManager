@@ -1204,6 +1204,7 @@ class TransactionRepository(
     ): Flow<Double> =
         analyticsDao.observeBadDebtRecoveryReinstatementDebitInRange(accountId, startTime, endTime)
             .distinctUntilChanged()
+
     suspend fun getTransactionById(journalId: Long): JournalWithLegs? =
         withContext(ioDispatcher) {
             ledgerDao.getJournalWithLegsById(journalId)

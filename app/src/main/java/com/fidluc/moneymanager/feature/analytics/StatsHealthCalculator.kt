@@ -405,7 +405,7 @@ internal object StatsHealthCalculator {
         points.forEachIndexed { idx, pt ->
             totalSpend += pt.expenses
             totalIncome += pt.income
-            if (pt.income > 0.0 || pt.expenses > 0.0) {
+            if (abs(pt.income) > 0.0001 || abs(pt.expenses) > 0.0001) {
                 hasData = true
                 activeMonths++
             }

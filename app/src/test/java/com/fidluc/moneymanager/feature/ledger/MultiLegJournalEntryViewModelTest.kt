@@ -164,8 +164,9 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
         createVm.updateLegAccount(initial.legs[1].id, hdfcBankId)
         createVm.updateLegAmount(initial.legs[1].id, "118")
         createVm.addLeg(EntryType.DEBIT)
-        createVm.updateLegAccount(createVm.uiState.value.legs[2].id, gstId)
-        createVm.updateLegAmount(createVm.uiState.value.legs[2].id, "18")
+        val row3Id = createVm.uiState.first { it.legs.size == 3 }.legs[2].id
+        createVm.updateLegAccount(row3Id, gstId)
+        createVm.updateLegAmount(row3Id, "18")
         createVm.save()
         val originalId = createVm.saveSuccessEvent.first()
 
@@ -198,5 +199,50 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
             persisted.legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount },
             0.001
         )
+    }
+
+    @Test
+    fun advanceEstimatedTaxReceivable_remainsSelectableAndSaveableInCreateMode() = runTest {
+        val advTaxId = accountRepo.createAccount(
+            "Advance / Estimated Tax",
+            AccountType.ASSET,
+            AccountSubType.RECEIVABLE
+        )
+        val personalReceivableId = accountRepo.createAccount(
+            "Lent: Friend",
+            AccountType.ASSET,
+            AccountSubType.RECEIVABLE
+        )
+        assertTrue(
+            "Test must exercise name exemption, not hardcoded IDs 8/9",
+            advTaxId != 8L && advTaxId != 9L
+        )
+
+        val vm = createViewModel()
+        val state = vm.uiState.first { list -> list.accounts.any { it.id == advTaxId } }
+        assertTrue(
+            "Expected 'Advance / Estimated Tax' receivable to remain selectable in create mode",
+            state.accounts.any { it.id == advTaxId }
+        )
+        assertFalse(
+            "Expected non-exempt personal receivable to be excluded in create mode",
+            state.accounts.any { it.id == personalReceivableId }
+        )
+
+        val drRow = state.legs[0].id
+        val crRow = state.legs[1].id
+        vm.updateDescription("Q3 Advance Tax Payment")
+        vm.updateLegAccount(drRow, advTaxId)
+        vm.updateLegEntryType(drRow, EntryType.DEBIT)
+        vm.updateLegAmount(drRow, "15000")
+        vm.updateLegAccount(crRow, hdfcBankId)
+        vm.updateLegEntryType(crRow, EntryType.CREDIT)
+        vm.updateLegAmount(crRow, "15000")
+
+        vm.save()
+        val savedId = vm.saveSuccessEvent.first()
+        assertTrue(savedId > 0L)
+        val persisted = ledgerDao.getJournalWithLegsById(savedId)!!
+        assertTrue(persisted.legs.any { it.accountId == advTaxId && it.entryType == EntryType.DEBIT })
     }
 }

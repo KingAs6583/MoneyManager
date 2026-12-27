@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -64,6 +66,7 @@ fun AchievementTestLabScreen(
     achievementEngine: AchievementEngine,
     onNavigateBack: () -> Unit
 ) {
+    if (!BuildConfig.DEBUG) return
     val finColors = MaterialTheme.financialColors
     val coroutineScope = rememberCoroutineScope()
     var pendingConfirmTitle by remember { mutableStateOf<String?>(null) }
@@ -487,7 +490,7 @@ private fun TestBadgeRow(
                     containerColor = tier.containerColor,
                     contentColor = tier.onContainerColor
                 ),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,

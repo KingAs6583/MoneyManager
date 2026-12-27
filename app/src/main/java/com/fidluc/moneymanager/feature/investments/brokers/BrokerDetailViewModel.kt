@@ -153,12 +153,15 @@ class BrokerDetailViewModel(
         amount: Double,
         isDeposit: Boolean,
         notes: String
-    ) {
+    ): Boolean {
         if (!amount.isFinite() || amount <= 0.0) {
             _userMessage.trySend("Transfer amount must be greater than zero")
-            return
+            return false
         }
-        if (!isTransferInFlight.compareAndSet(false, true)) return
+        if (!isTransferInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another transfer is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val fromAcc = if (isDeposit) bankAccountId else brokerId
@@ -181,6 +184,7 @@ class BrokerDetailViewModel(
                 isTransferInFlight.set(false)
             }
         }
+        return true
     }
 
     companion object {

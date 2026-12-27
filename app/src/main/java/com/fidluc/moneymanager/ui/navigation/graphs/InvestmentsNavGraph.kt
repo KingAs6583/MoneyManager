@@ -612,6 +612,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                                     )
                                 }
                             }
+                            false
                         }
                     )
                 }
@@ -1063,6 +1064,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                                 )
                             }
                         }
+                        false
                     }
                 )
             }

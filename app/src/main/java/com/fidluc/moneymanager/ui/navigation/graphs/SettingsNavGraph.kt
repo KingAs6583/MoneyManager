@@ -15,11 +15,6 @@ import com.fidluc.moneymanager.feature.analytics.DashboardScreen
 import com.fidluc.moneymanager.feature.analytics.StatsHealthViewModel
 import com.fidluc.moneymanager.feature.analytics.StatsSplitViewModel
 import com.fidluc.moneymanager.feature.analytics.StatsTrendsViewModel
-import com.fidluc.moneymanager.feature.qalab.AchievementTestLabScreen
-import com.fidluc.moneymanager.feature.qalab.CapitalTestLabScreen
-import com.fidluc.moneymanager.feature.qalab.CapitalTestLabViewModel
-import com.fidluc.moneymanager.feature.qalab.TestSettingsScreen
-import com.fidluc.moneymanager.feature.qalab.TestSettingsViewModel
 import com.fidluc.moneymanager.feature.settings.ArchivedItemsScreen
 import com.fidluc.moneymanager.feature.settings.HelpGlossaryScreen
 import com.fidluc.moneymanager.feature.settings.SettingsScreen
@@ -201,67 +196,7 @@ fun NavGraphBuilder.settingsNavGraph(
         )
     }
 
-    if (BuildConfig.DEBUG) {
-        // 5. Milestone Test Lab (Debug Only)
-        composable<AppRoutes.AchievementTestLabRoute> {
-            AchievementTestLabScreen(
-                achievementEngine = app.achievementEngine,
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-
-        // 6. Developer & Testing Lab (Debug Only)
-        composable<AppRoutes.TestSettingsRoute> {
-            val testViewModel: TestSettingsViewModel = viewModel(
-                factory = TestSettingsViewModel.Factory(
-                    database = app.database,
-                    appConfigDataStore = app.appConfigDataStore,
-                    achievementEngine = app.achievementEngine,
-                    startupCatchUpEngine = app.startupCatchUpEngine,
-                    appContext = app.applicationContext
-                )
-            )
-            TestSettingsScreen(
-                viewModel = testViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToTestLab = { navController.navigate(AppRoutes.AchievementTestLabRoute) },
-                onNavigateToCapitalLab = { navController.navigate(AppRoutes.CapitalTestLabRoute) },
-                onNavigateToOnboarding = { navController.navigate(AppRoutes.OnboardingRoute) },
-                onNavigateToFinancialReports = { navController.navigate(AppRoutes.FinancialReportsRoute) },
-                onNavigateToStatementImport = { navController.navigate(AppRoutes.StatementImportRoute()) },
-                onNavigateToRecordTrade = { navController.navigate(AppRoutes.RecordTradeRoute()) },
-                onNavigateToTaxTemplateEditor = { navController.navigate(AppRoutes.TaxTemplateEditorRoute()) },
-                onNavigateToCreateAccount = { navController.navigate(AppRoutes.CreateAccountRoute()) },
-                onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
-                onNavigateToCreateAsset = { navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) }
-            )
-        }
-
-        // 7. Capital & Equity Inspector Lab (Debug Only)
-        composable<AppRoutes.CapitalTestLabRoute> {
-            val capitalViewModel: CapitalTestLabViewModel = viewModel(
-                factory = CapitalTestLabViewModel.Factory(
-                    accountRepository = app.accountRepository,
-                    transactionRepository = app.transactionRepository,
-                    assetRepository = app.assetRepository,
-                    debtLoanRepository = app.debtLoanRepository,
-                    investmentRepository = app.investmentRepository,
-                    envelopeRepository = app.envelopeRepository,
-                    achievementEngine = app.achievementEngine
-                )
-            )
-            CapitalTestLabScreen(
-                viewModel = capitalViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToTransactionDetail = { journalId ->
-                    navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
-                },
-                onNavigateToAssetHistory = { assetId ->
-                    navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
-                }
-            )
-        }
-    }
+    registerDebugQaDestinations(app = app, navController = navController)
 
     // 9. Help & Financial Glossary
     composable<AppRoutes.HelpGlossaryRoute> {

@@ -407,8 +407,9 @@ fun StockDetailScreen(
             message = "This moves ${holding?.symbol ?: viewModel.symbol} from Long-Term Holdings into Open Swing Trades without affecting brokerage cash or creating a new transaction.",
             confirmButtonText = "Convert to Swing",
             onConfirm = {
-                showConvertToSwingDialog = false
-                viewModel.convertToSwingTrade()
+                if (viewModel.convertToSwingTrade()) {
+                    showConvertToSwingDialog = false
+                }
             },
             onDismiss = { showConvertToSwingDialog = false }
         )

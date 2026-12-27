@@ -106,9 +106,10 @@ fun CapitalizedAssetCard(
 
                         Spacer(modifier = Modifier.height(2.dp))
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             val isGoldCategory = asset.category == AssetCategory.GOLD
                             Surface(
@@ -119,6 +120,8 @@ fun CapitalizedAssetCard(
                                     text = categoryLabel,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (isGoldCategory) finColors.onGoldContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(
                                         horizontal = 5.dp,

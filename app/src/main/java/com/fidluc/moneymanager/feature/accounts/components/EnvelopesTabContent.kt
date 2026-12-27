@@ -35,8 +35,8 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 fun EnvelopesTabContent(
     uiState: EnvelopesTabUiState,
-    onTransferFunds: (fromId: Long, toId: Long, amount: Double, notes: String) -> Unit,
-    onFundEnvelope: (envelopeId: Long, amount: Double, notes: String) -> Unit,
+    onTransferFunds: (fromId: Long, toId: Long, amount: Double, notes: String) -> Boolean,
+    onFundEnvelope: (envelopeId: Long, amount: Double, notes: String) -> Boolean,
     modifier: Modifier = Modifier,
     searchQuery: String = "",
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
@@ -152,11 +152,12 @@ fun EnvelopesTabContent(
                 transferInitialAmount = null
             },
             onConfirm = { fromId, toId, amount, note ->
-                onTransferFunds(fromId, toId, amount, note)
-                showTransferDialog = false
-                transferInitialFromId = null
-                transferInitialToId = null
-                transferInitialAmount = null
+                if (onTransferFunds(fromId, toId, amount, note)) {
+                    showTransferDialog = false
+                    transferInitialFromId = null
+                    transferInitialToId = null
+                    transferInitialAmount = null
+                }
             }
         )
     }
@@ -168,8 +169,9 @@ fun EnvelopesTabContent(
             unallocatedCash = uiState.unallocatedCash,
             onDismiss = { selectedFundingEnvelope = null },
             onConfirm = { amount, note ->
-                onFundEnvelope(env.envelopeId, amount, note)
-                selectedFundingEnvelope = null
+                if (onFundEnvelope(env.envelopeId, amount, note)) {
+                    selectedFundingEnvelope = null
+                }
             }
         )
     }
@@ -180,7 +182,9 @@ fun EnvelopesTabContent(
             unallocatedCash = uiState.unallocatedCash,
             envelopes = uiState.envelopes,
             onDismiss = { showDistributeSheet = false },
-            onFundEnvelope = onFundEnvelope
+            onFundEnvelope = { id, amt, notes ->
+                onFundEnvelope(id, amt, notes)
+            }
         )
     }
 }

@@ -55,11 +55,9 @@ class EnvelopeRulesViewModel(
 
         activeCategories.map { cat ->
             val catRules = rulesByCatId[cat.id].orEmpty()
-            val totalPct = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                catRules
-                    .filter { it.ruleType == RuleType.PERCENTAGE && it.isActive }
-                    .sumOf { it.allocationValue }
-            )
+            val totalPct = catRules
+                .filter { it.ruleType == RuleType.PERCENTAGE && it.isActive }
+                .sumOf { it.allocationValue }
             val totalFixed = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
                 catRules
                     .filter { it.ruleType == RuleType.FIXED_AMOUNT && it.isActive }
@@ -83,8 +81,11 @@ class EnvelopeRulesViewModel(
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
     private val inFlightRuleIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
-    fun deleteRule(rule: EnvelopeRuleEntity) {
-        if (!inFlightRuleIds.add(rule.id)) return
+    fun deleteRule(rule: EnvelopeRuleEntity): Boolean {
+        if (!inFlightRuleIds.add(rule.id)) {
+            _userMessage.trySend("This rule is currently being updated. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
@@ -95,10 +96,14 @@ class EnvelopeRulesViewModel(
                 inFlightRuleIds.remove(rule.id)
             }
         }
+        return true
     }
 
-    fun toggleRuleActive(rule: EnvelopeRuleEntity) {
-        if (!inFlightRuleIds.add(rule.id)) return
+    fun toggleRuleActive(rule: EnvelopeRuleEntity): Boolean {
+        if (!inFlightRuleIds.add(rule.id)) {
+            _userMessage.trySend("This rule is currently being updated. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.updateRule(rule.copy(isActive = !rule.isActive))
@@ -108,6 +113,7 @@ class EnvelopeRulesViewModel(
                 inFlightRuleIds.remove(rule.id)
             }
         }
+        return true
     }
 
     companion object {

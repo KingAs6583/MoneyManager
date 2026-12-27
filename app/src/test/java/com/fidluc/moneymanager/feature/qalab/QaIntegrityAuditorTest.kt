@@ -41,4 +41,28 @@ class QaIntegrityAuditorTest : BaseDatabaseTest() {
         assertFalse(failResult.passed)
         assertTrue(failResult.summary.contains("1 orphan-batch"))
     }
+
+    @Test
+    fun runUpdatedAtAudit_failsLoudlyOnMissingTable() = runBlocking {
+        val result = QaIntegrityAuditor.runUpdatedAtAudit(
+            database = db,
+            tables = listOf("nonexistent_qa_table")
+        )
+        assertFalse(result.passed)
+        assertTrue(result.summary.contains("ERROR:"))
+    }
+
+    @Test
+    fun runAllAudits_passesOnCleanSeededDb() = runBlocking {
+        val sqliteDb = db.openHelper.writableDatabase
+        DefaultDataSeeder.injectProductionDefaults(sqliteDb)
+        DatabaseSeeder.seedDatabase(sqliteDb)
+
+        val results = QaIntegrityAuditor.runAllAudits(db)
+        assertTrue("Expected 6 audits, got ${results.size}", results.size == 6)
+        assertTrue(
+            "Expected all 6 audits to pass: ${results.filter { !it.passed }}",
+            results.all { it.passed }
+        )
+    }
 }

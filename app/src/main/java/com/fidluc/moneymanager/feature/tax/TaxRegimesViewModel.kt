@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -718,15 +719,27 @@ class TaxRegimesViewModel(
         _userMessage.trySend("Deductions reset to auto-calculated ledger totals.")
     }
 
+    private val isAdvanceTaxInFlight = AtomicBoolean(false)
+
     fun recordAdvanceTaxPayment(
         amount: Double,
         bankAccountId: Long,
         challanRef: String = "",
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        if (!amount.isFinite() || amount <= 0.0) return
+    ): Boolean {
+        if (!amount.isFinite() || amount <= 0.0) {
+            _userMessage.trySend("Tax payment amount must be greater than zero.")
+            return false
+        }
         val rounded = FinancialMathUtils.roundFiat(amount)
-        if (rounded <= 0.0) return
+        if (rounded <= 0.0) {
+            _userMessage.trySend("Tax payment amount must be at least 0.01.")
+            return false
+        }
+        if (!isAdvanceTaxInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another tax payment is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val profile = taxTemplateRepository.activeProfileFlow.first()
@@ -745,8 +758,11 @@ class TaxRegimesViewModel(
                 _userMessage.trySend("Tax payment of ${FinancialMathUtils.formatCurrency(rounded)} recorded.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record tax payment")
+            } finally {
+                isAdvanceTaxInFlight.set(false)
             }
         }
+        return true
     }
 
     fun updateTaxPolicyConfig(config: TaxPolicyConfig) {

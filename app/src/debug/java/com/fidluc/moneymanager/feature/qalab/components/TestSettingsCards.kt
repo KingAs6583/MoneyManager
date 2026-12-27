@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.ui.icons.Storage
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.DatabaseStats
 import com.fidluc.moneymanager.feature.qalab.QaAuditResult
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -67,7 +69,7 @@ internal fun QaAuditResultCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = result.title,
+                    text = result.title + if (result.durationMs > 0L) " (${result.durationMs}ms)" else "",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = accent
@@ -89,6 +91,7 @@ internal fun DatabaseMetricsCard(
     isBusy: Boolean,
     onRefresh: () -> Unit
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -120,7 +123,7 @@ internal fun DatabaseMetricsCard(
                 IconButton(
                     onClick = onRefresh,
                     enabled = !isBusy,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -135,58 +138,78 @@ internal fun DatabaseMetricsCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip("Accounts", stats.accountsCount.toString(), Modifier.weight(1f))
-                    Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
-                        "Journals",
-                        stats.journalEntriesCount.toString(),
+                        "Accounts",
+                        formatter.formatCount(stats.accountsCount),
                         Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip("Legs", stats.ledgerLegsCount.toString(), Modifier.weight(1f))
+                    MetricChip(
+                        "Journals",
+                        formatter.formatCount(stats.journalEntriesCount),
+                        Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    MetricChip(
+                        "Legs",
+                        formatter.formatCount(stats.ledgerLegsCount),
+                        Modifier.weight(1f)
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip("Assets", stats.assetHoldingsCount.toString(), Modifier.weight(1f))
+                    MetricChip(
+                        "Assets",
+                        formatter.formatCount(stats.assetHoldingsCount),
+                        Modifier.weight(1f)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
                         "Positions",
-                        stats.investmentPositionsCount.toString(),
+                        formatter.formatCount(stats.investmentPositionsCount),
                         Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
                         "Trades",
-                        stats.investmentTradesCount.toString(),
+                        formatter.formatCount(stats.investmentTradesCount),
                         Modifier.weight(1f)
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    MetricChip("Envelopes", stats.envelopesCount.toString(), Modifier.weight(1f))
+                    MetricChip(
+                        "Envelopes",
+                        formatter.formatCount(stats.envelopesCount),
+                        Modifier.weight(1f)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    MetricChip("Debts/Loans", stats.debtLoansCount.toString(), Modifier.weight(1f))
+                    MetricChip(
+                        "Debts/Loans",
+                        formatter.formatCount(stats.debtLoansCount),
+                        Modifier.weight(1f)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
                         "Scheduled",
-                        stats.recurringCount.toString(),
+                        formatter.formatCount(stats.recurringCount),
                         Modifier.weight(1f)
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
                     MetricChip(
                         "Staged Txns",
-                        stats.stagedTransactionsCount.toString(),
+                        formatter.formatCount(stats.stagedTransactionsCount),
                         Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
                         "Merchant Rules",
-                        stats.merchantRulesCount.toString(),
+                        formatter.formatCount(stats.merchantRulesCount),
                         Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     MetricChip(
                         "Categories",
-                        stats.categoriesCount.toString(),
+                        formatter.formatCount(stats.categoriesCount),
                         Modifier.weight(1f)
                     )
                 }

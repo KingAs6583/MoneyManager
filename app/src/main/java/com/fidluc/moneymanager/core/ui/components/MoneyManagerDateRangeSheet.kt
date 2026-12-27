@@ -250,7 +250,7 @@ fun MoneyManagerDateRangeSheet(
                             displayMonth -= 1
                         }
                     },
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -294,7 +294,7 @@ fun MoneyManagerDateRangeSheet(
                             displayMonth += 1
                         }
                     },
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -509,7 +509,7 @@ private fun InlineMonthYearSelector(
         ) {
             IconButton(
                 onClick = { onYearChange(selectedYear - 1) },
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -525,7 +525,7 @@ private fun InlineMonthYearSelector(
             Spacer(modifier = Modifier.width(12.dp))
             IconButton(
                 onClick = { onYearChange(selectedYear + 1) },
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next year")
             }

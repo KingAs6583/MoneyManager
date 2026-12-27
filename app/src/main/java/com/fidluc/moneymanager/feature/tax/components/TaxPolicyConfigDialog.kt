@@ -52,6 +52,7 @@ fun TaxPolicyConfigDialog(
     var cap80CCD1B by remember { mutableStateOf(currentConfig.cap80CCD1B.toString()) }
     var cap24b by remember { mutableStateOf(currentConfig.cap24b.toString()) }
     var cap80TTA by remember { mutableStateOf(currentConfig.cap80TTA.toString()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     MoneyManagerAlertDialog(
         onDismissRequest = onDismiss,
@@ -231,48 +232,109 @@ fun TaxPolicyConfigDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (validationError != null) {
+                    Text(
+                        text = validationError!!,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val sanitize: (String, Double) -> Double = { text, fallback ->
-                        text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: fallback
-                    }
+                    val sanitize: (String, Double, Double?, String) -> Double? =
+                        { text, fallback, max, label ->
+                            if (text.isBlank()) {
+                                fallback
+                            } else {
+                                val parsed = text.trim().toDoubleOrNull()
+                                    ?.takeIf { it.isFinite() && it >= 0.0 && (max == null || it <= max) }
+                                if (parsed == null) {
+                                    validationError = if (max != null) {
+                                        "$label must be a valid number between 0 and $max."
+                                    } else {
+                                        "$label must be a valid non-negative number."
+                                    }
+                                }
+                                parsed
+                            }
+                        }
+                    validationError = null
+                    val ltcgEx = sanitize(
+                        ltcgExemption,
+                        currentConfig.ltcgExemptionLimit,
+                        null,
+                        "LTCG exemption"
+                    ) ?: return@Button
+                    val stcgPct = sanitize(
+                        stcgRatePercent,
+                        currentConfig.stcgRate * 100.0,
+                        100.0,
+                        "STCG rate (%)"
+                    ) ?: return@Button
+                    val ltcgPct = sanitize(
+                        ltcgRatePercent,
+                        currentConfig.ltcgRate * 100.0,
+                        100.0,
+                        "LTCG rate (%)"
+                    ) ?: return@Button
+                    val newStd = sanitize(
+                        newRegimeStdDeduction,
+                        currentConfig.newRegimeStandardDeduction,
+                        null,
+                        "New regime standard deduction"
+                    ) ?: return@Button
+                    val oldStd = sanitize(
+                        oldRegimeStdDeduction,
+                        currentConfig.oldRegimeStandardDeduction,
+                        null,
+                        "Old regime standard deduction"
+                    ) ?: return@Button
+                    val rebateLim = sanitize(
+                        rebate87AIncomeLimit,
+                        currentConfig.newRegimeRebate87AIncomeLimit,
+                        null,
+                        "Rebate 87A limit"
+                    ) ?: return@Button
+                    val advThresh = sanitize(
+                        advanceTaxThreshold,
+                        currentConfig.advanceTaxThreshold,
+                        null,
+                        "Advance tax threshold"
+                    ) ?: return@Button
+                    val c80C = sanitize(cap80C, currentConfig.cap80C, null, "Section 80C cap")
+                        ?: return@Button
+                    val c80D = sanitize(cap80D, currentConfig.cap80D, null, "Section 80D cap")
+                        ?: return@Button
+                    val c80CCD = sanitize(
+                        cap80CCD1B,
+                        currentConfig.cap80CCD1B,
+                        null,
+                        "Section 80CCD(1B) cap"
+                    ) ?: return@Button
+                    val c24b = sanitize(cap24b, currentConfig.cap24b, null, "Section 24(b) cap")
+                        ?: return@Button
+                    val c80TTA =
+                        sanitize(cap80TTA, currentConfig.cap80TTA, null, "Section 80TTA cap")
+                            ?: return@Button
+
                     val parsedConfig = TaxPolicyConfig(
-                        ltcgExemptionLimit = sanitize(
-                            ltcgExemption,
-                            currentConfig.ltcgExemptionLimit
-                        ),
-                        stcgRate = sanitize(
-                            stcgRatePercent,
-                            currentConfig.stcgRate * 100.0
-                        ) / 100.0,
-                        ltcgRate = sanitize(
-                            ltcgRatePercent,
-                            currentConfig.ltcgRate * 100.0
-                        ) / 100.0,
-                        newRegimeStandardDeduction = sanitize(
-                            newRegimeStdDeduction,
-                            currentConfig.newRegimeStandardDeduction
-                        ),
-                        oldRegimeStandardDeduction = sanitize(
-                            oldRegimeStdDeduction,
-                            currentConfig.oldRegimeStandardDeduction
-                        ),
-                        newRegimeRebate87AIncomeLimit = sanitize(
-                            rebate87AIncomeLimit,
-                            currentConfig.newRegimeRebate87AIncomeLimit
-                        ),
-                        advanceTaxThreshold = sanitize(
-                            advanceTaxThreshold,
-                            currentConfig.advanceTaxThreshold
-                        ),
-                        cap80C = sanitize(cap80C, currentConfig.cap80C),
-                        cap80D = sanitize(cap80D, currentConfig.cap80D),
-                        cap80CCD1B = sanitize(cap80CCD1B, currentConfig.cap80CCD1B),
-                        cap24b = sanitize(cap24b, currentConfig.cap24b),
-                        cap80TTA = sanitize(cap80TTA, currentConfig.cap80TTA)
+                        ltcgExemptionLimit = ltcgEx,
+                        stcgRate = stcgPct / 100.0,
+                        ltcgRate = ltcgPct / 100.0,
+                        newRegimeStandardDeduction = newStd,
+                        oldRegimeStandardDeduction = oldStd,
+                        newRegimeRebate87AIncomeLimit = rebateLim,
+                        advanceTaxThreshold = advThresh,
+                        cap80C = c80C,
+                        cap80D = c80D,
+                        cap80CCD1B = c80CCD,
+                        cap24b = c24b,
+                        cap80TTA = c80TTA
                     )
                     onConfirm(parsedConfig)
                 },

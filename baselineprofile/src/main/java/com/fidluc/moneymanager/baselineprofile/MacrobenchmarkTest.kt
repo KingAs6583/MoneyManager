@@ -97,6 +97,38 @@ class MacrobenchmarkTest {
         }
     }
 
+    @Test
+    fun envelopesAndStatsDeepScrollTiming() = benchmarkRule.measureRepeated(
+        packageName = TARGET_PACKAGE,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = CompilationMode.Partial(),
+        iterations = 5,
+        startupMode = StartupMode.WARM,
+        setupBlock = {
+            pressHome()
+            startActivityAndWait()
+            device.waitForIdle()
+            dismissOnboardingIfPresent()
+        }
+    ) {
+        val accountsTab = device.wait(Until.findObject(By.text("Accounts")), 1500)
+        accountsTab?.click()
+        device.waitForIdle()
+        device.wait(Until.findObject(By.text("Envelopes")), 1000)?.click()
+        device.waitForIdle()
+        scrollActiveList()
+
+        val statsTab = device.wait(Until.findObject(By.text("Stats")), 1500)
+        statsTab?.click()
+        device.waitForIdle()
+        for (sub in listOf("Split", "Trends")) {
+            device.wait(Until.findObject(By.text(sub)), 1000)?.click()
+            device.waitForIdle()
+            cycleTimeframeChips()
+            scrollActiveList()
+        }
+    }
+
     private fun androidx.benchmark.macro.MacrobenchmarkScope.dismissOnboardingIfPresent() {
         val labels = listOf("Skip", "Get Started", "Continue")
         for (label in labels) {

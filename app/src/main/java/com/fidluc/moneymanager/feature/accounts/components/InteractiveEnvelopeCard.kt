@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.accounts.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +50,7 @@ import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveEnvelopeCard(
     envelope: EnvelopeBalanceTuple,
@@ -94,9 +97,9 @@ fun InteractiveEnvelopeCard(
 
                         Spacer(modifier = Modifier.height(2.dp))
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
@@ -108,10 +111,15 @@ fun InteractiveEnvelopeCard(
                             ) {
                                 Text(
                                     text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = 5.dp,
+                                        vertical = 1.5.dp
+                                    )
                                 )
                             }
 
@@ -122,12 +130,14 @@ fun InteractiveEnvelopeCard(
                                 ) {
                                     Text(
                                         text = "PROTECTED",
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = finColors.gold,
                                         modifier = Modifier.padding(
-                                            horizontal = 4.dp,
-                                            vertical = 1.dp
+                                            horizontal = 5.dp,
+                                            vertical = 1.5.dp
                                         )
                                     )
                                 }
@@ -145,12 +155,14 @@ fun InteractiveEnvelopeCard(
                                             EnvelopeType.DEBT_PAYOFF -> "DEBT"
                                             EnvelopeType.SPENDING -> ""
                                         },
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = finColors.walletBlue,
                                         modifier = Modifier.padding(
-                                            horizontal = 4.dp,
-                                            vertical = 1.dp
+                                            horizontal = 5.dp,
+                                            vertical = 1.5.dp
                                         )
                                     )
                                 }

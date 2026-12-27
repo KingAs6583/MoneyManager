@@ -554,6 +554,27 @@ object BankStatementParser {
         ) {
             return true
         }
+        // Explicit amount-column headings (e.g. ",Narration,Debit,Credit") must never be treated as continuation text.
+        val hasExplicitAmountHeading = tokens.any { raw ->
+            val t = raw.trim().lowercase(Locale.ROOT)
+            t == "debit" || t == "credit" || t == "withdrawal" || t == "deposit" ||
+                    t == "withdrawals" || t == "deposits" || t == "amount" ||
+                    t == "dr" || t == "cr" || t == "debit amount" || t == "credit amount" ||
+                    t == "withdrawal amt" || t == "deposit amt" || t == "withdrawal amt." ||
+                    t == "deposit amt." || t == "txn amount" || t == "transaction amount"
+        }
+        if (hasExplicitAmountHeading) {
+            val (debit, credit) = resolveDebitCredit(tokens, mapping)
+            if (debit == 0.0 && credit == 0.0) {
+                val descCol = tokens.getOrNull(mapping.descIndex)?.lowercase(Locale.ROOT).orEmpty()
+                if (descCol.contains("particular") || descCol.contains("desc") ||
+                    descCol.contains("narration") || descCol.contains("detail") ||
+                    descCol.contains("remark") || tokens.count { it.isNotBlank() } >= 2
+                ) {
+                    return true
+                }
+            }
+        }
         // Preserve wrapped continuation rows with blank date whose narration mentions header words.
         if (hasPending && dateCol.isBlank()) return false
         val (debit, credit) = resolveDebitCredit(tokens, mapping)

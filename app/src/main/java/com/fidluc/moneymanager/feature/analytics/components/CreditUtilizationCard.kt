@@ -46,12 +46,15 @@ fun CreditUtilizationCard(
 
     val configuredCards = remember(cards) { cards.filter { it.creditLimit > 0.0 } }
     val totalLimit = remember(configuredCards) { configuredCards.sumOf { it.creditLimit } }
-    val totalBalance = remember(configuredCards) {
+    val configuredBalance = remember(configuredCards) {
         configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
     }
-    val overallPercentage = remember(totalLimit, totalBalance) {
+    val totalUsedBalance = remember(cards) {
+        cards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+    }
+    val overallPercentage = remember(totalLimit, configuredBalance) {
         if (totalLimit > 0.0) {
-            ((totalBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
+            ((configuredBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
         } else 0.0
     }
 
@@ -146,7 +149,7 @@ fun CreditUtilizationCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(totalBalance),
+                        text = formatter.format(totalUsedBalance),
                         style = MaterialTheme.financialTypography.medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

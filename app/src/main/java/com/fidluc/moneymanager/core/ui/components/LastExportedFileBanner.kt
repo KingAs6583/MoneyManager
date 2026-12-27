@@ -105,7 +105,7 @@ fun LastExportedFileBanner(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,

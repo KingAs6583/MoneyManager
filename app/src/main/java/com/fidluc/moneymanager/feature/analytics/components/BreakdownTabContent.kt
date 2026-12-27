@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.analytics.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -144,15 +146,24 @@ fun BreakdownTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (state.preset != SplitPeriodPreset.CUSTOM) {
-                    IconButton(onClick = onPreviousMonth, modifier = Modifier.size(48.dp)) {
+                    IconButton(
+                        onClick = onPreviousMonth,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                shape = CircleShape
+                            )
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronLeft,
                             contentDescription = "Previous Period",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.size(36.dp))
                 }
 
                 Column(
@@ -196,7 +207,14 @@ fun BreakdownTabContent(
                     IconButton(
                         onClick = onNextMonth,
                         enabled = state.canGoNext,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (state.canGoNext) 0.5f else 0.25f
+                                ),
+                                shape = CircleShape
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronRight,
@@ -205,11 +223,12 @@ fun BreakdownTabContent(
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            }
+                            },
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.size(36.dp))
                 }
             }
         }

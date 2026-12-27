@@ -148,9 +148,9 @@ fun AddSecurityPositionScreen(
     ) {
         val price = buyPriceText.toDoubleOrNull()
         val qty = quantityText.toDoubleOrNull()
-        val rateValid = interestRateText.isBlank() ||
+        val rateValid = !isFixedIncome || interestRateText.isBlank() ||
                 (interestRateText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
-        val tenureValid = tenureMonthsText.isBlank() ||
+        val tenureValid = !isFixedIncome || tenureMonthsText.isBlank() ||
                 (tenureMonthsText.trim().toIntOrNull()?.let { it > 0 } == true)
         val faceValueValid = !isBond || faceValueText.isBlank() ||
                 (faceValueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true)
@@ -293,11 +293,12 @@ fun AddSecurityPositionScreen(
             Button(
                 onClick = {
                     val rate =
-                        if (interestRateText.isBlank()) 0.0 else (interestRateText.toDoubleOrNull()
-                            ?: return@Button)
+                        if (!isFixedIncome || interestRateText.isBlank()) 0.0
+                        else (interestRateText.toDoubleOrNull() ?: return@Button)
                     val tenureMonths =
-                        if (tenureMonthsText.isBlank()) 12 else (tenureMonthsText.trim()
-                            .toIntOrNull()?.takeIf { it > 0 } ?: return@Button)
+                        if (!isFixedIncome || tenureMonthsText.isBlank()) 12
+                        else (tenureMonthsText.trim().toIntOrNull()?.takeIf { it > 0 }
+                            ?: return@Button)
                     val maturityDate = Calendar.getInstance().apply {
                         timeInMillis = startTimestamp
                         add(Calendar.MONTH, tenureMonths)

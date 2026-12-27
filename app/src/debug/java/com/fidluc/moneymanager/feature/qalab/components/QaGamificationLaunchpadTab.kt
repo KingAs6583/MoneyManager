@@ -32,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,9 +67,15 @@ internal fun QaGamificationLaunchpadTab(
     onNavigateToCreateAccount: () -> Unit,
     onNavigateToCreateDebtLoan: () -> Unit,
     onNavigateToCreateAsset: () -> Unit,
+    onNavigateToTaxAndPnl: () -> Unit = {},
+    onNavigateToEnvelopes: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val finColors = MaterialTheme.financialColors
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var pendingBadgeConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
     pendingBadgeConfirm?.let { (label, action) ->
@@ -218,8 +227,48 @@ internal fun QaGamificationLaunchpadTab(
             }
         }
 
+        item(key = "display_accessibility_group") {
+            SettingsGroup(title = "Display, Theme & Privacy Snapshot") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Font Scale: ${"%.2f".format(density.fontScale)}x • Width: ${configuration.screenWidthDp}dp • ${configuration.densityDpi}dpi",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Theme: ${if (isDarkTheme) "Dark" else "Light"} • Scaler: ${gamification.privacyScalerMode} • Scale: ${gamification.numberScaleSystem}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         item(key = "qa_launchpad_group") {
             SettingsGroup(title = "QA Labs & Entry Flow Launchpad") {
+                SettingsNavigationItem(
+                    title = "Tax & Profit/Loss",
+                    subtitle = "Inspect regime comparisons, advance tax & exports",
+                    icon = Icons.Outlined.ReceiptLong,
+                    onClick = onNavigateToTaxAndPnl
+                )
+                SettingsNavigationItem(
+                    title = "Envelopes & Rules Hub",
+                    subtitle = "Verify FlowRow badges, 100.008% warning & transfers",
+                    icon = Icons.Filled.Storage,
+                    onClick = onNavigateToEnvelopes
+                )
+                SettingsNavigationItem(
+                    title = "Display & Privacy Settings",
+                    subtitle = "Toggle Light/Dark, Privacy Scaler & Number Scale System",
+                    icon = Icons.Default.Settings,
+                    onClick = onNavigateToSettings
+                )
                 SettingsNavigationItem(
                     title = "Capital & Equity Inspector",
                     subtitle = "Inspect Opening Balances Equity, Assets & STCG/LTCG",

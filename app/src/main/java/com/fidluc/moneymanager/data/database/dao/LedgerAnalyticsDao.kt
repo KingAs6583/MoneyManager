@@ -39,7 +39,7 @@ interface LedgerAnalyticsDao {
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name, e.target_monthly_budget
-        HAVING total_amount > 0.0
+        HAVING ABS(total_amount) > 0.0001
         ORDER BY total_amount DESC
     """
     )
@@ -67,7 +67,7 @@ interface LedgerAnalyticsDao {
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name
-        HAVING total_amount > 0.0
+        HAVING ABS(total_amount) > 0.0001
         ORDER BY total_amount DESC
     """
     )
@@ -99,7 +99,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total
         FROM buckets
         GROUP BY monthKey
-        HAVING ABS(total) > 0.0001
+        HAVING ABS(SUM(total)) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -131,7 +131,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total
         FROM buckets
         GROUP BY monthKey
-        HAVING ABS(total) > 0.0001
+        HAVING ABS(SUM(total)) > 0.0001
         ORDER BY monthKey ASC
     """
     )

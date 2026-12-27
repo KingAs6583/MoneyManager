@@ -35,4 +35,29 @@ class StatementFileSourceQuoteTest {
         )
         assertEquals(';', StatementFileSource.detectDelimiter(samples))
     }
+
+    @Test
+    fun inspectFile_firstLineQuotedSemicolonMultiline_keepsRecordIntact() {
+        val csv = "Date,\"Description;\nline2\",Debit,Credit\n01/12/2026,Groceries,100.00,0.00\n"
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+
+        val inspection = StatementFileSource.inspectFile(
+            openStream = { java.io.ByteArrayInputStream(bytes) }
+        )
+        val sheet = inspection.sheetSamples.first()
+        assertEquals(',', inspection.delimiter)
+        assertEquals(2, sheet.sampleRows.size)
+        assertEquals(4, sheet.sampleRows[0].size)
+        assertEquals("Description;\nline2", sheet.sampleRows[0][1])
+
+        val streamed = mutableListOf<List<String>>()
+        StatementFileSource.forEachRow(
+            openStream = { java.io.ByteArrayInputStream(bytes) },
+            delimiterHint = ','
+        ) { streamed.add(it) }
+        assertEquals(2, streamed.size)
+        assertEquals(4, streamed[0].size)
+        assertEquals("Description;\nline2", streamed[0][1])
+        assertEquals("Groceries", streamed[1][1])
+    }
 }

@@ -142,9 +142,15 @@ fun LoanTransactionScreen(
     var showDatePicker by remember { mutableStateOf(false) }
 
     var principalText by rememberSaveable { mutableStateOf("") }
+    var interestText by rememberSaveable { mutableStateOf("") }
+    var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
+    var notesText by rememberSaveable { mutableStateOf("") }
+    var lastPrefilledLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var autoPrefilledEmi by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult.isFinite() && calculatorResult >= 0.0) {
+            autoPrefilledEmi = false
             principalText = if (calculatorResult % 1.0 == 0.0) {
                 calculatorResult.toLong().toString()
             } else {
@@ -153,11 +159,6 @@ fun LoanTransactionScreen(
             onClearCalculatorResult()
         }
     }
-    var interestText by rememberSaveable { mutableStateOf("") }
-    var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
-    var notesText by rememberSaveable { mutableStateOf("") }
-    var lastPrefilledLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var autoPrefilledEmi by rememberSaveable { mutableStateOf(false) }
     var didPrefillEdit by rememberSaveable(editJournalId) { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
 
@@ -567,7 +568,10 @@ fun LoanTransactionScreen(
                         )
                         FilterChip(
                             selected = isFullForeclosureSelected,
-                            onClick = { principalText = formattedRemaining },
+                            onClick = {
+                                autoPrefilledEmi = false
+                                principalText = formattedRemaining
+                            },
                             label = {
                                 Text(
                                     text = "Full Foreclosure",

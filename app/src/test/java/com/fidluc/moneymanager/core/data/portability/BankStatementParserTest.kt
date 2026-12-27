@@ -583,6 +583,37 @@ class BankStatementParserTest {
         assertEquals(3, streamed.size)
     }
 
+    @Test
+    fun parseStatementSource_blankDateExplicitAmountHeader_isNotAppendedAsContinuation() {
+        val csv = """
+            Txn Date,Narration,Debit,Credit
+            10/11/2026,UPI/SWIGGY/12345,350.00,
+            ,order details confirmed,,
+            ,Narration,Debit,Credit
+            11/11/2026,SALARY CREDIT,,25000.00
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        val firstRaw = preview.validRows[0].rawDescription
+        assertTrue(
+            "Expected wrapped continuation containing 'order details' to be appended, got: $firstRaw",
+            firstRaw.contains("order details confirmed", ignoreCase = true)
+        )
+        org.junit.Assert.assertFalse(
+            "Repeated blank-date amount header must not be appended, got: $firstRaw",
+            firstRaw.contains("Narration", ignoreCase = true) ||
+                    firstRaw.contains("Debit", ignoreCase = true) ||
+                    firstRaw.contains("Credit", ignoreCase = true)
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun statementFileSource_inspectCsv_rejectsUnclosedMultilineQuoteAtLimit() {
         val lines = buildString {

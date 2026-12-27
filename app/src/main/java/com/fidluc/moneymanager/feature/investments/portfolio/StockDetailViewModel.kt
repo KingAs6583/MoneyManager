@@ -124,8 +124,11 @@ class StockDetailViewModel(
         initialValue = StockDetailUiState(isLoading = true)
     )
 
-    fun updateLtp(newPrice: Double) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    fun updateLtp(newPrice: Double): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val activeSym = _activeSymbol.value
@@ -142,6 +145,7 @@ class StockDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
     fun updateHoldingDetails(
@@ -150,8 +154,11 @@ class StockDetailViewModel(
         newAssetType: String,
         newCurrentPrice: Double,
         newAverageBuyPrice: Double?
-    ) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    ): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val oldSym = _activeSymbol.value
@@ -175,14 +182,19 @@ class StockDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun convertToSwingTrade() {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+    fun convertToSwingTrade(): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val activeSym = _activeSymbol.value
-                investmentRepository.convertHoldingToSwingTrade(activeSym)
+                val currentType = _activeAssetType.value ?: uiState.value.holding?.assetType
+                investmentRepository.convertHoldingToSwingTrade(activeSym, currentType)
                 _convertedToSwingEvent.send(Unit)
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to convert holding to swing trade")
@@ -190,6 +202,7 @@ class StockDetailViewModel(
                 isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
     fun recordDividend(

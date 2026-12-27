@@ -212,8 +212,10 @@ private fun LadderCheckpointItem(
                 } else {
                     Text(
                         text = label,
-                        fontSize = 11.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

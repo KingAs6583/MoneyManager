@@ -254,7 +254,7 @@ fun FyOperationProgressSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { false }
+        confirmValueChange = { target -> target == androidx.compose.material3.SheetValue.Expanded }
     )
     MoneyManagerModalBottomSheet(
         onDismissRequest = {},

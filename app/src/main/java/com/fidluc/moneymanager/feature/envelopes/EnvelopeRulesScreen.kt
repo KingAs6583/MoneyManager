@@ -134,8 +134,9 @@ fun EnvelopeRulesScreen(
             confirmButtonText = "Delete",
             isDestructive = true,
             onConfirm = {
-                viewModel.deleteRule(rule)
-                rulePendingDelete = null
+                if (viewModel.deleteRule(rule)) {
+                    rulePendingDelete = null
+                }
             },
             onDismiss = { rulePendingDelete = null }
         )
@@ -298,8 +299,12 @@ private fun IncomeCategoryRulesCard(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (categoryItem.totalPercentage > 0.0) {
+                            val displayPct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    categoryItem.totalPercentage
+                                )
                             Text(
-                                text = "Total Split: ${categoryItem.totalPercentage}%",
+                                text = "Total Split: $displayPct%",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (categoryItem.totalPercentage <= 100.0) finColors.income else finColors.expense
@@ -338,8 +343,12 @@ private fun IncomeCategoryRulesCard(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                         ) {
+                            val displayPct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    categoryItem.totalPercentage
+                                )
                             Text(
-                                text = "Warning: Total active percentage rules sum to ${categoryItem.totalPercentage}%. Allocations will be capped at remaining cash.",
+                                text = "Warning: Total active percentage rules sum to $displayPct%. Allocations will be capped at remaining cash.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = finColors.coral,
                                 fontSize = 11.sp,

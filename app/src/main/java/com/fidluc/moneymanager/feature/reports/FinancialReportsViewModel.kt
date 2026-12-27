@@ -202,13 +202,23 @@ class FinancialReportsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val config = _reportsConfig.value
-                val fyStartMonthStr = appSettingsDataStore.fiscalYearStartMonthFlow.first()
-                val (startTime, endTime) = calculateDateRange(
-                    preset = config.selectedDatePreset,
-                    customStart = config.customStartDate,
-                    customEnd = config.customEndDate,
-                    fiscalYearStartMonth = fyStartMonthStr
-                )
+                val currentUi = uiState.value
+                val (startTime, endTime) = if (currentUi.computedStartDate > 0L &&
+                    currentUi.computedEndDate >= currentUi.computedStartDate &&
+                    currentUi.selectedDatePreset == config.selectedDatePreset &&
+                    currentUi.customStartDate == config.customStartDate &&
+                    currentUi.customEndDate == config.customEndDate
+                ) {
+                    currentUi.computedStartDate to currentUi.computedEndDate
+                } else {
+                    val fyStartMonthStr = appSettingsDataStore.fiscalYearStartMonthFlow.first()
+                    calculateDateRange(
+                        preset = config.selectedDatePreset,
+                        customStart = config.customStartDate,
+                        customEnd = config.customEndDate,
+                        fiscalYearStartMonth = fyStartMonthStr
+                    )
+                }
                 val currency = uiState.value.currencySymbol
 
                 if (config.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
